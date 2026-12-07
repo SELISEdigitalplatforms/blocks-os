@@ -28,6 +28,7 @@ namespace Workers.Tests.LogicHost
             // Failed production runs whose workflow has an alert (blocks-logic#380); same prefetch as the other triggers.
             ("blocks_logic_workflow_error_trigger_listener", 10, false),
             ("blocks_logic_workflow_import_listener", 5, false),
+            ("blocks_logic_data_transfer_listener", 5, false),
             ("blocks_email_listener", 5, false),
             ("blocks_mail_status_listener", 5, false),
             ("blocks_migration_topic1", 5, false),
@@ -46,7 +47,7 @@ namespace Workers.Tests.LogicHost
         public void The_full_RabbitMq_configuration_is_unchanged()
         {
             Shape(LogicConstants.GetMessageConfiguration(Rabbit)).Should().Equal(FullRabbitMq);
-            FullRabbitMq.Should().HaveCount(29);
+            FullRabbitMq.Should().HaveCount(30);
         }
 
         [Fact]
@@ -64,13 +65,14 @@ namespace Workers.Tests.LogicHost
                 "blocks_logic_workflow_scheduler_trigger_listener",
                 "blocks_logic_workflow_error_trigger_listener",
                 "blocks_logic_workflow_import_listener",
+                "blocks_logic_data_transfer_listener",
                 "blocks_email_listener",
                 "blocks_mail_status_listener",
                 "blocks_notification_push_listener",
                 Registry,
             ];
             azure.Queues.Should().Equal(expected);
-            azure.Queues.Should().HaveCount(28);
+            azure.Queues.Should().HaveCount(29);
             azure.Topics.Should().Equal("blocks_migration_topic1");
             azure.QueuePrefetchCount.Should().Be(40);
             azure.MaxConcurrentCalls.Should().Be(40);
@@ -82,7 +84,7 @@ namespace Workers.Tests.LogicHost
             var worker = Shape(LogicConstants.GetWorkerMessageConfiguration(Rabbit));
 
             worker.Should().Equal(FullRabbitMq.Where(s => s.Queue != Registry));
-            worker.Should().HaveCount(28);
+            worker.Should().HaveCount(29);
         }
 
         [Fact]
@@ -92,7 +94,7 @@ namespace Workers.Tests.LogicHost
             var worker = LogicConstants.GetWorkerMessageConfiguration(Azure).AzureServiceBusConfiguration!;
 
             worker.Queues.Should().Equal(full.Queues.Where(q => q != Registry));
-            worker.Queues.Should().HaveCount(27);
+            worker.Queues.Should().HaveCount(28);
             worker.Topics.Should().Equal(full.Topics);
             worker.QueuePrefetchCount.Should().Be(40);
             worker.MaxConcurrentCalls.Should().Be(40);

@@ -95,6 +95,20 @@ public class HeavyConsumerCapTests
     }
 
     [Fact]
+    public void Data_transfer_jobs_run_behind_their_gate_with_a_default_cap_of_two()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddGatedConsumer<Blocks.DataTransfer.Jobs.DataTransferJobMessage, Logic.Worker.Consumers.DataTransfer.DataTransferJobConsumer>(
+            Blocks.DataTransfer.Jobs.DataTransferQueues.GateKind);
+
+        var descriptor = services.Single(d => d.ServiceType == typeof(IConsumer<Blocks.DataTransfer.Jobs.DataTransferJobMessage>));
+        descriptor.ImplementationType!.GetGenericTypeDefinition().Should().Be(typeof(GatedConsumer<,>));
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredKeyedService<HeavyJobGate>("DataTransfer").Max.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Good_or_missing_max_values_start()
     {
         using var provider = Registrations(new Dictionary<string, string?> { ["Worker:HeavyJobs:SchemaExport:Max"] = "5" }).BuildServiceProvider();

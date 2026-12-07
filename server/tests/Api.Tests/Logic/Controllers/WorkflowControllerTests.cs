@@ -18,7 +18,6 @@ namespace Api.Tests.Logic.Controllers
         private readonly Mock<IWorkflowService> _workflowService = new();
         private readonly Mock<IWorkflowVersionService> _versionService = new();
         private readonly Mock<IWorkflowExecutionService> _executionService = new();
-        private readonly Mock<IWorkflowImportService> _importService = new();
         private readonly Mock<IExecutionLogService> _executionLogService = new();
         private readonly WorkflowController _controller;
 
@@ -29,7 +28,6 @@ namespace Api.Tests.Logic.Controllers
                 _workflowService.Object,
                 _versionService.Object,
                 _executionService.Object,
-                _importService.Object,
                 _executionLogService.Object);
         }
 
@@ -94,26 +92,25 @@ namespace Api.Tests.Logic.Controllers
             result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status201Created);
         }
 
-        [Fact]
-        public async Task Import_ReturnsOk_WhenFileIdPresent()
+        [Fact] // C6: retired; it takes no body and queues nothing
+        public void ImportIsRetiredAndAnswersPreviewRequired()
         {
-            _importService.Setup(s => s.EnqueueAsync(It.IsAny<WorkflowImportRequestDto>()))
-                .ReturnsAsync(new BaseMutationResponse { IsSuccess = true });
+            var result = _controller.Import();
 
-            var result = await _controller.Import(new WorkflowImportRequestDto { FileId = "file-1", MessageCoRelationId = "cor-1" });
-
-            result.Should().BeOfType<OkObjectResult>();
-            _importService.Verify(s => s.EnqueueAsync(It.Is<WorkflowImportRequestDto>(d =>
-                d.FileId == "file-1" && d.MessageCoRelationId == "cor-1")), Times.Once);
+            var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
+            var body = bad.Value.Should().BeOfType<BaseMutationResponse>().Subject;
+            body.IsSuccess.Should().BeFalse();
+            body.Errors.Should().ContainKey("Code").WhoseValue.Should().Be("PREVIEW_REQUIRED");
         }
 
-        [Fact]
-        public async Task Import_ReturnsBadRequest_WhenFileIdMissing()
+        [Fact] // C6: the controller no longer reaches the old import queue
+        public void ControllerNoLongerTakesTheOldImportService()
         {
-            var result = await _controller.Import(new WorkflowImportRequestDto { FileId = "  " });
-
-            result.Should().BeOfType<BadRequestObjectResult>();
-            _importService.Verify(s => s.EnqueueAsync(It.IsAny<WorkflowImportRequestDto>()), Times.Never);
+            typeof(WorkflowController).GetConstructors()
+                .SelectMany(c => c.GetParameters())
+                .Select(p => p.ParameterType.Name)
+                .Should().NotContain("IWorkflowImportService");
+            typeof(WorkflowController).GetMethod(nameof(WorkflowController.Import))!.GetParameters().Should().BeEmpty();
         }
 
         [Fact]

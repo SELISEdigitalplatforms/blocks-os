@@ -10,6 +10,9 @@
     <ProjectReference Include="..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
     <!-- {{$VAR.name}} in webhook headers / payload: the same grammar, resolver and redactor as Proxy and Workflow. -->
     <ProjectReference Include="..\Proxy.DomainService\Proxy.DomainService.csproj" />
+    <!-- Organizations on create (IOrganizationReader) and schedule export and import (story #258). -->
+    <ProjectReference Include="..\Configuration.DomainService\Configuration.DomainService.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
   </ItemGroup>
 
   <ItemGroup>

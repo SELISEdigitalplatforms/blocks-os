@@ -31,6 +31,11 @@ public static class BuiltInNotificationNames
     public const string MailSendFailed = "logic-mail-send-failed";
     public const string ScheduleRegistrationFailed = "logic-schedule-registration-failed";
     public const string FunctionChangedByOther = "logic-function-changed-by-other";
+
+    /// <summary>An export file is ready, or the export failed (Console built-in shared by every area, #283).</summary>
+    public const string ExportFinished = "export-finished";
+    /// <summary>An import finished, or failed (Console built-in shared by every area, #283).</summary>
+    public const string ImportFinished = "import-finished";
 }
 
 /// <summary>
