@@ -3,9 +3,9 @@ using MongoDB.Bson.Serialization.Attributes;
 namespace Functions.DomainService.TenantApp.Tenants
 {
     /// <summary>
-    /// Function App state of one tenant (root database, <c>FunctionAppTenants</c>, id = tenant id). Created on the
-    /// first settings change or login issue (at the latest by the first deploy). Holds names only: login passwords
-    /// live in the secret store. An old <c>Runtime</c> field (old | pods) is ignored.
+    /// Function App state of one tenant (the tenant's own database, <c>FunctionAppTenants</c>, id = tenant id).
+    /// Created on the first settings change (at the latest by the first deploy). Holds names only, never secret
+    /// values. An old <c>Runtime</c> field (old | pods) is ignored.
     /// </summary>
     [BsonIgnoreExtraElements]
     public sealed class FunctionAppTenantEntity
