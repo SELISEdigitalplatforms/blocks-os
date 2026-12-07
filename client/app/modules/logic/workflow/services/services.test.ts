@@ -43,34 +43,27 @@ describe("workflowService", () => {
 
   it("gets a workflow by id", async () => {
     await workflowService.getWorkflowById({ id: "w1" } as never);
-    expect(http.logicService.get).toHaveBeenCalledWith(
-      expect.stringContaining("WorkflowId=w1"),
-    );
+    expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("WorkflowId=w1"));
   });
 
   it("creates, duplicates and updates workflows", async () => {
     await workflowService.createWorkflow({ a: 1 } as never);
-    expect(http.logicService.post).toHaveBeenCalledWith(
-      expect.stringContaining("/Create"),
-      { a: 1 },
-    );
+    expect(http.logicService.post).toHaveBeenCalledWith(expect.stringContaining("/Create"), {
+      a: 1,
+    });
     await workflowService.duplicateWorkflow({ a: 1 } as never);
-    expect(http.logicService.post).toHaveBeenCalledWith(
-      expect.stringContaining("/Duplicate"),
-      { a: 1 },
-    );
+    expect(http.logicService.post).toHaveBeenCalledWith(expect.stringContaining("/Duplicate"), {
+      a: 1,
+    });
     await workflowService.updateWorkflow({ a: 1 } as never);
-    expect(http.logicService.put).toHaveBeenCalledWith(
-      expect.stringContaining("/Update"),
-      { a: 1 },
-    );
+    expect(http.logicService.put).toHaveBeenCalledWith(expect.stringContaining("/Update"), {
+      a: 1,
+    });
   });
 
   it("deletes a workflow by id", async () => {
     await workflowService.deleteWorkflow({ id: "w2" } as never);
-    expect(http.logicService.delete).toHaveBeenCalledWith(
-      expect.stringContaining("id=w2"),
-    );
+    expect(http.logicService.delete).toHaveBeenCalledWith(expect.stringContaining("id=w2"));
   });
 
   it("reads executions and a single execution", async () => {
@@ -81,9 +74,7 @@ describe("workflowService", () => {
     await workflowService.getWorkflowExecutionById({
       executionId: "e1",
     } as never);
-    expect(http.logicService.get).toHaveBeenCalledWith(
-      expect.stringContaining("ExecutionId=e1"),
-    );
+    expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("ExecutionId=e1"));
   });
 
   it("reads an execution's logs", async () => {
@@ -141,13 +132,44 @@ describe("workflowService", () => {
     );
   });
 
+  it("6.9: the transfer calls post to Workflow/Export, ImportRead (multipart), ImportPreview and ImportApply", async () => {
+    await workflowService.startExport({ workflowIds: ["w1"] });
+    expect(http.logicService.post).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/Workflow\/Export$/),
+      { workflowIds: ["w1"] },
+    );
+
+    const file = new File(["{}"], "wf.json", { type: "application/json" });
+    await workflowService.readImportFile(file);
+    const [readUrl, form] = http.logicService.post.mock.calls.at(-1) as [string, FormData];
+    expect(readUrl).toMatch(/\/Workflow\/ImportRead$/);
+    expect(form.get("file")).toBeInstanceOf(File);
+
+    const request = { items: [], maskedValues: [], sourceVersion: 1 };
+    await workflowService.previewImport(request);
+    expect(http.logicService.post).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/Workflow\/ImportPreview$/),
+      request,
+    );
+    await workflowService.applyImport({ ...request, rows: [] });
+    expect(http.logicService.post).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/Workflow\/ImportApply$/),
+      { ...request, rows: [] },
+    );
+  });
+
+  it("C17: has no Workflow/Import call and no browser export builder", () => {
+    const service = workflowService as unknown as Record<string, unknown>;
+    expect(service.importWorkflow).toBeUndefined();
+    expect(service.getPreSignedUrlForUpload).toBeUndefined();
+    expect(service.uploadFileToPresignedUrl).toBeUndefined();
+  });
+
   it("gets the last successful execution", async () => {
     await workflowService.getLastSuccessfulExecution({
       workflowId: "w9",
     } as never);
-    expect(http.logicService.get).toHaveBeenCalledWith(
-      expect.stringContaining("workflowId=w9"),
-    );
+    expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("workflowId=w9"));
   });
 });
 
@@ -157,9 +179,7 @@ describe("emailService", () => {
       { itemId: "m1", name: "Inbox", isInbound: true, isDefault: true, provider: 0 },
     ]);
     const result = await emailService.fetchEmailConfigs(0, 50);
-    expect(http.logicService.get).toHaveBeenCalledWith(
-      expect.stringContaining("pageNumber=1"),
-    );
+    expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("pageNumber=1"));
     expect(result).toEqual([
       { itemId: "m1", name: "Inbox", isInbound: true, isDefault: true, provider: 0 },
     ]);
@@ -172,9 +192,7 @@ describe("emailService", () => {
 
   it("fetches email templates", async () => {
     await emailService.fetchEmailTemplates(0, 10, "", "Name", false, "", "");
-    expect(http.logicService.get).toHaveBeenCalledWith(
-      expect.stringContaining("pageSize=10"),
-    );
+    expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("pageSize=10"));
   });
 });
 
@@ -198,34 +216,26 @@ describe("dataService", () => {
       keyword: "",
       schemaType: "",
     });
-    expect(http.dataService.get).toHaveBeenCalledWith(
-      expect.stringContaining("PageSize=20"),
-    );
+    expect(http.dataService.get).toHaveBeenCalledWith(expect.stringContaining("PageSize=20"));
   });
 
   it("gets schema details", async () => {
     await dataService.getSchemaDetails("id1");
-    expect(http.dataService.get).toHaveBeenCalledWith(
-      expect.stringContaining("id=id1"),
-    );
+    expect(http.dataService.get).toHaveBeenCalledWith(expect.stringContaining("id=id1"));
   });
 });
 
 describe("languageManagerService", () => {
   it("fetches languages for a project", async () => {
     await languageManagerService.fetchBlocksLanguages();
-    expect(http.logicService.get).toHaveBeenCalledWith(
-      expect.stringContaining("/Gets"),
-    );
+    expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("/Gets"));
   });
 });
 
 describe("authClientService", () => {
   it("gets client credentials for a project", async () => {
     await authClientService.clients.getClientCredentials();
-    expect(http.iamService.get).toHaveBeenCalledWith(
-      expect.stringContaining("client-credentials"),
-    );
+    expect(http.iamService.get).toHaveBeenCalledWith(expect.stringContaining("client-credentials"));
   });
 });
 

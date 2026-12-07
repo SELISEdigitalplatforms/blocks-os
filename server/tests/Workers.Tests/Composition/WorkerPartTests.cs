@@ -57,6 +57,7 @@ public class WorkerPartTests
             "blocks_logic_workflow_scheduler_trigger_listener",
             "blocks_logic_workflow_error_trigger_listener",
             "blocks_logic_workflow_import_listener",
+            "blocks_logic_data_transfer_listener",
             "blocks_email_listener",
             "blocks_mail_status_listener",
             "blocks_migration_topic1",

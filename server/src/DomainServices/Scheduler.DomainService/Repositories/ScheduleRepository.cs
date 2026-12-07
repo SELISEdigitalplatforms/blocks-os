@@ -96,6 +96,81 @@ namespace Scheduler.DomainService.Repositories
             return new BsonDocumentProjectionDefinition<Schedule>(document);
         }
 
+        /// <summary>The fields an export file carries (spec #285 6.2), as stored element names.</summary>
+        private static readonly string[] _transferFields =
+        [
+            nameof(Schedule.Name), nameof(Schedule.Description), nameof(Schedule.OrganizationId), nameof(Schedule.Tags),
+            nameof(Schedule.Language), nameof(Schedule.CronExpression), nameof(Schedule.TimeZone), nameof(Schedule.StartDate),
+            nameof(Schedule.EndDate), nameof(Schedule.Payload), nameof(Schedule.Webhook),
+        ];
+
+        /// <summary>
+        /// As <see cref="WithTimeZone"/>, for every field an export file carries: an inclusion projection from an older
+        /// stored definition gets each missing one back, so an export never drops a field silently. Listed fields stay
+        /// with the resolver and <see cref="ReadScope{T}.ForView(T)"/>; null and exclusion projections are unchanged.
+        /// </summary>
+        internal static ProjectionDefinition<Schedule>? WithTransferFields(ProjectionDefinition<Schedule>? projection)
+        {
+            if (projection is null)
+            {
+                return null;
+            }
+
+            var document = projection.Render(new RenderArgs<Schedule>(
+                BsonSerializer.LookupSerializer<Schedule>(), BsonSerializer.SerializerRegistry));
+            var isExclusion = document.Elements.Any(e => e.Name != "_id" && IsZero(e.Value));
+            var missing = _transferFields.Where(field => !document.Contains(field)).ToList();
+            if (isExclusion || missing.Count == 0)
+            {
+                return projection;
+            }
+
+            foreach (var field in missing)
+            {
+                document[field] = 1;
+            }
+
+            return new BsonDocumentProjectionDefinition<Schedule>(document);
+        }
+
+        public async Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds, int limit)
+        {
+            var filter = Builders<Schedule>.Filter.Eq(x => x.Kind, ScheduleKind.Application);
+            if (itemIds is not null)
+            {
+                filter &= Builders<Schedule>.Filter.In(x => x.ItemId, itemIds);
+            }
+
+            var scope = await ReadAsync(filter, "GetApplicationForExport").ConfigureAwait(false);
+            if (!scope.Granted) return new ScheduleExportRead([], []);
+
+            var find = GetCollection().Find(scope.Filter);
+            var projection = WithTransferFields(scope.Projection);
+            var stored = await (projection is null ? find : find.Project<Schedule>(projection))
+                .SortBy(x => x.ItemId)
+                .Limit(limit + 1)
+                .ToListAsync().ConfigureAwait(false);
+            return new ScheduleExportRead(stored, scope.ForView(stored));
+        }
+
+        public async Task<IReadOnlySet<string>> GetApplicationNamesAsync(IReadOnlyCollection<string> names)
+        {
+            ArgumentNullException.ThrowIfNull(names);
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            if (names.Count == 0) return found;
+
+            var filter = Builders<Schedule>.Filter.Eq(x => x.Kind, ScheduleKind.Application)
+                         & Builders<Schedule>.Filter.In(x => x.Name, names);
+            var scope = await ReadAsync(filter, "GetApplicationNames").ConfigureAwait(false);
+            if (!scope.Granted) return found;
+
+            var schedules = await GetCollection().Find(scope.Filter)
+                .Project<Schedule>(Builders<Schedule>.Projection.Include(x => x.Name))
+                .ToListAsync().ConfigureAwait(false);
+            found.UnionWith(schedules.Select(x => x.Name));
+            return found;
+        }
+
         private static bool IsZero(BsonValue value) =>
             (value.IsNumeric && Math.Abs(value.ToDouble()) < double.Epsilon) || (value.IsBoolean && !value.AsBoolean);
 

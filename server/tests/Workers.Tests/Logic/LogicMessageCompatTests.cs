@@ -24,6 +24,8 @@ public class LogicMessageCompatTests
         typeof(SendMail), typeof(AddExcuationNodeEvent), typeof(WorkflowImportEvent), typeof(DataChangeEvent),
         typeof(BlocksAction), typeof(EmailTriggerEvent), typeof(PublishScheduleCommand), typeof(ErrorTriggerEvent),
         typeof(PushRequested),
+        // New (story #258), no old sender: the fixture keeps the job message's JSON (the id only) honest.
+        typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage),
     }.ToDictionary(t => t.Name);
 
     public static TheoryData<string> Names => new([.. Messages.Keys]);

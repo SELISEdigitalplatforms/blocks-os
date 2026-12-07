@@ -45,6 +45,7 @@ public sealed class MailBoxSyncWorkerPart : IWorkerPart
         LogicConstants.SchedulerTriggerQueue,
         LogicConstants.ErrorTriggerQueue,
         LogicConstants.WorkflowImportQueue,
+        Blocks.DataTransfer.Jobs.DataTransferQueues.Jobs,
         LogicConstants.LogicMailQueueName,
         CommunicationConstants.MailStatusQueueName,
         LogicConstants.MigrationCompletionTopic,

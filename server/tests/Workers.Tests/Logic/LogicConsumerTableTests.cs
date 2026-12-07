@@ -27,6 +27,8 @@ public class LogicConsumerTableTests
         ["PublishScheduleCommand"] = "Logic.Worker.Consumers.Workflow.SchedulerTriggerConsumer",
         ["ErrorTriggerEvent"] = "Logic.Worker.Consumers.Workflow.ErrorTriggerConsumer",
         ["PushRequested"] = "DomainService.Notification.Push.PushRequestedConsumer",
+        // New (story #258): the shared data transfer jobs, behind the DataTransfer heavy-job gate.
+        ["DataTransferJobMessage"] = "Blocks.Hosting.Workers.GatedConsumer`2[[Blocks.DataTransfer.Jobs.DataTransferJobMessage",
     };
 
     private const string NodeQueue = "blocks_logic_workflow_node_execute_listener";
@@ -56,6 +58,7 @@ public class LogicConsumerTableTests
         ("blocks_logic_workflow_scheduler_trigger_listener", 10, false),
         ("blocks_logic_workflow_error_trigger_listener", 10, false),
         ("blocks_logic_workflow_import_listener", 5, false),
+        ("blocks_logic_data_transfer_listener", 5, false),
         ("blocks_email_listener", 5, false),
         ("blocks_mail_status_listener", 5, false),
         (Topic, 5, false),
@@ -74,6 +77,7 @@ public class LogicConsumerTableTests
         "blocks_logic_workflow_scheduler_trigger_listener",
         "blocks_logic_workflow_error_trigger_listener",
         "blocks_logic_workflow_import_listener",
+        "blocks_logic_data_transfer_listener",
         "blocks_email_listener",
         "blocks_mail_status_listener",
         "blocks_notification_push_listener",
@@ -90,22 +94,24 @@ public class LogicConsumerTableTests
     }
 
     [Fact]
-    public void Consumer_table_is_the_9_consumers_of_the_old_worker()
+    public void Consumer_table_is_the_9_consumers_of_the_old_worker_and_the_transfer_jobs()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
         var routes = new RoutingTable(built.Services).Routes;
         routes.Keys.Should().BeEquivalentTo(Consumers.Keys);
-        routes.Should().HaveCount(9);
+        routes.Should().HaveCount(10);
 
         var registered = built.Services
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .ToList();
-        registered.Should().HaveCount(9, "one consumer per message type: the old worker's 9");
+        registered.Should().HaveCount(10, "one consumer per message type: the old worker's 9 and the transfer jobs");
         // Logic alone is the only consuming part: each type goes straight to the old worker's consumer (no router).
         built.RoutedHandlers.Should().BeEmpty();
-        registered.ToDictionary(d => d.ServiceType.GetGenericArguments()[0].Name, d => d.ImplementationType!.FullName)
-            .Should().BeEquivalentTo(Consumers);
+        var table = registered.ToDictionary(d => d.ServiceType.GetGenericArguments()[0].Name, d => d.ImplementationType!.FullName!);
+        table.Where(e => e.Key != "DataTransferJobMessage").Should().BeEquivalentTo(Consumers.Where(e => e.Key != "DataTransferJobMessage"));
+        table["DataTransferJobMessage"].Should().StartWith(Consumers["DataTransferJobMessage"])
+            .And.Contain("Logic.Worker.Consumers.DataTransfer.DataTransferJobConsumer");
     }
 
     [Fact]
@@ -118,7 +124,7 @@ public class LogicConsumerTableTests
         config.RabbitMqConfiguration!.ConsumerSubscriptions
             .Select(s => (s.QueueName, s.PrefetchCount, s.ParallelProcessing))
             .Should().Equal(RabbitMq);
-        config.RabbitMqConfiguration.ConsumerSubscriptions.Should().HaveCount(28);
+        config.RabbitMqConfiguration.ConsumerSubscriptions.Should().HaveCount(29);
         config.RabbitMqConfiguration.ConsumerSubscriptions.Select(s => s.QueueName)
             .Where(q => q.StartsWith(NodeQueue, StringComparison.Ordinal)).Should().HaveCount(17);
         config.RabbitMqConfiguration.ConsumerSubscriptions.Select(s => s.QueueName)
@@ -133,7 +139,7 @@ public class LogicConsumerTableTests
 
         config.RabbitMqConfiguration.Should().BeNull();
         config.AzureServiceBusConfiguration!.Queues.Should().Equal(AzureQueues);
-        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(27);
+        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(28);
         config.AzureServiceBusConfiguration.Topics.Should().Equal(Topic);
         config.AzureServiceBusConfiguration.QueuePrefetchCount.Should().Be(40);
         config.AzureServiceBusConfiguration.MaxConcurrentCalls.Should().Be(40);
@@ -153,8 +159,13 @@ public class LogicConsumerTableTests
             typeof(PeriodicPingBackgroundService).FullName,
             "Proxy.DomainService.Services.ProxyStatsFlushService",
             "Blocks.Genesis.Notifications.NotificationWorker",
+            // New (story #258): the heavy-job gate check and the daily data transfer cleanup.
+            typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
+            "Blocks.DataTransfer.Jobs.DataTransferRetentionService",
+            // New (story #258, S3): the startup check that each area has at most one transfer handler per kind.
+            "Blocks.DataTransfer.Jobs.TransferHandlerStartupCheck",
         ]);
-        built.HostedServiceTypes.Should().HaveCount(3, "each hosted service once");
+        built.HostedServiceTypes.Should().HaveCount(6, "each hosted service once");
     }
 
     [Fact]
@@ -177,7 +188,7 @@ public class LogicConsumerTableTests
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .Select(d => d.ServiceType)
             .ToList();
-        consumerTypes.Should().HaveCount(9);
+        consumerTypes.Should().HaveCount(10);
 
         var faked = new List<Type>();
         // Each type's router, and behind it the handler of every queue it routes.

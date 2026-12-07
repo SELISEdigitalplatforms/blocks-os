@@ -1,4 +1,6 @@
 using Blocks.DataAccess;
+using Blocks.DataTransfer;
+using Blocks.DataTransfer.Jobs;
 using Blocks.Genesis;
 using Blocks.Genesis.Notifications;
 using Blocks.Hosting.Background;
@@ -6,11 +8,14 @@ using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
 using Blocks.Secrets;
+using Configuration.DomainService.Organizations;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using DomainService.Notification.Push;
 using Functions.DomainService.Nodes;
 using Functions.DomainService.Utils;
 using Identifier.DomainService.Shared;
 using Logic.Worker.Consumers.Actions;
+using Logic.Worker.Consumers.DataTransfer;
 using Logic.Worker.Consumers.Mail;
 using Logic.Worker.Consumers.Workflow;
 using Mail.DomainService.Mails;
@@ -18,6 +23,7 @@ using Blocks.Extension.DependencyInjection;
 using Mail.DomainService.Shared.Utilities;
 using Proxy.DomainService;
 using Scheduler.DomainService.Models;
+using Scheduler.DomainService.Transfer;
 using Scheduler.DomainService.Utils;
 using Storage.DomainService.Utilities;
 using Workflow.DomainService;
@@ -27,6 +33,7 @@ using Workflow.DomainService.Import;
 using Workflow.DomainService.Nodes;
 using Workflow.DomainService.Nodes.TriggerDataV1;
 using Workflow.DomainService.Tracing;
+using Workflow.DomainService.Transfer;
 using Workflow.DomainService.Utils;
 
 namespace Logic.Worker;
@@ -85,6 +92,22 @@ public sealed class LogicWorkerPart : IWorkerPart
         // The Proxy action node resolves IProxyGatewayService here in the worker; AddBlocksSecrets supplies the
         // ISecretService its variable resolver needs for {{$VAR.name}} tokens in a proxy's headers and query.
         services.AddBlocksSecrets();
+        // The shared import and export helper (story #258): the transfer jobs run in this part.
+        services.AddDataTransfer(areaConfiguration);
+        // The transfer jobs: one gated consumer (Worker:HeavyJobs:DataTransfer:Max, default 2) and the daily cleanup.
+        services.AddDataTransferJobs();
+        services.AddGatedConsumer<DataTransferJobMessage, DataTransferJobConsumer>(DataTransferQueues.GateKind);
+        services.AddHostedService<DataTransferRetentionService>();
+        // Workflow export and import jobs (story #258): the two handlers, the field rules and the target lookups. The
+        // organization reader is os's (AddEmailTemplateCopyJob); added here too when the logic part runs alone.
+        services.AddWorkflowTransfer();
+        services.AddTransferExportHandler<WorkflowExportHandler>();
+        services.AddTransferImportHandler<WorkflowImportApplyHandler>();
+        services.TryAddScoped<IWorkflowImportTargetReader, Api.Composition.Logic.WorkflowImportTargetReader>();
+        services.TryAddSingleton<IOrganizationReader, OrganizationReader>();
+        // Schedule export and import jobs (story #258); the services they use come from AddSchedulerServices.
+        services.AddTransferExportHandler<ScheduleExportHandler>();
+        services.AddTransferImportHandler<ScheduleImportApplyHandler>();
         // Was AddLogicDataAccess: the Genesis resolver behind the one data-access wrapper, and the built-in
         // notification sender (it publishes through Genesis, so AddBlocksNotifications below is needed too).
         services.AddBlocksDataAccessOnce();

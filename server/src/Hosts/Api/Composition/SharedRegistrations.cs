@@ -1,4 +1,6 @@
 using Blocks.DataAccess;
+using Blocks.DataTransfer;
+using Blocks.DataTransfer.Jobs;
 using Blocks.Distributed;
 using Blocks.Extensions.DependencyInjection;
 using Blocks.Genesis;
@@ -46,6 +48,11 @@ public static class SharedRegistrations
         // Scoped internally: these read the request-scoped BlocksContext, so a singleton
         // registration would serve the first caller's tenant to everyone afterwards.
         services.AddBlocksSecrets();
+
+        // The shared import and export helper (story #258). Scoped, it uses ISecretService.
+        services.AddDataTransfer(configuration);
+        // Its job history and start service (story #258); the jobs themselves run in the Worker's logic part.
+        services.AddDataTransferJobs();
 
         services.AddBlocksDistributed();
 

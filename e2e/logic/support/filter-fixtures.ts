@@ -1,7 +1,7 @@
 // Import files for the Filter node spec (tests/03-workflow/filter-node.spec.ts).
 //
-// Shape = the editor's export / import file (client utils/workflow-export.ts and
-// utils/workflow-import.ts; server Import/WorkflowImportMapper.cs): { name, settings, nodes, edges }.
+// Shape = the legacy (v0) workflow file { name, settings, nodes, edges }, which the import dialog
+// still reads (#284 WorkflowLegacyReader; server Import/WorkflowImportMapper.cs).
 // Node and edge ids are rewritten on import (whole-token replace, also inside parameters), so the
 // ids below only need to be unique alphanumeric tokens. The spec finds nodes by their names.
 

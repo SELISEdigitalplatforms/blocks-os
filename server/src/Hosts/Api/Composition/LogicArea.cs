@@ -20,6 +20,7 @@ using Proxy.DomainService;
 using Scheduler.DomainService.Utils;
 using Workflow.DomainService;
 using Workflow.DomainService.Logging;
+using Workflow.DomainService.Transfer;
 
 namespace Api.Composition;
 
@@ -97,6 +98,9 @@ public static class LogicArea
         services.TryAddScoped<ILogicSecretCatalog, LogicSecretCatalog>();
         services.TryAddSingleton<ILogicCertificateUpload, LogicCertificateUpload>();
         services.AddSesReceiver();
+        // Workflow export and import (story #258): the request services and the target lookups the preview uses.
+        services.AddWorkflowTransfer();
+        services.TryAddScoped<IWorkflowImportTargetReader, WorkflowImportTargetReader>();
 
         UseLogicView(services, view);
         services.Configure<ExecutionLogOptions>(view.GetSection(ExecutionLogOptions.SectionName));

@@ -7,12 +7,15 @@ import {
   flexRender,
   getCoreRowModel,
   getPaginationRowModel,
+  type RowSelectionState,
+  type Updater,
   useReactTable,
 } from "@tanstack/react-table";
 import {
   CalendarClock,
   EllipsisVertical,
   ArrowRightFromLine,
+  Download,
   Pen,
   Search,
   Trash,
@@ -34,9 +37,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { Button } from "@/components/ui-kits/button/button";
+import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { cn, formatDate, parseDateString } from "@/lib/utils";
 import { ISchedule, ScheduleKind } from "@/modules/logic/scheduler/types/schedule.service.type";
 import { DeleteScheduleDialog } from "@/modules/logic/scheduler/components/delete-schedule";
+import { useScheduleExport } from "@/modules/logic/scheduler/hooks/use-schedule-transfer";
 
 const LOGIC_SCHEDULER_MODULE = "logic.scheduler";
 
@@ -45,10 +50,7 @@ const ScheduleListSkeleton = ({ length }: { length: number }) => {
     <>
       {Array.from({ length: 10 }).map((_, index) => (
         <TableRow key={index} className="border-0">
-          <TableCell
-            colSpan={length}
-            className="rounded-lg border border-border bg-background p-4"
-          >
+          <TableCell colSpan={length} className="rounded-lg border border-border bg-background p-4">
             <Skeleton className="h-12 w-full" />
           </TableCell>
         </TableRow>
@@ -69,6 +71,10 @@ type ScheduleListProps = {
   /** True when a search term is narrowing the list, so a zero-row result is "no matches" rather
    * than "nothing has ever been created" — the two need different copy. */
   isFiltered?: boolean;
+  /** The selected schedule ids, of this page only. */
+  selectedIds?: string[];
+  /** Given: the list shows a row-selection checkbox column. */
+  onSelectedIdsChange?: (ids: string[]) => void;
 };
 
 const ScheduleEmptyState = ({ onCreateSchedule }: { onCreateSchedule: () => void }) => {
@@ -98,7 +104,9 @@ const ScheduleNoResultsState = () => {
       <div className="flex h-14 w-14 items-center justify-center rounded-md bg-primary/10 text-primary">
         <Search className="h-7 w-7" />
       </div>
-      <h4 className="mt-5 text-lg font-semibold text-high-emphasis">{t("SCHEDULE_LIST.NO_SCHEDULES_FOUND")}</h4>
+      <h4 className="mt-5 text-lg font-semibold text-high-emphasis">
+        {t("SCHEDULE_LIST.NO_SCHEDULES_FOUND")}
+      </h4>
       <p className="mt-2 max-w-md text-sm text-muted-foreground">
         {t("SCHEDULE_LIST.NO_SCHEDULES_MATCH_YOUR")}
       </p>
@@ -117,13 +125,50 @@ export const ScheduleList = ({
   isLoading,
   onCreateSchedule,
   isFiltered,
+  selectedIds,
+  onSelectedIdsChange,
 }: ScheduleListProps) => {
   const { t } = useT(LOGIC_SCHEDULER_MODULE);
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const [modal, setModal] = useState<ModalState>({ type: null, schedule: null });
+  const { startExport, isExporting } = useScheduleExport();
+  const selectable = !!onSelectedIdsChange;
+  const rowSelection: RowSelectionState = Object.fromEntries(
+    (selectedIds ?? []).map((id) => [id, true]),
+  );
+  const handleRowSelectionChange = (updater: Updater<RowSelectionState>) => {
+    const next = typeof updater === "function" ? updater(rowSelection) : updater;
+    onSelectedIdsChange?.(Object.keys(next).filter((id) => next[id]));
+  };
+
+  const selectColumn: ColumnDef<ISchedule> = {
+    id: "select",
+    header: ({ table }) => (
+      <Checkbox
+        checked={
+          table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && "indeterminate")
+        }
+        onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+        aria-label={t("SCHEDULE_TRANSFER.SELECT_ALL")}
+      />
+    ),
+    cell: ({ row }) => (
+      <div onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          aria-label={t("SCHEDULE_TRANSFER.SELECT_ROW", {
+            name: row.original.name?.trim() || row.original.itemId,
+          })}
+        />
+      </div>
+    ),
+  };
 
   const columns: ColumnDef<ISchedule>[] = [
+    ...(selectable ? [selectColumn] : []),
     {
       id: "name",
       header: columnHeader(t("common:NAME")),
@@ -177,9 +222,7 @@ export const ScheduleList = ({
       header: columnHeader(t("SCHEDULE_LIST.END_DATE")),
       cell: (info) => (
         <div className="whitespace-nowrap text-muted-foreground">
-          {info.row.original.endDate
-            ? formatDate(parseDateString(info.row.original.endDate))
-            : "-"}
+          {info.row.original.endDate ? formatDate(parseDateString(info.row.original.endDate)) : "-"}
         </div>
       ),
     },
@@ -203,10 +246,7 @@ export const ScheduleList = ({
       cell: (info) => {
         const isInternal = info.row.original.kind === ScheduleKind.Internal;
         return (
-          <div
-            className="flex items-center gap-4"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="flex items-center gap-4" onClick={(e) => e.stopPropagation()}>
             {/* <Switch
               size="md"
               checked={info.row.original.isActive}
@@ -235,16 +275,21 @@ export const ScheduleList = ({
                   <span>{t("common:EDIT")}</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
+                  className="cursor-pointer"
+                  disabled={isExporting}
+                  onClick={() => void startExport({ itemIds: [info.row.original.itemId] })}
+                >
+                  <Download className="mr-2 h-4 w-4" />
+                  <span>{t("SCHEDULE_TRANSFER.EXPORT")}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
                   className="cursor-pointer text-error"
-                  onClick={() =>
-                    setModal({ type: "delete", schedule: info.row.original })
-                  }
+                  onClick={() => setModal({ type: "delete", schedule: info.row.original })}
                 >
                   <Trash className="mr-2 h-4 w-4" />
                   <span>{t("common:DELETE")}</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
-
             </DropdownMenu>
           </div>
         );
@@ -254,10 +299,14 @@ export const ScheduleList = ({
 
   // TanStack Table returns non-memoizable functions; the React compiler skips this component
   // either way and there is no compatible alternative API.
-   
+
   const table = useReactTable({
     data: schedules || [],
     columns,
+    getRowId: (row) => row.itemId,
+    state: { rowSelection },
+    onRowSelectionChange: handleRowSelectionChange,
+    enableRowSelection: (row) => selectable && row.original.kind !== ScheduleKind.Internal,
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
   });
@@ -274,20 +323,15 @@ export const ScheduleList = ({
         <Table className="border-separate border-spacing-y-4">
           <TableHeader className="[&_tr]:border-0">
             <TableRow className="border-0">
-              {table
-                .getHeaderGroups()
-                .map((headerGroup) =>
-                  headerGroup.headers.map((header) => (
-                    <TableHead key={header.id} className="px-6 pb-0 pt-2 text-base">
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(
-                            header.column.columnDef.header,
-                            header.getContext(),
-                          )}
-                    </TableHead>
-                  )),
-                )}
+              {table.getHeaderGroups().map((headerGroup) =>
+                headerGroup.headers.map((header) => (
+                  <TableHead key={header.id} className="px-6 pb-0 pt-2 text-base">
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(header.column.columnDef.header, header.getContext())}
+                  </TableHead>
+                )),
+              )}
             </TableRow>
           </TableHeader>
           <TableBody className="[&_tr:last-child]:border-0">

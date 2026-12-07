@@ -5,7 +5,12 @@ using Workflow.DomainService.Services;
 using Workflow.DomainService.Logging;
 using System.Text.Json;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
+using Blocks.DataTransfer;
+using Blocks.DataTransfer.Contracts;
+using Blocks.DataTransfer.Mvc;
+using Workflow.DomainService.Transfer;
 
 namespace Api.Controllers.Logic
 {
@@ -23,21 +28,18 @@ namespace Api.Controllers.Logic
         private readonly IWorkflowService _workflowService;
         private readonly IWorkflowVersionService _workflowVersionService;
         private readonly IWorkflowExecutionService _workflowExecutionService;
-        private readonly IWorkflowImportService _workflowImportService;
         private readonly IExecutionLogService _executionLogService;
 
-        /// <summary>Takes the workflow, version, execution, import and execution log services.</summary>
+        /// <summary>Takes the workflow, version, execution and execution log services.</summary>
         public WorkflowController(
             IWorkflowService workflowService,
             IWorkflowVersionService workflowVersionService,
             IWorkflowExecutionService workflowExecutionService,
-            IWorkflowImportService workflowImportService,
             IExecutionLogService executionLogService)
         {
             _workflowService = workflowService;
             _workflowVersionService = workflowVersionService;
             _workflowExecutionService = workflowExecutionService;
-            _workflowImportService = workflowImportService;
             _executionLogService = executionLogService;
         }
 
@@ -105,25 +107,71 @@ namespace Api.Controllers.Logic
         }
 
         /// <summary>
-        /// <c>POST</c> — enqueues a workflow import. The file must already be in storage.
-        /// Returns immediately; completion is delivered via the <c>workflow-import</c> notification.
+        /// <c>POST</c> — retired (story #258, D11/D28): imports go through <see cref="ImportRead"/>,
+        /// <see cref="ImportPreview"/> and <see cref="ImportApply"/>. Always 400 <c>PREVIEW_REQUIRED</c>; nothing is queued.
+        /// Any body is ignored. A message queued before the change is still imported by the worker's legacy consumer.
         /// </summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::workflow::manage")]
-        public async Task<IActionResult> Import([FromBody] WorkflowImportRequestDto dto)
+        public IActionResult Import()
         {
-            if (dto == null || string.IsNullOrWhiteSpace(dto.FileId))
+            return BadRequest(new BaseMutationResponse
             {
-                return BadRequest(new BaseMutationResponse
-                {
-                    IsSuccess = false,
-                    Errors = new Dictionary<string, string> { { "Message", "FileId is required" } },
-                });
-            }
-
-            var result = await _workflowImportService.EnqueueAsync(dto);
-            return Ok(result);
+                IsSuccess = false,
+                Errors = new Dictionary<string, string> { { "Code", WorkflowTransferCodes.PreviewRequired } },
+            });
         }
+
+        /// <summary>
+        /// <c>POST</c> — starts a background export of the selected (<c>workflowIds</c>) or all workflows the caller may
+        /// see (story #258). Signed-in users only, no named permission (Rule 12). Errors answer <c>{ code, values }</c>.
+        /// </summary>
+        [HttpPost]
+        [Authorize]
+        [DataTransferErrorFilter]
+        [DataTransferRequestSizeLimit]
+        public Task<IActionResult> Export([FromBody] WorkflowExportRequest? request, [FromServices] WorkflowExportService exportService, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(exportService);
+            return TransferResultAsync(exportService.StartAsync(request, ct));
+        }
+
+        /// <summary><c>POST</c> (multipart field <c>file</c>) — reads and checks a workflow file once; saves nothing.</summary>
+        [HttpPost]
+        [Authorize]
+        [DataTransferErrorFilter]
+        [DataTransferRequestSizeLimit(Multipart = true)]
+        public Task<IActionResult> ImportRead(IFormFile? file, [FromServices] WorkflowImportPreviewService importService, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(importService);
+            return TransferResultAsync(importService.ReadAsync(file, ct));
+        }
+
+        /// <summary><c>POST</c> — one preview row per item, with warnings, requirements and Keep + Check fields; saves nothing.</summary>
+        [HttpPost]
+        [Authorize]
+        [DataTransferErrorFilter]
+        [DataTransferRequestSizeLimit]
+        public Task<IActionResult> ImportPreview([FromBody] ImportPreviewRequest<JsonObject>? request, [FromServices] WorkflowImportPreviewService importService, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(importService);
+            return TransferResultAsync(importService.PreviewAsync(request, ct));
+        }
+
+        /// <summary><c>POST</c> — queues the import job with the user's choices; the job checks every row again.</summary>
+        [HttpPost]
+        [Authorize]
+        [DataTransferErrorFilter]
+        [DataTransferRequestSizeLimit]
+        public Task<IActionResult> ImportApply([FromBody] ImportApplyRequest<JsonObject>? request, [FromServices] WorkflowImportPreviewService importService, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(importService);
+            return TransferResultAsync(importService.StartApplyAsync(request, ct));
+        }
+
+        /// <summary>A transfer answer in S1's wire JSON (camelCase, nulls left out, UTC dates).</summary>
+        private static async Task<IActionResult> TransferResultAsync<T>(Task<T> answer) =>
+            new JsonResult(await answer.ConfigureAwait(false), DataTransferJson.Options);
 
         /// <summary><c>DELETE</c> — removes a workflow by id.</summary>
         [HttpDelete]
