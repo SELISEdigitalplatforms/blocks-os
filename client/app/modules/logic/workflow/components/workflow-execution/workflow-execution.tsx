@@ -16,6 +16,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { WorkflowStoreProvider } from "@/modules/logic/workflow/store";
 import { useParams, useSearchParams } from "react-router";
 import { EXECUTION_ID_PARAM } from "@/modules/logic/workflow/constants/workflow-execution.constant";
+import { Workflow } from "@/modules/logic/workflow/models/workflow.model";
 
 /** A run fetched by id, as a list row; only when it belongs to this workflow. */
 const toListRow = (
@@ -37,7 +38,12 @@ const toListRow = (
   };
 };
 
-export const WorkflowExecutions = () => {
+export const WorkflowExecutions = ({
+  onCopyToEditor,
+}: {
+  /** Puts a run's workflow into the editor; without it the run cannot be copied. */
+  onCopyToEditor?: (snapshot: Workflow) => void;
+} = {}) => {
   const { id: workflowId } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedExecutionId = searchParams.get(EXECUTION_ID_PARAM) ?? "";
@@ -117,6 +123,7 @@ export const WorkflowExecutions = () => {
           />
           <WorkflowExecutionEditor
             execution={openExecution}
+            onCopyToEditor={onCopyToEditor}
             key={openExecution?.id}
           />
         </div>

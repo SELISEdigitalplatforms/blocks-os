@@ -370,6 +370,21 @@ describe("WorkflowExecutionEditor execution logs button", () => {
     expect(await screen.findByTestId("execution-logs-panel")).toBeTruthy();
   });
 
+  it("copy to editor hands over the run's workflow snapshot", async () => {
+    const snapshot = { nodes: [], edges: [] };
+    svc.getWorkflowExecutionById.mockResolvedValue({
+      data: { workflowSnapshot: snapshot, nodeExecutions: [], items: [] },
+    });
+    svc.getWorkflowExecutionLogs.mockResolvedValue(response({}));
+    const onCopyToEditor = vi.fn();
+    renderWithProviders(<WorkflowExecutionEditor execution={execution} onCopyToEditor={onCopyToEditor} />);
+
+    const button = await screen.findByTestId("execution-copy-to-editor-button");
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(button);
+    expect(onCopyToEditor).toHaveBeenCalledWith(snapshot);
+  });
+
   it("selecting a node while the panel is open closes it", async () => {
     const store = renderEditor();
     fireEvent.click(await screen.findByTestId("execution-logs-button"));
