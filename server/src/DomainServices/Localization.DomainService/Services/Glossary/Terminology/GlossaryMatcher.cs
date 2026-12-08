@@ -341,7 +341,8 @@ namespace Localization.DomainService.Services
                 or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
         }
 
-        private static IEnumerable<string> Alternatives(BlocksGlossary glossary, EffectiveTerminology terminology)
+        /// <summary>The name and variants, trimmed, NFC-normalized and de-duplicated, name first.</summary>
+        internal static IEnumerable<string> Alternatives(BlocksGlossary glossary, EffectiveTerminology terminology)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var value in new[] { glossary.Name ?? "" }.Concat(terminology.Variants ?? new List<string>()))
