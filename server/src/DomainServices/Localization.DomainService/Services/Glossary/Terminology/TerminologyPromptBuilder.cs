@@ -152,9 +152,9 @@ namespace Localization.DomainService.Services
                 var expected = Sanitize(violation.Expected);
                 var line = violation.Kind switch
                 {
-                    GlossaryViolationKinds.MissingTranslation when IsUnchanged(term, expected) => $"- Keep \"{expected}\" exactly as written.",
+                    GlossaryViolationKinds.MissingTranslation when IsUnchanged(term, expected) => $"- Keep \"{expected}\" exactly as written. {SameCharacters}",
                     GlossaryViolationKinds.MissingTranslation => $"- Use \"{expected}\" for \"{term}\".",
-                    GlossaryViolationKinds.MissingKeep => $"- Keep \"{FirstNonEmpty(Sanitize(violation.Expected), term)}\" exactly as written.",
+                    GlossaryViolationKinds.MissingKeep => $"- Keep \"{FirstNonEmpty(Sanitize(violation.Expected), term)}\" exactly as written. {SameCharacters}",
                     _ => $"- Do not use \"{Sanitize(violation.Found)}\"."
                 };
                 builder.Append(line).Append('\n');
@@ -238,7 +238,14 @@ namespace Localization.DomainService.Services
 
         private static string FirstNonEmpty(string first, string second) => first.Length > 0 ? first : second;
 
-        private static string KeepLine(string value) => $"- Keep \"{value}\" exactly as written; do not translate it.";
+        /// <summary>
+        /// The Keep instruction. "Do not translate" alone lets a model rewrite the term in the target script
+        /// (Portal → পোর্টাল in Bengali), so the line also forbids transliteration and asks for the same characters.
+        /// </summary>
+        private static string KeepLine(string value) => $"- Keep \"{value}\" exactly as written; do not translate it. {SameCharacters}";
+
+        /// <summary>Appended to every Keep instruction, in the first prompt and in the correction.</summary>
+        public const string SameCharacters = "Copy it character for character in its original script; never transliterate it into the target language's script.";
 
         /// <summary>True when an approved translation is the term itself (case aside), as the validator compares it.</summary>
         private static bool IsUnchanged(string term, string value) =>
