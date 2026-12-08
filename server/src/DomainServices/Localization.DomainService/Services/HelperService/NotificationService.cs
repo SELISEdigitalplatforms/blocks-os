@@ -133,6 +133,12 @@ namespace Localization.DomainService.Services.HelperService
                 ResponseValue = isSuccess.ToString(),
             };
 
+            return await PostAsync(requestData).ConfigureAwait(false);
+        }
+
+        /// <summary>Posts a notification as the root tenant; true when the notification service accepted it.</summary>
+        private async Task<bool> PostAsync(object requestData)
+        {
             var rootTenantId = _configuration[RootTenantIdKey] ?? string.Empty;
             var salt = _tenants.GetTenantByID(rootTenantId)?.TenantSalt;
             var actualSecret = _cryptoService.Hash(rootTenantId, salt) ?? string.Empty;
@@ -146,6 +152,44 @@ namespace Localization.DomainService.Services.HelperService
 
             var (response, _) = await _httpHelperServices.MakeHttpPostRequest<NotificationResponse>(requestData, url, headers).ConfigureAwait(false);
             return response != null && response.isSuccess;
+        }
+
+        public const string ImportReviewTitle = "Uilm Import Review";
+        public const string ImportReviewReadyDescription = "Your import file is ready to review";
+        public const string ImportReviewFailedDescription = "Your import file could not be analysed";
+
+        /// <summary>The <c>DenormalizedPayload</c> of a review's analysis result.</summary>
+        public static string BuildImportReviewPayload(string reviewId, string fileId, bool isReady, string? errorCode) => JsonSerializer.Serialize(new
+        {
+            Message = new
+            {
+                Kind = "review",
+                IsSuccess = isReady,
+                title = ImportReviewTitle,
+                description = isReady ? ImportReviewReadyDescription : ImportReviewFailedDescription,
+                ReviewId = reviewId,
+                FileId = fileId,
+                ErrorCode = isReady ? null : errorCode,
+            }
+        });
+
+        public async Task<bool> NotifyImportReviewEvent(string reviewId, string fileId, string createdBy, bool isReady, string? errorCode)
+        {
+            var requestData = new
+            {
+                ConnectionId = reviewId,
+                Roles = new List<string>(),
+                // Only the user who started the review.
+                UserIds = new List<string> { createdBy },
+                DenormalizedPayload = BuildImportReviewPayload(reviewId, fileId, isReady, errorCode),
+                SaveDenormalizedPayloadAsAnObject = false,
+                ConfigurationName = _configuration["BlocksAppNotificationReceiver"],
+                ContentAvailable = true,
+                ResponseKey = reviewId,
+                ResponseValue = isReady.ToString(),
+            };
+
+            return await PostAsync(requestData).ConfigureAwait(false);
         }
 
         public const string TranslateAllDescription = "Completed translation for all keys";

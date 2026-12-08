@@ -308,6 +308,47 @@ namespace Localization.DomainService.Tests
             return JsonSerializer.SerializeToElement(captured);
         }
 
+        private async Task<JsonElement> SendReviewAndCapture(bool isReady, string? code)
+        {
+            object? captured = null;
+            _httpHelperMock.Setup(h => h.MakeHttpPostRequest<NotificationResponse>(It.IsAny<object>(), "http://notify", It.IsAny<Dictionary<string, string>>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<object, string, Dictionary<string, string>, string, string>((body, _, _, _, _) => captured = body)
+                .ReturnsAsync((new NotificationResponse { isSuccess = true }, "ok"));
+            (await _service.NotifyImportReviewEvent("review-1", "file-1", "user-9", isReady, code)).Should().BeTrue();
+            return JsonSerializer.SerializeToElement(captured);
+        }
+
+        [Fact]
+        public async Task Issue305_H2_a_ready_review_is_notified_to_its_creator_keyed_by_the_review_id()
+        {
+            var body = await SendReviewAndCapture(isReady: true, code: "IGNORED");
+
+            body.GetProperty("ResponseKey").GetString().Should().Be("review-1");
+            body.GetProperty("ConnectionId").GetString().Should().Be("review-1");
+            body.GetProperty("ResponseValue").GetString().Should().Be("True");
+            body.GetProperty("UserIds").EnumerateArray().Select(u => u.GetString()).Should().Equal("user-9");
+            var message = JsonDocument.Parse(body.GetProperty("DenormalizedPayload").GetString()!).RootElement.GetProperty("Message");
+            message.GetProperty("Kind").GetString().Should().Be("review");
+            message.GetProperty("IsSuccess").GetBoolean().Should().BeTrue();
+            message.GetProperty("ReviewId").GetString().Should().Be("review-1");
+            message.GetProperty("FileId").GetString().Should().Be("file-1");
+            message.GetProperty("ErrorCode").ValueKind.Should().Be(JsonValueKind.Null);
+            message.GetProperty("title").GetString().Should().Be("Uilm Import Review");
+            message.GetProperty("description").GetString().Should().Be("Your import file is ready to review");
+        }
+
+        [Fact]
+        public async Task Issue305_C2_a_failed_review_is_notified_with_its_code()
+        {
+            var body = await SendReviewAndCapture(isReady: false, code: "MISSING_COLUMNS");
+
+            body.GetProperty("ResponseValue").GetString().Should().Be("False");
+            var message = JsonDocument.Parse(body.GetProperty("DenormalizedPayload").GetString()!).RootElement.GetProperty("Message");
+            message.GetProperty("IsSuccess").GetBoolean().Should().BeFalse();
+            message.GetProperty("ErrorCode").GetString().Should().Be("MISSING_COLUMNS");
+            message.GetProperty("description").GetString().Should().Be("Your import file could not be analysed");
+        }
+
         [Fact]
         public async Task Spec23_H2_a_ready_export_keeps_the_envelope_and_reports_the_file_and_key_count()
         {

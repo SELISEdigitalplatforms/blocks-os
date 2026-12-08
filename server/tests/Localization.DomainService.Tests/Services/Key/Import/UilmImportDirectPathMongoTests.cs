@@ -181,7 +181,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             (await Import("keys.csv", "ItemId,Module,en-US\n,web,x\n")).ErrorCode.Should().Be("MISSING_COLUMNS");
             (await Import("keys.json", "[]")).ErrorCode.Should().Be("EMPTY_FILE");
             (await Import("keys.txt", "x")).ErrorCode.Should().Be("UNSUPPORTED_FILE_TYPE");
-            (await Import("keys.json", UilmImportFixtures.Json(Enumerable.Range(0, 20_001).Select(i => new FixtureRow(null, "m", "k" + i, new Dictionary<string, string?>()))))).ErrorCode.Should().Be("TOO_MANY_KEYS");
+            (await Import("keys.json", UilmImportFixtures.Json(Enumerable.Range(0, UilmImportLimits.MaxKeyRows + 1).Select(i => new FixtureRow(null, "m", "k" + i, new Dictionary<string, string?>()))))).ErrorCode.Should().Be("TOO_MANY_KEYS");
             (await Import("keys.json", new byte[UilmImportLimits.MaxFileBytes + 1])).ErrorCode.Should().Be("FILE_TOO_LARGE");
 
             (await Keys.CountDocumentsAsync(FilterDefinition<BlocksLanguageKey>.Empty)).Should().Be(1);

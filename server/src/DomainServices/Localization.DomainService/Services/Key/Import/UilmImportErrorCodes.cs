@@ -24,6 +24,7 @@ namespace Localization.DomainService.Services.Import
 
         public const string PartiallyApplied = "PARTIALLY_APPLIED";
         public const string ImportFailed = "IMPORT_FAILED";
+        public const string AnalysisTimedOut = "ANALYSIS_TIMED_OUT";
     }
 
     /// <summary>One structure problem of an import file. <see cref="Row"/> is the 1-based row (0 is the CSV/XLSX header), or null.</summary>

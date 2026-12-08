@@ -228,6 +228,12 @@ namespace Localization.DomainService.Repositories
         Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs);
 
         /// <summary>
+        /// As <see cref="GetKeysForImportAsync"/>, with only ItemId, ModuleId, KeyName and LastUpdateDate: what an import's
+        /// review fingerprint is computed from.
+        /// </summary>
+        Task<List<BlocksLanguageKey>> GetKeyVersionsForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs);
+
+        /// <summary>
         /// The update of one chunk of imported keys, in one unordered bulk write: by ItemId, upserting, setting the same
         /// fields as <see cref="UpdateUilmResourceKeys"/> (GlossaryViolations only when not null). Returns the modified
         /// count. An empty list makes no database call.

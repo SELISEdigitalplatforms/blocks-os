@@ -1635,7 +1635,25 @@ namespace Localization.DomainService.Repositories
             return await dataBase.GetCollection<BlocksLanguageKey>(_collectionName).Find(expression).ToListAsync();
         }
 
-        public async Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs)
+        public Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs) =>
+            FindImportPairsAsync(pairs, Builders<BlocksLanguageKey>.Projection
+                .Include(k => k.ItemId)
+                .Include(k => k.ModuleId)
+                .Include(k => k.KeyName)
+                .Include(k => k.Resources)
+                .Include(k => k.Routes)
+                .Include(k => k.IsPartiallyTranslated)
+                .Include(k => k.CreateDate)
+                .Include(k => k.LastUpdateDate));
+
+        public Task<List<BlocksLanguageKey>> GetKeyVersionsForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs) =>
+            FindImportPairsAsync(pairs, Builders<BlocksLanguageKey>.Projection
+                .Include(k => k.ItemId)
+                .Include(k => k.ModuleId)
+                .Include(k => k.KeyName)
+                .Include(k => k.LastUpdateDate));
+
+        private async Task<List<BlocksLanguageKey>> FindImportPairsAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs, ProjectionDefinition<BlocksLanguageKey> projection)
         {
             ArgumentNullException.ThrowIfNull(pairs);
             var keys = new List<BlocksLanguageKey>();
@@ -1644,17 +1662,11 @@ namespace Localization.DomainService.Repositories
                 return keys;
             }
 
-            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var tenantId = BlocksContext.GetContext()?.TenantId ?? "";
+            var dataBase = _dbContextProvider.GetDatabase(tenantId);
+            // The pairs are served by ix_keys_moduleid_keyname_id; started here too for a project whose Keys page was never listed.
+            _ = KeyIndexInitializer.EnsureStarted(tenantId, dataBase.GetCollection<Key>(_collectionName), _logger);
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
-            var projection = Builders<BlocksLanguageKey>.Projection
-                .Include(k => k.ItemId)
-                .Include(k => k.ModuleId)
-                .Include(k => k.KeyName)
-                .Include(k => k.Resources)
-                .Include(k => k.Routes)
-                .Include(k => k.IsPartiallyTranslated)
-                .Include(k => k.CreateDate)
-                .Include(k => k.LastUpdateDate);
             var filter = Builders<BlocksLanguageKey>.Filter;
             foreach (var chunk in pairs.Distinct().Chunk(Services.Import.UilmImportLimits.LookupChunkSize))
             {

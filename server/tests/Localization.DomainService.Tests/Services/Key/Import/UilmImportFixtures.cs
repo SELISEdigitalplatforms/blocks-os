@@ -3,6 +3,7 @@ using System.Text;
 using ClosedXML.Excel;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
+using Localization.DomainService.Services.Import;
 using Newtonsoft.Json;
 
 namespace Localization.DomainService.Tests.Services.Key.Import
@@ -78,6 +79,17 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             return stream.ToArray();
         }
 
+        /// <summary>Parses the bytes as the worker does: streamed, through the hashing stream and its size limit.</summary>
+        public static ParsedImportFile Parse(byte[] bytes, string fileName, long maxBytes = UilmImportLimits.MaxFileBytes) =>
+            // On the thread pool: no test synchronization context to post the parser's continuations to.
+            Task.Run(() => ParseAsync(bytes, fileName, maxBytes)).GetAwaiter().GetResult();
+
+        public static async Task<ParsedImportFile> ParseAsync(byte[] bytes, string fileName, long maxBytes = UilmImportLimits.MaxFileBytes)
+        {
+            using var hashing = new UilmImportHashingStream(new MemoryStream(bytes, writable: false), maxBytes);
+            return await UilmImportStreamParser.ParseAsync(hashing, fileName).ConfigureAwait(false);
+        }
+
         public static string ModuleId(int module) => "mod-" + module.ToString("D2", CultureInfo.InvariantCulture);
 
         public static string KeyName(int key) => "key." + key.ToString("D5", CultureInfo.InvariantCulture);
@@ -120,5 +132,15 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             Resources = values.Select(v => new Resource { Culture = v.Key, Value = v.Value! }).ToArray(),
             LastUpdateDate = lastUpdate ?? new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc),
         };
+    }
+
+    /// <summary>A clock the review tests move by hand.</summary>
+    internal sealed class ImportTestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public void Advance(TimeSpan by) => Now = Now.Add(by);
     }
 }

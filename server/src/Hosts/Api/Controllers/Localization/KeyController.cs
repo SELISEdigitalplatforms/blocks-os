@@ -489,9 +489,11 @@ namespace Api.Controllers.Localization
         /// languages absent from the file keep the stored ones; a CharacterLength the file gives counts as a change). New keys
         /// are added; removed keys are ignored. Only new and changed keys are written and get a timeline row; unchanged keys
         /// keep their LastUpdateDate. An import that succeeds and changes no key leaves one <c>UilmImport.NoChange</c>
-        /// timeline row. Without <c>ReviewId</c> the file is queued as before (the CLI and the browser extension). With it, the review
-        /// is re-checked first: 400 REVIEW_NOT_FOUND, REVIEW_FILE_MISMATCH, REVIEW_MISMATCH or NOTHING_TO_IMPORT;
-        /// 409 REVIEW_ALREADY_APPLIED, FILE_CHANGED or KEYS_CHANGED_AFTER_REVIEW. The result is notified with MessageCoRelationId.
+        /// timeline row. Without <c>ReviewId</c> the file is queued as before (the CLI and the browser extension). With it, the ready
+        /// review is re-checked without the file (its fingerprint recomputed against the project), and the worker writes the
+        /// review's stored rows: 400 REVIEW_NOT_FOUND, REVIEW_FILE_MISMATCH, REVIEW_MISMATCH (also for a review that is not
+        /// ready) or NOTHING_TO_IMPORT; 409 REVIEW_ALREADY_APPLIED or KEYS_CHANGED_AFTER_REVIEW. The result is notified with
+        /// MessageCoRelationId.
         /// </summary>
         /// <param name="request">The FileId and MessageCoRelationId, plus ReviewId, ContentHash and ReviewFingerprint of a review.</param>
         /// <returns>200 when queued; 400 FILE_ID_REQUIRED for a blank FileId.</returns>
@@ -521,14 +523,15 @@ namespace Api.Controllers.Localization
         }
 
         /// <summary>
-        /// Reviews an uploaded key file (JSON, CSV or XLSX) against the project without writing any key, module or
-        /// language: new, changed, unchanged and blocked keys per module, unknown languages and warnings. The review
-        /// is kept for 60 minutes for <see cref="UilmImportReviewKeysAsync"/> and <see cref="UilmImport"/>.
+        /// Starts the review of an uploaded key file (JSON, CSV or XLSX): checks the request and the file's metadata, replaces
+        /// the caller's open reviews (analysing, ready or failed) and answers at once with the new review, <c>analysing</c>.
+        /// The worker analyses the file against the project without writing any key, module or language, then sets the
+        /// review <c>ready</c> (kept 60 minutes) or <c>failed</c>, and notifies the caller (<c>Kind: "review"</c>).
         /// </summary>
         /// <param name="request">The FileId of the uploaded file.</param>
         /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
-        /// <returns>The review; 400 FILE_ID_REQUIRED, UNSUPPORTED_FILE_TYPE, INVALID_FILE, MISSING_COLUMNS, EMPTY_FILE or
-        /// TOO_MANY_KEYS (with problems); 404 FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 502 FILE_DOWNLOAD_FAILED.</returns>
+        /// <returns>The review (<c>reviewId</c>, <c>status: "analysing"</c>, <c>fileId</c>, <c>fileName</c>); 400 FILE_ID_REQUIRED or
+        /// UNSUPPORTED_FILE_TYPE; 404 FILE_NOT_FOUND; 413 FILE_TOO_LARGE.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
         [ActionName("UilmImportPreview")]
@@ -539,12 +542,57 @@ namespace Api.Controllers.Localization
         }
 
         /// <summary>
-        /// One page of a review's key rows, sorted by row index, filtered by status, module and a literal,
+        /// The caller's review: <c>analysing</c>; <c>ready</c> with the summary, modules, languages, warnings, hash and
+        /// fingerprint; or <c>failed</c> with <c>errorCode</c> and <c>problems</c>. A review still analysing 30 minutes after
+        /// it started is failed with ANALYSIS_TIMED_OUT.
+        /// </summary>
+        /// <param name="request">The ReviewId.</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>The review; 400 INVALID_REQUEST for a blank id; 404 REVIEW_NOT_FOUND (unknown, expired, applied or another user's).</returns>
+        [HttpPost]
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
+        [ActionName("UilmImportReview")]
+        public async Task<IActionResult> UilmImportReviewAsync([FromBody] UilmImportReviewIdRequest? request, CancellationToken cancellationToken)
+        {
+            var outcome = await _uilmImportReviewService.GetReviewAsync(request, cancellationToken).ConfigureAwait(false);
+            return StatusCode(outcome.StatusCode, outcome.Response);
+        }
+
+        /// <summary>
+        /// The caller's newest open review in this project (analysing, ready or failed; not applied, not expired), as
+        /// <see cref="UilmImportReviewAsync"/> answers it. A failed review stays open for 60 minutes after it failed.
+        /// </summary>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>The review; 404 REVIEW_NOT_FOUND when the caller has none.</returns>
+        [HttpPost]
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
+        [ActionName("UilmImportOpenReview")]
+        public async Task<IActionResult> UilmImportOpenReviewAsync(CancellationToken cancellationToken)
+        {
+            var outcome = await _uilmImportReviewService.GetOpenReviewAsync(cancellationToken).ConfigureAwait(false);
+            return StatusCode(outcome.StatusCode, outcome.Response);
+        }
+
+        /// <summary>Cancels the caller's review: deletes it and its rows unless it is applied. A running analysis stops writing.</summary>
+        /// <param name="request">The ReviewId.</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>200; 400 INVALID_REQUEST for a blank id; 404 REVIEW_NOT_FOUND; 409 REVIEW_ALREADY_APPLIED.</returns>
+        [HttpPost]
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
+        [ActionName("UilmImportCancelReview")]
+        public async Task<IActionResult> UilmImportCancelReviewAsync([FromBody] UilmImportReviewIdRequest? request, CancellationToken cancellationToken)
+        {
+            var outcome = await _uilmImportReviewService.CancelReviewAsync(request, cancellationToken).ConfigureAwait(false);
+            return StatusCode(outcome.StatusCode, outcome.Response);
+        }
+
+        /// <summary>
+        /// One page of a ready review's key rows, sorted by row index, filtered by status, module and a literal,
         /// case-insensitive key-name search. Shows the current and incoming value per language of each change.
         /// </summary>
         /// <param name="request">ReviewId, Page, PageSize (1–100) and the optional filters.</param>
         /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
-        /// <returns>The page; 400 INVALID_REQUEST (per field); 404 REVIEW_NOT_FOUND (unknown, expired or another user's).</returns>
+        /// <returns>The page; 400 INVALID_REQUEST (per field); 404 REVIEW_NOT_FOUND (unknown, expired, applied, not ready or another user's).</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
         [ActionName("UilmImportReviewKeys")]
