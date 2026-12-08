@@ -3,6 +3,18 @@ namespace Localization.DomainService.Services.Import
     /// <summary>The limits every Localization key import applies: the review, the apply re-check and the worker.</summary>
     public static class UilmImportLimits
     {
+        // Benchmark (UilmImportBenchmarkTests, BLOCKS_UILM_IMPORT_PERF=1; bot host, Release, MongoIntegrationFixture,
+        // median of 3 warm runs; 2026-12-07). 20,000 keys at today's limits. Worker step, before (dev ec90233d) -> after
+        // (e50dede3, chunked writes that skip unchanged keys):
+        //   first import, all new (a):   JSON 5 lang 17468 -> 1582 ms, 10 lang 11910 -> 2304 ms,
+        //                                CSV  5 lang 12658 -> 1147 ms, 10 lang 13477 -> 1345 ms,
+        //                                XLSX 5 lang 13399 -> 1849 ms, 10 lang 15223 -> 2206 ms.
+        //   re-import, 50 changed (b):   JSON 5 lang 17516 -> 2482 ms, 10 lang 27709 -> 3049 ms,
+        //                                CSV  5 lang 19913 -> 1825 ms, 10 lang 26412 -> 2121 ms,
+        //                                XLSX 5 lang 21887 -> 2551 ms, 10 lang 24472 -> 3003 ms,
+        //                                keys written and timeline rows 20,000 -> 50; update commands 20,043 -> 5.
+        //   2 concurrent (b), JSON 10 lang: both imports 32745 -> 13874 ms; worker alloc 3068 -> 905 MB.
+        // Analysis and apply are unchanged in this phase (about 1-4 s each); peak working set at most 1.6 GB.
         /// <summary>The largest import file: 10 MB.</summary>
         public const long MaxFileBytes = 10 * 1024 * 1024;
 
