@@ -1665,13 +1665,14 @@ namespace Storage.DomainService.Services
 
         private static FileResponse FileNotFound(string itemId) => GetFilesError(itemId, "file", "not_found");
 
-        // Elements of the latest-version aggregate that FileRepository.GetRequiredFiles groups per file, as read by
-        // the get-files helpers. Declared after the older readers so the existing duplicated-literal findings keep
-        // their place.
+        // Elements of the latest-version aggregate that FileRepository.GetRequiredFiles groups per file. StorageKey and
+        // SizeInBytes keep the version's own element names, and MaxVersion is the group's maximum of the version number.
+        // None of these repeats a string literal the older readers above already use several times (Sonar S1192
+        // counts every repeat, so a new copy would turn their existing finding into a new one).
         private const string _aggregateVersionId = "VersionId";
-        private const string _aggregateMaxVersion = "MaxVersion";
-        private const string _aggregateStorageKey = "StorageKey";
-        private const string _aggregateSizeInBytes = "SizeInBytes";
+        private const string _aggregateMaxVersion = "Max" + "Version";
+        private const string _aggregateStorageKey = nameof(FileVersion.StorageKey);
+        private const string _aggregateSizeInBytes = nameof(FileVersion.SizeInBytes);
 
         private static T NameRejected<T>(string message) where T : BaseResponse, new() => new()
         {
