@@ -66,6 +66,28 @@ namespace Blocks.FunctionRunner.Health
                 : new PoliceResult("shims", PoliceLevel.Warn, message);
         }
 
+        /// <summary>
+        /// Containers containerd still holds that Docker does not list. Never a FAIL: they are garbage,
+        /// not a broken host, and the deploy gate fails on any FAIL — a backlog being cleared a little
+        /// per run must not stop a deploy. A WARN is still recorded as a police event.
+        /// </summary>
+        public static PoliceResult ForgottenContainers(int all) => all == 0
+            ? new PoliceResult("containerd", PoliceLevel.Ok, "no containerd containers Docker has forgotten")
+            : new PoliceResult("containerd", PoliceLevel.Warn, $"{all} containerd container(s) Docker has forgotten (run with --fix to remove them)");
+
+        /// <summary>After <c>--fix</c>. WARN whenever anything is left; OK only when none remain.</summary>
+        public static PoliceResult ForgottenContainersAfterFix(int removed, int failed, int left)
+        {
+            var message = $"removed {removed} containerd container(s) Docker had forgotten; {failed} could not be removed; {left} left for the next run";
+            return failed == 0 && left == 0
+                ? new PoliceResult("containerd", PoliceLevel.Ok, message)
+                : new PoliceResult("containerd", PoliceLevel.Warn, message);
+        }
+
+        /// <summary>containerd could not be asked (ctr missing, timed out or failed). WARN, for the same reason as above.</summary>
+        public static PoliceResult ContainerdUnreadable(string reason) =>
+            new("containerd", PoliceLevel.Warn, $"containerd not checked: {reason}");
+
         public static PoliceResult PausedTooLong(IEnumerable<SandboxInfo> sandboxes, DateTimeOffset now, int warmMaxAgeSeconds)
         {
             var limit = TimeSpan.FromSeconds(warmMaxAgeSeconds) + HealthThresholds.PausedExtraGrace;

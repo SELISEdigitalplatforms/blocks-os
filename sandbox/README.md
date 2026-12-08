@@ -249,7 +249,12 @@ What the runner records (`Health/MetricsRecorder`, every 10 s):
 service, the newest sample (under 60 s), orphan containerd shims, paused warm sandboxes past
 their age limit, sandboxes past the hard limit, unlabelled `blocks-fn-artifact` images, the last
 image sweep (under 2 h) and RAM/swap/disk. It ends only shims whose container Docker no longer
-lists and that are older than 2 min (SIGTERM, then SIGKILL after 5 s). It writes WARN and FAIL to
+lists and that are older than 2 min (SIGTERM, then SIGKILL after 5 s). It then removes, through
+`ctr -n moby`, the containers containerd still keeps after Docker forgot them (task, record and
+snapshot): only Docker-shaped ids Docker does not list, created over 10 min ago, confirmed once more
+with `docker inspect` right before; a paused task is resumed before it is killed. At most 100 per
+run and 40 s, so a backlog clears over several runs; a backlog is a WARN, never a FAIL. The unit
+has `TimeoutStartSec=5min`, so a hung run cannot stop the timer. It writes WARN and FAIL to
 `police-<yyyyMMdd>.jsonl` (kept 7 days) and exits 1 on any FAIL.
 
 Commands (`--dir PATH` reads another directory):
