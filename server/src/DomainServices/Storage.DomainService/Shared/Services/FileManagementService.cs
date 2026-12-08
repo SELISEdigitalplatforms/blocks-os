@@ -650,12 +650,6 @@ namespace Storage.DomainService.Services
             return entries;
         }
 
-        // Elements of the latest-version aggregate that FileRepository.GetRequiredFiles groups per file.
-        private const string _aggregateVersionId = "VersionId";
-        private const string _aggregateMaxVersion = "MaxVersion";
-        private const string _aggregateStorageKey = "StorageKey";
-        private const string _aggregateSizeInBytes = "SizeInBytes";
-
         /// <summary>Ordinal, exact de-duplication that keeps each id's first position. Blank and null ids are kept as sent.</summary>
         private static List<string> DistinctInRequestOrder(string[] fileIds) =>
             fileIds.Distinct(StringComparer.Ordinal).ToList();
@@ -1670,6 +1664,14 @@ namespace Storage.DomainService.Services
         };
 
         private static FileResponse FileNotFound(string itemId) => GetFilesError(itemId, "file", "not_found");
+
+        // Elements of the latest-version aggregate that FileRepository.GetRequiredFiles groups per file, as read by
+        // the get-files helpers. Declared after the older readers so the existing duplicated-literal findings keep
+        // their place.
+        private const string _aggregateVersionId = "VersionId";
+        private const string _aggregateMaxVersion = "MaxVersion";
+        private const string _aggregateStorageKey = "StorageKey";
+        private const string _aggregateSizeInBytes = "SizeInBytes";
 
         private static T NameRejected<T>(string message) where T : BaseResponse, new() => new()
         {
