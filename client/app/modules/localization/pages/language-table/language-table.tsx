@@ -1555,6 +1555,7 @@ export function LanguageTable() {
                       onClose={() => setIsImportDialogOpen(false)}
                       onImportStarted={onImportStarted}
                       onImportRequestFailed={onImportRequestFailed}
+                      languageModules={languageModules}
                     />
                   )}
                 </Dialog>
