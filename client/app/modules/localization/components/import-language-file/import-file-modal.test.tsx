@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import "@/modules/localization/i18n";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -59,6 +60,10 @@ vi.mock("@blocks-storage/hooks/use-storage-configuration", () => ({
   useGetStorageConfigurations: () => mocks.storageConfigurations(),
 }));
 
+import {
+  buildModuleBadgeColorMap,
+  getModuleBadgeColorClass,
+} from "@/modules/localization/utils/module-badge";
 import ImportKeysDialog, { IMPORT_REVIEW_POLL_INTERVAL_MS } from "./import-file-modal";
 
 // The import endpoints are served by MSW; the real service, hooks and HTTP client run.
@@ -107,7 +112,7 @@ beforeEach(() => {
 });
 
 /** Renders the dialog and waits until it has looked for an open review (#305 §4 Reopen). */
-async function renderDialog() {
+async function renderDialog(props: Partial<ComponentProps<typeof ImportKeysDialog>> = {}) {
   const onClose = vi.fn();
   const onImportStarted = vi.fn();
   const onImportRequestFailed = vi.fn();
@@ -123,6 +128,7 @@ async function renderDialog() {
           onImportStarted={onImportStarted}
           onImportRequestFailed={onImportRequestFailed}
           onReviewStarted={onReviewStarted}
+          {...props}
         />
       </Dialog>
     </Wrapper>,
@@ -179,7 +185,8 @@ describe("ImportKeysDialog — choose file", () => {
     expect(screen.getByRole("button", { name: "Download template" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(reviewButton()).toBeDisabled();
-    expect(dialog().className).toContain("sm:max-w-[640px]");
+    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]", "max-w-none");
+    expect(dialog()).not.toHaveClass("sm:max-w-[640px]");
   });
 
   it("refuses an .xlf, two files, or a file over 49 MB without uploading (C1)", async () => {
@@ -356,7 +363,7 @@ describe("ImportKeysDialog — review", () => {
     expect(calls.preview).toEqual([{ fileId: "file-1" }]);
     await waitFor(() => expect(screen.getByTestId("import-step-heading")).toHaveFocus());
     expect(screen.getByTestId("import-step-heading")).toHaveTextContent("Review changes");
-    expect(dialog().className).toContain("w-[min(96vw,1100px)]");
+    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]", "max-w-none");
 
     expect(screen.getByTestId("import-review-summary")).toHaveTextContent(
       "3 keys: 1 new, 1 changed, 1 blocked",
@@ -463,7 +470,7 @@ describe("ImportKeysDialog — review", () => {
     await waitFor(() =>
       expect(screen.getByTestId("import-review-keys")).toHaveAttribute("aria-busy", "true"),
     );
-    expect(screen.getByText("web · btn.save")).toBeInTheDocument();
+    expect(screen.getAllByTestId("import-review-key")[0]).toHaveTextContent("web · btn.save");
     release();
     await waitFor(() => expect(screen.getAllByTestId("import-review-key")).toHaveLength(3));
     expect(screen.getByTestId("import-review-keys")).toHaveAttribute("aria-busy", "false");
@@ -507,6 +514,184 @@ describe("ImportKeysDialog — review", () => {
     );
     await act(() => delay(400));
     expect(calls.keys.some((c) => (c.search ?? "").length > 200)).toBe(false);
+  });
+
+  it("shows modules in their language-table colours and key names like the table", async () => {
+    const user = userEvent.setup();
+    const languageModules = [
+      {
+        moduleName: "web",
+        name: null,
+        itemId: "m1",
+        createDate: "2026-01-01T00:00:00Z",
+        lastUpdateDate: "2026-01-01T00:00:00Z",
+        createdBy: null,
+        lastUpdatedBy: null,
+        tenantId: "pk",
+      },
+    ];
+    await renderDialog({ languageModules });
+    await openReview(user);
+
+    const webColor = getModuleBadgeColorClass("m1", buildModuleBadgeColorMap(languageModules));
+    const [appRow, webRow] = screen.getAllByTestId("import-review-module");
+    // A module the file would create has no colour yet: an outlined pill.
+    expect(within(appRow).getByTestId("import-review-module-badge")).toHaveClass("border-dashed");
+    expect(within(webRow).getByTestId("import-review-module-badge")).toHaveClass(
+      ...webColor.split(" "),
+    );
+
+    const [firstKey] = screen.getAllByTestId("import-review-key");
+    expect(within(firstKey).getByTestId("import-review-module-badge")).toHaveClass(
+      ...webColor.split(" "),
+    );
+    expect(within(firstKey).getByTestId("import-review-key-name")).toHaveClass("text-primary");
+    expect(screen.getByTestId("import-review-file-name")).toHaveTextContent("keys.json");
+  });
+
+  it("colours non-zero module counts by status and fades zeros (SPEC30 H6)", async () => {
+    const user = userEvent.setup();
+    await renderDialog();
+    await openReview(user);
+
+    // web: 0 new, 1 changed, 0 unchanged, 1 blocked.
+    const [, web] = screen.getAllByTestId("import-review-module");
+    const [, newCell, changedCell, unchangedCell, blockedCell] = within(web).getAllByRole("cell");
+    expect(newCell).toHaveTextContent("0");
+    expect(newCell).toHaveClass("text-low-emphasis");
+    expect(changedCell).toHaveClass("font-semibold", "text-warning-700");
+    expect(unchangedCell).toHaveClass("text-low-emphasis");
+    expect(blockedCell).toHaveClass("font-semibold", "text-red-700");
+    const [app] = screen.getAllByTestId("import-review-module");
+    expect(within(app).getAllByRole("cell")[1]).toHaveClass("font-semibold", "text-blue-700");
+  });
+
+  it("colours modules before the module list loads, then switches to the list's colours (SPEC30 C2)", async () => {
+    const user = userEvent.setup();
+    const languageModules = [
+      {
+        moduleName: "other",
+        name: null,
+        itemId: "m0",
+        createDate: "2025-01-01T00:00:00Z",
+        lastUpdateDate: "2025-01-01T00:00:00Z",
+        createdBy: null,
+        lastUpdatedBy: null,
+        tenantId: "pk",
+      },
+      {
+        moduleName: "web",
+        name: null,
+        itemId: "m1",
+        createDate: "2026-01-01T00:00:00Z",
+        lastUpdateDate: "2026-01-01T00:00:00Z",
+        createdBy: null,
+        lastUpdatedBy: null,
+        tenantId: "pk",
+      },
+    ];
+    const { wrapper: Wrapper } = createQueryWrapper();
+    const tree = (modules?: typeof languageModules) => (
+      <Wrapper>
+        <Dialog open onOpenChange={vi.fn()}>
+          <ImportKeysDialog dialogTitle="Import Keys" projectKey="pk" languageModules={modules} />
+        </Dialog>
+      </Wrapper>
+    );
+    const { rerender } = render(tree(undefined));
+    await waitFor(() =>
+      expect(screen.queryByTestId("import-loading-open-review")).not.toBeInTheDocument(),
+    );
+    await openReview(user);
+
+    const webBadge = () =>
+      within(screen.getAllByTestId("import-review-module")[1]).getByTestId(
+        "import-review-module-badge",
+      );
+    // Not loaded yet: a palette colour by id, never the new-module outline.
+    expect(webBadge()).toHaveClass(...getModuleBadgeColorClass("m1").split(" "));
+    expect(webBadge()).not.toHaveClass("border-dashed");
+
+    rerender(tree(languageModules));
+    // Loaded: the Translations list's colour (web is the second-oldest module, palette entry 1).
+    const listColour = getModuleBadgeColorClass("m1", buildModuleBadgeColorMap(languageModules));
+    expect(webBadge()).toHaveClass(...listColour.split(" "));
+  });
+
+  it("truncates a long module name with a title and wraps a long key (SPEC30 C7)", async () => {
+    const user = userEvent.setup();
+    const longModule = "m".repeat(200);
+    const longKey = "k".repeat(200);
+    server.use(
+      uilmImportReviewHandler(
+        (body) => ({
+          body: exampleReview({
+            reviewId: body.reviewId,
+            modules: [
+              {
+                moduleName: longModule,
+                moduleId: "m9",
+                isNew: false,
+                newKeys: 1,
+                changedKeys: 0,
+                unchangedKeys: 0,
+                blockedKeys: 0,
+              },
+            ],
+          }),
+        }),
+        calls.status,
+      ),
+      uilmImportReviewKeysHandler(
+        (body) => ({
+          body: exampleReviewKeysPage({ ...body, status: null }, [
+            {
+              rowIndex: 1,
+              moduleName: longModule,
+              keyName: longKey,
+              status: "new",
+              reasonCode: null,
+              changes: [{ culture: "en-US", current: null, incoming: "Home" }],
+            },
+          ]),
+        }),
+        calls.keys,
+      ),
+    );
+    await renderDialog();
+    await openReview(user);
+
+    const moduleBadge = within(screen.getByTestId("import-review-modules")).getByTestId(
+      "import-review-module-badge",
+    );
+    expect(moduleBadge).toHaveAttribute("title", longModule);
+    expect(moduleBadge).toHaveClass("truncate", "max-w-full");
+    const keyName = await screen.findByTestId("import-review-key-name");
+    expect(keyName).toHaveTextContent(longKey);
+    expect(keyName).toHaveClass("break-all", "min-w-0");
+    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]");
+  });
+
+  it("keeps field focus rings flush, keyboard-only and unclipped", async () => {
+    const user = userEvent.setup();
+    await renderDialog();
+    const template = screen.getByRole("combobox", { name: "Template format" });
+    await openReview(user);
+
+    const fields = [
+      screen.getByRole("combobox", { name: "Status" }),
+      screen.getByRole("combobox", { name: "Module" }),
+      screen.getByRole("textbox", { name: "Search keys" }),
+    ];
+    for (const field of fields) {
+      expect(field).toHaveClass("focus-visible:ring-2", "focus-visible:ring-offset-0");
+      expect(field).not.toHaveClass("focus:ring-2", "focus:ring-offset-2");
+      expect(field).not.toHaveClass("focus-visible:ring-offset-2");
+    }
+    expect(template).toHaveClass("focus:ring-0", "focus-visible:ring-2");
+    expect(template).not.toHaveClass("focus:ring-2");
+    // Inset so a ring at the scroll box's edge is not clipped.
+    expect(screen.getByTestId("import-review-step")).toHaveClass("-m-1", "p-1", "overflow-y-auto");
   });
 
   it("goes Back with the file kept and reviews again without uploading again (H6)", async () => {
@@ -635,7 +820,8 @@ describe("ImportKeysDialog — import and result", () => {
     expect(screen.getByTestId("import-started")).toHaveTextContent(
       "Import started. You can close this dialog; progress also shows on the page.",
     );
-    expect(dialog().className).toContain("sm:max-w-[640px]");
+    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]", "max-w-none");
+    expect(dialog()).not.toHaveClass("sm:max-w-[640px]");
 
     // Another import's notification is ignored (C9).
     act(() => dispatchImportNotification(importNotification("someone-else", false)));

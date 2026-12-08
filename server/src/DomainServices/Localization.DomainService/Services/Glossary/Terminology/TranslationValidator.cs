@@ -57,11 +57,11 @@ namespace Localization.DomainService.Services
 
             if (terminology.Rule == GlossaryRule.Keep)
             {
-                // Every matched source surface must appear unchanged.
-                foreach (var surface in group.Surfaces)
+                // Every matched source surface must appear in its stored spelling ("selise" -> "SELISE").
+                foreach (var form in group.Surfaces.Select(s => TerminologyPromptBuilder.KeepForm(group, s)).Distinct(StringComparer.Ordinal))
                 {
-                    if (find(surface, false).Count == 0)
-                        yield return new GlossaryViolationDto { GlossaryId = glossaryId, Term = term, Kind = GlossaryViolationKinds.MissingKeep, Expected = surface };
+                    if (find(form, false).Count == 0)
+                        yield return new GlossaryViolationDto { GlossaryId = glossaryId, Term = term, Kind = GlossaryViolationKinds.MissingKeep, Expected = form };
                 }
                 yield break;
             }

@@ -84,6 +84,12 @@ export const LOGIC_FEATURES = [
     enabled: true,
     spec: "tests/06-storage/file-parent-directory-227.spec.ts",
   },
+  {
+    id: "get-files-per-id",
+    name: "Storage — get-files returns one entry per requested id",
+    enabled: true,
+    spec: "tests/06-storage/get-files-per-id-310.spec.ts",
+  },
 ];
 
 export function resolveEnabledFeatures() {

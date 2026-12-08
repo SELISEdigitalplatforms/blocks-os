@@ -55,7 +55,7 @@ export interface GlossaryViolation {
   glossaryId: string;
   term: string;
   kind: GlossaryViolationKind;
-  /** missing-translation: the approved value; missing-keep: the source surface to keep. */
+  /** missing-translation: the approved value; missing-keep: the stored spelling to keep (see keepForm). */
   expected?: string;
   /** forbidden-used: the text as it appears in the output. */
   found?: string;
@@ -275,16 +275,42 @@ type ContainsApproved = (value: string) => boolean;
 
 type ViolationBase = Pick<GlossaryViolation, "glossaryId" | "term">;
 
-/** Keep rule: every matched source surface must appear unchanged. */
+const nfc = (value: string) => {
+  try {
+    return value.normalize("NFC");
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * The spelling a Keep term must have in the translation: the stored name or variant the source
+ * surface matched, exactly as stored (a case-insensitive "SELISE" turns "selise" into "SELISE").
+ * An exact match wins over one that differs only in case; the surface itself when neither is found.
+ * Same as the server's TerminologyPromptBuilder.KeepForm.
+ */
+export const keepForm = (match: GlossaryMatch, surface: string): string => {
+  const stored = [...new Set(alternativesOf(match).map(nfc))];
+  const normalized = nfc(surface);
+  return (
+    stored.find((value) => value === normalized) ??
+    stored.find((value) => value.toLowerCase() === normalized.toLowerCase()) ??
+    surface
+  );
+};
+
+/** Keep rule: every matched source surface must appear in its stored spelling. */
 const keepViolations = (
+  match: GlossaryMatch,
   surfaces: Iterable<string>,
   base: ViolationBase,
   find: FindValue,
 ): GlossaryViolation[] => {
   const violations: GlossaryViolation[] = [];
-  for (const surface of surfaces) {
-    if (find(surface, false).length === 0)
-      violations.push({ ...base, kind: "missing-keep", expected: surface });
+  const forms = new Set([...surfaces].map((surface) => keepForm(match, surface)));
+  for (const form of forms) {
+    if (find(form, false).length === 0)
+      violations.push({ ...base, kind: "missing-keep", expected: form });
   }
   return violations;
 };
@@ -356,7 +382,7 @@ const glossaryViolations = (
   const [match] = glossaryMatches;
   const { glossary, meta } = match;
   const base: ViolationBase = { glossaryId: glossary.itemId, term: glossary.name };
-  if (meta.rule === "keep") return keepViolations(surfaces, base, find);
+  if (meta.rule === "keep") return keepViolations(match, surfaces, base, find);
   return [
     ...(meta.rule === "translate"
       ? translationViolations(match, targetCulture, base, containsApproved)

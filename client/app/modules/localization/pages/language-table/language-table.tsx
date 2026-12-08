@@ -1558,6 +1558,7 @@ export function LanguageTable() {
                       onImportStarted={onImportStarted}
                       onImportRequestFailed={onImportRequestFailed}
                       onReviewStarted={onReviewStarted}
+                      languageModules={languageModules}
                     />
                   )}
                 </Dialog>
