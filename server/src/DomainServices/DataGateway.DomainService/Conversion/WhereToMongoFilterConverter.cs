@@ -66,82 +66,90 @@ public static class WhereToMongoFilterConverter
     {
         if (where is null || where.Count == 0)
             return null;
-        var dict = where;
 
         var allowedFields = GetAllowedFieldNames(schema, pathPrefix);
         var elements = new List<BsonElement>();
 
         if (string.IsNullOrEmpty(pathPrefix))
         {
-            if (dict.TryGetValue("or", out var orValue) && orValue != null)
-            {
-                var orClause = ConvertLogicalOperator(orValue, schema, "or", "$or", leafRewrite);
-                if (orClause.HasValue)
-                    elements.Add(orClause.Value);
-            }
-            if (dict.TryGetValue("and", out var andValue) && andValue != null)
-            {
-                var andClause = ConvertLogicalOperator(andValue, schema, "and", "$and", leafRewrite);
-                if (andClause.HasValue)
-                    elements.Add(andClause.Value);
-            }
+            AddLogicalClause(elements, where, schema, "or", "$or", leafRewrite);
+            AddLogicalClause(elements, where, schema, "and", "$and", leafRewrite);
         }
 
-        foreach (var kv in dict)
-        {
-            var key = kv.Key;
-            if (string.IsNullOrWhiteSpace(key) || key.StartsWith("$", StringComparison.Ordinal))
-                throw Invalid($"Invalid or disallowed field name: '{key}'.");
-
-            if (LogicalOperators.Contains(key))
-                continue;
-
-            var fullPath = string.IsNullOrEmpty(pathPrefix) ? key : $"{pathPrefix}.{key}";
-            if (!allowedFields.Contains(key))
-                throw Invalid($"Field '{fullPath}' is not defined on the schema.");
-
-            var fieldDef = GetFieldDefinition(schema, fullPath)
-                ?? throw Invalid($"Field '{fullPath}' is not defined on the schema.");
-
-            var value = kv.Value;
-            if (value is null) continue;
-
-            var dbFieldName = key == nameof(GraphQlBaseEntity.ItemId)
-                ? (string.IsNullOrEmpty(pathPrefix)
-                    ? GraphQlConstant.DbEntityIdFieldName
-                    : $"{pathPrefix}.{GraphQlConstant.DbEntityIdFieldName}")
-                : fullPath;
-            if (SchemaTypeHelper.IsScalar(fieldDef.Type))
-            {
-                var opBson = ConvertScalarOperation(fieldDef.Type, dbFieldName, value);
-                if (opBson != null && leafRewrite != null)
-                    opBson = leafRewrite(fullPath, opBson);
-                if (opBson != null)
-                    elements.AddRange(opBson.Elements);
-            }
-            else
-            {
-                if (value is not IReadOnlyDictionary<string, object?> nestedWhere)
-                    throw Invalid($"Field '{fullPath}' must be filtered using its child fields.");
-                var nested = Convert(nestedWhere, schema, fullPath, leafRewrite);
-                if (nested != null && nested.ElementCount > 0)
-                {
-                    if (nested.ElementCount == 1 && nested.GetElement(0).Name == "$and")
-                    {
-                        foreach (var clause in nested["$and"].AsBsonArray.Select(x => x.AsBsonDocument))
-                            elements.Add(clause.GetElement(0));
-                    }
-                    else
-                    {
-                        elements.AddRange(nested.Elements);
-                    }
-                }
-            }
-        }
+        foreach (var kv in where)
+            AddFieldClauses(elements, kv.Key, kv.Value, schema, pathPrefix, allowedFields, leafRewrite);
 
         if (elements.Count == 0) return null;
         if (elements.Count == 1) return new BsonDocument(elements[0].Name, elements[0].Value);
         return new BsonDocument("$and", new BsonArray(elements.Select(e => new BsonDocument(e.Name, e.Value))));
+    }
+
+    /// <summary>Adds the <c>and</c> / <c>or</c> clause of a top-level where, when it has one.</summary>
+    private static void AddLogicalClause(
+        List<BsonElement> elements, IReadOnlyDictionary<string, object?> where, SchemaDefinitionExtended schema,
+        string key, string mongoOp, Func<string, BsonDocument, BsonDocument>? leafRewrite)
+    {
+        if (!where.TryGetValue(key, out var value) || value == null)
+            return;
+        var clause = ConvertLogicalOperator(value, schema, key, mongoOp, leafRewrite);
+        if (clause.HasValue)
+            elements.Add(clause.Value);
+    }
+
+    /// <summary>Adds the clauses of one field of a where (a scalar condition, or a DTO's nested where).</summary>
+    private static void AddFieldClauses(
+        List<BsonElement> elements, string key, object? value, SchemaDefinitionExtended schema, string pathPrefix,
+        HashSet<string> allowedFields, Func<string, BsonDocument, BsonDocument>? leafRewrite)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.StartsWith("$", StringComparison.Ordinal))
+            throw Invalid($"Invalid or disallowed field name: '{key}'.");
+
+        if (LogicalOperators.Contains(key))
+            return;
+
+        var fullPath = string.IsNullOrEmpty(pathPrefix) ? key : $"{pathPrefix}.{key}";
+        if (!allowedFields.Contains(key))
+            throw Invalid($"Field '{fullPath}' is not defined on the schema.");
+
+        var fieldDef = GetFieldDefinition(schema, fullPath)
+            ?? throw Invalid($"Field '{fullPath}' is not defined on the schema.");
+
+        if (value is null) return;
+
+        if (SchemaTypeHelper.IsScalar(fieldDef.Type))
+        {
+            var opBson = ConvertScalarOperation(fieldDef.Type, DbFieldName(key, pathPrefix, fullPath), value);
+            if (opBson != null && leafRewrite != null)
+                opBson = leafRewrite(fullPath, opBson);
+            if (opBson != null)
+                elements.AddRange(opBson.Elements);
+            return;
+        }
+
+        if (value is not IReadOnlyDictionary<string, object?> nestedWhere)
+            throw Invalid($"Field '{fullPath}' must be filtered using its child fields.");
+        var nested = Convert(nestedWhere, schema, fullPath, leafRewrite);
+        if (nested == null || nested.ElementCount == 0)
+            return;
+        if (nested.ElementCount == 1 && nested.GetElement(0).Name == "$and")
+        {
+            foreach (var clause in nested["$and"].AsBsonArray.Select(x => x.AsBsonDocument))
+                elements.Add(clause.GetElement(0));
+        }
+        else
+        {
+            elements.AddRange(nested.Elements);
+        }
+    }
+
+    /// <summary>The stored path of a field: <c>ItemId</c> is stored as <c>_id</c>, also inside a DTO.</summary>
+    private static string DbFieldName(string key, string pathPrefix, string fullPath)
+    {
+        if (key != nameof(GraphQlBaseEntity.ItemId))
+            return fullPath;
+        return string.IsNullOrEmpty(pathPrefix)
+            ? GraphQlConstant.DbEntityIdFieldName
+            : $"{pathPrefix}.{GraphQlConstant.DbEntityIdFieldName}";
     }
 
     /// <summary>

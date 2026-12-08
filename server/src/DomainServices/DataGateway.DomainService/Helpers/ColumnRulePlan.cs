@@ -305,11 +305,12 @@ internal sealed class ColumnVisibility(
         if (_terms.TryGetValue(policy, out var term))
             return term;
         var result = policy.EvaluatePolicy(principal);
-        term = !result.IsAccessGranted
-            ? Term.False
-            : !result.RequiresDataFilter || result.DataFilter.ElementCount == 0
-                ? Term.True
-                : Term.Of(result.DataFilter);
+        if (!result.IsAccessGranted)
+            term = Term.False;
+        else if (!result.RequiresDataFilter || result.DataFilter.ElementCount == 0)
+            term = Term.True;
+        else
+            term = Term.Of(result.DataFilter);
         _terms[policy] = term;
         return term;
     }
@@ -360,13 +361,17 @@ internal readonly record struct Term(bool? Constant, BsonDocument? Filter)
             return right;
         if (right.IsTrue || left.Filter!.Equals(right.Filter))
             return left;
-        return new Term(null, new BsonDocument("$and", new BsonArray { left.Filter!, right.Filter! }));
+        return new Term(null, new BsonDocument("$and", new BsonArray { left.Filter, right.Filter! }));
     }
 
-    public static Term Not(Term term) =>
-        term.Constant is { } constant
-            ? (constant ? False : True)
-            : new Term(null, new BsonDocument("$nor", new BsonArray { term.Filter! }));
+    public static Term Not(Term term)
+    {
+        if (term.IsTrue)
+            return False;
+        if (term.IsFalse)
+            return True;
+        return new Term(null, new BsonDocument("$nor", new BsonArray { term.Filter! }));
+    }
 }
 
 /// <summary>

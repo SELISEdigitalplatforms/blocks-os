@@ -125,30 +125,7 @@ public static class ColumnRuleGuard
 
         foreach (var path in paths)
         {
-            ColumnRuleStatus status;
-            BsonDocument? filter = null;
-            if (path != ItemIdField
-                && (masked.All || masked.Paths.Any(maskedPath => IsAtOrUnder(path, maskedPath) || IsAtOrUnder(maskedPath, path))))
-            {
-                // A masked path at, above or (for a whole DTO) beneath the path: hidden without a policy.
-                status = ColumnRuleStatus.Refused;
-            }
-            else if (path == ItemIdField || !policies.Any(policy => Protects(policy, path, entity)))
-            {
-                // The id is stored as _id, which the masker never touches.
-                status = ColumnRuleStatus.Untouched;
-            }
-            else if (policies.Any(policy => Protects(policy, path, entity)
-                                            && policy.FieldNames.Any(name =>
-                                                !string.IsNullOrEmpty(name) && !IsRowRuleCopyTarget(entity.Schema, name) && IsUnder(name, path))))
-            {
-                // A whole DTO with a protected field beneath it (A13).
-                status = ColumnRuleStatus.Refused;
-            }
-            else
-            {
-                (status, filter) = visibility.Of(path);
-            }
+            var (status, filter) = StatusOf(path, entity, policies, masked, visibility);
 
             // An order off the fast path stays refused until #309's second phase (309-D9).
             if (orderPaths.Contains(path) && status is ColumnRuleStatus.Hidden or ColumnRuleStatus.Conditional)
@@ -157,6 +134,34 @@ public static class ColumnRuleGuard
             plan.Set(path, status, filter);
         }
         return plan;
+    }
+
+    /// <summary>The status of one where/order path, with V when it is Conditional (spec #311 §6.1).</summary>
+    private static (ColumnRuleStatus Status, BsonDocument? Visibility) StatusOf(
+        string path,
+        EntityModel entity,
+        IReadOnlyCollection<DataAccessPolicy> policies,
+        (bool All, IReadOnlyCollection<string> Paths) masked,
+        ColumnVisibility visibility)
+    {
+        // The id is stored as _id, which the masker never touches.
+        if (path == ItemIdField)
+            return (ColumnRuleStatus.Untouched, null);
+
+        // A masked path at, above or (for a whole DTO) beneath the path: hidden without a policy.
+        if (masked.All || masked.Paths.Any(maskedPath => IsAtOrUnder(path, maskedPath) || IsAtOrUnder(maskedPath, path)))
+            return (ColumnRuleStatus.Refused, null);
+
+        var protecting = policies.Where(policy => Protects(policy, path, entity)).ToList();
+        if (protecting.Count == 0)
+            return (ColumnRuleStatus.Untouched, null);
+
+        // A whole DTO with a protected field beneath it (A13).
+        if (protecting.Any(policy => policy.FieldNames.Any(name =>
+                !string.IsNullOrEmpty(name) && !IsRowRuleCopyTarget(entity.Schema, name) && IsUnder(name, path))))
+            return (ColumnRuleStatus.Refused, null);
+
+        return visibility.Of(path);
     }
 
     /// <summary>
