@@ -97,6 +97,7 @@ namespace Blocks.FunctionRunner.Utils
             // the tenant's own Mongo connection (via ITenants), values in Key Vault when
             // KeyVault__KeyVaultUrl is set. Registration touches neither; the first lookup does.
             services.AddBlocksSecrets();
+            services.AddSingleton<SecretStore.MongoClientWatchdog>();
             services.AddSingleton<IRunSecretResolver, BlocksSecretsRunResolver>();
             // The caller's delegated access token (ctx.blocks.accessToken) is redeemed here too,
             // right before the sandbox starts, from the grant id the control plane wrote beside the

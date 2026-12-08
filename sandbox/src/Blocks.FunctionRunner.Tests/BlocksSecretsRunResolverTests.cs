@@ -26,18 +26,51 @@ namespace Blocks.FunctionRunner.Tests
         private readonly FakeSecretService _service = new();
         private readonly FakeTenants _tenants = new();
 
-        private BlocksSecretsRunResolver Resolver(TimeSpan? timeout = null)
+        private BlocksSecretsRunResolver Resolver(TimeSpan? timeout = null, MongoClientWatchdog? watchdog = null)
         {
             var services = new ServiceCollection();
             services.AddScoped<ISecretService>(_ => _service);
             var provider = services.BuildServiceProvider();
             var resolver = new BlocksSecretsRunResolver(
-                provider.GetRequiredService<IServiceScopeFactory>(), _tenants, _logs.For<BlocksSecretsRunResolver>());
+                provider.GetRequiredService<IServiceScopeFactory>(), _tenants, _logs.For<BlocksSecretsRunResolver>(), watchdog);
             return timeout is null ? resolver : new BlocksSecretsRunResolver(
-                provider.GetRequiredService<IServiceScopeFactory>(), _tenants, _logs.For<BlocksSecretsRunResolver>())
+                provider.GetRequiredService<IServiceScopeFactory>(), _tenants, _logs.For<BlocksSecretsRunResolver>(), watchdog)
             {
                 Timeout = timeout.Value,
             };
+        }
+
+        [Fact]
+        public async Task A_dead_mongo_client_behind_the_store_stops_the_runner_after_three_failures()
+        {
+            var lifetime = new MongoClientWatchdogTests.FakeLifetime();
+            var watchdog = new MongoClientWatchdog(lifetime, _logs.For<MongoClientWatchdog>());
+            _service.BatchThrows = new InvalidOperationException(
+                "Could not initialize database", new TimeoutException(MongoClientWatchdogTests.DeadClusterMessage));
+            var resolver = Resolver(watchdog: watchdog);
+
+            for (var i = 0; i < 3; i++)
+            {
+                var act = () => resolver.ResolveAsync(Tenant, Caller, ["s1"], CancellationToken.None);
+                await act.Should().ThrowAsync<SecretStoreUnavailableException>();
+            }
+
+            lifetime.StopCalls.Should().Be(1);
+            watchdog.Stopped.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task A_denied_secret_counts_as_a_reachable_store_for_the_watchdog()
+        {
+            var lifetime = new MongoClientWatchdogTests.FakeLifetime();
+            var watchdog = new MongoClientWatchdog(lifetime, _logs.For<MongoClientWatchdog>());
+            _service.Failures["denied"] = new SecretAccessDeniedException("no");
+            _service.BatchThrows = new SecretAccessDeniedException("no");
+
+            var lookup = await Resolver(watchdog: watchdog).ResolveAsync(Tenant, Caller, ["denied"], CancellationToken.None);
+
+            lookup.Unresolved.Should().ContainKey("denied");
+            lifetime.StopCalls.Should().Be(0);
         }
 
         private void NoValueLogged() => _logs.All.Should().NotContain(Value1).And.NotContain(Value2);

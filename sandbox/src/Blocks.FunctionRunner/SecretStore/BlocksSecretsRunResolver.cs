@@ -47,13 +47,16 @@ namespace Blocks.FunctionRunner.SecretStore
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ITenants _tenants;
         private readonly ILogger<BlocksSecretsRunResolver> _logger;
+        private readonly MongoClientWatchdog? _watchdog;
 
         public BlocksSecretsRunResolver(
-            IServiceScopeFactory scopeFactory, ITenants tenants, ILogger<BlocksSecretsRunResolver> logger)
+            IServiceScopeFactory scopeFactory, ITenants tenants, ILogger<BlocksSecretsRunResolver> logger,
+            MongoClientWatchdog? watchdog = null)
         {
             _scopeFactory = scopeFactory;
             _tenants = tenants;
             _logger = logger;
+            _watchdog = watchdog;
         }
 
         public async Task<SecretLookup> ResolveAsync(
@@ -79,6 +82,7 @@ namespace Blocks.FunctionRunner.SecretStore
             {
                 _logger.LogWarning(
                     "Could not look up tenant {TenantId} to resolve secrets ({ExceptionType})", tenantId, ex.GetType().Name);
+                _watchdog?.RecordFailure(ex);
                 throw new SecretStoreUnavailableException("the tenant registry could not be read", ex);
             }
 
@@ -95,9 +99,11 @@ namespace Blocks.FunctionRunner.SecretStore
             {
                 await ResolveInContextAsync(tenant, caller, secretIds, values, unresolved, timeout.Token)
                     .ConfigureAwait(false);
+                _watchdog?.RecordSuccess();
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
+                _watchdog?.RecordFailure(ex);
                 throw new SecretStoreUnavailableException(
                     $"the secret store did not answer within {Timeout.TotalSeconds:0}s");
             }
@@ -192,6 +198,7 @@ namespace Blocks.FunctionRunner.SecretStore
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _watchdog?.RecordFailure(ex);
                 throw new SecretStoreUnavailableException("the tenant registry could not be read", ex);
             }
 
@@ -206,9 +213,11 @@ namespace Blocks.FunctionRunner.SecretStore
             try
             {
                 await FindInContextAsync(tenant, caller, distinct, result, timeout.Token).ConfigureAwait(false);
+                _watchdog?.RecordSuccess();
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
+                _watchdog?.RecordFailure(ex);
                 throw new SecretStoreUnavailableException(
                     $"the secret store did not answer within {Timeout.TotalSeconds:0}s");
             }
@@ -286,6 +295,7 @@ namespace Blocks.FunctionRunner.SecretStore
             _logger.LogWarning(
                 "The secret store failed for tenant {TenantId} ({ExceptionType}{Reason})",
                 tenantId, ex.GetType().Name, ex is SecretException s && s.ReasonCode is { } r ? $", {r}" : string.Empty);
+            _watchdog?.RecordFailure(ex);
             return new SecretStoreUnavailableException(
                 ex is SecretVaultException
                     ? "the key vault could not be read"

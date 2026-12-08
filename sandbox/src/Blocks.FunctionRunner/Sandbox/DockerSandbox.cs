@@ -362,6 +362,12 @@ namespace Blocks.FunctionRunner.Sandbox
             catch (Exception ex) when (ex is DockerApiException or HttpRequestException or IOException or OperationCanceledException)
             {
                 problem = ex.Message;
+                // runsc refuses the update because the sandbox has already exited, while Docker's
+                // own state can still say "running" for a moment (prod 2026-12-08: "cannot set
+                // resources for container ... in state stopped"). The run ended before the drop
+                // landed, which is the fast-run case above. Killing it here turned a finished run
+                // into a host failure (exit -1).
+                if (ContainerAlreadyStopped(ex)) return null;
                 if (!await IsRunningAsync(containerId).ConfigureAwait(false)) return null;
             }
 
@@ -369,6 +375,15 @@ namespace Blocks.FunctionRunner.Sandbox
             await KillAsync(containerId).ConfigureAwait(false);
             return $"the start-up CPU could not be dropped: {problem}";
         }
+
+        /// <summary>
+        /// The engine refused a resource update because the OCI runtime reports the container as
+        /// stopped or not running. Nothing is left running boosted, so there is nothing to kill.
+        /// </summary>
+        internal static bool ContainerAlreadyStopped(Exception ex) =>
+            ex is DockerApiException
+            && (ex.Message.Contains("in state stopped", StringComparison.OrdinalIgnoreCase)
+                || ex.Message.Contains("is not running", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Whether the container still runs; true when that cannot be read (fail closed).</summary>
         private async Task<bool> IsRunningAsync(string containerId)
