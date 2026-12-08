@@ -117,15 +117,28 @@ public static class WhereToMongoFilterConverter
         if (value is null) return;
 
         if (SchemaTypeHelper.IsScalar(fieldDef.Type))
-        {
-            var opBson = ConvertScalarOperation(fieldDef.Type, DbFieldName(key, pathPrefix, fullPath), value);
-            if (opBson != null && leafRewrite != null)
-                opBson = leafRewrite(fullPath, opBson);
-            if (opBson != null)
-                elements.AddRange(opBson.Elements);
-            return;
-        }
+            AddScalarClause(elements, fieldDef.Type, DbFieldName(key, pathPrefix, fullPath), fullPath, value, leafRewrite);
+        else
+            AddNestedClauses(elements, fullPath, value, schema, leafRewrite);
+    }
 
+    /// <summary>Adds a scalar field's condition, through <paramref name="leafRewrite"/> when given.</summary>
+    private static void AddScalarClause(
+        List<BsonElement> elements, string type, string dbFieldName, string fullPath, object value,
+        Func<string, BsonDocument, BsonDocument>? leafRewrite)
+    {
+        var opBson = ConvertScalarOperation(type, dbFieldName, value);
+        if (opBson != null && leafRewrite != null)
+            opBson = leafRewrite(fullPath, opBson);
+        if (opBson != null)
+            elements.AddRange(opBson.Elements);
+    }
+
+    /// <summary>Adds a DTO's nested where, flattening its <c>$and</c> into the parent's clauses.</summary>
+    private static void AddNestedClauses(
+        List<BsonElement> elements, string fullPath, object value, SchemaDefinitionExtended schema,
+        Func<string, BsonDocument, BsonDocument>? leafRewrite)
+    {
         if (value is not IReadOnlyDictionary<string, object?> nestedWhere)
             throw Invalid($"Field '{fullPath}' must be filtered using its child fields.");
         var nested = Convert(nestedWhere, schema, fullPath, leafRewrite);
