@@ -167,9 +167,7 @@ public partial class MutationEngineTests : IDisposable
         VerifyNothingWritten();
     }
 
-    // ---- column rules on a mutation's where and legacy filter (spec #270) ----
-
-    private const string SecretRefusal = "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
+    // ---- column rules on a mutation's where (spec #311) and legacy filter (spec #270) ----
 
     private const string FilterRefusal =
         "Argument 'filter' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.";
@@ -224,11 +222,62 @@ public partial class MutationEngineTests : IDisposable
         notifier.VerifyNoOtherCalls();
     }
 
-    /// <summary>E4 (H4, C11): a where on a protected field refuses update, delete, updateMany and deleteMany before any repository call.</summary>
+    /// <summary>
+    /// Runs the four filtered writes with no stored row matching, and returns the Mongo filter each logged. Every write
+    /// answers not found and nothing is written, published or notified.
+    /// </summary>
+    private static BsonDocument Render(FilterDefinition<BsonDocument> filter) =>
+        filter.Render(new RenderArgs<BsonDocument>(MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry.GetSerializer<BsonDocument>(),
+            MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry));
+
+    private async Task<List<string>> FiltersOfEveryWrite(WhereNode where)
+    {
+        // Every write first reads the rows its filter selects; none is found, so nothing is written. The filter each
+        // write reads with is the one it would write with.
+        var read = new List<string>();
+        _repo.Setup(r => r.GetItemAsync(It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>()))
+            .Callback((string _, FilterDefinition<BsonDocument> f) => read.Add(Render(f).ToString()))
+            .ReturnsAsync((BsonDocument?)null);
+        _repo.Setup(r => r.GetItemsAsync(It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument?>(),
+                It.IsAny<BsonDocument?>(), It.IsAny<int>(), It.IsAny<int>()))
+            .Callback((string _, FilterDefinition<BsonDocument> f, BsonDocument? _, BsonDocument? _, int _, int _) => read.Add(Render(f).ToString()))
+            .ReturnsAsync([]);
+        _repo.Setup(r => r.GetItemsBatchAsync(It.IsAny<string>(), It.IsAny<BsonDocument>(), It.IsAny<BsonDocument>(),
+                It.IsAny<int>(), It.IsAny<long>()))
+            .Callback((string _, BsonDocument f, BsonDocument _, int _, long _) => read.Add(f.ToString()))
+            .ReturnsAsync(new DocumentBatch());
+        var notifier = new Mock<IMutationNotifier>(MockBehavior.Strict);
+        var engine = new MongoGatewayDataEngine(
+            _repo.Object, Resolver(), Principals(), NullLogger.Instance, eventPublisher: _publisher.Object, notifier: notifier.Object);
+
+        var filters = new List<string>();
+        foreach (var (name, run) in FilteredWrites(where, legacyFilter: null))
+        {
+            read.Clear();
+
+            await run(engine);
+
+            read.Should().NotBeEmpty(name);
+            filters.Add(string.Join(" ", read));
+        }
+
+        _repo.Verify(r => r.UpdateAsync(It.IsAny<string>(), It.IsAny<BsonDocument>(), It.IsAny<BsonDocument>()), Times.Never);
+        _repo.Verify(r => r.DeleteAsync(It.IsAny<string>(), It.IsAny<BsonDocument>()), Times.Never);
+        _repo.Verify(r => r.DeleteManyAsync(It.IsAny<string>(), It.IsAny<BsonDocument>()), Times.Never);
+        _publisher.VerifyNoOtherCalls();
+        notifier.VerifyNoOtherCalls();
+        return filters;
+    }
+
+    /// <summary>
+    /// E4 (spec #311 H9, C3, 309-D6): a where on a protected field no longer refuses update, delete, updateMany and
+    /// deleteMany. A caller who may not read Secret filters on null: the condition becomes a constant and the stored
+    /// value never reaches the filter. The admin (token-only rule: the fast path) filters on the stored value as written.
+    /// </summary>
     [Theory]
     [InlineData("user")]
     [InlineData("admin")]
-    public async Task WhereOnProtectedField_RefusesEveryFilteredWrite(string role)
+    public async Task WhereOnProtectedField_EveryFilteredWriteFiltersOnTheValueTheCallerSees(string role)
     {
         SetContext(roles: [role]);
         SetBlocksCloud(false);
@@ -241,7 +290,13 @@ public partial class MutationEngineTests : IDisposable
             },
         });
 
-        await ShouldRefuseEveryWrite(where, legacyFilter: null, SecretRefusal);
+        var filters = await FiltersOfEveryWrite(where);
+
+        filters.Should().HaveCount(4);
+        if (role == "admin")
+            filters.Should().OnlyContain(f => f.Contains("\"Secret\" : { \"$regex\"") && f.Contains("\"pattern\" : \"^s-\"") && !f.Contains("$exists"));
+        else
+            filters.Should().OnlyContain(f => !f.Contains("Secret") && f.Contains("\"$exists\" : false"));
     }
 
     /// <summary>E5 (C6, C9): a legacy filter other than by id is refused, also next to a valid typed where.</summary>
