@@ -32,6 +32,7 @@ import type {
   IImportFile,
   ILanguageImportRequest,
   ILanguageImportReview,
+  IModuleGets,
 } from "@/modules/localization/models/language";
 import { useNotificationListener } from "@/modules/localization/notification";
 import { parseLanguageImportNotification } from "@/modules/localization/pages/language-table/hooks/use-language-import-progress";
@@ -54,7 +55,7 @@ import {
   type ImportKeysError,
 } from "./import-keys-errors";
 import { ImportKeysFileStep, type TemplateFormat } from "./import-keys-file-step";
-import { ImportKeysReviewStep } from "./import-keys-review-step";
+import { IMPORT_FIELD_FOCUS_CLASS, ImportKeysReviewStep } from "./import-keys-review-step";
 import { useImportKeysReview } from "./use-import-keys-review";
 
 const MODULE = "localization.tools";
@@ -64,6 +65,9 @@ const TEMPLATE_URLS: Record<TemplateFormat, string> = {
   csv: "https://az-cdn.selise.biz/selisecdn/cdn/blocks-cloud/localization_csv.csv",
   json: "https://az-cdn.selise.biz/selisecdn/cdn/blocks-cloud/localization_json.json",
 };
+
+/** The Review changes list needs the room (as in the Proxy import), so every step uses it. */
+export const IMPORT_KEYS_DIALOG_WIDTH = "w-[min(96vw,1100px)] max-w-none";
 
 type Step = 0 | 1 | 2;
 type InlineError = { message: string; details: string[] };
@@ -84,6 +88,8 @@ export interface IImportKeysDialogProps {
   onClose?: () => void;
   onImportStarted?: (request: ILanguageImportRequest) => void;
   onImportRequestFailed?: (correlationId: string) => void;
+  /** The tenant's modules, so the review shows each module in its language-table colour. */
+  languageModules?: readonly IModuleGets[];
 }
 
 /**
@@ -97,6 +103,7 @@ export default function ImportKeysDialog({
   onClose,
   onImportStarted,
   onImportRequestFailed,
+  languageModules,
 }: Readonly<IImportKeysDialogProps>) {
   const { t } = useT(MODULE);
   const { t: tShared } = useSharedT(IMPORT_REVIEW_MODULE);
@@ -388,7 +395,8 @@ export default function ImportKeysDialog({
     <DialogContent
       className={cn(
         "flex max-h-[90vh] flex-col rounded-sm border border-border/40",
-        step === 1 ? "w-[min(96vw,1100px)] max-w-none" : "sm:max-w-[640px]",
+        // One width for every step, so the dialog, stepper and footer do not jump between steps.
+        IMPORT_KEYS_DIALOG_WIDTH,
       )}
       data-testid="import-keys-dialog"
     >
@@ -422,6 +430,7 @@ export default function ImportKeysDialog({
           list={list}
           error={reviewError}
           refreshing={isRefreshing}
+          languageModules={languageModules}
         />
       )}
 
@@ -436,7 +445,7 @@ export default function ImportKeysDialog({
                 onValueChange={(value) => setSelectedFormat(value as TemplateFormat)}
               >
                 <SelectTrigger
-                  className="h-8 w-[100px]"
+                  className={cn("h-8 w-[100px]", IMPORT_FIELD_FOCUS_CLASS)}
                   aria-label={t("IMPORT_KEYS_DIALOG.TEMPLATE_FORMAT")}
                   data-testid="import-template-format"
                 >
