@@ -388,6 +388,29 @@ export default function ImportKeysDialog({
     return answer;
   };
 
+  /** The file's id in Storage: uploaded once per chosen file; null when the dialog moved on meanwhile. */
+  const uploadOnce = async (file: File, mine: number) => {
+    if (uploaded.current?.file === file && uploaded.current.fileId) return uploaded.current.fileId;
+    const fileId = await uploadFile(file);
+    if (mine !== ticket.current) return null;
+    uploaded.current = { file, fileId };
+    return fileId;
+  };
+
+  /** A refused upload or preview: inline on the file step when it is about the file, else a toast. */
+  const showReviewRefusal = (error: unknown) => {
+    if (isStorageSizeRefusal(error)) {
+      setFileError(storageLimitErrorText(limit.storageBytes));
+      return;
+    }
+    const failure = readImportKeysError(error, "preview");
+    if (failure && placementOf(failure.code, "preview") === "file-inline") {
+      setFileError(importKeysErrorText(failure));
+    } else {
+      showErrorToast({ errors: toastErrors(error) });
+    }
+  };
+
   /**
    * Step 1 -> 2: upload (once per file), then start the review. A refused file stays chosen, with the
    * reason inline. A file reviewed before (Back, Cancel, a failed analysis) is not uploaded again.
@@ -400,28 +423,14 @@ export default function ImportKeysDialog({
     setFileError(null);
     setIsChecking(true);
     try {
-      let fileId = uploaded.current?.file === file ? uploaded.current.fileId : null;
-      if (!fileId) {
-        fileId = await uploadFile(file);
-        if (mine !== ticket.current) return;
-        uploaded.current = { file, fileId };
-      }
+      const fileId = await uploadOnce(file, mine);
+      if (fileId === null) return;
       const answer = await runPreview(fileId);
       if (mine !== ticket.current) return;
       setReviewError(null);
       showStartedReview(answer, file.name);
     } catch (error) {
-      if (mine !== ticket.current) return;
-      if (isStorageSizeRefusal(error)) {
-        setFileError(storageLimitErrorText(limit.storageBytes));
-        return;
-      }
-      const failure = readImportKeysError(error, "preview");
-      if (failure && placementOf(failure.code, "preview") === "file-inline") {
-        setFileError(importKeysErrorText(failure));
-      } else {
-        showErrorToast({ errors: toastErrors(error) });
-      }
+      if (mine === ticket.current) showReviewRefusal(error);
     } finally {
       if (mine === ticket.current) {
         busy.current = false;
