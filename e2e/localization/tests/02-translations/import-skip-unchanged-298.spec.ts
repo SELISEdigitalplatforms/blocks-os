@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import type { Page, Request } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
 import { BulkKeyApi } from "../../support/bulk-key-api";
+import { ImportReviewApi } from "../../support/import-review-api";
 import {
   type ApiKey,
   LocalizationApi,
@@ -158,6 +159,8 @@ test.describe("Import skips unchanged keys (#304)", () => {
         await expect(translations.importSubmitButton()).toHaveText("Nothing to import");
         await expect(translations.importSubmitButton()).toBeDisabled();
         await translations.closeImportDialogFooter();
+        // #305: the unapplied review stays open and would reopen with the dialog; end it.
+        await new ImportReviewApi(raw).cancelOpenReviews();
       });
 
       await test.step("3. Legacy body import of an unchanged file leaves one no-change row (H6, C9)", async () => {
@@ -233,6 +236,7 @@ test.describe("Import skips unchanged keys (#304)", () => {
       });
     } finally {
       await test.step("6. Cleanup", async () => {
+        await new ImportReviewApi(raw).cancelOpenReviews();
         await api.deleteModule(moduleId);
       });
     }
