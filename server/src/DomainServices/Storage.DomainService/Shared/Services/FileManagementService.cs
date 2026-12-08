@@ -603,35 +603,139 @@ namespace Storage.DomainService.Services
             return finalFileResponse?.FirstOrDefault();
         }
 
+        /// <summary>
+        /// Answers every distinct requested id with exactly one entry, in first-occurrence order (#310): a download URL
+        /// for each file the caller may download, otherwise an error entry carrying that id. One missing, forbidden or
+        /// unsignable file no longer fails the others. Only an empty id list or an unknown configuration is answered
+        /// with a single request-level error.
+        /// </summary>
         public async Task<List<FileResponse>?> GetMultipleUrlsForDownloadFilesAsync(GetFilesRequest request)
         {
-            List<FileResponse>? finalfileResponse = new List<FileResponse>();
+            // Over HTTP a null or missing list never gets here (model binding answers 400); in-process callers can pass null.
+            if (request.FileIds is null || request.FileIds.Length == 0)
+                return [CreateErrorResponse<FileResponse>("empty_file_id", "file_id_should_not_be_empty")];
 
-            if (!request.FileIds.Any())
-            {
-                finalfileResponse.Add(CreateErrorResponse<FileResponse>("empty_file_id", "file_id_should_not_be_empty"));
-                return finalfileResponse;
-            }
+            // Existence and permission are settled for every id before anything is loaded or signed, so a later id is
+            // still checked and audited after a failed one.
+            var checkedIds = new List<(string FileId, FileResponse? Error)>();
+            foreach (var fileId in DistinctInRequestOrder(request.FileIds))
+                checkedIds.Add((fileId, await CheckDownloadAccessAsync(fileId).ConfigureAwait(false)));
 
-            foreach (var fileId in request.FileIds)
-            {
-                var file = await _fileRepository.GetFileByItemIdAsync(fileId);
-                if (file is null || !await AuthorizeFileAsync(file, ObjectPermission.Download, "Download", default))
-                    return new List<FileResponse> { AccessDenied<FileResponse>() };
-            }
-
-            var result = _fileRepository.GetRequiredFiles(request.FileIds, null);
-            var configuration = await _configurationProvider.GetByNameAsync(request.ConfigurationName ?? Constants.DefaultConfigurationName);
-
+            var configuration = await _configurationProvider
+                .GetByNameAsync(request.ConfigurationName ?? Constants.DefaultConfigurationName).ConfigureAwait(false);
             if (configuration == null)
-            {
-                finalfileResponse.Add(CreateErrorResponse<FileResponse>("configuration", ConfigurationNotFound));
-                return finalfileResponse;
-            }
-            var context = BlocksContext.GetContext();
-            var tenantId = context?.TenantId ?? string.Empty;
+                return [CreateErrorResponse<FileResponse>("configuration", ConfigurationNotFound)];
 
-            return await GetFileResponse(result.Item1, result.Item2, configuration, tenantId);
+            var (aggregatesById, responsesById) = LoadAllowedFiles(checkedIds.Where(c => c.Error is null).Select(c => c.FileId).ToList());
+
+            var tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
+            var entries = new List<FileResponse>(checkedIds.Count);
+            foreach (var (fileId, error) in checkedIds)
+            {
+                if (error is not null)
+                {
+                    entries.Add(error);
+                }
+                else if (!aggregatesById.TryGetValue(fileId, out var aggregate) || !responsesById.TryGetValue(fileId, out var response))
+                {
+                    // No version row, or removed between the check and the load: nothing to sign.
+                    entries.Add(FileNotFound(fileId));
+                }
+                else
+                {
+                    entries.Add(await GetDownloadEntryAsync(fileId, aggregate, response, configuration, tenantId).ConfigureAwait(false));
+                }
+            }
+
+            return entries;
+        }
+
+        // Elements of the latest-version aggregate that FileRepository.GetRequiredFiles groups per file.
+        private const string _aggregateVersionId = "VersionId";
+        private const string _aggregateMaxVersion = "MaxVersion";
+        private const string _aggregateStorageKey = "StorageKey";
+        private const string _aggregateSizeInBytes = "SizeInBytes";
+
+        /// <summary>Ordinal, exact de-duplication that keeps each id's first position. Blank and null ids are kept as sent.</summary>
+        private static List<string> DistinctInRequestOrder(string[] fileIds) =>
+            fileIds.Distinct(StringComparer.Ordinal).ToList();
+
+        /// <summary>
+        /// One <c>GetRequiredFiles</c> call for the allowed ids, in request order, and none when no id is allowed. The
+        /// results are keyed by id because the repository's output order is not the request order.
+        /// </summary>
+        private (Dictionary<string, BsonDocument> AggregatesById, Dictionary<string, FileResponse> ResponsesById) LoadAllowedFiles(List<string> allowedIds)
+        {
+            var aggregatesById = new Dictionary<string, BsonDocument>(StringComparer.Ordinal);
+            var responsesById = new Dictionary<string, FileResponse>(StringComparer.Ordinal);
+            if (allowedIds.Count == 0) return (aggregatesById, responsesById);
+
+            var (aggregates, responses) = _fileRepository.GetRequiredFiles(allowedIds, null);
+            foreach (var aggregate in aggregates.Where(a => a.Any()))
+                aggregatesById.TryAdd(aggregate["_id"].AsString, aggregate);
+            foreach (var response in responses)
+                responsesById.TryAdd(response.ItemId, response);
+            return (aggregatesById, responsesById);
+        }
+
+        /// <summary>Null when the caller may download the file, otherwise its error entry. Only existing files are authorized and audited.</summary>
+        private async Task<FileResponse?> CheckDownloadAccessAsync(string fileId)
+        {
+            if (string.IsNullOrWhiteSpace(fileId)) return FileNotFound(fileId);
+
+            var file = await _fileRepository.GetFileByItemIdAsync(fileId).ConfigureAwait(false);
+            if (file is null) return FileNotFound(fileId);
+
+            if (await AuthorizeFileAsync(file, ObjectPermission.Download, "Download", default).ConfigureAwait(false)) return null;
+
+            var denied = AccessDenied<FileResponse>();
+            denied.ItemId = fileId;
+            return denied;
+        }
+
+        /// <summary>
+        /// The loaded file with its URL, or with an empty URL and no provider call when its content is Quarantined or
+        /// Rejected (as before). A provider that returns no URL or throws gives this file <c>url: unavailable</c> only.
+        /// </summary>
+        [SuppressMessage("Design", "CA1031", Justification = "One file's URL failure must not fail the other files (#310 rule 7); the request's own failures are not caught here.")]
+        private async Task<FileResponse> GetDownloadEntryAsync(string fileId, BsonDocument aggregate, FileResponse response, StorageConfiguration configuration, string tenantId)
+        {
+            var latestVersion = aggregate[_aggregateVersionId].AsString;
+            var latestVersionNo = aggregate[_aggregateMaxVersion].IsBsonNull ? 0 : aggregate[_aggregateMaxVersion].AsInt64;
+            var storageKey = aggregate.TryGetValue(_aggregateStorageKey, out var key) && !key.IsBsonNull ? key.AsString : null;
+            var verificationStatus = ParseVerificationStatus(aggregate);
+
+            response.VerificationStatus = verificationStatus;
+            response.SizeInBytes = aggregate[_aggregateSizeInBytes].IsBsonNull ? 0 : aggregate[_aggregateSizeInBytes].AsInt64;
+
+            if (!ReadReadinessPolicy.IsContentReadable(verificationStatus))
+            {
+                response.Url = string.Empty;
+                response.IsSuccess = true;
+                return response;
+            }
+
+            string reason;
+            try
+            {
+                var signed = await GetFileUrlResponse(configuration, tenantId, response, latestVersionNo, latestVersion, storageKey).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(signed.Url))
+                {
+                    signed.IsSuccess = true;
+                    return signed;
+                }
+                reason = "no_url";
+            }
+            catch (Exception ex)
+            {
+                // Any failure producing this one URL (storage strategy, provider construction or signing) is this
+                // file's error only. Only the exception type is logged: its message can carry the storage key.
+                reason = ex.GetType().FullName ?? ex.GetType().Name;
+            }
+
+            if (_logger.IsEnabled(LogLevel.Warning))
+                _logDownloadUrlUnavailable(_logger, fileId, reason, tenantId, null);
+            return GetFilesError(fileId, "url", "unavailable");
         }
 
         private async Task<List<FileResponse>?> GetFileResponse(IEnumerable<BsonDocument> bsonElements, FileResponse[] responses, StorageConfiguration configuration, string? projectKey)
@@ -1048,6 +1152,13 @@ namespace Storage.DomainService.Services
             LoggerMessage.Define<string, string, string, string>(
                 LogLevel.Information, new EventId(41803, "BlobAlreadyMissing"),
                 "Blob already missing for file {FileId} version {VersionId}, key sha256 {KeyHash}, tenant {TenantId}");
+
+        // get-files: the file id, the exception type (or no_url) and the tenant only; never the URL, the key, the file
+        // name or the exception's message.
+        private static readonly Action<ILogger, string, string, string, Exception?> _logDownloadUrlUnavailable =
+            LoggerMessage.Define<string, string, string>(
+                LogLevel.Warning, new EventId(41804, "DownloadUrlUnavailable"),
+                "Download URL unavailable for file {FileId}: {Reason}, tenant {TenantId}");
 
         /// <summary>Keys are logged only as the lowercase hex SHA-256 of their UTF-8 bytes, never in clear.</summary>
         private static string KeyHash(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
@@ -1549,6 +1660,16 @@ namespace Storage.DomainService.Services
             IsSuccess = false,
             Errors = new Dictionary<string, string> { { "access", "forbidden" } },
         };
+
+        /// <summary>A get-files error entry: a new response carrying only the requested id as sent and one error.</summary>
+        private static FileResponse GetFilesError(string itemId, string key, string value) => new()
+        {
+            ItemId = itemId,
+            IsSuccess = false,
+            Errors = new Dictionary<string, string> { { key, value } },
+        };
+
+        private static FileResponse FileNotFound(string itemId) => GetFilesError(itemId, "file", "not_found");
 
         private static T NameRejected<T>(string message) where T : BaseResponse, new() => new()
         {
