@@ -251,7 +251,7 @@
       {
         "kind": "missing-keep",
         "glossaryId": "a1",
-        "value": "Admin"
+        "value": "admin"
       }
     ]
   },
@@ -467,9 +467,30 @@
     ]
   },
   {
-    "id": "keep-requires-the-source-surface",
+    "id": "keep-writes-the-stored-spelling",
     "source": "Welcome to Selise",
     "target": "Willkommen bei SELISE",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "s1",
+        "name": "SELISE",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "s1",
+        "start": 11,
+        "surface": "Selise"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "keep-source-casing-is-not-enough",
+    "source": "Welcome to Selise",
+    "target": "Willkommen bei Selise",
     "culture": "de-DE",
     "glossaries": [
       {
@@ -489,7 +510,71 @@
       {
         "kind": "missing-keep",
         "glossaryId": "s1",
-        "value": "Selise"
+        "value": "SELISE"
+      }
+    ]
+  },
+  {
+    "id": "keep-variant-keeps-its-own-stored-spelling",
+    "source": "blocks by selise",
+    "target": "Blocks von SELISE",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "s3",
+        "name": "SELISE",
+        "rule": "keep",
+        "variants": [
+          "Blocks"
+        ]
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "s3",
+        "start": 0,
+        "surface": "blocks"
+      },
+      {
+        "glossaryId": "s3",
+        "start": 10,
+        "surface": "selise"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "keep-variant-in-source-casing-is-missing",
+    "source": "blocks by selise",
+    "target": "blocks von SELISE",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "s3",
+        "name": "SELISE",
+        "rule": "keep",
+        "variants": [
+          "Blocks"
+        ]
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "s3",
+        "start": 0,
+        "surface": "blocks"
+      },
+      {
+        "glossaryId": "s3",
+        "start": 10,
+        "surface": "selise"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "s3",
+        "value": "Blocks"
       }
     ]
   },
