@@ -111,7 +111,12 @@ public sealed class ColumnRulePlan
     private BsonDocument Rewrite(string path, BsonDocument condition)
     {
         if (!_entries.TryGetValue(path, out var entry))
-            return condition;
+        {
+            // The plan walks the where by exact names and the converter matches field names ignoring case, so a
+            // leaf the plan did not see (a differently cased DTO, for example) is not judged here: fail closed.
+            Set(path, ColumnRuleStatus.Refused);
+            return MatchesNothing();
+        }
 
         switch (entry.Status)
         {
@@ -127,7 +132,7 @@ public sealed class ColumnRulePlan
         {
             matchesNull = BsonFilterMatcher.Matches(NullAt(path), condition);
         }
-        catch (NotSupportedException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             // An operator the in-memory matcher cannot check (a geospatial one, for example): fail closed.
             Set(path, ColumnRuleStatus.Refused);
@@ -184,10 +189,10 @@ internal sealed class ColumnVisibility(
         {
             return Evaluate(path);
         }
-        catch (Exception ex) when (ex is AccessCheckFailedException or NotSupportedException or InvalidOperationException or FormatException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             // Fail closed (A9): a rule that cannot be evaluated, such as an unresolved lookup in a deny policy,
-            // refuses the path with today's response.
+            // refuses the path with today's response, whatever the error.
             return (ColumnRuleStatus.Refused, null);
         }
     }

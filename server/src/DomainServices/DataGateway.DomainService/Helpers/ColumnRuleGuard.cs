@@ -83,9 +83,10 @@ public static class ColumnRuleGuard
             {
                 WhereToMongoFilterConverter.Convert(where, entity.Schema, rewrite);
             }
-            catch (InvalidWhereFilterException)
+            catch (ArgumentException)
             {
-                // Not this step's error: the engine's conversion raises it with its own priority.
+                // Not this step's error (an invalid where, InvalidWhereFilterException among them, or a value the
+                // converter cannot take): the engine's conversion raises it with its own priority.
             }
         }
         plan.ThrowIfRefused();

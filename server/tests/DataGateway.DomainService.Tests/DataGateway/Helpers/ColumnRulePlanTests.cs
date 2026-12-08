@@ -168,6 +168,36 @@ public class ColumnRulePlanTests
     }
 
     [Fact]
+    public void RuleGroupIdentity_TellsStaticValueTypesAndReferencesApart()
+    {
+        PolicyRuleGroup WithValue(object value) =>
+            Group(PolicyLogicalOperator.AND, Rule(ConditionSource.SCHEMA_FIELD, "Stock", PolicyOperator.EQUAL, staticValue: value));
+        PolicyRuleGroup WithReference(string schemaName) => Group(PolicyLogicalOperator.AND, new PolicyRule
+        {
+            LeftSource = ConditionSource.SCHEMA_FIELD, LeftOperand = "Owner", Operator = PolicyOperator.EXISTS_IN,
+            Reference = new PolicyReference { SchemaName = schemaName, FieldName = "ItemId" },
+        });
+
+        RuleGroupIdentity.Of(WithValue("1")).Should().NotBe(RuleGroupIdentity.Of(WithValue(1)));
+        RuleGroupIdentity.Of(WithValue(1)).Should().Be(RuleGroupIdentity.Of(WithValue(1)));
+        RuleGroupIdentity.Of(WithReference("Team")).Should().NotBe(RuleGroupIdentity.Of(WithReference("Group")));
+        RuleGroupIdentity.Of(WithReference("Team")).Should().Be(RuleGroupIdentity.Of(WithReference("Team")));
+    }
+
+    [Fact]
+    public void LeafOnAPathThePlanDidNotSee_FailsClosed()
+    {
+        // Review: the converter matches field names ignoring case, the plan by exact name. A leaf it reaches that the
+        // plan never saw is refused rather than judged on the stored value.
+        var plan = Plan(Product(ClsRead(["Secret"], LiveOnly(), "secret-live")), U1, On("Secret", "eq", "x"));
+
+        plan.LeafRewrite!("secret", new BsonDocument("secret", new BsonDocument("$eq", "x")))
+            .Should().Equal(BsonDocument.Parse("""{ "_id": { "$exists": false } }"""));
+        plan.RefusedPath.Should().Be("secret");
+        FluentActions.Invoking(plan.ThrowIfRefused).Should().Throw<GatewayException>();
+    }
+
+    [Fact]
     public void APrime_NeedsTheCustomLevelForTheOperation()
     {
         var entity = Product(ClsRead(["Secret"], OwnerOnly(), "secret-owner"));
