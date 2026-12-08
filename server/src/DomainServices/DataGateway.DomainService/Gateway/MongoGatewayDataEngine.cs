@@ -81,12 +81,16 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
             PolicyEvaluationResult rlsResult;
             BsonDocument mongoFilter;
             ReadProjection readProjection;
+            ColumnRulePlan plan;
             using (GatewayOperationActivity.Measure(GatewayPhase.Policy))
             {
                 rlsResult = _resolver.Check(request);
                 EnsureReadAccess(rlsResult, schema);
 
-                var userFilterBson = GetUserFilterBson(schema, command.Where, command.LegacyFilterJson);
+                // The column-rule plan rewrites the typed where per condition (spec #311); its refusals are thrown at
+                // the guard's step below, so earlier errors keep their priority.
+                plan = PlanColumns(entity, command.Where, command.Order, PolicyOperation.READ);
+                var userFilterBson = GetUserFilterBson(schema, command.Where, command.LegacyFilterJson, plan.LeafRewrite);
                 mongoFilter = _resolver.BuildReadFilter(request, userFilterBson, rlsResult);
                 readProjection = _resolver.BuildReadProjection(request, MapProjection(command.Select));
             }
@@ -95,7 +99,7 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
             // After the access check, the filter and the sort, so their errors keep priority, and before the read,
             // so invalid paging makes no repository call.
             var (pageNo, skip, limit) = ComputePagination(schema, command.PageNo, command.PageSize);
-            GuardColumns(entity, command.Where, command.Order,
+            GuardColumns(plan, entity,
                 (ColumnRuleGuard.ListFilterArgument, command.LegacyFilterJson),
                 (ColumnRuleGuard.ListSortArgument, command.LegacySortJson));
 
@@ -164,12 +168,17 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
         return fields;
     }
 
-    /// <summary>Builds user filter BsonDocument: prioritizes typed where over legacy filter string.</summary>
-    private static BsonDocument GetUserFilterBson(SchemaDefinitionExtended schema, WhereNode? where, string? filterJson)
+    /// <summary>
+    /// Builds user filter BsonDocument: prioritizes typed where over legacy filter string. The typed where is
+    /// converted with the column-rule plan's <paramref name="leafRewrite"/>, which never empties it, so a where on
+    /// hidden values never falls back to the legacy filter.
+    /// </summary>
+    private static BsonDocument GetUserFilterBson(
+        SchemaDefinitionExtended schema, WhereNode? where, string? filterJson, Func<string, BsonDocument, BsonDocument>? leafRewrite)
     {
         if (where != null)
         {
-            var converted = WhereToMongoFilterConverter.Convert(where, schema);
+            var converted = WhereToMongoFilterConverter.Convert(where, schema, leafRewrite);
             if (converted != null && converted.ElementCount > 0)
                 return converted;
         }
@@ -198,21 +207,27 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
     }
 
     /// <summary>
-    /// Refuses a filter or sort that could reveal a value a column rule hides from the caller
-    /// (<see cref="ColumnRuleGuard"/>): the typed <c>where</c> / <c>order</c> first, then the legacy raw-JSON arguments.
-    /// Called after the access check and the filter, sort and paging validation, so their errors keep priority, and
-    /// before the first repository call, so a refused request reads, counts and changes nothing.
+    /// The column-rule plan of a <c>where</c> / <c>order</c> for the caller (<see cref="ColumnRuleGuard.Plan"/>):
+    /// <paramref name="operation"/> is READ for a list, EDIT or DELETE for a mutation. In-memory only.
+    /// </summary>
+    private ColumnRulePlan PlanColumns(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order, PolicyOperation operation) =>
+        ColumnRuleGuard.Plan(_resolver, _principals.Current, entity, where, order, operation);
+
+    /// <summary>
+    /// Refuses a filter or sort that could reveal a value a column rule hides from the caller: the plan's first
+    /// refusal for the typed <c>where</c> / <c>order</c> (<see cref="ColumnRulePlan.ThrowIfRefused"/>), then the
+    /// legacy raw-JSON arguments. Called after the access check and the filter, sort and paging validation, so their
+    /// errors keep priority, and before the first repository call, so a refused request reads, counts and changes
+    /// nothing.
     /// </summary>
     private void GuardColumns(
+        ColumnRulePlan plan,
         EntityModel entity,
-        WhereNode? where,
-        IReadOnlyList<OrderItem>? order,
         (string Name, string? Json) legacyFilter,
         (string Name, string? Json)? legacySort = null)
     {
-        var principal = _principals.Current;
-        ColumnRuleGuard.Check(_resolver, principal, entity, where, order);
-        ColumnRuleGuard.CheckLegacyArguments(_resolver, principal, entity, legacyFilter, legacySort);
+        plan.ThrowIfRefused();
+        ColumnRuleGuard.CheckLegacyArguments(_resolver, _principals.Current, entity, legacyFilter, legacySort);
     }
 
     /// <summary>Throws GatewayException if RLS denies read access.</summary>

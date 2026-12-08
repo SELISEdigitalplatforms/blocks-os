@@ -35,7 +35,19 @@ public static class WhereToMongoFilterConverter
 
     /// <summary>Converts a gateway where filter (plain values only) to a MongoDB filter.</summary>
     public static BsonDocument? Convert(WhereNode? where, SchemaDefinitionExtended schema)
-        => Convert(where?.Root, schema);
+        => Convert(where?.Root, schema, "", null);
+
+    /// <summary>
+    /// Converts a gateway where filter (plain values only) to a MongoDB filter. <paramref name="leafRewrite"/>, when
+    /// not null, is called for each converted scalar condition with the field's path as the where spells it
+    /// (<c>Dto.Field</c> for a DTO's field) and the condition document, and its result replaces the condition; it
+    /// must return a one-element document. With null the output is the same as without it.
+    /// </summary>
+    public static BsonDocument? Convert(
+        WhereNode? where,
+        SchemaDefinitionExtended schema,
+        Func<string, BsonDocument, BsonDocument>? leafRewrite)
+        => Convert(where?.Root, schema, "", leafRewrite);
 
     /// <summary>
     /// Converts a plain-valued where tree to a MongoDB BsonDocument filter. This is the GraphQL-free core: every
@@ -44,11 +56,13 @@ public static class WhereToMongoFilterConverter
     /// <param name="where">Dictionary representation of the where input (field -> operation object or nested where).</param>
     /// <param name="schema">Schema used to validate field names and types.</param>
     /// <param name="pathPrefix">Current path prefix for nested validation (e.g. "Address.").</param>
+    /// <param name="leafRewrite">Optional hook applied to each scalar condition (see the <see cref="WhereNode"/> overload).</param>
     /// <returns>BsonDocument filter, or null if where is null/empty.</returns>
     public static BsonDocument? Convert(
         IReadOnlyDictionary<string, object?>? where,
         SchemaDefinitionExtended schema,
-        string pathPrefix = "")
+        string pathPrefix = "",
+        Func<string, BsonDocument, BsonDocument>? leafRewrite = null)
     {
         if (where is null || where.Count == 0)
             return null;
@@ -61,13 +75,13 @@ public static class WhereToMongoFilterConverter
         {
             if (dict.TryGetValue("or", out var orValue) && orValue != null)
             {
-                var orClause = ConvertLogicalOperator(orValue, schema, "or", "$or");
+                var orClause = ConvertLogicalOperator(orValue, schema, "or", "$or", leafRewrite);
                 if (orClause.HasValue)
                     elements.Add(orClause.Value);
             }
             if (dict.TryGetValue("and", out var andValue) && andValue != null)
             {
-                var andClause = ConvertLogicalOperator(andValue, schema, "and", "$and");
+                var andClause = ConvertLogicalOperator(andValue, schema, "and", "$and", leafRewrite);
                 if (andClause.HasValue)
                     elements.Add(andClause.Value);
             }
@@ -100,6 +114,8 @@ public static class WhereToMongoFilterConverter
             if (SchemaTypeHelper.IsScalar(fieldDef.Type))
             {
                 var opBson = ConvertScalarOperation(fieldDef.Type, dbFieldName, value);
+                if (opBson != null && leafRewrite != null)
+                    opBson = leafRewrite(fullPath, opBson);
                 if (opBson != null)
                     elements.AddRange(opBson.Elements);
             }
@@ -107,7 +123,7 @@ public static class WhereToMongoFilterConverter
             {
                 if (value is not IReadOnlyDictionary<string, object?> nestedWhere)
                     throw Invalid($"Field '{fullPath}' must be filtered using its child fields.");
-                var nested = Convert(nestedWhere, schema, fullPath);
+                var nested = Convert(nestedWhere, schema, fullPath, leafRewrite);
                 if (nested != null && nested.ElementCount > 0)
                 {
                     if (nested.ElementCount == 1 && nested.GetElement(0).Name == "$and")
@@ -132,7 +148,8 @@ public static class WhereToMongoFilterConverter
     /// Converts an <c>and</c> / <c>or</c> value. It must be a list and every item a filter object: anything else would
     /// silently drop a condition and widen the result, so it is rejected. An empty list adds no clause.
     /// </summary>
-    private static BsonElement? ConvertLogicalOperator(object value, SchemaDefinitionExtended schema, string key, string mongoOp)
+    private static BsonElement? ConvertLogicalOperator(
+        object value, SchemaDefinitionExtended schema, string key, string mongoOp, Func<string, BsonDocument, BsonDocument>? leafRewrite)
     {
         var items = CoerceList(value)
             ?? throw Invalid($"'{key}' must be a list of filter objects.");
@@ -144,7 +161,7 @@ public static class WhereToMongoFilterConverter
         {
             if (item is not IReadOnlyDictionary<string, object?> itemWhere)
                 throw Invalid($"Each item in '{key}' must be a filter object.");
-            var clause = Convert(itemWhere, schema, "");
+            var clause = Convert(itemWhere, schema, "", leafRewrite);
             if (clause != null)
                 clauses.Add(clause);
         }
