@@ -16,7 +16,7 @@ public class ConsumerTableTests
     [
         "GenerateUilmFilesEvent", "TranslateAllEvent", "TranslateBlocksLanguageKeyEvent", "TranslateBlocksLanguageKeysEvent",
         "UilmImportEvent", "UilmExportEvent", "EnvironmentDataMigrationEvent", "RecheckGlossaryViolationsEvent",
-        "PublishScheduleCommand",
+        "PublishScheduleCommand", "UilmImportAnalysisEvent",
     ];
 
     // Names verbatim.
@@ -46,14 +46,14 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Consumer_table_is_the_9_consumers_of_the_old_worker()
+    public void Consumer_table_is_the_9_consumers_of_the_old_worker_and_the_review_analysis()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "localization");
 
         var routes = new RoutingTable(built.Services).Routes;
 
         routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
-        routes.Should().HaveCount(9);
+        routes.Should().HaveCount(10);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public class ConsumerTableTests
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .Select(d => d.ServiceType)
             .ToList();
-        consumerTypes.Should().HaveCount(9);
+        consumerTypes.Should().HaveCount(10);
 
         // Each type's router, and behind it the handler of every queue it routes.
         foreach (var serviceType in consumerTypes.Concat(built.RoutedHandlers.Values.SelectMany(r => r.Values)).Distinct())

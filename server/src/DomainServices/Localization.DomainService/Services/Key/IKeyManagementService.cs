@@ -30,6 +30,8 @@ namespace Localization.DomainService.Services
         /// <exception cref="Repositories.KeyListException">Resolving the filter timed out.</exception>
         Task<BulkKeyActionResponse> SendTranslateBlocksLanguageKeysEvent(TranslateBlocksLanguageKeysRequest request);
         Task SendUilmImportEvent(UilmImportRequest request);
+        /// <summary>Queues the background analysis of a review (spec #305 §6.4) on the import/export queue.</summary>
+        Task SendUilmImportAnalysisEvent(UilmImportAnalysisEvent analysisEvent);
         /// <summary>
         /// Checks an export request, records it as InProgress and queues it. A refused request comes back with
         /// <c>IsSuccess = false</c> and its error codes; nothing is recorded or queued then.

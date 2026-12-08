@@ -903,11 +903,32 @@ export const useImportLanguageFile = () => {
   });
 };
 
-/** Reviews an uploaded import file; writes nothing (SPEC20 §6.2). */
+/** Starts the background review of an uploaded import file; writes nothing (#305 §6.3). */
 export const usePreviewLanguageImport = () =>
   useMutation({
     mutationKey: ["preview-language-import"],
     mutationFn: languageManagerService.previewLanguageImport,
+  });
+
+/** Reads a review's status; the dialog calls it every 3 s while `analysing` (#305 §6.9). */
+export const useGetLanguageImportReview = () =>
+  useMutation({
+    mutationKey: ["get-language-import-review"],
+    mutationFn: languageManagerService.getLanguageImportReview,
+  });
+
+/** Reads the caller's newest open review when the dialog opens (#305 §6.9). */
+export const useGetOpenLanguageImportReview = () =>
+  useMutation({
+    mutationKey: ["get-open-language-import-review"],
+    mutationFn: languageManagerService.getOpenLanguageImportReview,
+  });
+
+/** Cancels a review that is being analysed (#305 §6.9). */
+export const useCancelLanguageImportReview = () =>
+  useMutation({
+    mutationKey: ["cancel-language-import-review"],
+    mutationFn: languageManagerService.cancelLanguageImportReview,
   });
 
 /**

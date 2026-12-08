@@ -4,6 +4,7 @@ using CsvHelper;
 using CsvHelper.Configuration;
 using DomainService.Storage;
 using Localization.DomainService.Repositories;
+using Localization.DomainService.Repositories.Import;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Services.Import;
 using Localization.DomainService.Services.UilmStorage;
@@ -2238,6 +2239,18 @@ namespace Localization.DomainService.Services
             );
         }
 
+        public async Task SendUilmImportAnalysisEvent(UilmImportAnalysisEvent analysisEvent)
+        {
+            ArgumentNullException.ThrowIfNull(analysisEvent);
+            await _messageClient.SendToConsumerAsync(
+                new ConsumerMessage<UilmImportAnalysisEvent>
+                {
+                    ConsumerName = Utilities.Constants.UilmImportExportQueue,
+                    Payload = analysisEvent
+                }
+            ).ConfigureAwait(false);
+        }
+
         public async Task SendGenerateUilmFilesEvent(GenerateUilmFilesRequest request)
         {
             await _messageClient.SendToConsumerAsync(
@@ -2270,6 +2283,28 @@ namespace Localization.DomainService.Services
         {
             ArgumentNullException.ThrowIfNull(request);
             _logger.LogInformation("Importing Uilm file with ID: {FileId}", request.FileId);
+            if (!string.IsNullOrWhiteSpace(request.ReviewId))
+            {
+                // A wizard import: written from the applied review's stored rows, without the file (spec #305 §6.7).
+                var reviewRepository = _serviceProvider.GetRequiredService<IUilmImportReviewRepository>();
+                var review = await reviewRepository.GetByIdAsync(request.ReviewId.Trim()).ConfigureAwait(false);
+                if (review is null)
+                {
+                    LogImportReviewGone(_logger, request.ReviewId, request.FileId);
+                    return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+                }
+                if (review.HasStoredRows)
+                {
+                    // Only an applied review is imported: the apply check made it so after its checks (§6.5).
+                    if (review.AppliedAt is null)
+                    {
+                        LogImportReviewGone(_logger, request.ReviewId, request.FileId);
+                        return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+                    }
+                    return await ImportReviewRowsAsync(review, reviewRepository, request.ProjectKey).ConfigureAwait(false);
+                }
+            }
+
             var fileData = await UilmImportFileReader.GetMetadataAsync(_storageDriverService, request.FileId, _logger).ConfigureAwait(false);
             if (fileData == null)
             {
@@ -2297,19 +2332,39 @@ namespace Localization.DomainService.Services
                 return UilmImportResult.Failed(UilmImportErrorCodes.UnsupportedFileType);
             }
 
-            var download = await UilmImportFileReader.DownloadAsync(_serviceProvider.GetRequiredService<IHttpClientFactory>(), fileData, _logger).ConfigureAwait(false);
-            if (download.ErrorCode is not null)
+            // A review stored before the background analysis (no rows to write from) is imported from its file as before (A6).
+            var read = await UilmImportFileReader.ReadAsync(_serviceProvider.GetRequiredService<IHttpClientFactory>(), fileData, _logger).ConfigureAwait(false);
+            if (read.ErrorCode is UilmImportErrorCodes.FileTooLarge or UilmImportErrorCodes.FileDownloadFailed)
             {
-                return UilmImportResult.Failed(download.ErrorCode);
+                return UilmImportResult.Failed(read.ErrorCode);
             }
 
-            if (request.ContentHash is not null && !string.Equals(UilmImportAnalyzer.Hash(download.Bytes!), request.ContentHash, StringComparison.Ordinal))
+            if (request.ContentHash is not null && (read.Hash is null || !string.Equals(read.Hash, request.ContentHash, StringComparison.Ordinal)))
             {
                 LogImportFileChanged(_logger, request.FileId, request.ReviewId);
                 return UilmImportResult.Failed(UilmImportErrorCodes.FileChanged);
             }
 
-            return await ImportAnalyzedFileAsync(ImportMethodName(format), download.Bytes!, fileData, request.ProjectKey).ConfigureAwait(false);
+            if (read.ErrorCode is not null)
+            {
+                // The file is refused before anything is written; logged as before the background analysis (an Error
+                // naming the problems, never a value).
+                LogImportParseRefusal(ImportMethodName(format), fileData, read.ErrorCode, read.Refusal);
+                return UilmImportResult.Failed(read.ErrorCode);
+            }
+
+            return await ImportAnalyzedFileAsync(ImportMethodName(format), read.Parsed!, fileData, request.ProjectKey).ConfigureAwait(false);
+        }
+
+        private void LogImportParseRefusal(string method, FileResponse fileData, string code, UilmImportException? refusal)
+        {
+            if (refusal is null)
+            {
+                LogImportRefused(_logger, method, fileData.ItemId, fileData.Name, code);
+                return;
+            }
+
+            LogImportFailedNothingWritten(_logger, refusal, method, fileData.ItemId, fileData.Name, ImportStage.Parse);
         }
 
         private static string ImportMethodName(string format) => format switch
@@ -2324,14 +2379,13 @@ namespace Localization.DomainService.Services
         /// its timeline rows go to <paramref name="projectKey"/> (else the context tenant) under one operation id. An
         /// import that succeeds and writes no key leaves one <see cref="LogFromConstants.UilmImportNoChange"/> row.
         /// </summary>
-        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, byte[] bytes, FileResponse fileData, string? projectKey = null)
+        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, ParsedImportFile parsed, FileResponse fileData, string? projectKey = null)
         {
             var progress = BeginImport();
             var timelineProjectKey = string.IsNullOrWhiteSpace(projectKey) ? BlocksContext.GetContext()?.TenantId ?? string.Empty : projectKey;
             var operationId = Guid.NewGuid().ToString();
             try
             {
-                var parsed = UilmImportAnalyzer.Parse(bytes, fileData.Name);
                 var analysis = await UilmImportProject.AnalyzeAsync(parsed, _keyRepository, _languageManagementService).ConfigureAwait(false);
                 var written = await WriteImportAsync(analysis, timelineProjectKey, operationId).ConfigureAwait(false);
 
@@ -2342,11 +2396,57 @@ namespace Localization.DomainService.Services
                 }
                 return analysis.ToResult();
             }
-            catch (UilmImportException ex)
+#pragma warning disable CA1031 // any failure is reported with its stage; the job outcome carries it.
+            catch (Exception ex)
+#pragma warning restore CA1031
             {
-                // The file is refused before anything is written; the message names the problems, never a value.
-                LogImportFailedNothingWritten(_logger, ex, method, fileData.ItemId, fileData.Name, ImportStage.Parse);
-                return UilmImportResult.Failed(ex.Code);
+                await ReportImportFailureAsync(method, fileData, progress, ex, recountInOneAggregate: true).ConfigureAwait(false);
+                return UilmImportResult.Failed(progress.Stage == ImportStage.Write ? UilmImportErrorCodes.PartiallyApplied : UilmImportErrorCodes.ImportFailed);
+            }
+        }
+
+        /// <summary>The statuses of the review rows the import writes.</summary>
+        private static readonly string[] _writtenRowStatuses = { UilmImportKeyStatus.New, UilmImportKeyStatus.Changed };
+
+        /// <summary>
+        /// Imports an applied review from its stored rows (spec #305 §6.7), reading no file: the fingerprint is recomputed
+        /// first and any change since the review writes nothing (<c>KEYS_CHANGED_AFTER_REVIEW</c>). Then the new modules,
+        /// then the <c>new</c> and <c>changed</c> rows page by page, each merged into its key's latest stored values (a key
+        /// edited meanwhile is merged, never refused). The result is the review's. A failure after the first write is
+        /// <c>PARTIALLY_APPLIED</c> with the touched modules recounted.
+        /// </summary>
+        private async Task<UilmImportResult> ImportReviewRowsAsync(UilmImportReviewDocument review, IUilmImportReviewRepository reviewRepository, string? projectKey)
+        {
+            const string method = nameof(ImportReviewRowsAsync);
+            var fileData = new FileResponse { ItemId = review.FileId, Name = review.FileName };
+            var progress = BeginImport();
+            var timelineProjectKey = string.IsNullOrWhiteSpace(projectKey) ? BlocksContext.GetContext()?.TenantId ?? string.Empty : projectKey;
+            var operationId = Guid.NewGuid().ToString();
+            try
+            {
+                var fingerprint = await UilmImportFingerprint.RecomputeAsync(review, reviewRepository, _keyRepository, _languageManagementService).ConfigureAwait(false);
+                if (!string.Equals(fingerprint, review.ReviewFingerprint, StringComparison.Ordinal))
+                {
+                    LogImportKeysChangedAfterReview(_logger, review.ItemId);
+                    return UilmImportResult.Failed(UilmImportErrorCodes.KeysChangedAfterReview);
+                }
+
+                var written = await WriteReviewRowsAsync(review, reviewRepository, progress, timelineProjectKey, operationId).ConfigureAwait(false);
+                LogImportSucceeded(method, review.FileId, review.FileName, review.Summary.NewKeys, review.Summary.ChangedKeys, review.Summary.UnchangedKeys, review.Summary.BlockedKeys);
+                if (written == 0)
+                {
+                    await CreateImportNoChangeTimelineEntryAsync(timelineProjectKey, operationId).ConfigureAwait(false);
+                }
+
+                return new UilmImportResult
+                {
+                    Created = review.Summary.NewKeys,
+                    Updated = review.Summary.ChangedKeys,
+                    Unchanged = review.Summary.UnchangedKeys,
+                    Skipped = review.Summary.BlockedKeys,
+                    NewModules = review.Summary.NewModules,
+                    SkippedLanguages = review.UnknownLanguages,
+                };
             }
 #pragma warning disable CA1031 // any failure is reported with its stage; the job outcome carries it.
             catch (Exception ex)
@@ -2357,15 +2457,153 @@ namespace Localization.DomainService.Services
             }
         }
 
-        private static async Task<byte[]> ReadAllBytesAsync(Stream stream)
+        /// <summary>Writes the review's new modules and its new and changed rows; returns how many keys were sent to the store.</summary>
+        private async Task<int> WriteReviewRowsAsync(UilmImportReviewDocument review, IUilmImportReviewRepository reviewRepository, ImportProgress progress, string projectKey, string operationId)
+        {
+            // New modules first; a name another writer took meanwhile maps to that module (SPEC1 path).
+            var newModules = review.NewModules ?? new List<UilmImportReviewNewModuleDocument>();
+            var modulesToInsert = newModules.Select(m => UilmImportAnalyzer.CreateImportedModule(m.ItemId, m.ModuleName)).ToList();
+            if (modulesToInsert.Count > 0)
+            {
+                progress.StartWriting(modulesToInsert);
+                await InsertNewModulesBeforeKeysAsync(modulesToInsert).ConfigureAwait(false);
+            }
+            var newModuleIds = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var i = 0; i < newModules.Count; i++)
+            {
+                newModuleIds.TryAdd(newModules[i].ModuleName, modulesToInsert[i].ItemId);
+            }
+
+            var written = 0;
+            var writtenModuleIds = new HashSet<string>(StringComparer.Ordinal);
+            var after = int.MinValue;
+            while (true)
+            {
+                var page = await reviewRepository.GetRowsAfterAsync(review.ItemId, _writtenRowStatuses, after, UilmImportLimits.WriteChunkSize, identityOnly: false).ConfigureAwait(false);
+                if (page.Count == 0)
+                {
+                    break;
+                }
+                after = page[^1].RowIndex;
+
+                var (keysToUpdate, keysToInsert, storedKeys) = await MergeReviewPageAsync(page, newModuleIds).ConfigureAwait(false);
+                progress.StartWriting(Array.Empty<BlocksLanguageModule>(), keysToUpdate, keysToInsert);
+                written += await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys, projectKey, operationId).ConfigureAwait(false);
+                writtenModuleIds.UnionWith(keysToUpdate.Concat(keysToInsert).Select(k => k.ModuleId));
+
+                if (page.Count < UilmImportLimits.WriteChunkSize)
+                {
+                    break;
+                }
+            }
+
+            if (written == 0)
+            {
+                return 0;
+            }
+
+            var insertedIds = modulesToInsert.Select(m => m.ItemId).ToHashSet(StringComparer.Ordinal);
+            var existingIds = writtenModuleIds.Where(id => !insertedIds.Contains(id)).ToList();
+            var modulesToUpdate = existingIds.Count == 0
+                ? new List<BlocksLanguageModule>()
+                : await _keyRepository.GetUilmApplications<BlocksLanguageModule>(m => existingIds.Contains(m.ItemId)).ConfigureAwait(false) ?? new List<BlocksLanguageModule>();
+            await SaveUilmApplication(modulesToInsert, modulesToUpdate, newModulesAlreadyInserted: true).ConfigureAwait(false);
+            // One recount for all written modules; must run after the keys are saved, as it counts the stored keys.
+            await _keyRepository.UpdateKeysCountOfAppsAsync(
+                writtenModuleIds.Concat(insertedIds).Distinct(StringComparer.Ordinal).ToList(),
+                _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId!, _blocksBaseCommand?.OrganizationId!).ConfigureAwait(false);
+            return written;
+        }
+
+        /// <summary>
+        /// One page of review rows against the latest stored keys: a stored key is updated with the incoming cultures
+        /// merged in (its routes kept; the flag from the file when it gives one); a key that is not stored is inserted.
+        /// </summary>
+        private async Task<(List<BlocksLanguageKey> Update, List<BlocksLanguageKey> Insert, List<BlocksLanguageKey> Stored)> MergeReviewPageAsync(
+            List<UilmImportReviewKeyDocument> page, Dictionary<string, string> newModuleIds)
+        {
+            string ModuleOf(UilmImportReviewKeyDocument row) =>
+                row.ModuleId ?? newModuleIds.GetValueOrDefault(row.NewModuleName ?? string.Empty) ?? string.Empty;
+
+            var pairs = page.Select(r => (ModuleOf(r), r.KeyName)).Where(p => p.Item1.Length > 0).Distinct().ToList();
+            var latest = new Dictionary<(string, string), BlocksLanguageKey>();
+            foreach (var key in await _keyRepository.GetKeysForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>())
+            {
+                if (key?.ModuleId is not null && key.KeyName is not null)
+                {
+                    latest.TryAdd((key.ModuleId, key.KeyName), key);
+                }
+            }
+
+            var now = DateTime.UtcNow;
+            var keysToUpdate = new List<BlocksLanguageKey>();
+            var keysToInsert = new List<BlocksLanguageKey>();
+            var storedKeys = new List<BlocksLanguageKey>();
+            foreach (var row in page)
+            {
+                var moduleId = ModuleOf(row);
+                var incoming = (row.Incoming ?? new List<UilmImportIncomingDocument>())
+                    .Select(v => new ParsedImportResource { Culture = v.Culture, Value = v.Value, CharacterLength = v.CharacterLength })
+                    .ToList();
+                if (latest.TryGetValue((moduleId, row.KeyName), out var stored))
+                {
+                    storedKeys.Add(stored);
+                    keysToUpdate.Add(new BlocksLanguageKey
+                    {
+                        ItemId = stored.ItemId,
+                        KeyName = stored.KeyName,
+                        ModuleId = stored.ModuleId,
+                        Resources = UilmImportAnalyzer.Merge(stored.Resources, incoming),
+                        IsPartiallyTranslated = row.IsPartiallyTranslated ?? stored.IsPartiallyTranslated,
+                        CreateDate = stored.CreateDate,
+                        LastUpdateDate = now,
+                        Value = string.Empty,
+                        Routes = stored.Routes,
+                    });
+                    continue;
+                }
+
+                keysToInsert.Add(new BlocksLanguageKey
+                {
+                    // Always a new ItemId: an ItemId from the file may clash with another project's.
+                    ItemId = Guid.NewGuid().ToString(),
+                    KeyName = row.KeyName,
+                    ModuleId = moduleId,
+                    Resources = UilmImportAnalyzer.Merge(null, incoming),
+                    IsPartiallyTranslated = row.IsPartiallyTranslated ?? false,
+                    CreateDate = now,
+                    LastUpdateDate = now,
+                    Value = string.Empty,
+                    // Routes are stored for new rows; a changed key deleted meanwhile is inserted without any.
+                    Routes = row.Routes ?? new List<string>(),
+                });
+            }
+
+            return (keysToUpdate, keysToInsert, storedKeys);
+        }
+
+        /// <summary>
+        /// Parses a stored file's stream (the earlier per-format entry points) and imports it; false when it is refused or fails.
+        /// </summary>
+        private async Task<bool> ImportStreamAsync(string method, Stream stream, FileResponse fileData)
         {
             if (stream.CanSeek)
             {
                 stream.Position = 0;
             }
-            using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer).ConfigureAwait(false);
-            return buffer.ToArray();
+
+            ParsedImportFile parsed;
+            try
+            {
+                parsed = await UilmImportStreamParser.ParseAsync(stream, fileData.Name).ConfigureAwait(false);
+            }
+            catch (UilmImportException ex)
+            {
+                LogImportParseRefusal(method, fileData, ex.Code, ex);
+                return false;
+            }
+
+            return (await ImportAnalyzedFileAsync(method, parsed, fileData).ConfigureAwait(false)).ErrorCode is null;
         }
 
         /// <summary>
@@ -2490,6 +2728,15 @@ namespace Localization.DomainService.Services
         [LoggerMessage(Level = LogLevel.Information, Message = "{Method}: Successfully imported FileId:{Id}, FileName: {Name}; new {Created}, changed {Updated}, unchanged {Unchanged}, skipped {Skipped}")]
         private partial void LogImportSucceeded(string method, string? id, string? name, int created, int updated, int unchanged, int skipped);
 
+        [LoggerMessage(Level = LogLevel.Warning, Message = "{Method}: FileId:{Id}, FileName: {Name} refused with {Code}; nothing was written")]
+        private static partial void LogImportRefused(ILogger logger, string method, string? id, string? name, string code);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "ImportUilmFile: review {ReviewId} of FileId {FileId} is gone (expired or deleted); nothing was written")]
+        private static partial void LogImportReviewGone(ILogger logger, string? reviewId, string? fileId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "ImportUilmFile: keys of review {ReviewId} changed after it was applied; nothing was written")]
+        private static partial void LogImportKeysChangedAfterReview(ILogger logger, string reviewId);
+
         [LoggerMessage(Level = LogLevel.Warning, Message = "ImportUilmFile: unsupported file type {Extension} for FileId {FileId}")]
         private static partial void LogUnsupportedImportFileType(ILogger logger, string extension, string? fileId);
 
@@ -2561,14 +2808,11 @@ namespace Localization.DomainService.Services
             }
         }
 
-        private async Task<bool> ImportCsvFile(Stream stream, FileResponse fileData) =>
-            (await ImportAnalyzedFileAsync(nameof(ImportCsvFile), await ReadAllBytesAsync(stream).ConfigureAwait(false), fileData).ConfigureAwait(false)).ErrorCode is null;
+        private Task<bool> ImportCsvFile(Stream stream, FileResponse fileData) => ImportStreamAsync(nameof(ImportCsvFile), stream, fileData);
 
-        private async Task<bool> ImportJsonFile(Stream stream, FileResponse fileData) =>
-            (await ImportAnalyzedFileAsync(nameof(ImportJsonFile), await ReadAllBytesAsync(stream).ConfigureAwait(false), fileData).ConfigureAwait(false)).ErrorCode is null;
+        private Task<bool> ImportJsonFile(Stream stream, FileResponse fileData) => ImportStreamAsync(nameof(ImportJsonFile), stream, fileData);
 
-        private async Task<bool> ImportExcelFile(Stream stream, FileResponse fileData) =>
-            (await ImportAnalyzedFileAsync(nameof(ImportExcelFile), await ReadAllBytesAsync(stream).ConfigureAwait(false), fileData).ConfigureAwait(false)).ErrorCode is null;
+        private Task<bool> ImportExcelFile(Stream stream, FileResponse fileData) => ImportStreamAsync(nameof(ImportExcelFile), stream, fileData);
 
         private async Task<List<BlocksLanguageModule>> GetLanguageApplications(List<string> appIds = null)
         {

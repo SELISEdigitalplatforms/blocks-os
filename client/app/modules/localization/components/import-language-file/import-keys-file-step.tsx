@@ -8,17 +8,18 @@ import {
   FileUploaderItem,
 } from "@/modules/localization/components/shared/file-uploader/file-uploader";
 import { renderRichText } from "../../utils/rich-text-slots";
+import { toLimitMb } from "./import-keys-errors";
 
 const MODULE = "localization.tools";
 
 export type TemplateFormat = "xlsx" | "csv" | "json";
 
-/** One JSON, CSV or XLSX file of at most 10 MB; the server checks the content (SPEC21 §4). */
-export const IMPORT_KEYS_MAX_FILE_SIZE = 10 * 1024 * 1024;
-
+/**
+ * One JSON, CSV or XLSX file; the server checks the content (SPEC21 §4). The dialog checks the size
+ * itself against the project's limit and says why inline (#305 §4 Step 1), so the dropzone has none.
+ */
 export const IMPORT_KEYS_DROPZONE = {
   maxFiles: 1,
-  maxSize: IMPORT_KEYS_MAX_FILE_SIZE,
   multiple: false,
   accept: {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
@@ -31,7 +32,7 @@ const primaryBold = (children: ReactNode) => (
   <span className="font-semibold text-primary">{children}</span>
 );
 
-const FileSvgDraw = () => {
+const FileSvgDraw = ({ maxBytes }: { maxBytes: number }) => {
   const { t } = useT(MODULE);
   return (
     <>
@@ -41,7 +42,9 @@ const FileSvgDraw = () => {
       <div className="mb-1 text-sm text-high-emphasis">
         {renderRichText(t("IMPORT_KEYS_DIALOG.CLICK_TO_UPLOAD"), { b: primaryBold })}
       </div>
-      <div className="text-xs text-low-emphasis">{t("IMPORT_KEYS_DIALOG.FILE_LIMITS")}</div>
+      <div className="text-xs text-low-emphasis">
+        {t("IMPORT_KEYS_DIALOG.FILE_LIMITS", { size: toLimitMb(maxBytes) })}
+      </div>
     </>
   );
 };
@@ -81,10 +84,19 @@ type Props = {
   format: TemplateFormat;
   error: { message: string; details: string[] } | null;
   disabled: boolean;
+  /** The largest file the project takes (#305 H10). */
+  maxBytes: number;
 };
 
 /** Step 1: what the file must look like (for the template format chosen), the dropzone, the file's error. */
-export const ImportKeysFileStep = ({ files, onFilesChange, format, error, disabled }: Props) => {
+export const ImportKeysFileStep = ({
+  files,
+  onFilesChange,
+  format,
+  error,
+  disabled,
+  maxBytes,
+}: Props) => {
   const { t } = useT(MODULE);
   const formatKey = format.toUpperCase();
   return (
@@ -112,7 +124,7 @@ export const ImportKeysFileStep = ({ files, onFilesChange, format, error, disabl
       >
         <FileInput className="rounded-sm border border-dashed border-border/30 bg-muted/5 transition-colors hover:bg-muted/10">
           <div className="flex w-full flex-col items-center justify-center py-5">
-            <FileSvgDraw />
+            <FileSvgDraw maxBytes={maxBytes} />
           </div>
         </FileInput>
         <FileUploaderContent>

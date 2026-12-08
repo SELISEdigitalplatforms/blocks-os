@@ -26,6 +26,8 @@ export const IMPORT_KEYS_ERROR_CODES = [
   "FILE_CHANGED",
   "KEYS_CHANGED_AFTER_REVIEW",
   "NOTHING_TO_IMPORT",
+  "IMPORT_FAILED",
+  "ANALYSIS_TIMED_OUT",
 ] as const;
 
 export type ImportKeysErrorCode = (typeof IMPORT_KEYS_ERROR_CODES)[number];
@@ -40,6 +42,8 @@ export const FILE_ERROR_CODES: ReadonlySet<ImportKeysErrorCode> = new Set([
   "TOO_MANY_KEYS",
   "FILE_NOT_FOUND",
   "FILE_ID_REQUIRED",
+  "IMPORT_FAILED",
+  "ANALYSIS_TIMED_OUT",
 ]);
 
 /** Apply codes that mean the review is stale: toast, then review again (SPEC21 C4). */
@@ -58,8 +62,11 @@ export interface ImportKeysError {
   problems: ImportKeysProblem[];
 }
 
-/** Where an error was answered; decides what an error without a known code means. */
-export type ImportKeysStage = "preview" | "page" | "apply";
+/**
+ * Where an error was answered; decides what an error without a known code means. `analysis` is a
+ * review whose background analysis ended `failed` (#305 §6.4).
+ */
+export type ImportKeysStage = "preview" | "analysis" | "page" | "apply";
 
 /** What the dialog does with an error. */
 export type ImportKeysErrorPlacement =
@@ -143,6 +150,8 @@ export const placementOf = (
   stage: ImportKeysStage,
 ): ImportKeysErrorPlacement => {
   if (stage === "preview") return FILE_ERROR_CODES.has(code) ? "file-inline" : "toast";
+  // A failed analysis always goes back to the file step with its reason (#305 §4 Failed, H14).
+  if (stage === "analysis") return "file-inline";
   if (code === "REVIEW_NOT_FOUND") return "expired";
   if (stage === "page") return "toast";
   if (CHANGED_AFTER_REVIEW_CODES.has(code)) return "re-review";
@@ -164,6 +173,66 @@ export const importKeysErrorText = (
   details: error.problems.slice(0, MAX_PROBLEMS).map((problem) => problemLine(error.code, problem)),
 });
 
+/**
+ * The code and problem lines of a `failed` review (#305 §6.3): `errorCode` and `problems`, else the
+ * `errors` map as a refused preview carries them. A code the dialog does not know reads as IMPORT_FAILED.
+ */
+export const readReviewFailure = (review: {
+  errorCode?: string | null;
+  problems?: unknown;
+  errors?: unknown;
+}): ImportKeysError => {
+  const errors = isRecord(review.errors) ? review.errors : null;
+  const code =
+    (isKnownCode(review.errorCode) ? review.errorCode : null) ??
+    (errors ? codeOf(errors) : null) ??
+    "IMPORT_FAILED";
+  const problems = readProblems(review.problems ?? errors?.problems ?? errors?.Problems);
+  return { code, problems };
+};
+
+/** The Storage reasons of a file over the project's storage limit (refused at presign or completion). */
+const STORAGE_SIZE_REASONS = new Set([
+  "actual_size_exceeds_maximum_allowed",
+  "declared_size_exceeds_maximum_allowed",
+]);
+
+const mentionsStorageSizeReason = (value: unknown): boolean => {
+  if (typeof value === "string") return STORAGE_SIZE_REASONS.has(value);
+  if (Array.isArray(value)) return value.some(mentionsStorageSizeReason);
+  if (isRecord(value)) return Object.values(value).some(mentionsStorageSizeReason);
+  return false;
+};
+
+/** Whether an upload failure is Storage refusing the file for its size (#305 C11). */
+export const isStorageSizeRefusal = (error: unknown): boolean =>
+  error instanceof Error
+    ? STORAGE_SIZE_REASONS.has(error.message)
+    : mentionsStorageSizeReason(error);
+
+/** Bytes in one MB, as the limits count them. */
+export const BYTES_PER_MB = 1024 * 1024;
+
+/** A size in whole MB for a limit text, rounded down (one decimal below 1 MB). */
+export const toLimitMb = (bytes: number): number =>
+  bytes >= BYTES_PER_MB
+    ? Math.floor(bytes / BYTES_PER_MB)
+    : Math.floor((bytes / BYTES_PER_MB) * 10) / 10;
+
+/**
+ * The inline text of a file over the project's storage limit, naming the limit when it is known
+ * (#305 §4 Step 1, C11).
+ */
+export const storageLimitErrorText = (
+  storageLimitBytes: number | null,
+): { message: string; details: string[] } => ({
+  message:
+    storageLimitBytes === null
+      ? t("ERROR_STORAGE_LIMIT_UNKNOWN")
+      : t("ERROR_STORAGE_LIMIT", { size: toLimitMb(storageLimitBytes) }),
+  details: [],
+});
+
 /** The worker's `Result.errorCode` values (SPEC20 §6.7) that have their own text. */
 const RESULT_ERROR_CODES = new Set([
   "FILE_NOT_FOUND",
@@ -175,9 +244,20 @@ const RESULT_ERROR_CODES = new Set([
   "EMPTY_FILE",
   "TOO_MANY_KEYS",
   "FILE_CHANGED",
+  "KEYS_CHANGED_AFTER_REVIEW",
   "PARTIALLY_APPLIED",
   "IMPORT_FAILED",
 ]);
+
+/**
+ * The text of a failed review in the page's toast (#305 §4 Page notice): the result text of its code,
+ * or the file step's text for a code that has no result text, or the generic failure text.
+ */
+export const reviewFailureToastText = (errorCode: string | null | undefined): string => {
+  if (errorCode && RESULT_ERROR_CODES.has(errorCode)) return t(`RESULT_ERROR_${errorCode}`);
+  if (isKnownCode(errorCode)) return t(`ERROR_${errorCode}`);
+  return t("RESULT_ERROR_GENERIC");
+};
 
 /** The text of a failed import's `Result.errorCode`, or the generic failure text. */
 export const importResultErrorText = (errorCode: string | null | undefined): string =>

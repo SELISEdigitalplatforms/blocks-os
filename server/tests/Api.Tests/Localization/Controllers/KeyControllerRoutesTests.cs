@@ -46,6 +46,19 @@ public class KeyControllerRoutesTests
             .GetCustomAttribute<HttpPostAttribute>().Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(nameof(KeyController.UilmImportReviewAsync), "UilmImportReview")]
+    [InlineData(nameof(KeyController.UilmImportOpenReviewAsync), "UilmImportOpenReview")]
+    [InlineData(nameof(KeyController.UilmImportCancelReviewAsync), "UilmImportCancelReview")]
+    [InlineData(nameof(KeyController.UilmImportPreviewAsync), "UilmImportPreview")]
+    public void Issue305_the_review_routes_are_posts_with_the_import_permission(string method, string action)
+    {
+        var info = typeof(KeyController).GetMethod(method)!;
+        info.GetCustomAttribute<ActionNameAttribute>()!.Name.Should().Be(action);
+        info.GetCustomAttribute<HttpPostAttribute>().Should().NotBeNull();
+        Permission(method).Should().Be("blocks-localization::key::uilmimport");
+    }
+
     [Fact]
     public async Task Maintenance_endpoint_passes_the_bodys_task_6_5()
     {
