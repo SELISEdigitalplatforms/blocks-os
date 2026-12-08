@@ -108,7 +108,8 @@ namespace Api.Controllers.Logic
         /// <c>POST</c> — enqueues a workflow import. The file must already be in storage.
         /// Returns immediately; completion is delivered via the <c>workflow-import</c> notification.
         /// </summary>
-        [HttpPost]
+        // Retired action, always 400, changes no state: antiforgery does not apply (#304 Q1).
+        [HttpPost] // nosemgrep: csharp.dotnet.security.mvc-missing-antiforgery.mvc-missing-antiforgery
         [ProtectedEndPoint("blocks-logic::workflow::manage")]
         public async Task<IActionResult> Import([FromBody] WorkflowImportRequestDto dto)
         {
