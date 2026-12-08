@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 
 const string serviceName = "blocks-function-runner";
 
+
 var builder = Host.CreateApplicationBuilder(args);
 
 // Genesis .env and command-line handling for workers.
