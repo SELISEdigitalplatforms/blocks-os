@@ -18,6 +18,9 @@ namespace Localization.DomainService.Repositories
         private readonly ILogger<KeyRepository> _logger;
         private const string _collectionName = "BlocksLanguageKeys";
         private const string BlocksLanguageModulesCollection = "BlocksLanguageModules";
+        private const string BlocksLanguageApplicationsCollection = "BlocksLanguageApplications";
+        private const string NumberOfKeysField = "NumberOfKeys";
+        private const string OrganizationIdField = "OrganizationId";
         private const string KeyNameField = "KeyName";
         private const string CreateDateField = "CreateDate";
         private const string MatchStage = "$match";
@@ -1923,19 +1926,19 @@ namespace Localization.DomainService.Repositories
             {
                 resourceKeyCount = await dataBase.GetCollection<BsonDocument>("UilmResourceKeys").CountDocumentsAsync(countFilter);
                 await dataBase.GetCollection<BsonDocument>("UilmApplications")
-                .UpdateOneAsync(filter, Builders<BsonDocument>.Update.Set("NumberOfKeys", resourceKeyCount));
+                .UpdateOneAsync(filter, Builders<BsonDocument>.Update.Set(NumberOfKeysField, resourceKeyCount));
 
-                var bfilter = Builders<BsonDocument>.Filter.Eq("OrganizationId", organizationId)
+                var bfilter = Builders<BsonDocument>.Filter.Eq(OrganizationIdField, organizationId)
                         & Builders<BsonDocument>.Filter.Eq("ActualId", appId);
-                await dataBase.GetCollection<BsonDocument>("BlocksLanguageApplications")
-                    .UpdateOneAsync(bfilter, Builders<BsonDocument>.Update.Set("NumberOfKeys", resourceKeyCount));
+                await dataBase.GetCollection<BsonDocument>(BlocksLanguageApplicationsCollection)
+                    .UpdateOneAsync(bfilter, Builders<BsonDocument>.Update.Set(NumberOfKeysField, resourceKeyCount));
             }
             else
             {
-                countFilter &= Builders<BsonDocument>.Filter.Eq("OrganizationId", organizationId);
+                countFilter &= Builders<BsonDocument>.Filter.Eq(OrganizationIdField, organizationId);
                 resourceKeyCount = await dataBase.GetCollection<BsonDocument>(_collectionName).CountDocumentsAsync(countFilter);
-                await dataBase.GetCollection<BsonDocument>("BlocksLanguageApplications")
-                .UpdateOneAsync(filter, Builders<BsonDocument>.Update.Set("NumberOfKeys", resourceKeyCount));
+                await dataBase.GetCollection<BsonDocument>(BlocksLanguageApplicationsCollection)
+                .UpdateOneAsync(filter, Builders<BsonDocument>.Update.Set(NumberOfKeysField, resourceKeyCount));
             }
 
             return true;
@@ -1956,7 +1959,7 @@ namespace Localization.DomainService.Repositories
             var match = filter.In("AppId", ids);
             if (isExternal)
             {
-                match &= filter.Eq("OrganizationId", organizationId);
+                match &= filter.Eq(OrganizationIdField, organizationId);
             }
 
             var counted = await dataBase.GetCollection<BsonDocument>(isExternal ? _collectionName : "UilmResourceKeys")
@@ -1971,16 +1974,16 @@ namespace Localization.DomainService.Repositories
             if (!isExternal)
             {
                 await dataBase.GetCollection<BsonDocument>("UilmApplications").BulkWriteAsync(
-                    ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("_id", id), Builders<BsonDocument>.Update.Set("NumberOfKeys", CountOf(id)))),
+                    ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("_id", id), Builders<BsonDocument>.Update.Set(NumberOfKeysField, CountOf(id)))),
                     unordered).ConfigureAwait(false);
-                await dataBase.GetCollection<BsonDocument>("BlocksLanguageApplications").BulkWriteAsync(
-                    ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("OrganizationId", organizationId) & filter.Eq("ActualId", id), Builders<BsonDocument>.Update.Set("NumberOfKeys", CountOf(id)))),
+                await dataBase.GetCollection<BsonDocument>(BlocksLanguageApplicationsCollection).BulkWriteAsync(
+                    ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq(OrganizationIdField, organizationId) & filter.Eq("ActualId", id), Builders<BsonDocument>.Update.Set(NumberOfKeysField, CountOf(id)))),
                     unordered).ConfigureAwait(false);
                 return;
             }
 
-            await dataBase.GetCollection<BsonDocument>("BlocksLanguageApplications").BulkWriteAsync(
-                ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("_id", id), Builders<BsonDocument>.Update.Set("NumberOfKeys", CountOf(id)))),
+            await dataBase.GetCollection<BsonDocument>(BlocksLanguageApplicationsCollection).BulkWriteAsync(
+                ids.Select(id => new UpdateOneModel<BsonDocument>(filter.Eq("_id", id), Builders<BsonDocument>.Update.Set(NumberOfKeysField, CountOf(id)))),
                 unordered).ConfigureAwait(false);
         }
 
