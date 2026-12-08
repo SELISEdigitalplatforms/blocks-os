@@ -10,11 +10,7 @@ import {
   trackGlossaryMatches,
   type ProjectLanguage,
 } from "../../support/pages/translations.page";
-import {
-  openGlossary,
-  openNewKey,
-  openTranslations,
-} from "../../support/localization-helpers";
+import { openGlossary, openNewKey, openTranslations } from "../../support/localization-helpers";
 import {
   identityCredentials,
   missingIdentityReason,
@@ -138,7 +134,16 @@ class Spec15Fixtures {
         console.warn("[e2e] Cleanup could not delete", `${what}:`, error);
       }
     };
-    for (const key of ["global", "tagged", "keep", "bare", "both", "bulk1", "bulk2", "admin"] as const) {
+    for (const key of [
+      "global",
+      "tagged",
+      "keep",
+      "bare",
+      "both",
+      "bulk1",
+      "bulk2",
+      "admin",
+    ] as const) {
       if (ids[key]) await attempt(`glossary ${ids[key]}`, () => api.deleteGlossary(ids[key]));
     }
     for (const key of ["m", "m2"] as const) {
@@ -226,7 +231,10 @@ async function setConsoleLanguage(page: Page, language: "de" | "en") {
       state = {};
     }
     const value = encodeURIComponent(
-      JSON.stringify({ ...state, settings: { theme: "system", ...state.settings, language: code } }),
+      JSON.stringify({
+        ...state,
+        settings: { theme: "system", ...state.settings, language: code },
+      }),
     );
     const host = location.hostname;
     const domain = host === "localhost" ? host : host.split(".").slice(-2).join(".");
@@ -467,7 +475,9 @@ test.describe("Glossary — SPEC15 edge cases", () => {
         bodies.length = 0;
         await yes.dblclick();
         await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-        await expect(page.getByText("Keys translation in progress.", { exact: true })).toBeVisible();
+        await expect(
+          page.getByText("Keys translation in progress.", { exact: true }),
+        ).toBeVisible();
         expect(bodies).toHaveLength(1);
         expect(bodies[0]).not.toHaveProperty("moduleId");
       });
@@ -483,7 +493,9 @@ test.describe("Glossary — SPEC15 edge cases", () => {
     const glossary = new GlossaryPage(page);
     const { languages, fixtures, source, target } = await setUp(page);
     const bare = target.languageCode.split("-")[0];
-    const sameLanguage = languages.filter((language) => language.languageCode.split("-")[0] === bare);
+    const sameLanguage = languages.filter(
+      (language) => language.languageCode.split("-")[0] === bare,
+    );
     test.skip(
       bare === target.languageCode ||
         sameLanguage.length !== 1 ||
@@ -565,7 +577,9 @@ test.describe("Glossary — SPEC15 edge cases", () => {
         await page.getByRole("checkbox").nth(1).check();
         const toolbar = page.getByRole("toolbar");
         await expect(toolbar).toBeVisible();
-        await expect(page.getByRole("toolbar", { name: "Bulk actions", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("toolbar", { name: "Bulk actions", exact: true })).toHaveCount(
+          0,
+        );
         for (const english of [
           "Approve",
           "Deprecate",

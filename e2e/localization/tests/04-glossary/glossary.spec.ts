@@ -434,7 +434,9 @@ test.describe("Glossary", () => {
           exact: true,
         });
         await expect(chipRemove).toHaveCount(1);
-        await expect(glossary.editorSheet.getByRole("button", { name: /^Remove variant Inc\.?$/ })).toHaveCount(0);
+        await expect(
+          glossary.editorSheet.getByRole("button", { name: /^Remove variant Inc\.?$/ }),
+        ).toHaveCount(0);
         await chipRemove.click();
         await expect(chipRemove).toHaveCount(0);
       });

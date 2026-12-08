@@ -64,16 +64,21 @@ const sameFileContent = (previous: IBlocksLanguageKey, current: IBlocksLanguageK
   return true;
 };
 
+/** The row an import leaves when it succeeded and wrote no key. */
+const IMPORT_NO_CHANGE_LOG_FROM = "UilmImport.NoChange";
+
 /**
- * A single-key save that changed nothing the language files hold (only routes or glossary tags).
- * Anything that can't be proven unchanged counts as a change, so a real edit is never hidden.
+ * An import that changed no keys, or a single-key save that changed nothing the language files hold
+ * (only routes or glossary tags). Anything that can't be proven unchanged counts as a change, so a
+ * real edit is never hidden.
  */
 export const isIgnorableOperation = (operation: ILocalizationTimelineEntry): boolean =>
-  SAVE_LOG_FROM_VALUES.has(operation.logFrom) &&
-  operation.affectedKeysCount === 1 &&
-  !!operation.currentData &&
-  !!operation.previousData &&
-  sameFileContent(operation.previousData, operation.currentData);
+  operation.logFrom === IMPORT_NO_CHANGE_LOG_FROM ||
+  (SAVE_LOG_FROM_VALUES.has(operation.logFrom) &&
+    operation.affectedKeysCount === 1 &&
+    !!operation.currentData &&
+    !!operation.previousData &&
+    sameFileContent(operation.previousData, operation.currentData));
 
 const toLastPublished = (entry: ILocalizationTimelineEntry | null): LastPublished | undefined =>
   entry ? { at: entry.createDate, by: entry.userName } : undefined;

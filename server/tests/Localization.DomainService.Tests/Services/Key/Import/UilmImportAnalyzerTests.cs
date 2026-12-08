@@ -29,7 +29,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
 
         private Task<UilmImportAnalysis> Analyze(byte[] bytes, string fileName, IEnumerable<string>? languages = null) =>
             UilmImportAnalyzer.AnalyzeAsync(UilmImportAnalyzer.Parse(bytes, fileName), languages ?? _languages, _modules.Select(Clone),
-                (ids, names) => Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(_keys.Where(k => ids.Contains(k.ModuleId) && names.Contains(k.KeyName)).ToList()));
+                pairs => Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(_keys.Where(k => pairs.Contains((k.ModuleId, k.KeyName))).ToList()));
 
         private static BlocksLanguageModule Clone(BlocksLanguageModule m) => new() { ItemId = m.ItemId, ModuleName = m.ModuleName };
 
@@ -220,6 +220,75 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             carried.Identities.Single().IsPartiallyTranslated.Should().BeFalse();
             absent.Summary.UnchangedKeys.Should().Be(1);
             absent.Identities.Single().IsPartiallyTranslated.Should().BeNull();
+        }
+
+        // ---------------------------------------------------------------- #304: CharacterLength (D14), pair lookup
+
+        [Fact]
+        public async Task Issue304_H4_a_length_only_difference_is_changed_with_the_equal_value_on_both_sides()
+        {
+            _keys[0].Resources.Single(r => r.Culture == "en-US").CharacterLength = 10;
+
+            var analysis = await Analyze(Utf8("ItemId,ModuleId,Module,KeyName,en-US,en-US_CharacterLength\n,m1,web,btn.save,Save,20\n"), "k.csv");
+
+            analysis.Summary.ChangedKeys.Should().Be(1);
+            analysis.Rows.Single().Row.Changes.Should().ContainSingle()
+                .Which.Should().BeEquivalentTo(new UilmImportKeyChange { Culture = "en-US", Current = "Save", Incoming = "Save" });
+            analysis.Identities.Single().Status.Should().Be(UilmImportKeyStatus.Changed);
+            UilmImportAnalyzer.Merge(_keys[0].Resources, analysis.Identities.Single().Values.Values)
+                .Single(r => r.Culture == "en-US").CharacterLength.Should().Be(20, "the merge writes the file's length");
+        }
+
+        [Theory]
+        [InlineData("ItemId,ModuleId,Module,KeyName,en-US\n,m1,web,btn.save,Save\n", "k.csv")]
+        [InlineData("ItemId,ModuleId,Module,KeyName,en-US,en-US_CharacterLength\n,m1,web,btn.save,Save,10\n", "k.csv")]
+        [InlineData("ItemId,ModuleId,Module,KeyName,en-US,en-US_CharacterLength\n,m1,web,btn.save,Save,\n", "k.csv")]
+        [InlineData("[{\"ModuleId\":\"m1\",\"Module\":\"web\",\"KeyName\":\"btn.save\",\"Resources\":[{\"Culture\":\"en-US\",\"Value\":\"Save\",\"CharacterLength\":10}]}]", "k.json")]
+        public async Task Issue304_C8_no_length_or_the_same_length_is_unchanged(string content, string fileName)
+        {
+            _keys[0].Resources.Single(r => r.Culture == "en-US").CharacterLength = 10;
+
+            var analysis = await Analyze(Utf8(content), fileName);
+
+            analysis.Summary.UnchangedKeys.Should().Be(1);
+            analysis.Rows.Single().Row.Changes.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Issue304_H4_a_json_length_change_is_changed()
+        {
+            var analysis = await Analyze(Utf8("[{\"ModuleId\":\"m1\",\"Module\":\"web\",\"KeyName\":\"btn.save\",\"Resources\":[{\"Culture\":\"en-US\",\"Value\":\"Save\",\"CharacterLength\":7}]}]"), "k.json");
+
+            analysis.Summary.ChangedKeys.Should().Be(1);
+            analysis.Rows.Single().Row.Changes.Should().ContainSingle().Which.Current.Should().Be("Save");
+        }
+
+        [Fact]
+        public async Task Issue304_C8_a_flag_only_difference_stays_changed_without_change_entries()
+        {
+            _keys[0].IsPartiallyTranslated = true;
+
+            var analysis = await Analyze(Utf8("[{\"ModuleId\":\"m1\",\"Module\":\"web\",\"KeyName\":\"btn.save\",\"IsPartiallyTranslated\":false,\"Resources\":[{\"Culture\":\"en-US\",\"Value\":\"Save\"}]}]"), "k.json");
+
+            analysis.Summary.ChangedKeys.Should().Be(1);
+            analysis.Rows.Single().Row.Changes.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Issue304_H11_the_loader_gets_the_distinct_exact_pairs_of_existing_modules_only()
+        {
+            _modules.Add(new BlocksLanguageModule { ItemId = "m2", ModuleName = "app" });
+            IReadOnlyCollection<(string ModuleId, string KeyName)>? requested = null;
+            var file = Utf8("[{\"ModuleId\":\"m1\",\"Module\":\"web\",\"KeyName\":\"a\"},{\"ModuleId\":\"m2\",\"Module\":\"app\",\"KeyName\":\"b\"}," +
+                            "{\"ModuleId\":\"m1\",\"Module\":\"web\",\"KeyName\":\"a\"},{\"Module\":\"fresh\",\"KeyName\":\"c\"}]");
+
+            await UilmImportAnalyzer.AnalyzeAsync(UilmImportAnalyzer.Parse(file, "k.json"), _languages, _modules.Select(Clone), pairs =>
+            {
+                requested = pairs;
+                return Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(Array.Empty<BlocksLanguageKey>());
+            });
+
+            requested.Should().BeEquivalentTo(new[] { ("m1", "a"), ("m2", "b") });
         }
 
         // ---------------------------------------------------------------- limits (C4, C5) and structure (C6, C7)

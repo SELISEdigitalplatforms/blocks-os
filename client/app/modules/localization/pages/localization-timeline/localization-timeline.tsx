@@ -61,6 +61,8 @@ function getOperationDescription(logFrom: string, userName: string, t: Translate
       return t("LOCALIZATION_TIMELINE.OP_IMPORT_UPDATE", { userName });
     case "UilmImport.Insert":
       return t("LOCALIZATION_TIMELINE.OP_IMPORT_INSERT", { userName });
+    case "UilmImport.NoChange":
+      return t("LOCALIZATION_TIMELINE.OP_IMPORT_NO_CHANGE", { userName });
     case "KeyController.Delete":
       return t("LOCALIZATION_TIMELINE.OP_KEY_DELETE", { userName });
     case "Rollback":
@@ -219,14 +221,26 @@ function OperationDetailsContent({
     !firstTimeline.currentData &&
     !firstTimeline.previousData;
 
-  if (isPublishedWithNoChanges) {
+  // An import that succeeded and wrote no key leaves one row without key data, like a publish with no changes.
+  const isImportWithNoChanges =
+    firstTimeline.logFrom === "UilmImport.NoChange" &&
+    !firstTimeline.currentData &&
+    !firstTimeline.previousData;
+
+  if (isPublishedWithNoChanges || isImportWithNoChanges) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
         <Clock className="mb-2 h-10 w-10 text-low-emphasis" strokeWidth={1.5} />
         <p className="text-sm font-medium text-medium-emphasis">
-          {t("LOCALIZATION_TIMELINE.NO_CHANGES_TITLE")}
+          {isImportWithNoChanges
+            ? t("LOCALIZATION_TIMELINE.IMPORT_NO_CHANGES_TITLE")
+            : t("LOCALIZATION_TIMELINE.NO_CHANGES_TITLE")}
         </p>
-        <p className="text-xs">{t("LOCALIZATION_TIMELINE.NO_CHANGES_DESCRIPTION")}</p>
+        <p className="text-xs">
+          {isImportWithNoChanges
+            ? t("LOCALIZATION_TIMELINE.IMPORT_NO_CHANGES_DESCRIPTION")
+            : t("LOCALIZATION_TIMELINE.NO_CHANGES_DESCRIPTION")}
+        </p>
       </div>
     );
   }

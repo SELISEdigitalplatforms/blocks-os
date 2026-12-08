@@ -534,8 +534,8 @@ namespace Localization.DomainService.Services.Import
 
         // ---------------------------------------------------------------- comparison
 
-        /// <summary>Loads the stored keys of the given (module id, key name) pairs.</summary>
-        public delegate Task<IReadOnlyList<BlocksLanguageKey>> KeyLoader(IReadOnlyCollection<string> moduleIds, IReadOnlyCollection<string> keyNames);
+        /// <summary>Loads the stored keys of exactly the given (module id, key name) pairs.</summary>
+        public delegate Task<IReadOnlyList<BlocksLanguageKey>> KeyLoader(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs);
 
         private sealed class ModuleRef
         {
@@ -742,8 +742,7 @@ namespace Localization.DomainService.Services.Import
                 }
 
                 var stored = await loadKeys(
-                    lookups.Select(i => i.Module.Module.ItemId).Distinct(StringComparer.Ordinal).ToList(),
-                    lookups.Select(i => i.Identity.KeyName).Distinct(StringComparer.Ordinal).ToList()).ConfigureAwait(false)
+                    lookups.Select(i => (i.Module.Module.ItemId, i.Identity.KeyName)).Distinct().ToList()).ConfigureAwait(false)
                     ?? Array.Empty<BlocksLanguageKey>();
                 var byIdentity = new Dictionary<(string, string), BlocksLanguageKey>();
                 foreach (var key in stored.Where(k => k?.ModuleId is not null && k.KeyName is not null))
@@ -795,8 +794,12 @@ namespace Localization.DomainService.Services.Import
             var changes = new List<UilmImportKeyChange>();
             foreach (var value in incoming)
             {
-                var current = Current(identity.Existing, value.Culture)?.Value;
-                if (!string.Equals(current, value.Value, StringComparison.Ordinal))
+                var stored = Current(identity.Existing, value.Culture);
+                var current = stored?.Value;
+                // A length the file gives for a stored culture is a change too (D14); with equal values the entry
+                // shows the same value on both sides.
+                var lengthChanged = stored is not null && value.CharacterLength.HasValue && value.CharacterLength.Value != stored.CharacterLength;
+                if (lengthChanged || !string.Equals(current, value.Value, StringComparison.Ordinal))
                 {
                     changes.Add(new UilmImportKeyChange { Culture = value.Culture, Current = current, Incoming = value.Value });
                 }

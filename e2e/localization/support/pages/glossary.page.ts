@@ -476,14 +476,18 @@ export class GlossaryPage {
     });
     expect(visibleText).toBe(code);
     await chip.focus();
-    await expect(this.page.getByRole("tooltip").filter({ hasText: `${code} is missing` })).toBeVisible();
+    await expect(
+      this.page.getByRole("tooltip").filter({ hasText: `${code} is missing` }),
+    ).toBeVisible();
     await chip.blur();
   }
 
   async expectNoTaggedKeys() {
     await expect(
       // The wording depends on the glossary's scope (only tagged, global, or module).
-      this.page.getByText(/^No keys are tagged with this glossary( directly| or belong to its modules)?\.$/),
+      this.page.getByText(
+        /^No keys are tagged with this glossary( directly| or belong to its modules)?\.$/,
+      ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(this.page.getByText("Failed to load keys.", { exact: true })).toBeHidden();
   }
@@ -547,9 +551,7 @@ export class GlossaryPage {
     return this.page.getByRole("toolbar");
   }
 
-  bulkAction(
-    name: "Approve" | "Deprecate" | "Tag to module" | "Set whole project" | "Delete",
-  ) {
+  bulkAction(name: "Approve" | "Deprecate" | "Tag to module" | "Set whole project" | "Delete") {
     return this.bulkToolbar.getByRole("button", { name, exact: true });
   }
 
@@ -594,7 +596,10 @@ export class GlossaryPage {
 
   async addUsageExample(text: string) {
     await this.editorSheet.getByRole("button", { name: "Add example" }).click();
-    await this.editorSheet.getByRole("textbox", { name: /^Usage example \d+$/ }).last().fill(text);
+    await this.editorSheet
+      .getByRole("textbox", { name: /^Usage example \d+$/ })
+      .last()
+      .fill(text);
   }
 
   // --- Details page ---

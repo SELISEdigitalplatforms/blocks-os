@@ -111,7 +111,8 @@ namespace Api.Controllers.Logic
         /// <see cref="ImportPreview"/> and <see cref="ImportApply"/>. Always 400 <c>PREVIEW_REQUIRED</c>; nothing is queued.
         /// Any body is ignored. A message queued before the change is still imported by the worker's legacy consumer.
         /// </summary>
-        [HttpPost]
+        // Retired action, always 400, changes no state: antiforgery does not apply (#304 Q1).
+        [HttpPost] // nosemgrep: csharp.dotnet.security.mvc-missing-antiforgery.mvc-missing-antiforgery
         [ProtectedEndPoint("blocks-logic::workflow::manage")]
         public IActionResult Import()
         {

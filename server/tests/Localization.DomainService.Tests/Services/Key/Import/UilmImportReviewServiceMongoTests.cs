@@ -409,6 +409,37 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             _queued.Should().BeEmpty();
         }
 
+        [Fact]
+        public async Task Issue304_H4_a_length_only_change_is_listed_as_changed_with_equal_values_and_can_be_applied()
+        {
+            await Keys.UpdateOneAsync(k => k.ItemId == "k1", Builders<BlocksLanguageKey>.Update.Set(k => k.Resources,
+                new[] { new Resource { Culture = "en-US", Value = "Save", CharacterLength = 10 } }));
+            Upload("f1", "keys.csv", "ItemId,ModuleId,Module,KeyName,en-US,en-US_CharacterLength\n,m1,web,btn.save,Save,20\n");
+            var review = await Preview();
+            review.Summary!.ChangedKeys.Should().Be(1);
+
+            var keys = await _service.GetReviewKeysAsync(new UilmImportReviewKeysRequest { ReviewId = review.ReviewId, Page = 1, PageSize = 50, Status = "changed" });
+
+            keys.Response.Keys.Single().Changes.Should().ContainSingle()
+                .Which.Should().BeEquivalentTo(new UilmImportKeyChange { Culture = "en-US", Current = "Save", Incoming = "Save" });
+            (await _service.ApplyAsync(Apply(review))).StatusCode.Should().Be(200);
+            _queued.Should().ContainSingle();
+        }
+
+        [Fact]
+        public async Task Issue304_C3_the_same_length_is_still_nothing_to_import()
+        {
+            await Keys.UpdateOneAsync(k => k.ItemId == "k1", Builders<BlocksLanguageKey>.Update.Set(k => k.Resources,
+                new[] { new Resource { Culture = "en-US", Value = "Save", CharacterLength = 10 } }));
+            Upload("f1", "keys.csv", "ItemId,ModuleId,Module,KeyName,en-US,en-US_CharacterLength\n,m1,web,btn.save,Save,10\n");
+            var review = await Preview();
+
+            var outcome = await _service.ApplyAsync(Apply(review));
+
+            (outcome.StatusCode, Code(outcome.Response)).Should().Be((400, "NOTHING_TO_IMPORT"));
+            _queued.Should().BeEmpty();
+        }
+
         // ---------------------------------------------------------------- store (H14)
 
         [Fact]
