@@ -23,6 +23,8 @@ public static class MutationFilterHelper
     /// <summary>
     /// Builds the filter for a mutation from already-extracted arguments, combining it with the RLS data filter
     /// when the schema uses custom access. The resolver-context overloads live in <c>GraphQLMutationFilterHelper</c>.
+    /// <paramref name="leafRewrite"/> is the column-rule plan's hook for the typed where (see
+    /// <see cref="WhereToMongoFilterConverter.Convert(WhereNode?, SchemaDefinitionExtended, Func{string, BsonDocument, BsonDocument}?)"/>).
     /// </summary>
     public static BsonDocument BuildFilterWithRls(
         IReadOnlyDictionary<string, object?>? where,
@@ -30,9 +32,10 @@ public static class MutationFilterHelper
         bool isOwnerCheckRequested,
         SchemaDefinitionExtended schema,
         PolicyOperation operation,
-        Func<SchemaDefinitionExtended, PolicyOperation, PolicyEvaluationResult> evaluateRlsPolicies)
+        Func<SchemaDefinitionExtended, PolicyOperation, PolicyEvaluationResult> evaluateRlsPolicies,
+        Func<string, BsonDocument, BsonDocument>? leafRewrite = null)
     {
-        var baseFilter = BuildBaseFilter(where, filterJson, isOwnerCheckRequested, schema);
+        var baseFilter = BuildBaseFilter(where, filterJson, isOwnerCheckRequested, schema, leafRewrite);
         var rlsResult = evaluateRlsPolicies(schema, operation);
         var useCustomAccess = MutationInputHelper.GetSchemaAccessLevelForOperation(schema, operation) == SchemaAccessLevel.Custom;
         return useCustomAccess ? ApplyPolicyFilter(baseFilter, rlsResult) : baseFilter;
@@ -43,11 +46,12 @@ public static class MutationFilterHelper
         IReadOnlyDictionary<string, object?>? where,
         string? filterJson,
         bool isOwnerCheckRequested,
-        SchemaDefinitionExtended schema)
+        SchemaDefinitionExtended schema,
+        Func<string, BsonDocument, BsonDocument>? leafRewrite = null)
     {
         if (where != null)
         {
-            var converted = WhereToMongoFilterConverter.Convert(where, schema);
+            var converted = WhereToMongoFilterConverter.Convert(where, schema, leafRewrite: leafRewrite);
             if (converted != null && converted.ElementCount > 0)
             {
                 var whereFilter = new BsonDocument(converted);

@@ -132,9 +132,7 @@ public partial class MutationLockInTests
         mutation { deleteManyProduct(where: { Status: { eq: Draft } }, input: { isHardDelete: false }) { {{Single}} } }
         """, LockInCaller.User("u1"), LockInTenant.WithAuditLog);
 
-    // ---- column rules on a mutation's where and legacy filter (spec #270) ----
-
-    private const string SecretRefusal = "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
+    // ---- column rules on a mutation's where (spec #311: value per row) and legacy filter (spec #270) ----
 
     /// <summary>
     /// Runs a mutation that must be refused: one FORBIDDEN error with <paramref name="message"/>, the root field null,
@@ -160,29 +158,62 @@ public partial class MutationLockInTests
         GoldenFile.Match(caseName, result.ToGoldenJson());
     }
 
-    /// <summary>G5 (H4, C11).</summary>
+    /// <summary>
+    /// Runs a mutation whose where matches no row the caller may change on the values they see: the not-found answer,
+    /// no error, the data (archive included) as seeded and no event; then compares the golden file.
+    /// </summary>
+    private async Task NotFoundAsync(string caseName, string document, LockInCaller caller)
+    {
+        await using var harness = await GatewayLockInHarness.CreateAsync(_fixture, LockInTenant.WithAuditLog);
+        var seeded = (await harness.ExecuteAsync("{ __typename }", LockInCaller.Anonymous)).MongoAfterJson;
+
+        var result = await harness.ExecuteAsync(document, caller);
+
+        var response = JsonNode.Parse(result.ResponseJson)!;
+        response["errors"].Should().BeNull("the gateway answered {0}", result.ResponseJson);
+        var answer = response["data"]!.AsObject().Single().Value!;
+        answer["acknowledged"]!.GetValue<bool>().Should().BeFalse();
+        answer["totalImpactedData"]!.GetValue<int>().Should().Be(0);
+        result.MongoAfterJson.Should().Be(seeded);
+        JsonNode.Parse(result.EventsJson)!.AsArray().Should().BeEmpty();
+        GoldenFile.Match(caseName, result.ToGoldenJson());
+    }
+
+    /// <summary>G5 (spec #311 E9, H9): Secret is hidden from u1, so it counts as null and selects nothing to update.</summary>
     [Fact]
-    public Task UpdateManyWhereOnMaskedField() => RefusedAsync("updateMany-where-on-masked-field", $$"""
+    public Task UpdateManyWhereOnMaskedField() => NotFoundAsync("updateMany-where-on-masked-field", $$"""
         mutation { updateManyProduct(where: { Secret: { eq: "s-one" } }, input: { Stock: 1 }) { {{Single}} } }
-        """, LockInCaller.User("u1"), SecretRefusal);
+        """, LockInCaller.User("u1"));
 
-    /// <summary>G5 (H4, C11): soft delete, so a refusal that let it through would write archive rows.</summary>
+    /// <summary>G5 (spec #311 H9): soft delete, so a row selected by its hidden value would write archive rows.</summary>
     [Fact]
-    public Task DeleteManyWhereOnMaskedField() => RefusedAsync("deleteMany-where-on-masked-field", $$"""
+    public Task DeleteManyWhereOnMaskedField() => NotFoundAsync("deleteMany-where-on-masked-field", $$"""
         mutation { deleteManyProduct(where: { Secret: { startsWith: "s-" } }, input: { isHardDelete: false }) { {{Single}} } }
-        """, LockInCaller.User("u1"), SecretRefusal);
+        """, LockInCaller.User("u1"));
 
-    /// <summary>G5 (H4).</summary>
+    /// <summary>G5 (spec #311 H9): u1 owns p1, but its Secret is hidden from them.</summary>
     [Fact]
-    public Task UpdateWhereOnMaskedField() => RefusedAsync("update-where-on-masked-field", $$"""
+    public Task UpdateWhereOnMaskedField() => NotFoundAsync("update-where-on-masked-field", $$"""
         mutation { updateProduct(where: { ItemId: { eq: "p1" }, Secret: { eq: "s-one" } }, input: { Price: 9 }) { {{Single}} } }
-        """, LockInCaller.User("u1"), SecretRefusal);
+        """, LockInCaller.User("u1"));
 
-    /// <summary>G5 (H4, C11).</summary>
+    /// <summary>G5 (spec #311 E10, H9): the admin reads Secret on every row (fast path), so p1 is soft-deleted.</summary>
     [Fact]
-    public Task DeleteWhereOnMaskedField() => RefusedAsync("delete-where-on-masked-field", $$"""
-        mutation { deleteProduct(where: { Secret: { eq: "s-one" } }, input: { isHardDelete: false }) { {{Single}} } }
-        """, LockInCaller.User("u1", "admin"), SecretRefusal);
+    public async Task DeleteWhereOnMaskedField()
+    {
+        await using var harness = await GatewayLockInHarness.CreateAsync(_fixture, LockInTenant.WithAuditLog);
+
+        var result = await harness.ExecuteAsync($$"""
+            mutation { deleteProduct(where: { Secret: { eq: "s-one" } }, input: { isHardDelete: false }) { {{Single}} } }
+            """, LockInCaller.User("u1", "admin"));
+
+        var response = JsonNode.Parse(result.ResponseJson)!;
+        response["errors"].Should().BeNull("the gateway answered {0}", result.ResponseJson);
+        var answer = response["data"]!["deleteProduct"]!;
+        answer["acknowledged"]!.GetValue<bool>().Should().BeTrue();
+        answer["itemId"]!.GetValue<string>().Should().Be("p1");
+        GoldenFile.Match("delete-where-on-masked-field", result.ToGoldenJson());
+    }
 
     /// <summary>C6: a legacy filter that is not by id is refused on Product, which protects Secret.</summary>
     [Fact]

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
+using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Models;
@@ -139,7 +140,7 @@ internal sealed class BatchOperationExecutor(IGatewayDataEngine engine, GatewayO
     {
         var where = steps.ReadWhere(whereJson, model);
         var changes = GatewayOperationSteps.ReadRecord(input, model, WriteOperation.Update);
-        steps.GuardColumns(model, where, null);
+        steps.GuardColumns(model, where, null, PolicyOperation.EDIT);
         GatewayOperationSteps.RequireWhere(where, "update");
 
         var response = await engine.UpdateManyAsync(model, new UpdateManyCommand(name, where, GatewayOperationSteps.Lazy(changes), BoundByReadRules: true));
@@ -159,7 +160,7 @@ internal sealed class BatchOperationExecutor(IGatewayDataEngine engine, GatewayO
     private async Task<BatchOperationResult> DeleteAsync(BatchOperation operation, EntityModel model, string name, JsonElement whereJson)
     {
         var where = steps.ReadWhere(whereJson, model);
-        steps.GuardColumns(model, where, null);
+        steps.GuardColumns(model, where, null, PolicyOperation.DELETE);
         GatewayOperationSteps.RequireWhere(where, "delete");
 
         var response = await engine.DeleteManyAsync(model, new DeleteManyCommand(name, where, operation.HardDelete, BoundByReadRules: true));
