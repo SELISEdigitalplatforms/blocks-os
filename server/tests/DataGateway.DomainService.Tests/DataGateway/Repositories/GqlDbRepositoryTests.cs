@@ -375,4 +375,57 @@ public class GqlDbRepositoryTests
         var tiny = await _repo.GetItemsBatchAsync("Batch", new BsonDocument(), new BsonDocument("_id", 1), 500, 1);
         tiny.Documents.Should().ContainSingle("always at least one doc");
     }
+
+    /// <summary>
+    /// Spec #312 C4, P2, P3: the sorted read is one <c>aggregate</c> command with <c>allowDiskUse: true</c>, the
+    /// pipeline as given, on the tenant's database; no find is sent.
+    /// </summary>
+    [Fact]
+    public async Task GetItemsByPipeline_IsOneAggregateWithAllowDiskUse()
+    {
+        var commands = new List<BsonDocument>();
+        var settings = _fixture.Client.Settings.Clone();
+        settings.ClusterConfigurator = builder => builder.Subscribe<MongoDB.Driver.Core.Events.CommandStartedEvent>(e =>
+        {
+            if (e.CommandName is "aggregate" or "find")
+                lock (commands)
+                    commands.Add(e.Command.DeepClone().AsBsonDocument);
+        });
+        using var client = new MongoClient(settings);
+        var db = client.GetDatabase(_db.DatabaseNamespace.DatabaseName);
+        var provider = new Mock<IDbContextProvider>();
+        provider.Setup(p => p.GetDatabase(It.IsAny<string>())).Returns(db);
+        provider.Setup(p => p.GetDatabase(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(db);
+        var repo = new GqlDbRepository(provider.Object, _cache.Object, _clientCache.Object, DefaultStore().Object);
+        await repo.InsertManyAsync("Sorted", [Doc("b", 2), Doc("a", 1), Doc("c", 3)]);
+        IReadOnlyList<BsonDocument> pipeline =
+        [
+            new BsonDocument("$match", new BsonDocument("Qty", new BsonDocument("$gte", 1))),
+            new BsonDocument("$addFields", new BsonDocument("__sk0", "$Name")),
+            new BsonDocument("$sort", new BsonDocument { { "__sk0", -1 }, { "_id", 1 } }),
+            new BsonDocument("$skip", 0),
+            new BsonDocument("$limit", 2),
+            new BsonDocument("$project", new BsonDocument("__sk0", 0)),
+        ];
+
+        var items = await repo.GetItemsByPipelineAsync("Sorted", pipeline);
+
+        items.Select(i => i["Name"].AsString).Should().Equal("c", "b");
+        items.Should().OnlyContain(i => !i.Contains("__sk0"));
+        var command = commands.Should().ContainSingle().Which;
+        command["aggregate"].AsString.Should().Be("Sorted");
+        command["allowDiskUse"].AsBoolean.Should().BeTrue();
+        command["pipeline"].AsBsonArray.Should().Equal(pipeline);
+    }
+
+    /// <summary>C10: a repository that does not implement the member refuses the read (interface default).</summary>
+    [Fact]
+    public async Task GetItemsByPipeline_DefaultMember_RefusesTheRead()
+    {
+        var repo = new Mock<IGqlDbRepository> { CallBase = true };
+
+        var act = () => repo.Object.GetItemsByPipelineAsync("C", []);
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().EndWith("can't run a sorted aggregation.");
+    }
 }
