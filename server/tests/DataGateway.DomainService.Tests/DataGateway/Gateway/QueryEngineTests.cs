@@ -438,52 +438,183 @@ public class QueryEngineTests : IDisposable
         SetupRepo([Doc("Alice")]);
     }
 
-    /// <summary>E1 (C1, C2): a where on a protected number gives the same refusal whatever the probe, and reads nothing.</summary>
-    [Theory]
-    [InlineData("user")]
-    [InlineData("admin")]
-    public async Task WhereOnProtectedField_SameRefusalForEveryProbe_NoRead(string role)
+    /// <summary>Runs a list query inside its own activity and returns the Mongo query the engine logged for it.</summary>
+    private async Task<string> MongoQueryOfAsync(EntityModel entity, QueryCommand command)
     {
-        NonRootCaller(role);
-        var probes = new List<WhereNode> { new(new Dictionary<string, object?> { ["brutto"] = Op("gt", 4000.0) }) };
+        using var activity = new System.Diagnostics.Activity("request").Start();
+        var result = await Engine().QueryAsync(entity, command);
+        await result.GetTotalCountAsync();
+        return GatewayOperationActivity.GetOrCreate(activity).MongoQuery;
+    }
+
+    /// <summary>
+    /// E1 (spec #311 C1, C2, C9): a where on a protected number. For a caller the rule does not grant, the value counts
+    /// as null on every row, so every probe builds the same query, with no trace of the probed value. For the admin
+    /// (token-only rule: the fast path) the filter is the plain conversion.
+    /// </summary>
+    [Fact]
+    public async Task WhereOnProtectedField_NoProbeChangesTheQuery_AdminGetsThePlainFilter()
+    {
+        NonRootCaller("user");
+        var queries = new List<string>();
         foreach (var n in new[] { 1.0, 2500.0, 4000.0, 4001.0, 1_000_000.0 })
-            probes.Add(new(new Dictionary<string, object?> { ["ItemId"] = Op("eq", "p1"), ["brutto"] = Op("gte", n) }));
-
-        var messages = new List<string>();
-        foreach (var where in probes)
         {
-            using var activity = new System.Diagnostics.Activity("request").Start();
-            var act = () => Engine().QueryAsync(Product(), ProductQuery(where));
-
-            var ex = (await act.Should().ThrowAsync<GatewayException>()).Which;
-            ex.Code.Should().Be(GraphQlConstant.ForbiddenErrorCode);
-            messages.Add(ex.Message);
-            // H13: logged as an authorization failure, before any query was built.
-            var operation = GatewayOperationActivity.GetOrCreate(activity);
-            operation.FailureKind.Should().Be(GatewayFailureKind.Authorization);
-            operation.FailureCode.Should().Be(GraphQlConstant.ForbiddenErrorCode);
-            operation.MongoQuery.Should().BeEmpty();
+            var where = new WhereNode(new Dictionary<string, object?> { ["ItemId"] = Op("eq", "p1"), ["brutto"] = Op("gte", n) });
+            queries.Add(await MongoQueryOfAsync(Product(), ProductQuery(where)));
         }
 
-        messages.Should().AllBe(BruttoRefusal);
-        VerifyNoRead();
+        queries.Should().AllBe(queries[0]);
+        queries[0].Should().NotContain("brutto").And.Contain("\"$exists\" : false");
+
+        NonRootCaller("admin");
+        var probe = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 4000.0) });
+        var adminQuery = await MongoQueryOfAsync(Product(), ProductQuery(probe));
+        adminQuery.Should().Contain(WhereToMongoFilterConverter.Convert(probe, Product().Schema)!.ToString());
     }
 
-    /// <summary>E2 (H2): an order on a protected field.</summary>
+    private IReadOnlyList<BsonDocument>? _pipeline;
+
+    private void SetupPipelineRepo(List<BsonDocument> docs) =>
+        _repo.Setup(r => r.GetItemsByPipelineAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<BsonDocument>>(), It.IsAny<CancellationToken>()))
+            .Callback<string, IReadOnlyList<BsonDocument>, CancellationToken>((_, pipeline, _) => _pipeline = pipeline)
+            .ReturnsAsync(docs);
+
+    private void VerifyFind(Times times) =>
+        _repo.Verify(r => r.GetItemsAsync(
+            It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument>(),
+            It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<int>()), times);
+
+    private void VerifyAggregation(Times times) =>
+        _repo.Verify(r => r.GetItemsByPipelineAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<BsonDocument>>(), It.IsAny<CancellationToken>()), times);
+
+    /// <summary>
+    /// Spec #312 P1, P2, H12 (was spec #311 C4): an order on a protected field off the fast path is one aggregation with
+    /// the computed key, in sequence after the plain items, and nothing else is read; totalCount is still one count on
+    /// the same filter.
+    /// </summary>
     [Fact]
-    public async Task OrderOnProtectedField_Refused_NoRead()
+    public async Task OrderOnProtectedField_OffTheFastPath_IsOneAggregation()
     {
         NonRootCaller();
+        SetupPipelineRepo([Doc("Alice")]);
 
-        var act = () => Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("Title", SortDirection.ASC), new OrderItem("brutto", SortDirection.DESC)]));
+        var result = await Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("Title", SortDirection.ASC), new OrderItem("brutto", SortDirection.DESC)]));
+        await result.GetTotalCountAsync();
 
-        (await act.Should().ThrowAsync<GatewayException>()).Which.Message.Should().Be(BruttoRefusal);
+        result.Items.Should().HaveCount(1);
+        VerifyFind(Times.Never());
+        VerifyAggregation(Times.Once());
+        _pipeline!.Select(stage => stage.GetElement(0).Name).Should().Equal("$match", "$addFields", "$sort", "$skip", "$limit", "$project");
+        _pipeline[1]["$addFields"].Should().Be(BsonDocument.Parse("""{ __sk1: { $literal: null } }"""));
+        _pipeline[2]["$sort"].Should().Be(BsonDocument.Parse("""{ Title: 1, __sk1: -1, _id: 1 }"""));
+        _pipeline[5]["$project"].Should().Be(BsonDocument.Parse("""{ ItemId: 1, Title: 1 }"""));
+        // C5: no $count or $facet stage; totalCount is the plain count of the $match filter.
+        _repo.Verify(r => r.CountAsync("Products", It.Is<FilterDefinition<BsonDocument>>(f => Rendered(f) == _pipeline[0]["$match"])), Times.Once);
+    }
+
+    private static BsonDocument? Rendered(FilterDefinition<BsonDocument> filter) =>
+        (filter as BsonDocumentFilterDefinition<BsonDocument>)?.Document;
+
+    /// <summary>C4, H6: the aggregation's $limit is the page size, clamped to the cap exactly as a find's.</summary>
+    [Theory]
+    [InlineData(5000, 1000)]
+    [InlineData(0, 1000)]
+    [InlineData(null, 10)]
+    [InlineData(25, 25)]
+    public async Task Aggregation_LimitIsClampedToTheCap(int? pageSize, int limit)
+    {
+        NonRootCaller();
+        SetupPipelineRepo([Doc("Alice")]);
+        var command = new QueryCommand("getProducts", null, [new OrderItem("brutto", SortDirection.ASC)], 2, pageSize, ["ItemId"]);
+
+        await Engine().QueryAsync(Product(), command);
+
+        _pipeline![3]["$skip"].AsInt32.Should().Be(limit);
+        _pipeline[4]["$limit"].AsInt32.Should().Be(limit).And.BeLessThanOrEqualTo(MongoGatewayDataEngine.DefaultMaxPageSize);
+    }
+
+    /// <summary>C3: a V the translator cannot reproduce keeps today's refusal, and the repository is never called.</summary>
+    [Fact]
+    public async Task OrderOffTheFastPath_UntranslatableVisibility_RefusedAsToday_NoRead()
+    {
+        NonRootCaller();
+        // A rule whose filter is a $regex on a number: MongoDB itself rejects it, so the sort cannot reproduce it.
+        var entity = Product();
+        entity.Schema.Policies.Single(p => p.PolicyName == "brutto-read").RuleGroup =
+            Group(PolicyLogicalOperator.AND, Rule(ConditionSource.SCHEMA_FIELD, "Title", PolicyOperator.CONTAIN, staticValue: 100.0));
+
+        var act = () => Engine().QueryAsync(entity, ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
+
+        var ex = (await act.Should().ThrowAsync<GatewayException>()).Which;
+        ex.Code.Should().Be(GraphQlConstant.ForbiddenErrorCode);
+        ex.Message.Should().Be(BruttoRefusal);
         VerifyNoRead();
     }
 
-    /// <summary>E3 (H3): inside nested and / or, and inside a DTO filter (named Dto.Field).</summary>
+    /// <summary>C9: the root tenant (an impersonated token) keeps the find with the stored-value sort.</summary>
     [Fact]
-    public async Task WhereOnProtectedField_InsideAndOrAndDto_Refused()
+    public async Task RootTenant_OrderOnTheProtectedField_StaysAFind()
+    {
+        ClearContext();
+        SetBlocksCloud(false);
+        SetContext(impersonated: true);
+        SetupRepo([Doc("Alice")]);
+
+        await Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
+
+        VerifyFind(Times.Once());
+        VerifyAggregation(Times.Never());
+    }
+
+    /// <summary>
+    /// C10: a repository without the aggregation member refuses the read with <see cref="NotSupportedException"/>,
+    /// which the transports answer as an unexpected error; it never falls back to a stored-value sort.
+    /// </summary>
+    [Fact]
+    public async Task RepositoryWithoutTheAggregation_Throws_NeverSortsOnStoredValues()
+    {
+        NonRootCaller();
+        var repository = new Mock<IGqlDbRepository> { CallBase = true };
+
+        var act = () => new MongoGatewayDataEngine(repository.Object, Resolver(), Principals(), NullLogger.Instance)
+            .QueryAsync(Product(), ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("can't run a sorted aggregation");
+        repository.Verify(r => r.GetItemsAsync(
+            It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument>(),
+            It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    /// <summary>P1, H8: a where on the protected field with no order on it, and unprotected orders, stay a find.</summary>
+    [Fact]
+    public async Task WithoutAProtectedOrder_StaysAFind()
+    {
+        NonRootCaller();
+        var where = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 1.0) });
+
+        await Engine().QueryAsync(Product(), ProductQuery(where, [new OrderItem("Title", SortDirection.DESC), new OrderItem("ItemId", SortDirection.ASC)]));
+        await Engine().QueryAsync(Product(), ProductQuery(where));
+
+        VerifyFind(Times.Exactly(2));
+        VerifyAggregation(Times.Never());
+    }
+
+    /// <summary>E2 (spec #311 H2, spec #312 P1, H8): the same order for the admin, whose token-only rule is the fast path: a find.</summary>
+    [Fact]
+    public async Task OrderOnProtectedField_FastPath_Reads()
+    {
+        NonRootCaller("admin");
+
+        var result = await Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
+
+        result.Items.Should().HaveCount(1);
+        VerifyFind(Times.Once());
+        VerifyAggregation(Times.Never());
+    }
+
+    /// <summary>E3 (spec #311 H8): inside nested and / or, and inside a DTO filter (named Dto.Field), each condition on its own.</summary>
+    [Fact]
+    public async Task WhereOnProtectedField_InsideAndOrAndDto_JudgedOnNull()
     {
         NonRootCaller();
         var nested = new WhereNode(new Dictionary<string, object?>
@@ -499,16 +630,14 @@ public class QueryEngineTests : IDisposable
         });
         var dto = new WhereNode(new Dictionary<string, object?>
         {
-            ["Supplier"] = new Dictionary<string, object?> { ["Rating"] = Op("gte", 4) },
+            ["Supplier"] = new Dictionary<string, object?> { ["Rating"] = Op("gte", 4), ["Name"] = Op("eq", "Acme") },
         });
 
-        var byNested = () => Engine().QueryAsync(Product(), ProductQuery(nested));
-        var byDto = () => Engine().QueryAsync(Product(), ProductQuery(dto));
+        var byNested = await MongoQueryOfAsync(Product(), ProductQuery(nested));
+        var byDto = await MongoQueryOfAsync(Product(), ProductQuery(dto));
 
-        (await byNested.Should().ThrowAsync<GatewayException>()).Which.Message.Should().Be(BruttoRefusal);
-        (await byDto.Should().ThrowAsync<GatewayException>()).Which.Message.Should()
-            .Be("Field 'Supplier.Rating' cannot be used in 'where' or 'order': a column access rule protects it.");
-        VerifyNoRead();
+        byNested.Should().Contain("\"Title\" : { \"$eq\" : \"a\" }").And.NotContain("brutto");
+        byDto.Should().Contain("\"Supplier.Name\" : { \"$eq\" : \"Acme\" }").And.NotContain("Rating");
     }
 
     /// <summary>E5 (C9): a legacy filter or sort on a protecting entity, even next to a valid typed where.</summary>
@@ -557,8 +686,10 @@ public class QueryEngineTests : IDisposable
         var protectedWhere = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 1.0) });
         var unknown = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 1.0), ["Nope"] = Op("eq", "x") });
 
-        var byUnknown = () => Engine().QueryAsync(Product(), ProductQuery(unknown));
-        var byPaging = () => Engine().QueryAsync(Product(), ProductQuery(protectedWhere, pageNo: 0));
+        // Spec #311 C12: with an order off the fast path too, which the guard refuses after these errors.
+        IReadOnlyList<OrderItem> protectedOrder = [new OrderItem("brutto", SortDirection.DESC)];
+        var byUnknown = () => Engine().QueryAsync(Product(), ProductQuery(unknown, protectedOrder));
+        var byPaging = () => Engine().QueryAsync(Product(), ProductQuery(protectedWhere, protectedOrder, pageNo: 0));
         // The converter's own error, which the transports answer as VALIDATION_ERROR.
         await byUnknown.Should().ThrowAsync<InvalidWhereFilterException>().WithMessage("*'Nope'*");
         var pagingError = (await byPaging.Should().ThrowAsync<GatewayException>()).Which;

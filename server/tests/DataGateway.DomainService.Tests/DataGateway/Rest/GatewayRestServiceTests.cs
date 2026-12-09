@@ -373,8 +373,10 @@ public class GatewayRestServiceTests : IDisposable
     // ---- column rules ----
 
     [Fact]
-    public async Task ColumnRule_WhereOnMaskedField_403()
+    public async Task ColumnRule_WhereOnHiddenField_MatchesNothing_OrderSortsAsNull()
     {
+        // Spec #311: u1 may not read Secret on any row, so a where on it sees null there and matches nothing. Spec #312
+        // (309-D9): an order on it sorts every row as null, so the rows come back by id.
         var service = await LockInServiceAsync();
 
         var byWhere = await service.GetAsync(Request("POST", "/api/gateway/Product:query"), "Product",
@@ -383,9 +385,11 @@ public class GatewayRestServiceTests : IDisposable
         var byBulkWhere = await service.DeleteManyAsync(Request("POST", "/api/gateway/Product:deleteMany"), "Product",
             Json("""{ "where": { "Secret": { "eq": "s-one" } } }"""), hardDelete: true);
 
-        ShouldBeProblem(byWhere, 403, "FORBIDDEN");
-        ShouldBeProblem(byOrder, 403, "FORBIDDEN");
-        ShouldBeProblem(byBulkWhere, 403, "FORBIDDEN");
+        byWhere.StatusCode.Should().Be(200, Body(byWhere).GetRawText());
+        Body(byWhere).GetProperty("items").GetArrayLength().Should().Be(0);
+        byOrder.StatusCode.Should().Be(200, Body(byOrder).GetRawText());
+        Body(byOrder).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("ItemId").GetString()).Should().Equal("p1", "p3");
+        byBulkWhere.StatusCode.Should().NotBe(403, Body(byBulkWhere).GetRawText());
         (await StoredAsync("Products", "p1")).Should().NotBeNull();
     }
 

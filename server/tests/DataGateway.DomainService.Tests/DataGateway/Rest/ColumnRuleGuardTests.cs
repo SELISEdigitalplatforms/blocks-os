@@ -18,7 +18,7 @@ namespace DataGateway.DomainService.Tests.Rest;
 public class ColumnRuleGuardTests
 {
     private static readonly AccessPrincipal Caller =
-        new("u1", "u1@test", "tenant-1", "org-1", [], [], IsAuthenticated: true, IsRootTenant: false);
+        new("u1", "u1@test", "tenant-1", "org-1", [], [], IsAuthenticated: true, IsRootTenant: false) { HasContext = true };
 
     /// <summary>
     /// Person with a read column rule (admins only) on each group of <paramref name="protectedFields"/>. <c>Salary</c>,
@@ -56,17 +56,27 @@ public class ColumnRuleGuardTests
     private static void Check(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order = null, AccessPrincipal? principal = null)
         => ColumnRuleGuard.Check(Resolver(), principal ?? Caller, entity, where, order);
 
-    [Fact]
-    public void Where_OnProtectedField_IsForbidden()
-    {
-        var act = () => Check(Standard(), Where(new() { ["Salary"] = Eq(100.0) }));
+    private static readonly AccessPrincipal Admin =
+        new("u1", "u1@test", "tenant-1", "org-1", ["admin"], [], IsAuthenticated: true, IsRootTenant: false) { HasContext = true };
 
-        act.Should().Throw<GatewayException>()
-            .Where(e => e.Code == "FORBIDDEN" && e.Message.Contains("'Salary'"));
+    private static ColumnRulePlan Plan(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order = null, AccessPrincipal? principal = null)
+        => ColumnRuleGuard.Plan(Resolver(), principal ?? Caller, entity, where, order, PolicyOperation.READ);
+
+    [Fact]
+    public void Where_OnProtectedField_IsHiddenForACallerTheRuleDoesNotGrant()
+    {
+        // Spec #311 (309-D2): no longer refused; the value counts as null on every row.
+        var where = Where(new() { ["Salary"] = Eq(100.0) });
+
+        var act = () => Check(Standard(), where);
+
+        act.Should().NotThrow();
+        Plan(Standard(), where).StatusOf("Salary").Should().Be(ColumnRuleStatus.Hidden);
+        Plan(Standard(), where, principal: Admin).StatusOf("Salary").Should().Be(ColumnRuleStatus.Fast);
     }
 
     [Fact]
-    public void Where_OnProtectedFieldInsideAndOr_IsForbidden()
+    public void Where_OnProtectedFieldInsideAndOr_IsHidden()
     {
         var where = Where(new()
         {
@@ -82,28 +92,33 @@ public class ColumnRuleGuardTests
 
         var act = () => Check(Standard(), where);
 
-        act.Should().Throw<GatewayException>().Where(e => e.Code == "FORBIDDEN");
+        act.Should().NotThrow();
+        var plan = Plan(Standard(), where);
+        plan.StatusOf("Salary").Should().Be(ColumnRuleStatus.Hidden);
+        plan.StatusOf("Name").Should().Be(ColumnRuleStatus.Untouched);
     }
 
     [Fact]
-    public void Where_OnFieldInsideProtectedDto_IsForbidden()
+    public void Where_OnFieldInsideProtectedDto_IsHidden()
     {
+        // The policy names the whole DTO: the masker nulls the DTO, so its fields count as null.
         var where = Where(new() { ["Contact"] = new Dictionary<string, object?> { ["Email"] = Eq("a@b.c") } });
 
         var act = () => Check(Standard(), where);
 
-        act.Should().Throw<GatewayException>()
-            .Where(e => e.Code == "FORBIDDEN" && e.Message.Contains("'Contact.Email'"));
+        act.Should().NotThrow();
+        Plan(Standard(), where).StatusOf("Contact.Email").Should().Be(ColumnRuleStatus.Hidden);
     }
 
     [Fact]
-    public void Where_OnProtectedNestedPath_IsForbidden()
+    public void Where_OnProtectedNestedPath_IsHidden()
     {
         var where = Where(new() { ["Contact"] = new Dictionary<string, object?> { ["Phone"] = Eq("1") } });
 
         var act = () => Check(Person(["Contact.Phone"]), where);
 
-        act.Should().Throw<GatewayException>().Where(e => e.Code == "FORBIDDEN");
+        act.Should().NotThrow();
+        Plan(Person(["Contact.Phone"]), where).StatusOf("Contact.Phone").Should().Be(ColumnRuleStatus.Hidden);
     }
 
     [Fact]
@@ -133,23 +148,31 @@ public class ColumnRuleGuardTests
     }
 
     [Fact]
-    public void Where_InsideInheritedDtoWithItsOwnColumnRule_IsForbidden()
+    public void Where_InsideInheritedDtoWithItsOwnColumnRule_IsHidden()
     {
         // A policy on a whole DTO is a column rule of its own even when the DTO field is left at Inherited.
         var where = Where(new() { ["Address"] = new Dictionary<string, object?> { ["City"] = Eq("Bern") } });
 
         var act = () => Check(Person(["Address"]), where);
 
-        act.Should().Throw<GatewayException>().Where(e => e.Code == "FORBIDDEN");
+        act.Should().NotThrow();
+        Plan(Person(["Address"]), where).StatusOf("Address.City").Should().Be(ColumnRuleStatus.Hidden);
     }
 
     [Fact]
-    public void Order_OnProtectedField_IsForbidden()
+    public void Order_OnProtectedField_OffTheFastPath_SortsOnAComputedKey()
     {
-        var act = () => Check(Standard(), null, [new OrderItem("Name", SortDirection.ASC), new OrderItem("Salary", SortDirection.DESC)]);
+        // Spec #312 H12 (309-D9; was refused by spec #311 §6.1 step 6): Salary is hidden from this caller on every
+        // row, so it sorts as null; the admin is on the fast path and sorts on the field.
+        var order = new List<OrderItem> { new("Name", SortDirection.ASC), new("Salary", SortDirection.DESC) };
 
-        act.Should().Throw<GatewayException>()
-            .Where(e => e.Code == "FORBIDDEN" && e.Message.Contains("'Salary'"));
+        var act = () => Check(Standard(), null, order);
+        var asAdmin = () => Check(Standard(), null, order, Admin);
+
+        act.Should().NotThrow();
+        Plan(Standard(), null, order).StatusOf("Salary").Should().Be(ColumnRuleStatus.Hidden);
+        Plan(Standard(), null, order).SortKeyOf("Salary").Should().NotBeNull();
+        asAdmin.Should().NotThrow();
     }
 
     [Fact]
@@ -206,7 +229,7 @@ public class ColumnRuleGuardTests
     }
 
     private static readonly AccessPrincipal AnonymousCaller =
-        new(null, null, "tenant-1", null, [], [], IsAuthenticated: false, IsRootTenant: false);
+        new(null, null, "tenant-1", null, [], [], IsAuthenticated: false, IsRootTenant: false) { HasContext = true };
 
     private static PolicyRuleGroup AdminOnly() =>
         Group(PolicyLogicalOperator.AND, Rule(ConditionSource.AUTH, "roles", PolicyOperator.CONTAIN, staticValue: "admin"));
