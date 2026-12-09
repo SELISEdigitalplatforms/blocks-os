@@ -35,11 +35,15 @@ namespace Identifier.DomainService.Projects
         private readonly ICryptoService _cryptoService;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IBuiltInNotificationSender? _notificationSender;
+        private readonly IRepositoryDomainUsage _repositoryDomainUsage;
 
         private const string _tenantTokenPublicCertificateCachePrefix = "tetocertpublic::";
         private const string UpsertAction = "upsert";
         // Error code clients match on; the value is part of the API contract.
         private const string ProjectNotFoundErrorCode = "project_not_found";
+        // Error codes of the domain guard in UpdateProjectAsync; part of the API contract too.
+        public const string DomainUsedByRepositoryErrorCode = "domain_used_by_repository";
+        public const string DomainUsageCheckFailedErrorCode = "domain_usage_check_failed";
 
 
         public ProjectManagementService(IProjectRepository projectRepository,
@@ -53,8 +57,10 @@ namespace Identifier.DomainService.Projects
                                         ICacheClient cacheClient,
                                         ICryptoService cryptoService,
                                         IHttpClientFactory httpClientFactory,
+                                        IRepositoryDomainUsage repositoryDomainUsage,
                                         IBuiltInNotificationSender? notificationSender = null)
         {
+            _repositoryDomainUsage = repositoryDomainUsage;
             _projectRepository = projectRepository;
             _blocksSecret = blocksSecret;
             _messageClient = messageClient;
@@ -917,6 +923,10 @@ namespace Identifier.DomainService.Projects
             if (domainInUse != null)
                 return domainInUse;
 
+            var domainServesRepository = await RejectDomainUsedByRepositoryAsync(project, request, previousDomain);
+            if (domainServesRepository != null)
+                return domainServesRepository;
+
             var applicationActionFailure = ApplyApplicationAction(project, request);
             if (applicationActionFailure != null)
                 return applicationActionFailure;
@@ -967,6 +977,32 @@ namespace Identifier.DomainService.Projects
             }
 
             return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "domain_in_use", $"The domain {request.Application!.Domain} is already used by another project" } } };
+        }
+
+        // Deleting a domain, or moving it to another host, tears down the proxy site and certificate a repository of
+        // this project may still be served on, which takes that app offline. Refused while one uses it, and also
+        // when that cannot be checked (fails closed). Runs before anything is changed, saved or sent. Only the
+        // previous host of this project is asked about; an add or an edit that keeps the host makes no lookup.
+        private async Task<BaseResponse?> RejectDomainUsedByRepositoryAsync(Tenant project, UpdateProjectRequest request, string? previousDomain)
+        {
+            if (string.IsNullOrWhiteSpace(previousDomain) || !ReleasesPreviousHost(request, previousDomain))
+            {
+                return null;
+            }
+
+            var usage = await _repositoryDomainUsage.GetUsageAsync(project.TenantId, previousDomain);
+
+            if (!usage.Checked)
+            {
+                return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { DomainUsageCheckFailedErrorCode, "Couldn't check whether a repository uses this domain. Try again." } } };
+            }
+
+            if (!usage.InUse)
+            {
+                return null;
+            }
+
+            return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { DomainUsedByRepositoryErrorCode, $"{previousDomain} is a custom domain of {usage.RepoName}. Deleting it removes its proxy site and certificate, so that app would go offline. Remove it from the repository first, then delete it here." } } };
         }
 
         // Applies the requested add/edit/delete to the project in memory. Returns the failed
