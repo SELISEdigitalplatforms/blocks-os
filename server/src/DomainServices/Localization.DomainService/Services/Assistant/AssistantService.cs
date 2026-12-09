@@ -243,12 +243,16 @@ namespace Localization.DomainService.Services
             if (first == null)
                 return new SuggestionResult { AppliedTerms = prompt.AppliedTerms, MissingGlossaryTranslations = prompt.MissingTranslations };
 
+            // A Keep term in another letter case ("Selise" for "SELISE") is put right without asking the AI again.
+            first = KeepTermEnforcer.RepairCase(first, query.DestinationLanguageCode, prompt.RuleMatches);
             var violations = TranslationValidator.Validate(first, query.DestinationLanguageCode, prompt.RuleMatches);
             if (violations.Count == 0)
                 return new SuggestionResult { Content = first, Validated = true, AppliedTerms = prompt.AppliedTerms, MissingGlossaryTranslations = prompt.MissingTranslations };
 
             // One correction attempt at most; if it fails or comes back empty, keep the first answer.
-            var corrected = await CompleteAsync(TerminologyPromptBuilder.BuildCorrection(prompt, violations), query, budget);
+            var corrected = await CompleteCorrectionAsync(prompt, violations, query, budget);
+            if (corrected != null)
+                corrected = KeepTermEnforcer.RepairCase(corrected, query.DestinationLanguageCode, prompt.RuleMatches);
             _logger.LogInformation("SuggestTranslation: correction attempt made for {ViolationCount} glossary violations, succeeded: {Succeeded}",
                 violations.Count, corrected != null);
             if (corrected == null)
@@ -270,6 +274,51 @@ namespace Localization.DomainService.Services
                 GlossaryViolations = TranslationValidator.Validate(corrected, query.DestinationLanguageCode, prompt.RuleMatches)
             };
         }
+
+        /// <summary>
+        /// The correction attempt. When a Keep term is missing (the model translated or transliterated it, as
+        /// "Portal" → "পোর্টাল"), the source is sent with that term replaced by a placeholder the model must copy,
+        /// and the placeholder is put back as the stored spelling; asking again in words alone is not reliable.
+        /// </summary>
+        private async Task<string?> CompleteCorrectionAsync(TerminologyPrompt prompt, List<GlossaryViolationDto> violations, SuggestLanguageRequest query, SuggestionBudget budget)
+        {
+            var mask = KeepTermEnforcer.Mask(query.SourceText, prompt.RuleMatches, violations);
+            if (mask.IsEmpty)
+                return await CompleteAsync(TerminologyPromptBuilder.BuildCorrection(prompt, violations), query, budget).ConfigureAwait(false);
+
+            var maskedQuery = WithSourceText(query, mask.Text);
+            var maskedPrompt = new TerminologyPrompt
+            {
+                Context = prompt.Context + KeepTermEnforcer.PlaceholderLine + "\n",
+                FinalLine = TerminologyPromptBuilder.FinalLine(maskedQuery),
+                RuleMatches = prompt.RuleMatches,
+                AppliedTerms = prompt.AppliedTerms,
+                MissingTranslations = prompt.MissingTranslations
+            };
+            // The masked terms need no correction line: the placeholder carries them.
+            var others = violations.Where(v => !(v.Kind == GlossaryViolationKinds.MissingKeep && mask.Covers(v.GlossaryId))).ToList();
+            var text = others.Count == 0 ? maskedPrompt.Prompt : TerminologyPromptBuilder.BuildCorrection(maskedPrompt, others);
+
+            // CompleteAsync checks the placeholders against the masked source, so a dropped one is retried, then refused.
+            var output = await CompleteAsync(text, maskedQuery, budget).ConfigureAwait(false);
+            return output == null ? null : mask.Restore(output);
+        }
+
+        private static SuggestLanguageRequest WithSourceText(SuggestLanguageRequest query, string sourceText) => new()
+        {
+            ElementType = query.ElementType,
+            ElementApplicationContext = query.ElementApplicationContext,
+            ElementDetailContext = query.ElementDetailContext,
+            Temperature = query.Temperature,
+            MaxCharacterLength = query.MaxCharacterLength,
+            SourceText = sourceText,
+            DestinationLanguage = query.DestinationLanguage,
+            CurrentLanguage = query.CurrentLanguage,
+            GlossaryIds = query.GlossaryIds,
+            ModuleId = query.ModuleId,
+            DestinationLanguageCode = query.DestinationLanguageCode,
+            CurrentLanguageCode = query.CurrentLanguageCode
+        };
 
         private async Task<string?> SuggestLegacyAsync(SuggestLanguageRequest query, SuggestionBudget budget)
         {

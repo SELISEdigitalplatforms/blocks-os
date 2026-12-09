@@ -68,6 +68,20 @@ namespace Localization.DomainService.Repositories
             };
         }
 
+        /// <summary>
+        /// The search text as a regex that ignores the spacing between letters, so "reg doc blocks", "RegDoc Blocks"
+        /// and "regdocblocks" all find "RegDocBlocks" (see <see cref="GlossarySpelling"/>): the text without
+        /// spaces and hyphens, each character escaped, with an optional space or hyphen between two of them. Text that is
+        /// only separators is searched as written.
+        /// </summary>
+        internal static string SpacingTolerantPattern(string searchText)
+        {
+            var characters = searchText.Where(c => !GlossarySpelling.IsPartSeparator(c) && !char.IsWhiteSpace(c))
+                .Select(c => Regex.Escape(c.ToString()))
+                .ToList();
+            return characters.Count == 0 ? Regex.Escape(searchText) : string.Join("[ \u00A0-]?", characters);
+        }
+
         internal static FilterDefinition<BlocksGlossary> BuildGetsFilter(GetGlossariesRequest request)
         {
             var filterBuilder = Builders<BlocksGlossary>.Filter;
@@ -76,7 +90,7 @@ namespace Localization.DomainService.Repositories
             if (!string.IsNullOrWhiteSpace(request.SearchText))
             {
                 // Variants and translation values exist as fields only on structured-saved or migrated documents (A4).
-                var pattern = new BsonRegularExpression($".*{Regex.Escape(request.SearchText)}.*", "i");
+                var pattern = new BsonRegularExpression($".*{SpacingTolerantPattern(request.SearchText)}.*", "i");
                 filters.Add(filterBuilder.Or(
                     filterBuilder.Regex(g => g.Name, pattern),
                     filterBuilder.Regex("Variants", pattern),

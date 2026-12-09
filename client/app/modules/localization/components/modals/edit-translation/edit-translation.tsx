@@ -23,6 +23,7 @@ import {
 } from "@/modules/localization/components/glossary/highlighted-source-text";
 import { useSourceGlossaryMatches } from "@/modules/localization/hooks/use-live-glossary-check";
 import { useTargetInsertion } from "@/modules/localization/hooks/use-target-insertion";
+import { SourceSpellingHint } from "@/modules/localization/components/glossary/source-spelling-hint";
 import { getDefaultLanguage } from "@/modules/localization/utils/glossary-rule-marker";
 import { GlossaryMatch } from "@/modules/localization/models/glossary-match";
 import { isMatchedGlossaryName } from "@/modules/localization/utils/glossary-name";
@@ -400,6 +401,16 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
               onChange={(e) => editTranslation(e.target.value)}
             />
           </GlossaryTermMenu>
+          {destinationLanguage?.isDefault && (
+            // Editing the source itself: the matches belong to the saved text, so only while it is unchanged.
+            <SourceSpellingHint
+              className="mt-0"
+              text={translation}
+              matches={translation === defaultLanguageText ? sourceMatches : NO_MATCHES}
+              disabled={isPending}
+              onReplace={editTranslation}
+            />
+          )}
           {canInsertTerm && (
             <p id="glossary-term-menu-hint" className="sr-only">
               {getGlossaryTermMenuHint(tGlossary)}

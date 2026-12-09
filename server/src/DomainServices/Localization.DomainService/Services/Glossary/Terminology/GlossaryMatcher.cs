@@ -63,36 +63,96 @@ namespace Localization.DomainService.Services
 
         private readonly Automaton _sensitive;
         private readonly Automaton _insensitive;
+        private readonly LooseIndex _looseSensitive;
+        private readonly LooseIndex _looseInsensitive;
 
-        private GlossaryMatcher(Automaton sensitive, Automaton insensitive)
+        private GlossaryMatcher(Automaton sensitive, Automaton insensitive, LooseIndex looseSensitive, LooseIndex looseInsensitive)
         {
             _sensitive = sensitive;
             _insensitive = insensitive;
+            _looseSensitive = looseSensitive;
+            _looseInsensitive = looseInsensitive;
         }
 
         public int AlternativeCount => _sensitive.PatternCount + _insensitive.PatternCount;
+
+        /// <summary>
+        /// Terms of two or more word parts (<see cref="GlossarySpelling"/>), searched in a copy of the text where a
+        /// single space or hyphen between two letters is dropped. A hit is kept only when every dropped separator
+        /// falls where the term allows one (<see cref="GlossarySpelling.Layout"/>), so "Reg Doc Blocks" matches
+        /// "RegDocBlocks" and "DELTA group" matches "DELTAgroup", but "Re gDoc" does not.
+        /// </summary>
+        private sealed class LooseIndex
+        {
+            public required Automaton Automaton { get; init; }
+            /// <summary>Per compact pattern: the offsets where a separator may stand (between two parts).</summary>
+            public required Dictionary<string, HashSet<int>> Boundaries { get; init; }
+        }
+
+        private sealed class LooseIndexBuilder
+        {
+            private readonly AutomatonBuilder _patterns = new();
+            private readonly Dictionary<string, HashSet<int>> _boundaries = new(StringComparer.Ordinal);
+
+            public void Add(string pattern, SortedSet<int> separatorOffsets, Entry entry)
+            {
+                if (pattern.Length == 0 || separatorOffsets.Count == 0) return;
+                if (!_boundaries.TryGetValue(pattern, out var offsets)) _boundaries[pattern] = offsets = new HashSet<int>();
+                offsets.UnionWith(separatorOffsets);
+                _patterns.Add(pattern, entry);
+            }
+
+            /// <summary>
+            /// Adds the compact form of <paramref name="alternative"/> when it has two or more word parts; folded
+            /// for a case-insensitive term.
+            /// </summary>
+            public void AddAlternative(string alternative, bool caseSensitive, Entry entry)
+            {
+                var (compact, offsets) = GlossarySpelling.Layout(alternative);
+                if (offsets.Count == 0) return;
+                if (caseSensitive)
+                {
+                    Add(compact, offsets, entry);
+                    return;
+                }
+                // Folding keeps the length of letters in practice; if it ever does not, the offsets would be wrong.
+                var folded = FoldCase(compact);
+                if (folded.Length == compact.Length) Add(folded, offsets, entry);
+            }
+
+            public LooseIndex ToIndex() => new() { Automaton = _patterns.ToAutomaton(), Boundaries = _boundaries };
+        }
 
         public static GlossaryMatcher Build(IEnumerable<(BlocksGlossary Glossary, EffectiveTerminology Terminology)> glossaries)
         {
             ArgumentNullException.ThrowIfNull(glossaries);
             var sensitive = new AutomatonBuilder();
             var insensitive = new AutomatonBuilder();
+            var looseSensitive = new LooseIndexBuilder();
+            var looseInsensitive = new LooseIndexBuilder();
 
             foreach (var (glossary, terminology) in glossaries)
             {
-                if (glossary == null || terminology == null) continue;
-                if (terminology.IsUnsupported || terminology.Status == GlossaryStatus.Deprecated) continue;
+                if (!IsMatchable(glossary, terminology)) continue;
 
                 var entry = new Entry { Glossary = glossary, Terminology = terminology };
-                var builder = terminology.CaseSensitive ? sensitive : insensitive;
+                var caseSensitive = terminology.CaseSensitive;
+                var builder = caseSensitive ? sensitive : insensitive;
+                var looseBuilder = caseSensitive ? looseSensitive : looseInsensitive;
                 foreach (var alternative in Alternatives(glossary, terminology))
                 {
-                    builder.Add(terminology.CaseSensitive ? alternative : FoldCase(alternative), entry);
+                    builder.Add(caseSensitive ? alternative : FoldCase(alternative), entry);
+                    looseBuilder.AddAlternative(alternative, caseSensitive, entry);
                 }
             }
 
-            return new GlossaryMatcher(sensitive.ToAutomaton(), insensitive.ToAutomaton());
+            return new GlossaryMatcher(sensitive.ToAutomaton(), insensitive.ToAutomaton(), looseSensitive.ToIndex(), looseInsensitive.ToIndex());
         }
+
+        /// <summary>Deprecated terms and unsupported-version legacy documents are never matched.</summary>
+        private static bool IsMatchable(BlocksGlossary? glossary, EffectiveTerminology? terminology) =>
+            glossary != null && terminology != null
+            && !terminology.IsUnsupported && terminology.Status != GlossaryStatus.Deprecated;
 
         public List<GlossaryMatch> Match(string text, MatchOptions options)
         {
@@ -115,12 +175,16 @@ namespace Localization.DomainService.Services
                     AddCandidates(context, toOriginal(end - length), toOriginal(end), entries));
             }
 
-            Collect(_sensitive, normalized, p => normalizedToOriginal[p]);
-            Collect(_insensitive, folded, p =>
+            int NormalizedToOriginal(int p) => normalizedToOriginal[p];
+            int FoldedToOriginal(int p)
             {
                 var n = foldedToNormalized[p];
                 return n < 0 ? -1 : normalizedToOriginal[n];
-            });
+            }
+            Collect(_sensitive, normalized, NormalizedToOriginal);
+            Collect(_insensitive, folded, FoldedToOriginal);
+            CollectLoose(context, _looseSensitive, normalized, NormalizedToOriginal);
+            CollectLoose(context, _looseInsensitive, folded, FoldedToOriginal);
 
             return ResolveOverlaps(candidates, text.Length)
                 .Select(c => new GlossaryMatch
@@ -133,6 +197,50 @@ namespace Localization.DomainService.Services
                     Scope = c.Scope
                 })
                 .ToList();
+        }
+
+        /// <summary>The loose hits of <paramref name="index"/> in <paramref name="haystack"/> (see <see cref="LooseIndex"/>).</summary>
+        private static void CollectLoose(MatchContext context, LooseIndex index, string haystack, Func<int, int> toOriginal)
+        {
+            if (index.Automaton.PatternCount == 0) return;
+            var (compact, toHaystack, separatorBefore) = DropPartSeparators(haystack);
+            index.Automaton.Search(compact, (end, length, entries) =>
+            {
+                var start = end - length;
+                var boundaries = index.Boundaries[compact.Substring(start, length)];
+                for (var k = start + 1; k < end; k++)
+                {
+                    if (separatorBefore[k] && !boundaries.Contains(k - start)) return;
+                }
+                AddCandidates(context, toOriginal(toHaystack[start]), toOriginal(toHaystack[end - 1] + 1), entries);
+            });
+        }
+
+        /// <summary>
+        /// The text without each single space, no-break space or hyphen that stands between two letters or numbers.
+        /// <c>ToText</c> maps each kept unit to its offset in <paramref name="text"/>; <c>SeparatorBefore</c> is true
+        /// where a separator was dropped right before the unit.
+        /// </summary>
+        private static (string Compact, int[] ToText, bool[] SeparatorBefore) DropPartSeparators(string text)
+        {
+            var builder = new StringBuilder(text.Length);
+            var toText = new List<int>(text.Length);
+            var separatorBefore = new List<bool>(text.Length);
+            var dropped = false;
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (GlossarySpelling.IsPartSeparator(text[i]) && i > 0 && i + 1 < text.Length
+                    && !IsWordStart(text, i) && !IsWordEnd(text, i + 1))
+                {
+                    dropped = true;
+                    continue;
+                }
+                builder.Append(text[i]);
+                toText.Add(i);
+                separatorBefore.Add(dropped);
+                dropped = false;
+            }
+            return (builder.ToString(), toText.ToArray(), separatorBefore.ToArray());
         }
 
         private readonly record struct Candidate(Entry Entry, int Start, int Length, GlossaryScope Scope);

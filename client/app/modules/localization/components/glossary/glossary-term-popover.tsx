@@ -4,7 +4,11 @@ import { useScopedPath } from "@seliseblocks/genesis-os";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 import { Button } from "@/components/ui-kits/button/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/modules/localization/components/shared/popover/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/modules/localization/components/shared/popover/popover";
 import GlossaryRuleBadge from "@/modules/localization/components/glossary/glossary-rule-badge";
 import GlossaryStatusBadge from "@/modules/localization/components/glossary/glossary-status-badge";
 import { GlossaryMatch } from "@/modules/localization/models/glossary-match";
@@ -13,6 +17,7 @@ import { ILanguageConfig } from "@/modules/localization/models/language";
 import {
   containsApprovedTranslation,
   findInTarget,
+  keepForm,
 } from "@/modules/localization/utils/glossary-validation";
 import { findCultureEntry } from "@/modules/localization/utils/glossary-text";
 import { getTextDirection } from "@/lib/text-direction";
@@ -48,15 +53,37 @@ export const getGlossaryTermValue = (
 };
 
 /**
+ * The glossary's spelling when the source writes the term another way, or null. Keep terms count
+ * every difference (the translation must use the stored spelling); other rules only a different
+ * spacing ("Reg Doc Blocks" for "RegDocBlocks"), since their letter case in the source is free.
+ */
+export const getGlossarySpellingHint = (match: GlossaryMatch): string | null => {
+  const spelling = keepForm(match, match.surface);
+  if (spelling === match.surface) return null;
+  if (match.meta.rule === "keep") return spelling;
+  return spelling.toLowerCase() === match.surface.toLowerCase() ? null : spelling;
+};
+
+/**
+ * `getGlossaryTermValue` for a match: a Keep term's value is its stored spelling ("SELISE" for a
+ * source "Selise"), the spelling the server and `validateTranslation` require.
+ */
+export const getGlossaryMatchTermValue = (
+  match: GlossaryMatch,
+  targetCulture: string,
+): GlossaryTermValue =>
+  getGlossaryTermValue(match.meta, keepForm(match, match.surface), targetCulture);
+
+/**
  * True when the target text already has the glossary's wording: the approved value of a
- * Translate glossary, or the source surface of a Keep one.
+ * Translate glossary, or the stored spelling of a Keep one.
  */
 export const isGlossaryMatchUsed = (
   match: GlossaryMatch,
   targetText: string,
   targetCulture: string,
 ): boolean => {
-  const term = getGlossaryTermValue(match.meta, match.surface, targetCulture);
+  const term = getGlossaryMatchTermValue(match, targetCulture);
   if (term.kind === "keep") {
     const text = (targetText ?? "").normalize("NFC");
     return findInTarget(text, term.value, { caseInsensitive: false, targetCulture }) !== null;
@@ -94,7 +121,14 @@ const TermValue = ({
   term,
   language,
   languageCode,
-}: Readonly<{ term: GlossaryTermValue; language: string; languageCode: string }>) => {
+  respelled,
+}: Readonly<{
+  term: GlossaryTermValue;
+  language: string;
+  languageCode: string;
+  /** The source spells the term another way: the value is the glossary spelling to write. */
+  respelled: boolean;
+}>) => {
   const { t } = useT(LOCALIZATION_GLOSSARY_MODULE);
   // The value is what goes into the target text, so it reads in the target's direction.
   const dir = getTextDirection(languageCode);
@@ -123,7 +157,11 @@ const TermValue = ({
     case "keep":
       return (
         <div className="space-y-0.5">
-          <ValueCaption>{t("GLOSSARY_TERM_POPOVER.KEEP_AS_WRITTEN")}</ValueCaption>
+          <ValueCaption>
+            {respelled
+              ? t("GLOSSARY_TERM_POPOVER.USE_GLOSSARY_SPELLING")
+              : t("GLOSSARY_TERM_POPOVER.KEEP_AS_WRITTEN")}
+          </ValueCaption>
           <p className="break-words text-base font-semibold text-high-emphasis" dir={dir}>
             {term.value}
           </p>
@@ -167,7 +205,8 @@ const GlossaryTermPopover = ({
   const scoped = useScopedPath();
   const code = targetLanguage?.languageCode ?? "";
   const languageName = targetLanguage?.languageName || code;
-  const term = getGlossaryTermValue(match.meta, match.surface, code);
+  const term = getGlossaryMatchTermValue(match, code);
+  const spelling = getGlossarySpellingHint(match);
   const firstExample = match.glossary.usageExamples?.find((example) => example.trim())?.trim();
   // Keep terms are already right in the source wording, so there is nothing to insert.
   const insertValue = term.kind === "translate" ? term.value : null;
@@ -217,7 +256,17 @@ const GlossaryTermPopover = ({
               {t("GLOSSARY_TERM_POPOVER.DRAFT_NOTICE")}
             </p>
           )}
-          <TermValue term={term} language={languageName} languageCode={code} />
+          {spelling && (
+            <p className="break-words text-xs text-medium-emphasis">
+              {t("GLOSSARY_TERM_POPOVER.WRITTEN_HERE_AS", { surface: match.surface, spelling })}
+            </p>
+          )}
+          <TermValue
+            term={term}
+            language={languageName}
+            languageCode={code}
+            respelled={!!spelling}
+          />
           {match.definition && (
             <p className="line-clamp-4 border-t border-border pt-3 text-sm text-medium-emphasis">
               {match.definition}

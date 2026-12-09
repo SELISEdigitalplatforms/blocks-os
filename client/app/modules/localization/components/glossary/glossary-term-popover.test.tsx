@@ -7,8 +7,14 @@ import { GLOSSARY_META_PREFIX } from "@/modules/localization/models/glossary-met
 import { IGlossary } from "@/modules/localization/models/language";
 import { GlossaryMatch } from "@/modules/localization/models/glossary-match";
 import { findGlossaryMatches } from "@/modules/localization/test-utils/helpers/glossary-matches";
-import { validateTranslation } from "@/modules/localization/utils/glossary-validation";
+import {
+  applyFix,
+  canApplyFix,
+  validateTranslation,
+} from "@/modules/localization/utils/glossary-validation";
 import GlossaryTermPopover, {
+  getGlossaryMatchTermValue,
+  getGlossarySpellingHint,
   getGlossaryTermValue,
   isGlossaryMatchUsed,
 } from "./glossary-term-popover";
@@ -95,6 +101,45 @@ describe("isGlossaryMatchUsed", () => {
     ]);
   });
 
+  it("expects a Keep term's stored spelling when the source writes it in another case", () => {
+    // Source "Selise", stored "SELISE": copying the source's "Selise" is not the Keep spelling.
+    const match = matchOf(G2, "Selise");
+    expect(match.surface).toBe("Selise");
+    expect(getGlossaryMatchTermValue(match, "de-DE")).toEqual({ kind: "keep", value: "SELISE" });
+    expect(isGlossaryMatchUsed(match, "Selise", "de-DE")).toBe(false);
+    expect(isGlossaryMatchUsed(match, "SELISE", "de-DE")).toBe(true);
+    expect(validateTranslation("Selise", [match], "de-DE")).toEqual([
+      expect.objectContaining({ kind: "missing-keep", expected: "SELISE" }),
+    ]);
+  });
+
+  it("treats a Keep term written with other spacing as its glossary spelling, with a Fix", () => {
+    const regDoc = term("g9", "RegDocBlocks", { rule: "keep" });
+    // As /Glossary/Match returns it: the server matches a term written with other spacing.
+    const match = { ...matchOf(regDoc), surface: "Reg Doc Blocks", length: 14 };
+    expect(getGlossarySpellingHint(match)).toBe("RegDocBlocks");
+    expect(getGlossaryMatchTermValue(match, "de-DE")).toEqual({
+      kind: "keep",
+      value: "RegDocBlocks",
+    });
+    const violations = validateTranslation("Öffne Reg Doc Blocks", [match], "de-DE");
+    expect(violations).toEqual([
+      expect.objectContaining({
+        kind: "missing-keep",
+        expected: "RegDocBlocks",
+        found: "Reg Doc Blocks",
+      }),
+    ]);
+    expect(canApplyFix(violations[0], [match], "de-DE")).toBe(true);
+    expect(applyFix("Öffne Reg Doc Blocks und regdocblocks", violations[0], [match], "de-DE")).toBe(
+      "Öffne RegDocBlocks und RegDocBlocks",
+    );
+  });
+
+  it("has no spelling hint for a Translate term in another case only", () => {
+    expect(getGlossarySpellingHint(matchOf(G1, "workspace"))).toBeNull();
+  });
+
   it("keeps the case-insensitive rule for a Translate glossary (C26)", () => {
     expect(isGlossaryMatchUsed(matchOf(G1), "Ihr arbeitsbereich", "de-DE")).toBe(true);
     expect(isGlossaryMatchUsed(matchOf(G1), "Ihr Bereich", "de-DE")).toBe(false);
@@ -160,9 +205,7 @@ describe("GlossaryTermPopover", () => {
       </GlossaryTermPopover>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
-    expect(
-      await screen.findByText("No French translation in the glossary yet."),
-    ).toBeTruthy();
+    expect(await screen.findByText("No French translation in the glossary yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Insert/ })).toBeNull();
     fireEvent.click(
       screen.getByRole("button", {
@@ -220,7 +263,9 @@ describe("GlossaryTermPopover", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     renderPopover(matchOf(G1));
     fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open glossary (opens in a new tab)" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open glossary (opens in a new tab)" }),
+    );
     expect(open).toHaveBeenCalledWith("/app/p1/services/glossary/g1", "_blank", "noopener");
   });
 

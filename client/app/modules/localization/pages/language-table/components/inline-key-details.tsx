@@ -21,6 +21,7 @@ import type {
   IModuleGets,
 } from "@/modules/localization/models/language";
 import { GlossaryTargetChecklist } from "@/modules/localization/components/glossary/glossary-target-checklist";
+import { SourceSpellingHint } from "@/modules/localization/components/glossary/source-spelling-hint";
 import GlossaryEditorSheet from "@/modules/localization/components/modals/glossary/glossary-editor-sheet";
 import { useSourceTextSelection } from "@/modules/localization/hooks/use-source-text-selection";
 import { isMatchedGlossaryName } from "@/modules/localization/utils/glossary-name";
@@ -210,6 +211,14 @@ export const InlineKeyDetails = memo(
                       onClick={(event) => event.stopPropagation()}
                       ref={language.isDefault ? sourceRef : undefined}
                     />
+                    {language.isDefault && (
+                      <SourceSpellingHint
+                        text={draftTranslations[language.languageCode] ?? ""}
+                        matches={sourceMatches}
+                        disabled={isSaving}
+                        onReplace={(value) => setTranslation(language.languageCode, value)}
+                      />
+                    )}
                     {language.isDefault && canAddSelectionToGlossary && (
                       <Button
                         type="button"
