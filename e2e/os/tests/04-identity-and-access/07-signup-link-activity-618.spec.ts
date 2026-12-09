@@ -39,13 +39,17 @@ test.describe("flows", () => {
     });
 
     await test.step("Choose/none state with Refresh only; no Generate (H2, C1)", async () => {
-      await expect(page.getByTestId("activity-refresh").or(page.getByRole("button", { name: /Refresh/i }))).toBeVisible({
+      await expect(
+        page.getByTestId("activity-refresh").or(page.getByRole("button", { name: /Refresh/i })),
+      ).toBeVisible({
         timeout: 15_000,
       });
       await expectChooseOrNoneState(page);
       await expectNoGenerateControl(page);
       await expectNoLinkCredentialLeak(page);
-      expect(summaryHits.length, "summary must not fire before a configuration is selected").toBe(0);
+      expect(summaryHits.length, "summary must not fire before a configuration is selected").toBe(
+        0,
+      );
     });
 
     await test.step("Select a configuration when available (H3)", async () => {
@@ -57,9 +61,7 @@ test.describe("flows", () => {
         });
         return;
       }
-      await expect
-        .poll(() => summaryHits.length, { timeout: 20_000 })
-        .toBeGreaterThan(0);
+      await expect.poll(() => summaryHits.length, { timeout: 20_000 }).toBeGreaterThan(0);
       await expectNoLinkCredentialLeak(page);
       const tiles = page.getByTestId("activity-tiles");
       const empty = page.getByTestId("activity-empty");

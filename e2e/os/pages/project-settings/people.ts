@@ -28,7 +28,7 @@ export async function verifyOwnerVisibleFlow(page: Page) {
 }
 
 export async function exercisePaginationFlow(page: Page): Promise<boolean> {
-  const nextPageButton = page.locator('button:has(svg.lucide-chevron-right)').first();
+  const nextPageButton = page.locator("button:has(svg.lucide-chevron-right)").first();
   if (!(await nextPageButton.isVisible({ timeout: 5000 }))) {
     return false;
   }
@@ -37,7 +37,7 @@ export async function exercisePaginationFlow(page: Page): Promise<boolean> {
   }
   await nextPageButton.click();
   await page.waitForTimeout(500);
-  const prevPageButton = page.locator('button:has(svg.lucide-chevron-left)').first();
+  const prevPageButton = page.locator("button:has(svg.lucide-chevron-left)").first();
   await expect(prevPageButton).toBeVisible();
   await expect(prevPageButton).toBeEnabled();
   await prevPageButton.click();
@@ -79,7 +79,7 @@ export async function verifyDuplicateRecipientRowFlow(page: Page) {
     await expect(emailInputs).toHaveCount(2);
   }
 
-  await page.locator('button:has(svg.lucide-trash2)').last().click();
+  await page.locator("button:has(svg.lucide-trash2)").last().click();
   await expect(emailInputs).toHaveCount(1);
   await emailInputs.first().fill("");
 }
@@ -110,8 +110,7 @@ export async function sendInviteFlow(page: Page, inviteEmail: string) {
 
   const inviteResponsePromise = page.waitForResponse(
     (response) =>
-      /\/api\/People\/Invite\/?$/i.test(response.url()) &&
-      response.request().method() === "POST",
+      /\/api\/People\/Invite\/?$/i.test(response.url()) && response.request().method() === "POST",
     { timeout: 20000 },
   );
 
@@ -180,10 +179,7 @@ export async function searchPeopleByEmailFlow(
   return true;
 }
 
-export async function verifyAlreadyInvitedValidationFlow(
-  page: Page,
-  inviteEmail: string,
-) {
+export async function verifyAlreadyInvitedValidationFlow(page: Page, inviteEmail: string) {
   await page.getByRole("button", { name: "Invite" }).click();
   await expect(page.getByRole("heading", { name: "Invite people" })).toBeVisible({
     timeout: 10000,
@@ -198,10 +194,7 @@ export async function verifyAlreadyInvitedValidationFlow(
   });
 }
 
-export async function resendInvitationFlow(
-  page: Page,
-  personRow: Locator,
-): Promise<boolean> {
+export async function resendInvitationFlow(page: Page, personRow: Locator): Promise<boolean> {
   const menuButton = personRow.getByRole("button", { name: "Open menu" });
   if (!(await menuButton.isVisible({ timeout: 5000 }))) {
     return false;
@@ -225,10 +218,7 @@ export async function resendInvitationFlow(
   return true;
 }
 
-export async function openInvitedPersonDetailsFlow(
-  page: Page,
-  personRow: Locator,
-) {
+export async function openInvitedPersonDetailsFlow(page: Page, personRow: Locator) {
   await personRow.click();
   await expect(page).toHaveURL(/\/app\/project\/[^/]+\/people\/.+/, { timeout: 15000 });
 }

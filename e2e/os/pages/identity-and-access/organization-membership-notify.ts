@@ -150,10 +150,7 @@ export async function grantExistingMemberFlow(
 }
 
 function memberRow(page: Page, email: string) {
-  return page
-    .getByRole("button")
-    .filter({ hasText: email })
-    .first();
+  return page.getByRole("button").filter({ hasText: email }).first();
 }
 
 /** Waits for `email` to appear in the Members tab, reloading once if the list is stale. */
@@ -198,9 +195,9 @@ export async function revokeMemberFromOrganizationFlow(page: Page, email: string
   );
   expect(body.notifyUser).toBe(notify);
 
-  await expect(
-    notificationsRegion(page).getByText(`${email} has been revoked`),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect(notificationsRegion(page).getByText(`${email} has been revoked`)).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 }
 

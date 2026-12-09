@@ -32,7 +32,9 @@ export async function enableMultiOrgFlow(page: Page) {
   // it checked+disabled, so clicking would hang until the test timeout.
   if (!(await multiOrgSwitch.isChecked())) {
     await multiOrgSwitch.click();
-    await expect(page.getByRole("heading", { name: "Enable multi-organization mode?" })).toBeVisible({
+    await expect(
+      page.getByRole("heading", { name: "Enable multi-organization mode?" }),
+    ).toBeVisible({
       timeout: 10_000,
     });
     await page.getByRole("button", { name: "Enable", exact: true }).first().click();
@@ -237,11 +239,18 @@ export async function verifyMembersTabFlow(page: Page) {
   await page.getByRole("tab", { name: "Details" }).first().click();
 }
 
-export async function inviteOrgMemberFlow(page: Page, inviteEmail: string, organizationName: string) {
+export async function inviteOrgMemberFlow(
+  page: Page,
+  inviteEmail: string,
+  organizationName: string,
+) {
   const membersTab = page.getByRole("tab", { name: /Members/ }).first();
   await membersTab.click();
   await expect(membersTab).toHaveAttribute("data-state", "active");
-  await page.getByRole("button", { name: /Invite Member/i }).first().click();
+  await page
+    .getByRole("button", { name: /Invite Member/i })
+    .first()
+    .click();
 
   const dialog = page.getByRole("dialog").filter({ hasText: "Invite Member" });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
@@ -249,7 +258,9 @@ export async function inviteOrgMemberFlow(page: Page, inviteEmail: string, organ
 
   const orgTrigger = dialog.getByRole("combobox");
   if (await orgTrigger.isVisible({ timeout: 8_000 })) {
-    const alreadySelected = await orgTrigger.getByText(organizationName, { exact: true }).isVisible();
+    const alreadySelected = await orgTrigger
+      .getByText(organizationName, { exact: true })
+      .isVisible();
     if (!alreadySelected) {
       await orgTrigger.click();
       const search = page.getByPlaceholder("Search organizations...");

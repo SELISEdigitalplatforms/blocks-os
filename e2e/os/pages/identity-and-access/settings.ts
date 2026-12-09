@@ -133,9 +133,9 @@ export async function toggleLogoutAndEditRegexFlow(page: Page) {
   await saveButton.click();
 
   // Strict: a successful save MUST surface the confirmation toast.
-  await expect(page.getByText("IAM configuration updated successfully", { exact: true })).toBeVisible(
-    { timeout: 15_000 },
-  );
+  await expect(
+    page.getByText("IAM configuration updated successfully", { exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
 }
 
 /**
@@ -232,9 +232,9 @@ export async function confirmMultiOrgFlow(page: Page) {
   await saveButton.click();
 
   // Strict: a successful save MUST surface the confirmation toast.
-  await expect(page.getByText("Organization configuration updated successfully", { exact: true })).toBeVisible(
-    { timeout: 15_000 },
-  );
+  await expect(
+    page.getByText("Organization configuration updated successfully", { exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
   // Now saved and permanent for this (disposable, per-test) project — the
   // toggle MUST be disabled since it can no longer be turned off.
   await expect(multiOrgSwitch).toBeDisabled({ timeout: 10_000 });
@@ -249,9 +249,9 @@ export async function signupAutoJoinFlow(page: Page) {
   await expect(autoJoinSwitch).toBeVisible({ timeout: 10_000 });
 
   // H1: the new card renders directly after the multi-org card.
-  const switchLabels = await page.getByRole("switch").evaluateAll((nodes) =>
-    nodes.map((node) => node.getAttribute("aria-label")),
-  );
+  const switchLabels = await page
+    .getByRole("switch")
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
   const multiOrgIndex = switchLabels.indexOf("Multi-Organization Environment");
   expect(switchLabels[multiOrgIndex + 1]).toBe("Add new sign-ups to an organization");
 

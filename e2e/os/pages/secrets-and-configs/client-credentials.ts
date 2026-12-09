@@ -13,7 +13,9 @@ export async function seedTestRoleFlow(page: Page) {
   await page.getByPlaceholder("Enter name").fill(`Flow CC Role ${suffix}`);
   await page.getByPlaceholder("Enter slug").fill(`flow-cc-role-${suffix}`);
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByText("Role added successfully", { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("Role added successfully", { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
 }
 
 export async function navigateToClientCredentialsFlow(page: Page) {
@@ -21,9 +23,7 @@ export async function navigateToClientCredentialsFlow(page: Page) {
 }
 
 export async function verifyEmptyStateFlow(page: Page) {
-  if (
-    await page.getByText("No client credentials yet").isVisible({ timeout: 10000 })
-  ) {
+  if (await page.getByText("No client credentials yet").isVisible({ timeout: 10000 })) {
     await expect(page.getByText("No client credentials yet")).toBeVisible();
   }
   if (
@@ -32,9 +32,7 @@ export async function verifyEmptyStateFlow(page: Page) {
       .isVisible()
   ) {
     await expect(
-      page.getByText(
-        "Create one to issue OAuth client credentials for service-to-service access.",
-      ),
+      page.getByText("Create one to issue OAuth client credentials for service-to-service access."),
     ).toBeVisible();
   }
 }
@@ -72,14 +70,10 @@ export async function verifyAccessTokenLifetimeClampedFlow(page: Page) {
 }
 
 export async function verifyEmptyPermissionsStateFlow(page: Page) {
-  if (
-    await page.getByText("No permissions added").isVisible({ timeout: 5000 })
-  ) {
+  if (await page.getByText("No permissions added").isVisible({ timeout: 5000 })) {
     await expect(page.getByText("No permissions added")).toBeVisible();
   }
-  if (
-    await page.getByText("Add permissions for this client credential").isVisible()
-  ) {
+  if (await page.getByText("Add permissions for this client credential").isVisible()) {
     await expect(page.getByText("Add permissions for this client credential")).toBeVisible();
   }
 }
@@ -109,7 +103,12 @@ export async function pickOrganizationIfRequiredFlow(page: Page) {
     .getByRole("dialog")
     .getByRole("combobox")
     .filter({ hasText: "Select organization" });
-  if (!(await organizationPicker.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false))) {
+  if (
+    !(await organizationPicker.waitFor({ state: "visible", timeout: 5000 }).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     return;
   }
   await organizationPicker.click();
@@ -156,17 +155,13 @@ export async function assignPermissionFlow(page: Page): Promise<boolean> {
   if (!(await assignPermissions.isVisible({ timeout: 8000 }))) return false;
   await assignPermissions.click({ timeout: 10000 });
   const permissionDialog = page.getByRole("dialog").filter({ hasText: "Assign Permissions" });
-  await expect(
-    permissionDialog.getByRole("heading", { name: "Assign Permissions" }),
-  ).toBeVisible();
+  await expect(permissionDialog.getByRole("heading", { name: "Assign Permissions" })).toBeVisible();
 
   const searchInput = permissionDialog.getByPlaceholder("Search by permission name");
   await expect(searchInput).toBeVisible({ timeout: 10000 });
   await expect(permissionDialog.getByText(/\(0\/\d+\)/)).toBeVisible();
   await searchInput.fill("zzz-no-such-permission-xyz");
-  if (
-    await permissionDialog.getByText("No permissions found").isVisible({ timeout: 10000 })
-  ) {
+  if (await permissionDialog.getByText("No permissions found").isVisible({ timeout: 10000 })) {
     await expect(permissionDialog.getByText("No permissions found")).toBeVisible();
   }
   await searchInput.fill("");
@@ -194,7 +189,9 @@ export async function saveClientCredentialFlow(page: Page) {
       await page.waitForTimeout(500);
     }
   }
-  await expect(page.getByText("Client credential created successfully", { exact: true })).toBeVisible({
+  await expect(
+    page.getByText("Client credential created successfully", { exact: true }),
+  ).toBeVisible({
     timeout: 15000,
   });
 }

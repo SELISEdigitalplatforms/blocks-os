@@ -25,10 +25,9 @@ test.describe("flows", () => {
       await verifyEnvironmentCardVisibleFlow(page);
     });
 
-    const addedNewEnvironment = await test.step(
-      "Add a new environment via 'New Environment'",
-      async () => addEnvironmentFlow(page),
-    );
+    const addedNewEnvironment =
+      await test.step("Add a new environment via 'New Environment'", async () =>
+        addEnvironmentFlow(page));
 
     await test.step("Open an environment card into its dashboard details", async () => {
       await openEnvironmentDashboardFlow(page, "Development");

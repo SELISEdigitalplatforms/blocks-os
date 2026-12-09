@@ -46,7 +46,9 @@ test.describe("flows", () => {
 
     await test.step("Edit: the raw id is a chip with a working Remove action; removing it and saving succeeds", async () => {
       const dialog = await openEditDialog(page, secretName);
-      await expect(dialog.getByText(missingUserId, { exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(dialog.getByText(missingUserId, { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
       const remove = dialog.getByRole("button", { name: `Remove ${missingUserId}` });
       await expect(remove).toBeEnabled();
       await remove.click();
