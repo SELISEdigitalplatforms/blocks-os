@@ -220,16 +220,34 @@ namespace Localization.DomainService.Services.Import
             {
                 var c = code[i];
                 i++;
-                if (c == '"') { inQuotes = !inQuotes; continue; }
-                if (inQuotes) continue;
-                // An escape character takes the next character with it.
-                if (c is '\\' or '_' or '*') { i++; continue; }
-                if (c == '[') { inBrackets = true; continue; }
-                if (c == ']') { inBrackets = false; continue; }
-                if (inBrackets) continue;
-                if ("ymdhsYMDHS".Contains(c, StringComparison.Ordinal)) return true;
+                if (c == '"')
+                    inQuotes = !inQuotes;
+                else if (!inQuotes && IsDatePartOutsideQuotes(c, ref i, ref inBrackets))
+                    return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// One character outside quotes: an escape character takes the next character with it, brackets hide what
+        /// they enclose, and y, m, d, h or s outside brackets is a date or time part.
+        /// </summary>
+        private static bool IsDatePartOutsideQuotes(char c, ref int i, ref bool inBrackets)
+        {
+            switch (c)
+            {
+                case '\\' or '_' or '*':
+                    i++;
+                    return false;
+                case '[':
+                    inBrackets = true;
+                    return false;
+                case ']':
+                    inBrackets = false;
+                    return false;
+                default:
+                    return !inBrackets && "ymdhsYMDHS".Contains(c, StringComparison.Ordinal);
+            }
         }
 
         /// <summary>Reads the rows of one worksheet forward only.</summary>
