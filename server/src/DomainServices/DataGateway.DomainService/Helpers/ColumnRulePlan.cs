@@ -3,6 +3,7 @@ using Blocks.Genesis;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.Entities.Data;
+using DataGateway.DomainService.Conversion;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Models.Constants;
 using MongoDB.Bson;
@@ -47,8 +48,12 @@ public sealed class ColumnRulePlan
     /// <summary>Always true: matches every document (a Hidden condition that matches null). A new document each time.</summary>
     internal static BsonDocument MatchesEverything() => new("_id", new BsonDocument("$exists", true));
 
+    /// <summary>The prefix of the computed sort keys (<c>__sk0</c>, <c>__sk1</c>, ...) of an aggregation read.</summary>
+    internal const string SortKeyPrefix = "__sk";
+
     private readonly List<string> _paths = [];
     private readonly Dictionary<string, (ColumnRuleStatus Status, BsonDocument? Visibility)> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BsonValue> _sortKeys = new(StringComparer.Ordinal);
 
     /// <summary>A plan that rewrites and refuses nothing: the root tenant, or a request with no where and no order.</summary>
     public static ColumnRulePlan Empty => new();
@@ -75,6 +80,71 @@ public sealed class ColumnRulePlan
     public BsonDocument? VisibilityOf(string path) =>
         _entries.TryGetValue(path, out var entry) ? entry.Visibility : null;
 
+    /// <summary>
+    /// The computed sort key of an <c>order</c> path that is Hidden or Conditional (spec #312 §6.1): the field's value
+    /// where V holds and null elsewhere, or always null. Null for every other path, which sorts on the stored field.
+    /// </summary>
+    public BsonValue? SortKeyOf(string path) => _sortKeys.GetValueOrDefault(path);
+
+    /// <summary>
+    /// The aggregation a list read runs instead of the find when an <c>order</c> path has a computed sort key (spec
+    /// #312 §6.2), or null when the read stays a find. <paramref name="sort"/> is the converted <c>order</c>, in
+    /// sequence; each of its keys with a computed sort key sorts on <c>__sk&lt;i&gt;</c> instead, and <c>_id</c>
+    /// ascending breaks ties unless it is already a key. <paramref name="filter"/> is the first stage, unchanged, and
+    /// the projection drops the computed keys, so they never reach the masker or the response.
+    /// </summary>
+    public IReadOnlyList<BsonDocument>? SortPipeline(BsonDocument filter, BsonDocument? sort, BsonDocument? projection, int skip, int limit)
+    {
+        if (_sortKeys.Count == 0 || sort is null)
+            return null;
+
+        var keys = new BsonDocument();
+        var stages = new BsonDocument();
+        foreach (var (element, index) in sort.Select((element, index) => (element, index)))
+        {
+            if (SortKeyOf(element.Name) is { } key)
+            {
+                var name = SortKeyPrefix + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                keys.Add(name, key.DeepClone());
+                stages.Add(name, element.Value);
+            }
+            else
+            {
+                stages.Add(element.Name, element.Value);
+            }
+        }
+        if (keys.ElementCount == 0)
+            return null;
+        if (!stages.Contains(GraphQlConstant.DbEntityIdFieldName))
+            stages.Add(GraphQlConstant.DbEntityIdFieldName, 1);
+
+        return
+        [
+            new BsonDocument("$match", filter),
+            new BsonDocument("$addFields", keys),
+            new BsonDocument("$sort", stages),
+            new BsonDocument("$skip", skip),
+            new BsonDocument("$limit", limit),
+            new BsonDocument("$project", WithoutSortKeys(projection, keys)),
+        ];
+    }
+
+    /// <summary>
+    /// The read projection with the computed keys left out: an inclusion projection already leaves them out; an
+    /// exclusion-only or empty one gets <c>__sk&lt;i&gt;: 0</c> for each.
+    /// </summary>
+    private static BsonDocument WithoutSortKeys(BsonDocument? projection, BsonDocument keys)
+    {
+        var result = projection?.DeepClone().AsBsonDocument ?? new BsonDocument();
+        var inclusion = result.Any(e => !(e.Value.IsNumeric && e.Value.ToDouble() == 0) && !(e.Value is BsonBoolean { Value: false }));
+        if (!inclusion)
+        {
+            foreach (var key in keys)
+                result[key.Name] = 0;
+        }
+        return result;
+    }
+
     /// <summary>The first refused path, in the order the paths were first seen, or null when nothing is refused.</summary>
     public string? RefusedPath => _paths.FirstOrDefault(p => _entries[p].Status == ColumnRuleStatus.Refused);
 
@@ -94,6 +164,8 @@ public sealed class ColumnRulePlan
             Activity.Current, GatewayFailureKind.Authorization, message, GraphQlConstant.ForbiddenErrorCode);
         throw new GatewayException(GraphQlConstant.ForbiddenErrorCode, message);
     }
+
+    internal void SetSortKey(string path, BsonValue key) => _sortKeys[path] = key;
 
     internal void Set(string path, ColumnRuleStatus status, BsonDocument? visibility = null)
     {
@@ -203,15 +275,8 @@ internal sealed class ColumnVisibility(
             .Where(p => !p.IsAllowPolicy && NamesAtAboveOrBeneath(p, path))
             .Select(TermOf));
 
-        var fast = deny.IsFalse;
-        var allowed = Term.True;
-        foreach (var prefix in DirectlyProtectedPrefixes(path))
-        {
-            var allowPolicies = clsReadPolicies.Where(p => p.IsAllowPolicy && NamesAtOrBeneath(p, prefix)).ToList();
-            var terms = allowPolicies.Select(TermOf).ToList();
-            allowed = Term.And(allowed, Term.Or(terms));
-            fast &= terms.Any(t => t.IsTrue) || RowRulesMatch(allowPolicies);
-        }
+        var (allowed, allowHoldsOrRowRulesMatch) = AllowedOf(path);
+        var fast = deny.IsFalse && allowHoldsOrRowRulesMatch;
 
         if (fast)
             return (ColumnRuleStatus.Fast, null);
@@ -223,6 +288,41 @@ internal sealed class ColumnVisibility(
         return visibility.IsTrue
             ? (ColumnRuleStatus.Fast, null)
             : (ColumnRuleStatus.Conditional, visibility.Filter);
+    }
+
+    /// <summary>The allow part of V for <paramref name="path"/>, and whether every prefix is on the fast path.</summary>
+    private (Term Allowed, bool Fast) AllowedOf(string path)
+    {
+        var fast = true;
+        var allowed = Term.True;
+        foreach (var prefix in DirectlyProtectedPrefixes(path))
+        {
+            var allowPolicies = clsReadPolicies.Where(p => p.IsAllowPolicy && NamesAtOrBeneath(p, prefix)).ToList();
+            var terms = allowPolicies.Select(TermOf).ToList();
+            allowed = Term.And(allowed, Term.Or(terms));
+            fast &= terms.Any(t => t.IsTrue) || RowRulesMatch(allowPolicies);
+        }
+        return (allowed, fast);
+    }
+
+    /// <summary>
+    /// Spec #312 (309-D4, C1): whether a sort key built from V can hold the stored value on a row where the masker
+    /// hides it. The masker never counts a comparison with a missing or null value as holding, while MongoDB's
+    /// <c>$ne</c>, <c>$nin</c>, <c>$not</c>, <c>{ f: null }</c> and the like match such rows; an allow filter with any of
+    /// those can say "readable" where the response shows null. Deny policies only narrow V (the masker ignores them),
+    /// so only the allow part counts. Fails closed: true when the rules cannot be evaluated.
+    /// </summary>
+    public bool MayShowMoreThanTheMasker(string path)
+    {
+        try
+        {
+            var (allowed, _) = AllowedOf(path);
+            return allowed.Filter is { } filter && VisibilityExpressionTranslator.CanMatchAMissingOrNullOperand(filter);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+        {
+            return true;
+        }
     }
 
     /// <summary>
