@@ -5,6 +5,7 @@ import { IGlossary } from "@/modules/localization/models/language";
 import { GlossaryMatch } from "@/modules/localization/models/glossary-match";
 import {
   findDuplicateGlossary,
+  findSameTermGlossary,
   isMatchedGlossaryName,
   normalizeGlossaryName,
 } from "./glossary-name";
@@ -66,6 +67,28 @@ describe("utils/glossary-name", () => {
       expect(findDuplicateGlossary("   ", items)).toBeUndefined();
       expect(findDuplicateGlossary("Workspace", undefined)).toBeUndefined();
     });
+  });
+});
+
+describe("utils/glossary-name findSameTermGlossary", () => {
+  const items: IGlossary[] = [
+    { ...glossary("g1", "RegDocBlocks"), variants: ["RDB"] },
+    { ...glossary("g2", "Old Term"), status: "deprecated" },
+  ];
+
+  it.each(["Reg Doc Blocks", "RegDoc Blocks", "regdocblocks", "Reg-Doc-Blocks"])(
+    "finds RegDocBlocks for %s",
+    (name) => {
+      expect(findSameTermGlossary(name, items)?.itemId).toBe("g1");
+    },
+  );
+
+  it("checks variants, skips Deprecated terms and the glossary being edited", () => {
+    expect(findSameTermGlossary("rdb", items)?.itemId).toBe("g1");
+    expect(findSameTermGlossary("OldTerm", items)).toBeUndefined();
+    expect(findSameTermGlossary("Reg Doc Blocks", items, "g1")).toBeUndefined();
+    expect(findSameTermGlossary("RegDocBlock", items)).toBeUndefined();
+    expect(findSameTermGlossary("  ", items)).toBeUndefined();
   });
 });
 
