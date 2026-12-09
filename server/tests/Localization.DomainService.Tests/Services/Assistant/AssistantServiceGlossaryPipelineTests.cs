@@ -333,6 +333,21 @@ namespace Localization.DomainService.Tests.Services.Assistant
         }
 
         [Fact]
+        public async Task A_capital_run_keep_term_written_as_two_words_is_kept_in_its_stored_spelling()
+        {
+            // Stored "DELTAgroup"; the source says "delta group testing" and the model translates the term.
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "DELTAgroup")),
+                "Delta-Gruppe-Testen", "{{GLOSSARY_KEEP_1}}-Tests");
+
+            var result = await service.SuggestTranslation(KeepRequest("delta group testing", "German", "de-DE"));
+
+            service.Prompts[0].Should().Contain("- Keep \"DELTAgroup\" exactly as written; do not translate it. Where the text has \"delta group\", write \"DELTAgroup\".");
+            service.Prompts[1].Should().EndWith("\n{{GLOSSARY_KEEP_1}} testing\n```");
+            result.Content.Should().Be("DELTAgroup-Tests");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
         public async Task A_transliterated_keep_term_is_masked_in_the_correction_and_restored()
         {
             var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "Portal")),
