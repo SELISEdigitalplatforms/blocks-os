@@ -57,7 +57,7 @@ const keyEvent = (init: Partial<KeyboardEvent<HTMLElement>>) =>
 const glossaryT: TFunction = (key, values) => tStatic("localization.glossary", key, values);
 
 describe("getGlossaryTermMenuItems", () => {
-  it("lists each term once by rule: translate value, missing, keep surface, no forbidden (H11)", () => {
+  it("lists each term once by rule: translate value, missing, keep stored spelling, no forbidden (H11)", () => {
     expect(getGlossaryTermMenuItems(matches, "de-DE")).toEqual([
       {
         glossaryId: "g1",
@@ -67,7 +67,8 @@ describe("getGlossaryTermMenuItems", () => {
         used: false,
       },
       { glossaryId: "g2", name: "Invoice", surface: "Invoice", used: false },
-      { glossaryId: "g3", name: "SELISE", surface: "Selise", value: "Selise", used: false },
+      // A Keep term takes its stored spelling, not the source's other case.
+      { glossaryId: "g3", name: "SELISE", surface: "Selise", value: "SELISE", used: false },
     ]);
   });
 
@@ -87,7 +88,11 @@ describe("hasInsertableGlossaryTerms", () => {
   });
 
   it("is false once every term with wording is used", () => {
-    expect(hasInsertableGlossaryTerms(matches, "de-DE", "Arbeitsbereich von Selise")).toBe(false);
+    expect(hasInsertableGlossaryTerms(matches, "de-DE", "Arbeitsbereich von SELISE")).toBe(false);
+  });
+
+  it("is true while a Keep term is only in the source's other case", () => {
+    expect(hasInsertableGlossaryTerms(matches, "de-DE", "Arbeitsbereich von Selise")).toBe(true);
   });
 });
 

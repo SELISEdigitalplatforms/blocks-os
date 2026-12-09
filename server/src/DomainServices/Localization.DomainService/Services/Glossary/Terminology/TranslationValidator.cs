@@ -231,6 +231,13 @@ namespace Localization.DomainService.Services
         /// limited by <see cref="EndsForbiddenWord"/>. No-space languages, or
         /// <paramref name="anywhere"/>: substring.
         /// </summary>
+        /// <summary>
+        /// <see cref="FindAll"/> as (start, length) pairs: where <paramref name="value"/> starts a word in
+        /// <paramref name="text"/> (any position in a no-space language). The text is searched as given.
+        /// </summary>
+        internal static List<(int Start, int Length)> FindOccurrences(string text, string value, bool caseInsensitive, string? targetCulture) =>
+            FindAll(text, value, caseInsensitive, targetCulture ?? "").Select(o => (o.Start, o.Length)).ToList();
+
         private static List<Occurrence> FindAll(string text, string value, bool caseInsensitive, string targetCulture, bool anywhere = false)
         {
             var needle = NormalizeNfc(value);

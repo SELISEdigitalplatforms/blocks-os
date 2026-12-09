@@ -13,6 +13,7 @@ import { ILanguageConfig } from "@/modules/localization/models/language";
 import {
   containsApprovedTranslation,
   findInTarget,
+  keepForm,
 } from "@/modules/localization/utils/glossary-validation";
 import { findCultureEntry } from "@/modules/localization/utils/glossary-text";
 import { getTextDirection } from "@/lib/text-direction";
@@ -48,15 +49,25 @@ export const getGlossaryTermValue = (
 };
 
 /**
+ * `getGlossaryTermValue` for a match: a Keep term's value is its stored spelling ("SELISE" for a
+ * source "Selise"), the spelling the server and `validateTranslation` require.
+ */
+export const getGlossaryMatchTermValue = (
+  match: GlossaryMatch,
+  targetCulture: string,
+): GlossaryTermValue =>
+  getGlossaryTermValue(match.meta, keepForm(match, match.surface), targetCulture);
+
+/**
  * True when the target text already has the glossary's wording: the approved value of a
- * Translate glossary, or the source surface of a Keep one.
+ * Translate glossary, or the stored spelling of a Keep one.
  */
 export const isGlossaryMatchUsed = (
   match: GlossaryMatch,
   targetText: string,
   targetCulture: string,
 ): boolean => {
-  const term = getGlossaryTermValue(match.meta, match.surface, targetCulture);
+  const term = getGlossaryMatchTermValue(match, targetCulture);
   if (term.kind === "keep") {
     const text = (targetText ?? "").normalize("NFC");
     return findInTarget(text, term.value, { caseInsensitive: false, targetCulture }) !== null;
@@ -167,7 +178,7 @@ const GlossaryTermPopover = ({
   const scoped = useScopedPath();
   const code = targetLanguage?.languageCode ?? "";
   const languageName = targetLanguage?.languageName || code;
-  const term = getGlossaryTermValue(match.meta, match.surface, code);
+  const term = getGlossaryMatchTermValue(match, code);
   const firstExample = match.glossary.usageExamples?.find((example) => example.trim())?.trim();
   // Keep terms are already right in the source wording, so there is nothing to insert.
   const insertValue = term.kind === "translate" ? term.value : null;

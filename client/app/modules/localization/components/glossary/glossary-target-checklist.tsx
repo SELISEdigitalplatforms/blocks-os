@@ -14,6 +14,7 @@ import {
   getFixReplacement,
   GlossaryViolation,
   hasRuleForCulture,
+  keepForm,
 } from "@/modules/localization/utils/glossary-validation";
 import { findCultureEntry } from "@/modules/localization/utils/glossary-text";
 
@@ -25,7 +26,10 @@ type TermStatus = "pending" | "followed" | "issue" | "no-value";
 const termGuidance = (t: TFunction, match: GlossaryMatch, targetCulture: string) => {
   switch (match.meta.rule) {
     case "keep":
-      return { value: match.surface, note: t("GLOSSARY_TARGET_CHECKLIST.KEEP_AS_WRITTEN") };
+      return {
+        value: keepForm(match, match.surface),
+        note: t("GLOSSARY_TARGET_CHECKLIST.KEEP_AS_WRITTEN"),
+      };
     case "forbidden":
       return { value: null, note: t("GLOSSARY_TARGET_CHECKLIST.DO_NOT_USE") };
     default: {
