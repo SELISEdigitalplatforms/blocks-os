@@ -1,22 +1,18 @@
 import type { IDomain, IEnvRepository } from "@/models/project.model";
 
+/** The host to show for a stored domain: the value without its protocol and trailing slashes. */
+export const displayHost = (value: string) => {
+  const host = value.trim().replace(/^https?:\/\//i, "");
+  let end = host.length;
+  while (end > 0 && host[end - 1] === "/") end--;
+  return host.slice(0, end);
+};
+
 /**
  * A stored domain reduced to its host, for comparing. Stored values differ by protocol, case or a
  * trailing slash ("https://App.example.com/" and "app.example.com" are the same domain).
  */
-export const normalize = (value: string) =>
-  value
-    .trim()
-    .replace(/^https?:\/\//i, "")
-    .replace(/\/+$/, "")
-    .toLowerCase();
-
-/** The host to show for a stored domain: the value without its protocol and trailing slash. */
-export const displayHost = (value: string) =>
-  value
-    .trim()
-    .replace(/^https?:\/\//i, "")
-    .replace(/\/+$/, "");
+export const normalize = (value: string) => displayHost(value).toLowerCase();
 
 /** Drops later entries whose host repeats an earlier one, keeping the order. */
 const uniqueByHost = (values: string[]) => {
