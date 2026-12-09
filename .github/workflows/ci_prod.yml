@@ -18,7 +18,7 @@ env:
   # (Different for each environment)
   # ========================================
   ENVIRONMENT: "prod" # dev, stg, uat, prod
-  CLUSTER_NAME: "aks-blocks-prod"
+  CLUSTER_NAME: "aks-blocksos-core-prd-chn-01"
 
   # ========================================
   # Quality Checks
@@ -270,33 +270,67 @@ jobs:
       DOCKERHUB_ORG: ${{ secrets.DOCKERHUB_ORG }}
       SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
 
-  # Update GitOps repository (values file: <cluster>/<service>-<type>.values.yaml)
+  # Update AZ-HELM (values: clusters/<cluster>/<service>-<type>.values.yaml). AZ-HELM main only takes
+  # pull requests, so the image tags of all images go in one PR that is merged right away; Argo CD deploys.
   update-gitops:
     needs: [initialization, build]
-    # update-gitops-central.yml (job update-gitops) declares contents: write.
+    runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     if: |
       github.event_name == 'push' &&
       always() &&
       needs.initialization.result == 'success' &&
       needs.build.result == 'success'
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ${{ fromJSON(needs.initialization.outputs.images) }}
-    uses: SELISEdigitalplatforms/blocks-inventory/.github/workflows/update-gitops-central.yml@a9c7946993ffc683744ade542039bcf90242d52c
-    with:
-      SERVICE_NAME: ${{ needs.initialization.outputs.service_name }}
-      SERVICE_TYPE: ${{ matrix.image.type }}
-      ENVIRONMENT: ${{ needs.initialization.outputs.environment }}
-      # VERSION: ${{ needs.initialization.outputs.version }} # Pass version for proper file naming
-      # TAG_STRATEGY is "commit", so the image tag is the commit SHA, the same for every matrix leg.
-      IMAGE_TAG: ${{ github.sha }}
-      COMMIT_TAG: ${{ github.sha }}
-      TAG_STRATEGY: ${{ needs.initialization.outputs.tag_strategy }} # Options: "commit" (default), "semantic", or "primary"
-      CLUSTER_NAME: ${{ needs.initialization.outputs.cluster_name }}
-      # GITOPS_BRANCH: "main"
-    secrets:
-      SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
-      DOCKERHUB_ORG: ${{ secrets.DOCKERHUB_ORG }}
+    concurrency:
+      group: azhelm-${{ github.repository }}-prod
+      cancel-in-progress: false
+    steps:
+      - name: Checkout AZ-HELM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: SELISEdigitalplatforms/AZ-HELM
+          ref: main
+          token: ${{ secrets.SELISE_GITHUB_PAT }}
+
+      - name: Update image tags in AZ-HELM values
+        env:
+          IMAGES: ${{ needs.initialization.outputs.images }}
+          SERVICE_NAME: ${{ needs.initialization.outputs.service_name }}
+          ENVIRONMENT: ${{ needs.initialization.outputs.environment }}
+          CLUSTER: ${{ needs.initialization.outputs.cluster_name }}
+          DOCKERHUB_ORG: ${{ secrets.DOCKERHUB_ORG }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [ -n "$DOCKERHUB_ORG" ] || { echo "::error::DOCKERHUB_ORG is empty"; exit 1; }
+          for type in $(echo "$IMAGES" | jq -r '.[].type'); do
+            file="clusters/${CLUSTER}/${SERVICE_NAME}-${type}.values.yaml"
+            [ -f "$file" ] || { echo "::error::$file not found in AZ-HELM"; exit 1; }
+            yq eval -i ".image.repository = \"${DOCKERHUB_ORG}/${ENVIRONMENT}-${SERVICE_NAME}-${type}\" | .image.tag = \"${IMAGE_TAG}\"" "$file"
+            echo "- \`$file\` -> \`${IMAGE_TAG:0:8}\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          git status --short
+
+      - name: Open and merge the AZ-HELM pull request
+        env:
+          GH_TOKEN: ${{ secrets.SELISE_GITHUB_PAT }}
+          CLUSTER: ${{ needs.initialization.outputs.cluster_name }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then echo "Values already at ${IMAGE_TAG:0:8}, nothing to do"; exit 0; fi
+          BRANCH="ci/${{ github.event.repository.name }}-${IMAGE_TAG:0:8}-${{ github.run_id }}-${{ github.run_attempt }}"
+          TITLE="${CLUSTER}: ${{ github.event.repository.name }} -> ${IMAGE_TAG:0:8}"
+          git config user.name "GitHub Actions Bot"
+          git config user.email "actions@github.com"
+          git checkout -q -b "$BRANCH"
+          git commit -qam "$TITLE"
+          git push -q origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "$TITLE" \
+            --body "Image tag update from ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          for i in 1 2 3; do
+            if gh pr merge "$BRANCH" --squash --delete-branch; then echo "Merged"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::Failed to merge the AZ-HELM PR ($BRANCH)"; exit 1
