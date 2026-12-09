@@ -315,9 +315,9 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             queue.Setup(k => k.SendUilmImportAnalysisEvent(It.IsAny<UilmImportAnalysisEvent>())).Callback<UilmImportAnalysisEvent>(e => analysisEvent = e).Returns(Task.CompletedTask);
             var notifications = new Mock<INotificationService>();
             notifications.Setup(n => n.NotifyImportReviewEvent(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>())).ReturnsAsync(true);
-            var review = new UilmImportReviewService(keyRepository, languages.Object, reviewRepository, storage.Object, http.Object,
+            var review = new UilmImportReviewService(keyRepository, languages.Object, reviewRepository, new UilmImportFileAccess(storage.Object, http.Object),
                 queue.Object, NullLogger<UilmImportReviewService>.Instance);
-            var analysis = new UilmImportAnalysisService(reviewRepository, keyRepository, languages.Object, storage.Object, http.Object,
+            var analysis = new UilmImportAnalysisService(reviewRepository, keyRepository, languages.Object, new UilmImportFileAccess(storage.Object, http.Object),
                 notifications.Object, NullLogger<UilmImportAnalysisService>.Instance);
             var database = _tenants[tenant].DatabaseNamespace.DatabaseName;
             var measures = new Dictionary<string, StepMeasure>();

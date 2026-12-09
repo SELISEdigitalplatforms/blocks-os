@@ -146,7 +146,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
                 CreatedBy = _user, CreatedAt = now, ExpiresAt = now.AddMinutes(90),
             };
             await _reviews.CreateAsync(review);
-            await new UilmImportAnalysisService(_reviews, _repository, _languages.Object, _storage.Object, Http(), new Mock<INotificationService>().Object,
+            await new UilmImportAnalysisService(_reviews, _repository, _languages.Object, new UilmImportFileAccess(_storage.Object, Http()), new Mock<INotificationService>().Object,
                 NullLogger<UilmImportAnalysisService>.Instance).AnalyseAsync(new UilmImportAnalysisEvent { ReviewId = review.ItemId, FileId = "f1", CreatedBy = _user });
             if (apply)
             {

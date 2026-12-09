@@ -170,6 +170,17 @@ namespace Localization.DomainService.Services.Import
                 return dates;
             }
 
+            var custom = CustomFormats(stylesheet);
+            foreach (var cellFormat in stylesheet.CellFormats.Elements<CellFormat>())
+            {
+                dates.Add(StyleOf(cellFormat.NumberFormatId?.Value ?? 0, custom));
+            }
+            return dates;
+        }
+
+        /// <summary>The custom number format codes of the stylesheet by their format id.</summary>
+        private static Dictionary<uint, string> CustomFormats(Stylesheet stylesheet)
+        {
             var custom = new Dictionary<uint, string>();
             foreach (var format in stylesheet.NumberingFormats?.Elements<NumberingFormat>() ?? Enumerable.Empty<NumberingFormat>())
             {
@@ -178,15 +189,21 @@ namespace Localization.DomainService.Services.Import
                     custom[id] = format.FormatCode?.Value ?? string.Empty;
                 }
             }
+            return custom;
+        }
 
-            foreach (var cellFormat in stylesheet.CellFormats.Elements<CellFormat>())
+        /// <summary>How a number format shows a number: a custom format by its code, a built-in one by its id.</summary>
+        private static byte StyleOf(uint id, Dictionary<uint, string> custom)
+        {
+            if (custom.TryGetValue(id, out var code))
             {
-                var id = cellFormat.NumberFormatId?.Value ?? 0;
-                dates.Add(custom.TryGetValue(id, out var code)
-                    ? (IsDateFormatCode(code) ? StyleDate : StyleNumber)
-                    : id == 46 ? StyleElapsed : id is (>= 14 and <= 22) or 45 or 47 ? StyleDate : StyleNumber);
+                return IsDateFormatCode(code) ? StyleDate : StyleNumber;
             }
-            return dates;
+            if (id == 46)
+            {
+                return StyleElapsed;
+            }
+            return id is (>= 14 and <= 22) or 45 or 47 ? StyleDate : StyleNumber;
         }
 
         private const byte StyleNumber = 0;
@@ -198,12 +215,15 @@ namespace Localization.DomainService.Services.Import
         {
             var inQuotes = false;
             var inBrackets = false;
-            for (var i = 0; i < code.Length; i++)
+            var i = 0;
+            while (i < code.Length)
             {
                 var c = code[i];
+                i++;
                 if (c == '"') { inQuotes = !inQuotes; continue; }
                 if (inQuotes) continue;
-                if (c == '\\' || c == '_' || c == '*') { i++; continue; }
+                // An escape character takes the next character with it.
+                if (c is '\\' or '_' or '*') { i++; continue; }
                 if (c == '[') { inBrackets = true; continue; }
                 if (c == ']') { inBrackets = false; continue; }
                 if (inBrackets) continue;
@@ -226,9 +246,7 @@ namespace Localization.DomainService.Services.Import
 
             public List<ParsedImportRow> Read(WorksheetPart worksheetPart, CancellationToken cancellationToken)
             {
-                Dictionary<string, int>? columns = null;
-                List<(string Culture, string? LengthColumn)> cultures = new();
-                var partialColumn = 0;
+                SheetHeader? header = null;
                 var rows = new List<ParsedImportRow>();
                 var expectedRow = 0;
 
@@ -246,44 +264,60 @@ namespace Localization.DomainService.Services.Import
                     expectedRow = rowNumber;
                     var cells = Cells(row);
 
-                    if (columns is null)
+                    if (header is null)
                     {
-                        // The header is row 1; a sheet whose first stored row is later has no header.
-                        columns = rowNumber == 1 ? HeaderColumns(cells) : new Dictionary<string, int>(StringComparer.Ordinal);
-                        if (columns.Count == 0)
-                        {
-                            throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
-                        }
-
-                        RequireColumns(columns.Keys);
-                        cultures = CultureColumns(columns.Keys.ToList());
-                        columns.TryGetValue(UilmImportAnalyzer.IsPartiallyTranslatedColumn, out partialColumn);
+                        header = ReadHeader(rowNumber, cells);
                         if (rowNumber == 1)
                         {
                             continue;
                         }
                     }
 
-                    // Rows are counted by their number, as the used range counted them: refused as soon as one passes the limit.
-                    if (rowNumber - 1 > UilmImportLimits.MaxKeyRows && cells.Values.Any(v => v is not null))
-                    {
-                        throw TooManyKeys();
-                    }
-
-                    var parsed = DataRow(rowNumber, cells, columns, cultures, partialColumn);
-                    // An empty line between rows is not a key.
-                    if (!IsBlankRow(parsed))
-                    {
-                        rows.Add(parsed);
-                    }
+                    AddDataRow(rows, rowNumber, cells, header);
                 }
 
-                if (columns is null)
+                if (header is null)
                 {
                     throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
                 }
 
                 return rows;
+            }
+
+            /// <summary>The columns of the sheet, its culture columns and its partially-translated column (0 without one).</summary>
+            private sealed record SheetHeader(Dictionary<string, int> Columns, List<(string Culture, string? LengthColumn)> Cultures, int PartialColumn);
+
+            /// <summary>The header of the sheet from its first stored row.</summary>
+            private static SheetHeader ReadHeader(int rowNumber, Dictionary<int, string?> cells)
+            {
+                // The header is row 1; a sheet whose first stored row is later has no header.
+                var columns = rowNumber == 1 ? HeaderColumns(cells) : new Dictionary<string, int>(StringComparer.Ordinal);
+                if (columns.Count == 0)
+                {
+                    throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
+                }
+
+                RequireColumns(columns.Keys);
+                var cultures = CultureColumns(columns.Keys.ToList());
+                columns.TryGetValue(UilmImportAnalyzer.IsPartiallyTranslatedColumn, out var partialColumn);
+                return new SheetHeader(columns, cultures, partialColumn);
+            }
+
+            /// <summary>Adds one data row unless it is blank; refuses the sheet once a row passes the key limit.</summary>
+            private static void AddDataRow(List<ParsedImportRow> rows, int rowNumber, Dictionary<int, string?> cells, SheetHeader header)
+            {
+                // Rows are counted by their number, as the used range counted them: refused as soon as one passes the limit.
+                if (rowNumber - 1 > UilmImportLimits.MaxKeyRows && cells.Values.Any(v => v is not null))
+                {
+                    throw TooManyKeys();
+                }
+
+                var parsed = DataRow(rowNumber, cells, header.Columns, header.Cultures, header.PartialColumn);
+                // An empty line between rows is not a key.
+                if (!IsBlankRow(parsed))
+                {
+                    rows.Add(parsed);
+                }
             }
 
             private static ParsedImportRow DataRow(int rowNumber, Dictionary<int, string?> cells, Dictionary<string, int> columns, List<(string Culture, string? LengthColumn)> cultures, int partialColumn)
@@ -374,9 +408,7 @@ namespace Localization.DomainService.Services.Import
 
                 if (type == CellValues.SharedString)
                 {
-                    return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 && index < _sharedStrings.Count
-                        ? _sharedStrings[index]
-                        : throw new FormatException("A shared string index is out of range.");
+                    return SharedString(raw);
                 }
                 if (type == CellValues.Boolean)
                 {
@@ -391,8 +423,20 @@ namespace Localization.DomainService.Services.Import
                     return DateTime.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToString(CultureInfo.InvariantCulture);
                 }
 
+                return NumberText(raw, (int)(cell.StyleIndex?.Value ?? 0));
+            }
+
+            private string SharedString(string raw)
+            {
+                return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 && index < _sharedStrings.Count
+                    ? _sharedStrings[index]
+                    : throw new FormatException("A shared string index is out of range.");
+            }
+
+            /// <summary>A number as its cell style shows it: a duration, a date, or the number in the invariant culture.</summary>
+            private string NumberText(string raw, int style)
+            {
                 var number = double.Parse(raw, NumberStyles.Float, CultureInfo.InvariantCulture);
-                var style = (int)(cell.StyleIndex?.Value ?? 0);
                 var kind = style < _dateStyles.Count ? _dateStyles[style] : StyleNumber;
                 if (kind == StyleElapsed)
                 {

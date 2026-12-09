@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Blocks.Genesis;
+using DomainService.Storage;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Repositories.Import;
 using Localization.DomainService.Shared.Events;
@@ -106,8 +107,7 @@ namespace Localization.DomainService.Services.Import
             IKeyRepository keyRepository,
             ILanguageManagementService languageService,
             IUilmImportReviewRepository reviewRepository,
-            IStorageDriverService storage,
-            IHttpClientFactory httpClientFactory,
+            UilmImportFileAccess fileAccess,
             IKeyManagementService keyManagementService,
             ILogger<UilmImportReviewService> logger,
             TimeProvider? timeProvider = null)
@@ -115,8 +115,9 @@ namespace Localization.DomainService.Services.Import
             _keyRepository = keyRepository;
             _languageService = languageService;
             _reviewRepository = reviewRepository;
-            _storage = storage;
-            _httpClientFactory = httpClientFactory;
+            ArgumentNullException.ThrowIfNull(fileAccess);
+            _storage = fileAccess.Storage;
+            _httpClientFactory = fileAccess.HttpClientFactory;
             _keyManagementService = keyManagementService;
             _logger = logger;
             _timeProvider = timeProvider ?? TimeProvider.System;
@@ -188,6 +189,24 @@ namespace Localization.DomainService.Services.Import
 
         // ---------------------------------------------------------------- preview
 
+        /// <summary>Why a file cannot be previewed (status and error code), or null when it can.</summary>
+        private static (int Status, string Code)? FileRefusal(FileResponse? metadata)
+        {
+            if (metadata is null)
+            {
+                return (404, UilmImportErrorCodes.FileNotFound);
+            }
+            if (UilmImportAnalyzer.FormatOf(metadata.Name) is null)
+            {
+                return (400, UilmImportErrorCodes.UnsupportedFileType);
+            }
+            if (metadata.SizeInBytes > UilmImportLimits.MaxFileBytes)
+            {
+                return (413, UilmImportErrorCodes.FileTooLarge);
+            }
+            return null;
+        }
+
         public async Task<UilmImportMutationOutcome<UilmImportReviewResponse>> PreviewAsync(UilmImportPreviewRequest? request, CancellationToken cancellationToken = default)
         {
             var fileId = ValidFileId(request?.FileId);
@@ -197,11 +216,7 @@ namespace Localization.DomainService.Services.Import
             }
 
             var metadata = await UilmImportFileReader.GetMetadataAsync(_storage, fileId, _logger).ConfigureAwait(false);
-            var refusal = metadata is null ? (404, UilmImportErrorCodes.FileNotFound)
-                : UilmImportAnalyzer.FormatOf(metadata.Name) is null ? (400, UilmImportErrorCodes.UnsupportedFileType)
-                : metadata.SizeInBytes > UilmImportLimits.MaxFileBytes ? (413, UilmImportErrorCodes.FileTooLarge)
-                : ((int Status, string Code)?)null;
-            if (refusal is { } refused)
+            if (FileRefusal(metadata) is { } refused)
             {
                 LogRefused(_logger, fileId, refused.Code);
                 return PreviewError(refused.Status, refused.Code);

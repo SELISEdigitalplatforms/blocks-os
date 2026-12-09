@@ -536,7 +536,7 @@ namespace Localization.DomainService.Services.Import
                 Rows = rows,
                 Fingerprint = UilmImportFingerprint.Compute(
                     projectLanguages,
-                    existingModuleList.Select(m => (m.Module.ItemId, (string?)m.StoredName)),
+                    existingModuleList.Select(m => (m.Module.ItemId, m.StoredName)),
                     newModuleList.Select(m => (m.DisplayName, (string?)null)),
                     identities.Select(i => new UilmImportFingerprintKey(i.Module.GroupKey, i.Identity.KeyName, i.Identity.Existing?.ItemId, i.Identity.Existing?.LastUpdateDate))),
                 Identities = identities.Select(i => i.Identity).ToList(),

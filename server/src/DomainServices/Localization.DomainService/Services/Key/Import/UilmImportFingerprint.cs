@@ -83,17 +83,7 @@ namespace Localization.DomainService.Services.Import
 
             var existingIds = review.ExistingModuleIds ?? new List<string>();
             var newNames = (review.NewModules ?? new List<UilmImportReviewNewModuleDocument>()).Select(m => m.ModuleName).ToList();
-            var modules = existingIds.Count + newNames.Count == 0
-                ? new List<BlocksLanguageModule>()
-                : await keyRepository.GetUilmApplications<BlocksLanguageModule>(m => existingIds.Contains(m.ItemId) || newNames.Contains(m.ModuleName)).ConfigureAwait(false)
-                  ?? new List<BlocksLanguageModule>();
-            var byId = new Dictionary<string, BlocksLanguageModule>(StringComparer.Ordinal);
-            var byName = new Dictionary<string, BlocksLanguageModule>(StringComparer.Ordinal);
-            foreach (var module in modules.Where(m => m is not null && !string.IsNullOrEmpty(m.ItemId)))
-            {
-                byId.TryAdd(module.ItemId, module);
-                if (module.ModuleName is not null) byName.TryAdd(module.ModuleName, module);
-            }
+            var (byId, byName) = await ModulesAsync(existingIds, newNames, keyRepository).ConfigureAwait(false);
 
             var keys = new List<UilmImportFingerprintKey>(review.Summary.TotalKeys);
             var after = int.MinValue;
@@ -106,26 +96,7 @@ namespace Localization.DomainService.Services.Import
                 }
                 after = page[^1].RowIndex;
 
-                var pairs = page.Where(r => r.ModuleId is not null).Select(r => (r.ModuleId!, r.KeyName)).Distinct().ToList();
-                var stored = pairs.Count == 0
-                    ? new List<BlocksLanguageKey>()
-                    : await keyRepository.GetKeyVersionsForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
-                var versions = new Dictionary<(string, string), BlocksLanguageKey>();
-                foreach (var key in stored.Where(k => k?.ModuleId is not null && k.KeyName is not null))
-                {
-                    versions.TryAdd((key.ModuleId, key.KeyName), key);
-                }
-
-                foreach (var row in page)
-                {
-                    if (row.ModuleId is null)
-                    {
-                        keys.Add(new UilmImportFingerprintKey(NewModuleGroup(row.NewModuleName ?? string.Empty), row.KeyName, null, null));
-                        continue;
-                    }
-                    versions.TryGetValue((row.ModuleId, row.KeyName), out var version);
-                    keys.Add(new UilmImportFingerprintKey(row.ModuleId, row.KeyName, version?.ItemId, version?.LastUpdateDate));
-                }
+                await AddPageKeysAsync(page, keys, keyRepository).ConfigureAwait(false);
 
                 if (page.Count < UilmImportLimits.LookupChunkSize)
                 {
@@ -138,6 +109,49 @@ namespace Localization.DomainService.Services.Import
                 existingIds.Select(id => (id, byId.TryGetValue(id, out var m) ? m.ModuleName ?? string.Empty : (string?)null)),
                 newNames.Select(name => (name, byName.TryGetValue(name, out var m) ? m.ItemId : (string?)null)),
                 keys);
+        }
+
+        /// <summary>The referenced and created modules of a review (one query), by id and by name; the first of each wins.</summary>
+        private static async Task<(Dictionary<string, BlocksLanguageModule> ById, Dictionary<string, BlocksLanguageModule> ByName)> ModulesAsync(
+            List<string> existingIds, List<string> newNames, IKeyRepository keyRepository)
+        {
+            var modules = existingIds.Count + newNames.Count == 0
+                ? new List<BlocksLanguageModule>()
+                : await keyRepository.GetUilmApplications<BlocksLanguageModule>(m => existingIds.Contains(m.ItemId) || newNames.Contains(m.ModuleName)).ConfigureAwait(false)
+                  ?? new List<BlocksLanguageModule>();
+            var byId = new Dictionary<string, BlocksLanguageModule>(StringComparer.Ordinal);
+            var byName = new Dictionary<string, BlocksLanguageModule>(StringComparer.Ordinal);
+            foreach (var module in modules.Where(m => m is not null && !string.IsNullOrEmpty(m.ItemId)))
+            {
+                byId.TryAdd(module.ItemId, module);
+                if (module.ModuleName is not null) byName.TryAdd(module.ModuleName, module);
+            }
+            return (byId, byName);
+        }
+
+        /// <summary>Adds the fingerprint keys of one page of reviewed rows, with the stored versions of their keys.</summary>
+        private static async Task AddPageKeysAsync(List<UilmImportReviewKeyDocument> page, List<UilmImportFingerprintKey> keys, IKeyRepository keyRepository)
+        {
+            var pairs = page.Where(r => r.ModuleId is not null).Select(r => (r.ModuleId!, r.KeyName)).Distinct().ToList();
+            var stored = pairs.Count == 0
+                ? new List<BlocksLanguageKey>()
+                : await keyRepository.GetKeyVersionsForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
+            var versions = new Dictionary<(string, string), BlocksLanguageKey>();
+            foreach (var key in stored.Where(k => k?.ModuleId is not null && k.KeyName is not null))
+            {
+                versions.TryAdd((key.ModuleId, key.KeyName), key);
+            }
+
+            foreach (var row in page)
+            {
+                if (row.ModuleId is null)
+                {
+                    keys.Add(new UilmImportFingerprintKey(NewModuleGroup(row.NewModuleName ?? string.Empty), row.KeyName, null, null));
+                    continue;
+                }
+                versions.TryGetValue((row.ModuleId, row.KeyName), out var version);
+                keys.Add(new UilmImportFingerprintKey(row.ModuleId, row.KeyName, version?.ItemId, version?.LastUpdateDate));
+            }
         }
     }
 }
