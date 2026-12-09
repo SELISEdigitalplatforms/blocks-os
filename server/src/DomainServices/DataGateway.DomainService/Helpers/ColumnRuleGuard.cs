@@ -3,33 +3,37 @@ using System.Text.Json;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.Entities.Data;
+using DataGateway.DomainService.Conversion;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Models.Constants;
+using MongoDB.Bson;
 
 namespace DataGateway.DomainService.Helpers;
 
 /// <summary>
-/// Refuses (403) a <c>where</c> or <c>order</c> on a field a read column rule covers (spec delta 4), or on a DTO with
-/// such a field beneath it (R32, defense in depth: the parser already refuses a sort on a DTO): which rows a
-/// filter keeps, or the order a sort gives, would reveal the value the rule masks. Every read column policy Genesis
-/// returns for the request counts, conditional ones included, since masking can depend on the row and a field masked
-/// on some rows is enough. The root tenant, whose reads are never masked, is exempt. <c>select</c> is not refused:
-/// masked values are masked per row by the engine, as GraphQL does.
+/// Decides how a <c>where</c> or <c>order</c> may use a field a read column rule covers (spec #311, 309-D2, which
+/// replaced the blanket refusal of 249-D1): each row is judged with the value the caller sees on it, the real value
+/// where the column rules let them read the field on that row and null where they hide it. <see cref="Plan"/> gives
+/// each path a status (Untouched, Fast, Hidden, Conditional or Refused) and the where converter rewrites each
+/// condition by it, so a filter, a count or a mutation filter never selects a row by a value the caller cannot read.
+/// An <c>order</c> is allowed on the fast path only (309-D9). The root tenant, whose reads are never masked, is
+/// exempt. <c>select</c> is not refused: masked values are masked per row by the engine.
 ///
-/// One kind of read column policy is not a column rule of its own and does not count: the copies of the entity's row
-/// rules that schema assembly (<see cref="SchemaPolicyDerivation.SetFieldsPolicies"/>) gives every scalar field whose
+/// Still refused, with today's FORBIDDEN code and message: a path the masker hides without any policy
+/// (<see cref="MaskedPaths"/>: Custom-level fields no column policy covers, every field of a Custom-read entity with
+/// no column policy at all, User-level fields for an anonymous caller); a whole DTO with a protected field beneath it;
+/// an <c>order</c> off the fast path; a condition the rewrite cannot test on null; a rule that cannot be evaluated.
+///
+/// One kind of read column policy is not a column rule of its own and does not protect a path: the copies of the
+/// entity's row rules that schema assembly (<see cref="SchemaPolicyDerivation.SetFieldsPolicies"/>) gives every scalar field whose
 /// read level is <c>Inherited</c> on a Custom-read entity. They mask a field exactly on the rows the row rules hide,
-/// and the row rules already keep those rows out of every result and count, so a filter on such a field reveals
-/// nothing. (Assembly replaces any column policy written for an inherited scalar field with these copies, so such a
-/// field never has a column rule of its own.) Counting them would refuse every filter and sort on a Custom-read entity.
+/// and the row rules already keep those rows out of every result and count. (Assembly replaces any column policy
+/// written for an inherited scalar field with these copies, so such a field never has a column rule of its own.)
 ///
-/// Fields the masker hides without any policy are refused too (<see cref="MaskedPaths"/>): Custom-level fields no
-/// column policy covers, every field of a Custom-read entity with no column policy at all, and User-level fields for
-/// an anonymous caller.
-///
-/// Shared by both transports: the engine runs it for every <c>where</c> / <c>order</c> before its first repository
-/// call, and REST also runs it in its own request steps. The raw-JSON legacy arguments, which the guard cannot walk,
-/// are checked by <see cref="CheckLegacyArguments"/>.
+/// Shared by both transports: the engine plans every <c>where</c> / <c>order</c> before converting it and throws the
+/// plan's refusal before its first repository call; REST also runs <see cref="Check(IDataAccessPolicyResolutionService, AccessPrincipal, EntityModel, WhereNode?, IReadOnlyList{OrderItem}?, PolicyOperation)"/>
+/// in its own request steps. The raw-JSON legacy arguments, which cannot be walked, are checked by
+/// <see cref="CheckLegacyArguments"/> (309-D5).
 /// </summary>
 public static class ColumnRuleGuard
 {
@@ -47,36 +51,117 @@ public static class ColumnRuleGuard
     /// <summary>The name a mutation's legacy filter argument has in a refusal.</summary>
     public const string MutationFilterArgument = "filter";
 
+    /// <summary>
+    /// The READ guard of a list query (kept for its direct callers): builds the plan, runs the where conversion with
+    /// its leaf rewrite (which can refuse a condition it cannot test), and throws the first refusal.
+    /// </summary>
     public static void Check(
         IDataAccessPolicyResolutionService resolver,
         AccessPrincipal principal,
         EntityModel entity,
         WhereNode? where,
-        IReadOnlyList<OrderItem>? order)
+        IReadOnlyList<OrderItem>? order) =>
+        Check(resolver, principal, entity, where, order, PolicyOperation.READ);
+
+    /// <summary>
+    /// The guard as a transport's own request step runs it (REST, REST batch), before the engine plans the same
+    /// request again (spec #311 A7): builds the plan for <paramref name="operation"/>, runs a dry where conversion
+    /// with its leaf rewrite, and throws the first refusal at the point today's guard threw.
+    /// </summary>
+    public static void Check(
+        IDataAccessPolicyResolutionService resolver,
+        AccessPrincipal principal,
+        EntityModel entity,
+        WhereNode? where,
+        IReadOnlyList<OrderItem>? order,
+        PolicyOperation operation)
     {
-        // The masker leaves the root tenant's rows untouched.
+        var plan = Plan(resolver, principal, entity, where, order, operation);
+        if (where is not null && plan.LeafRewrite is { } rewrite)
+        {
+            try
+            {
+                WhereToMongoFilterConverter.Convert(where, entity.Schema, rewrite);
+            }
+            catch (ArgumentException)
+            {
+                // Not this step's error (an invalid where, InvalidWhereFilterException among them, or a value the
+                // converter cannot take): the engine's conversion raises it with its own priority.
+            }
+        }
+        plan.ThrowIfRefused();
+    }
+
+    /// <summary>
+    /// Works out, for each <c>where</c> / <c>order</c> path, whether the caller may use it and how (spec #311 §6.1,
+    /// 309-D2): each row is judged with the value the caller sees on it, the real value where the column rules let
+    /// them read the field on that row and null where they do not. <paramref name="operation"/> is READ for a list,
+    /// EDIT for update/updateMany and DELETE for delete/deleteMany; it picks the row rules the fast path compares
+    /// against (309-D6). The column rules are always the READ ones. Never throws: refusals are recorded in the plan
+    /// and thrown by <see cref="ColumnRulePlan.ThrowIfRefused"/>.
+    /// </summary>
+    public static ColumnRulePlan Plan(
+        IDataAccessPolicyResolutionService resolver,
+        AccessPrincipal principal,
+        EntityModel entity,
+        WhereNode? where,
+        IReadOnlyList<OrderItem>? order,
+        PolicyOperation operation)
+    {
+        // The masker leaves the root tenant's rows untouched (249-D5).
         if (principal.IsRootTenant || (where is null && order is not { Count: > 0 }))
-            return;
+            return ColumnRulePlan.Empty;
 
         var paths = PathsOf(entity, where, order);
+        var plan = new ColumnRulePlan();
         if (paths.Count == 0)
-            return;
+            return plan;
 
         var request = new SchemaAccessRequest(principal, entity.Schema, PolicyOperation.READ);
         var policies = resolver.BuildReadProjection(request, paths.ToList()).ClsReadPolicies;
         var masked = MaskedPaths(principal, entity.Schema, policies);
-        var protectedPath = paths.FirstOrDefault(path =>
-            policies.Any(policy => Protects(policy, path, entity))
-            // The id is stored as _id, which the masker never touches.
-            // A masked path at, above or (for a whole DTO) beneath the path.
-            || (path != ItemIdField && (masked.All || masked.Paths.Any(maskedPath => IsAtOrUnder(path, maskedPath) || IsAtOrUnder(maskedPath, path)))));
-        if (protectedPath is null)
-            return;
+        var orderPaths = (order ?? []).Select(item => item.Field).ToHashSet(StringComparer.Ordinal);
+        var visibility = new ColumnVisibility(principal, entity.Schema, policies, operation);
 
-        var message = $"Field '{protectedPath}' cannot be used in 'where' or 'order': a column access rule protects it.";
-        GatewayOperationActivity.MarkFailed(
-            Activity.Current, GatewayFailureKind.Authorization, message, GraphQlConstant.ForbiddenErrorCode);
-        throw new GatewayException(GraphQlConstant.ForbiddenErrorCode, message);
+        foreach (var path in paths)
+        {
+            var (status, filter) = StatusOf(path, entity, policies, masked, visibility);
+
+            // An order off the fast path stays refused until #309's second phase (309-D9).
+            if (orderPaths.Contains(path) && status is ColumnRuleStatus.Hidden or ColumnRuleStatus.Conditional)
+                status = ColumnRuleStatus.Refused;
+
+            plan.Set(path, status, filter);
+        }
+        return plan;
+    }
+
+    /// <summary>The status of one where/order path, with V when it is Conditional (spec #311 §6.1).</summary>
+    private static (ColumnRuleStatus Status, BsonDocument? Visibility) StatusOf(
+        string path,
+        EntityModel entity,
+        IReadOnlyCollection<DataAccessPolicy> policies,
+        (bool All, IReadOnlyCollection<string> Paths) masked,
+        ColumnVisibility visibility)
+    {
+        // The id is stored as _id, which the masker never touches.
+        if (path == ItemIdField)
+            return (ColumnRuleStatus.Untouched, null);
+
+        // A masked path at, above or (for a whole DTO) beneath the path: hidden without a policy.
+        if (masked.All || masked.Paths.Any(maskedPath => IsAtOrUnder(path, maskedPath) || IsAtOrUnder(maskedPath, path)))
+            return (ColumnRuleStatus.Refused, null);
+
+        var protecting = policies.Where(policy => Protects(policy, path, entity)).ToList();
+        if (protecting.Count == 0)
+            return (ColumnRuleStatus.Untouched, null);
+
+        // A whole DTO with a protected field beneath it (A13).
+        if (protecting.Any(policy => policy.FieldNames.Any(name =>
+                !string.IsNullOrEmpty(name) && !IsRowRuleCopyTarget(entity.Schema, name) && IsUnder(name, path))))
+            return (ColumnRuleStatus.Refused, null);
+
+        return visibility.Of(path);
     }
 
     /// <summary>
