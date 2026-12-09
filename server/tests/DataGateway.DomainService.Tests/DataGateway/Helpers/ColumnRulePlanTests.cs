@@ -15,7 +15,8 @@ namespace DataGateway.DomainService.Tests.Helpers;
 
 /// <summary>
 /// The column-rule plan of spec #311 (§6.1-§6.3): the status of each where / order path (Untouched, Fast A, Fast A',
-/// Hidden, Conditional, Refused), the visibility filter V, and the leaf rewrite the where converter applies.
+/// Hidden, Conditional, Refused), the visibility filter V, and the leaf rewrite the where converter applies; and the
+/// sort plan of spec #312 (§6.1, §6.2): the computed sort keys and the aggregation pipeline.
 /// </summary>
 public class ColumnRulePlanTests
 {
@@ -299,15 +300,171 @@ public class ColumnRulePlanTests
         plan.LeafRewrite.Should().BeNull();
     }
 
+    // ---- the sort plan of spec #312 (§6.1) ----
+
     [Fact]
-    public void OrderOffTheFastPath_IsRefused_OnTheFastPath_IsNot()
+    public void OrderOffTheFastPath_SortsOnAComputedKey_OnTheFastPath_OnTheField()
     {
+        // H12 (spec #312, was spec #311 §6.1 step 6): Hidden sorts on null, Conditional on the value where V holds.
         IReadOnlyList<OrderItem> order = [new OrderItem("Secret", SortDirection.ASC)];
 
-        Plan(AdminSecret(), U1, null, order).StatusOf("Secret").Should().Be(ColumnRuleStatus.Refused);
-        Plan(Product(ClsRead(["Secret"], LiveOnly(), "secret-live")), U1Admin, null, order).StatusOf("Secret")
-            .Should().Be(ColumnRuleStatus.Refused);
-        Plan(AdminSecret(), U1Admin, null, order).StatusOf("Secret").Should().Be(ColumnRuleStatus.Fast);
+        var hidden = Plan(AdminSecret(), U1, null, order);
+        var conditional = Plan(Product(ClsRead(["Secret"], LiveOnly(), "secret-live")), U1Admin, null, order);
+        var fast = Plan(AdminSecret(), U1Admin, null, order);
+
+        hidden.StatusOf("Secret").Should().Be(ColumnRuleStatus.Hidden);
+        hidden.SortKeyOf("Secret").Should().Be(BsonDocument.Parse("""{ $literal: null }"""));
+        conditional.StatusOf("Secret").Should().Be(ColumnRuleStatus.Conditional);
+        conditional.SortKeyOf("Secret").Should().Be(new BsonDocument("$cond", new BsonArray
+        {
+            VisibilityExpressionTranslator.Translate(Filter(LiveOnly(), U1Admin))!, "$Secret", BsonNull.Value,
+        }));
+        fast.StatusOf("Secret").Should().Be(ColumnRuleStatus.Fast);
+        fast.SortKeyOf("Secret").Should().BeNull();
+        new[] { hidden, conditional, fast }.Should().OnlyContain(plan => plan.RefusedPath == null);
+    }
+
+    [Fact]
+    public void WhereOnlyPaths_GetNoSortKey()
+    {
+        var plan = Plan(Product(ClsRead(["Secret"], LiveOnly(), "secret-live")), U1, On("Secret", "eq", "x"),
+            [new OrderItem("Title", SortDirection.ASC)]);
+
+        plan.SortKeyOf("Secret").Should().BeNull();
+        plan.SortKeyOf("Title").Should().BeNull();
+        plan.SortPipeline(new BsonDocument(), new BsonDocument("Title", 1), null, 0, 10).Should().BeNull();
+    }
+
+    [Fact]
+    public void OrderOffTheFastPath_WithAnUntranslatableV_IsRefusedWithTodaysMessage()
+    {
+        // C3 (§6.3): a rule whose filter the sort cannot reproduce (here a $regex on a number) keeps the refusal.
+        var regexOnNumber = Group(PolicyLogicalOperator.AND, Rule(ConditionSource.SCHEMA_FIELD, "Title", PolicyOperator.CONTAIN, staticValue: 100.0));
+        var entity = Product(ClsRead(["Secret"], regexOnNumber, "secret-odd"));
+
+        var plan = Plan(entity, U1Admin, null, [new OrderItem("Secret", SortDirection.DESC)]);
+        var act = () => ColumnRuleGuard.Check(Resolver(), U1Admin, entity, null, [new OrderItem("Secret", SortDirection.DESC)], PolicyOperation.READ);
+
+        plan.StatusOf("Secret").Should().Be(ColumnRuleStatus.Refused);
+        plan.SortKeyOf("Secret").Should().BeNull();
+        act.Should().Throw<GatewayException>().Where(e => e.Code == "FORBIDDEN" && e.Message == SecretRefusal);
+        // A where alone on the same path is SPEC1's business: not refused by the translator.
+        Plan(entity, U1Admin, On("Secret", "eq", "x")).StatusOf("Secret").Should().Be(ColumnRuleStatus.Conditional);
+    }
+
+    [Fact]
+    public void OrderOffTheFastPath_WhereVCanMatchAMissingValue_IsRefusedWithTodaysMessage()
+    {
+        // C1 (309-D4, story #325): "Owner NOT_EQUAL caller" gives V { Owner: { $ne: "u1" } }, which also matches rows
+        // with no Owner, where the masker hides Secret. Sorting on V there would move rows by a hidden value.
+        var notOwner = Group(PolicyLogicalOperator.AND,
+            Rule(ConditionSource.SCHEMA_FIELD, "Owner", PolicyOperator.NOT_EQUAL, ConditionSource.AUTH, rightOperand: "userid"));
+        var entity = Product(ClsRead(["Secret"], notOwner, "secret-not-owner"));
+        IReadOnlyList<OrderItem> order = [new OrderItem("Secret", SortDirection.ASC)];
+
+        var plan = Plan(entity, U1Admin, null, order);
+        var act = () => ColumnRuleGuard.Check(Resolver(), U1Admin, entity, null, order, PolicyOperation.READ);
+
+        plan.StatusOf("Secret").Should().Be(ColumnRuleStatus.Refused);
+        plan.SortKeyOf("Secret").Should().BeNull();
+        act.Should().Throw<GatewayException>().Where(e => e.Code == "FORBIDDEN" && e.Message == SecretRefusal);
+        // A deny only narrows V (the masker does not apply it), so a null test inside a deny does not refuse the order.
+        var denyNotOwner = Product(ClsRead(["Secret"], LiveOnly(), "secret-live"), ClsRead(["Secret"], notOwner, "deny-not-owner", allow: false));
+        Plan(denyNotOwner, U1Admin, null, order).StatusOf("Secret").Should().Be(ColumnRuleStatus.Conditional);
+    }
+
+    [Fact]
+    public void OrderOffTheFastPath_WithARuleThatCannotBeEvaluated_IsRefused()
+    {
+        // C12 (SPEC1 A9): an unresolved lookup in a deny fails closed for an order too.
+        var lookup = new PolicyRule
+        {
+            LeftSource = ConditionSource.SCHEMA_FIELD, LeftOperand = "Owner", Operator = PolicyOperator.EXISTS_IN,
+            Reference = new PolicyReference { SchemaName = "Blocked", FieldName = "ItemId" },
+        };
+        var entity = Product(ClsRead(["Secret"], LiveOnly(), "secret-live"),
+            ClsRead(["Secret"], Group(PolicyLogicalOperator.AND, lookup), "deny-blocked", allow: false));
+
+        var act = () => ColumnRuleGuard.Check(Resolver(), U1Admin, entity, null, [new OrderItem("Secret", SortDirection.ASC)], PolicyOperation.READ);
+
+        act.Should().Throw<GatewayException>().Where(e => e.Code == "FORBIDDEN" && e.Message == SecretRefusal);
+    }
+
+    [Fact]
+    public void Check_TheConvertersErrorStillWinsOverTheSortRefusal()
+    {
+        // C11 (SPEC1 C12): with an untranslatable order and an unknown where field, the dry conversion leaves the
+        // converter's error to the engine; the refusal is thrown only when nothing else failed.
+        var regexOnNumber = Group(PolicyLogicalOperator.AND, Rule(ConditionSource.SCHEMA_FIELD, "Title", PolicyOperator.CONTAIN, staticValue: 100.0));
+        var entity = Product(ClsRead(["Secret"], regexOnNumber, "secret-odd"));
+        var where = Where(new() { ["Nope"] = Op("eq", "y") });
+
+        var plan = Plan(entity, U1Admin, where, [new OrderItem("Secret", SortDirection.DESC)]);
+        var convert = () => WhereToMongoFilterConverter.Convert(where, entity.Schema, plan.LeafRewrite);
+
+        convert.Should().Throw<ArgumentException>();
+        plan.RefusedPath.Should().Be("Secret");
+    }
+
+    // ---- the pipeline (§6.2) ----
+
+    private static ColumnRulePlan SortPlan()
+    {
+        var plan = Plan(Product(ClsRead(["Secret"], LiveOnly(), "secret-live")), U1Admin, null,
+            [new OrderItem("Title", SortDirection.ASC), new OrderItem("Secret", SortDirection.DESC)]);
+        plan.StatusOf("Secret").Should().Be(ColumnRuleStatus.Conditional);
+        return plan;
+    }
+
+    [Fact]
+    public void Pipeline_MatchFirst_KeysInSequence_IdTiebreak()
+    {
+        var filter = BsonDocument.Parse("""{ Owner: "u1" }""");
+
+        var pipeline = SortPlan().SortPipeline(filter, BsonDocument.Parse("""{ Title: 1, Secret: -1 }"""), BsonDocument.Parse("""{ Title: 1 }"""), 20, 10)!;
+
+        pipeline.Select(stage => stage.GetElement(0).Name).Should().Equal("$match", "$addFields", "$sort", "$skip", "$limit", "$project");
+        pipeline[0]["$match"].Should().BeSameAs(filter);
+        pipeline[1]["$addFields"].AsBsonDocument.Names.Should().Equal("__sk1");
+        pipeline[2]["$sort"].Should().Be(BsonDocument.Parse("""{ Title: 1, __sk1: -1, _id: 1 }"""));
+        pipeline[3]["$skip"].AsInt32.Should().Be(20);
+        pipeline[4]["$limit"].AsInt32.Should().Be(10);
+        pipeline[5]["$project"].Should().Be(BsonDocument.Parse("""{ Title: 1 }"""));
+    }
+
+    [Fact]
+    public void Pipeline_KeepsAnIdKeyThatIsAlreadyThere()
+    {
+        var pipeline = SortPlan().SortPipeline(new BsonDocument(), BsonDocument.Parse("""{ Secret: 1, _id: -1 }"""), null, 0, 10)!;
+
+        pipeline[2]["$sort"].Should().Be(BsonDocument.Parse("""{ __sk0: 1, _id: -1 }"""));
+    }
+
+    [Theory]
+    [InlineData("""{ "Title": 1 }""", """{ "Title": 1 }""")]
+    [InlineData("""{ "_id": 1 }""", """{ "_id": 1 }""")]
+    [InlineData("""{ "_id": 0, "Title": true }""", """{ "_id": 0, "Title": true }""")]
+    [InlineData("""{ "Secret": 0 }""", """{ "Secret": 0, "__sk1": 0 }""")]
+    [InlineData("""{ "_id": 0 }""", """{ "_id": 0, "__sk1": 0 }""")]
+    [InlineData("""{ "Secret": false }""", """{ "Secret": false, "__sk1": 0 }""")]
+    [InlineData("{}", """{ "__sk1": 0 }""")]
+    [InlineData(null, """{ "__sk1": 0 }""")]
+    public void Pipeline_ProjectionLeavesTheKeysOut(string? projection, string expected)
+    {
+        // C6: an inclusion projection already leaves the keys out; an exclusion-only or empty one drops them.
+        var read = projection is null ? null : BsonDocument.Parse(projection);
+
+        var pipeline = SortPlan().SortPipeline(new BsonDocument(), BsonDocument.Parse("""{ Title: 1, Secret: -1 }"""), read, 0, 10)!;
+
+        pipeline[5]["$project"].Should().Be(BsonDocument.Parse(expected));
+        if (read is not null)
+            read.Should().Equal(BsonDocument.Parse(projection!), "the read projection itself is not changed");
+    }
+
+    [Fact]
+    public void Pipeline_IsNullWithoutASort()
+    {
+        SortPlan().SortPipeline(new BsonDocument(), null, null, 0, 10).Should().BeNull();
     }
 
     [Fact]

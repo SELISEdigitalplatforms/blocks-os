@@ -14,7 +14,8 @@ import { readDataProject } from "../../support/data-project";
 /**
  * #311 (story #309): a where on a field that a read column rule protects judges each row on the value the caller
  * sees there: the stored value where the rule lets the caller read the field, null where it hides it (309-D2).
- * §10 steps 1-5, one `test.step` per step.
+ * §10 steps 1-5, one `test.step` per step. #312 (§10) changes step 4: an order on that field off the fast path
+ * sorts on the same shown value instead of being refused (309-D9).
  *
  * The caller under test is anonymous (only x-blocks-key, 249-D10), from a request context of its own with no
  * cookies, as in column-custom-no-rule-253.spec.ts: `page.request` carries the console's session cookie, which the
@@ -25,9 +26,6 @@ import { readDataProject } from "../../support/data-project";
 const ts = Date.now();
 const schema = `E2eCls309_${ts}`;
 const createdSchemas: string[] = [];
-
-const FIELD_REFUSAL =
-  "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
 
 /** Genesis ServiceEnums as the console API takes them: RLS 0 / CLS 1; READ 0; Public 2, Custom 3. */
 const RLS = 0;
@@ -55,7 +53,7 @@ test.describe("feature: a where on a column-protected field sees null where the 
     await deleteSchemas(page, createdSchemas.splice(0));
   });
 
-  test("anonymous caller: where, totalCount and REST judge Secret per row; an order on it stays refused (#311 §10 steps 1-5)", async ({
+  test("anonymous caller: where, totalCount and REST judge Secret per row; an order on it sorts on the shown value (#311 §10 steps 1-5, #312 §10)", async ({
     page,
     playwright,
   }) => {
@@ -299,12 +297,66 @@ test.describe("feature: a where on a column-protected field sees null where the 
         }
       });
 
-      await test.step("Step 4: an order on Secret off the fast path is still refused (309-D9)", async () => {
-        const body = await graphQlList(`{ Title: { neq: "none" } }`, `[{ field: "Secret" }]`);
-        expect(body.errors, "309-D9: errors").toHaveLength(1);
-        expect(body.errors?.[0]?.extensions?.code, "309-D9: code").toBe("FORBIDDEN");
-        expect(body.errors?.[0]?.message, "309-D9: message").toBe(FIELD_REFUSAL);
-        expect(body.data?.[listField] ?? null, "309-D9: no items, no totalCount").toBeNull();
+      await test.step("Step 4: an order on Secret off the fast path sorts on the value the caller sees (#312 §10, H12)", async () => {
+        // r2 (hidden) and r3 (no Secret) both sort as null, so they come first in either order; then r1 (s-a).
+        const nullsFirst = [id("b"), id("c")];
+        const where = `{ Title: { neq: "none" } }`;
+
+        const ascending = await graphQlList(where, `[{ field: "Secret" }]`);
+        expect(ascending.errors, "H12: ascending order is not refused").toBeUndefined();
+        const ascIds = ascending.data?.[listField]?.items.map((item) => item.ItemId) ?? [];
+        expect(ascIds.slice(0, 2).sort(), "H1/H12: r2 and r3 (null) first").toEqual(
+          [...nullsFirst].sort(),
+        );
+        expect(ascIds[2], "H1/H12: then r1").toBe(id("a"));
+        expect(ascending.data?.[listField]?.totalCount, "C5: totalCount as without the order").toBe(
+          3,
+        );
+        expectR2Hidden(ascending.data?.[listField]?.items ?? [], "H12");
+
+        const descending = await graphQlList(where, `[{ field: "Secret", direction: DESC }]`);
+        expect(descending.errors, "H12: descending order is not refused").toBeUndefined();
+        const descIds = descending.data?.[listField]?.items.map((item) => item.ItemId) ?? [];
+        expect(descIds[0], "H1/H12: DESC puts r1 first").toBe(id("a"));
+        expect(descIds.slice(1).sort(), "H1/H12: then r2 and r3").toEqual([...nullsFirst].sort());
+
+        // H6: paging over the computed key is stable: pages 1-3 of size 1 give each id exactly once.
+        const paged: string[] = [];
+        for (const pageNo of [1, 2, 3]) {
+          const response = await caller().post("/api/data/gateway", {
+            data: {
+              query: `{ ${listField}(where: ${where}, order: [{ field: "Secret" }], paging: { pageNo: ${pageNo}, pageSize: 1 }) { items { ItemId } } }`,
+            },
+            failOnStatusCode: false,
+          });
+          const body = (await response.json()) as GqlBody;
+          expect(body.errors, `H6: page ${pageNo} errors`).toBeUndefined();
+          const items = body.data?.[listField]?.items ?? [];
+          expect(items, `H6: page ${pageNo} has one row`).toHaveLength(1);
+          paged.push(items[0].ItemId);
+        }
+        expect(paged, "H6: pages 1-3 follow the full order").toEqual(ascIds);
+        expect([...paged].sort(), "H6: each id exactly once").toEqual(
+          [id("a"), id("b"), id("c")].sort(),
+        );
+
+        // H11: REST :query with the same order gives the same ids in the same order.
+        const rest = await caller().post(`${gateway}:query`, {
+          data: {
+            where: { Title: { neq: "none" } },
+            order: [{ field: "Secret", direction: "ASC" }],
+            select: ["ItemId", "Title", "Secret"],
+            includeTotalCount: true,
+          },
+          failOnStatusCode: false,
+        });
+        expect(rest.status(), "H11: REST :query order on Secret").toBe(200);
+        const restBody = (await rest.json()) as { items?: Row[]; totalCount?: number };
+        expect(
+          (restBody.items ?? []).map((item) => item.ItemId),
+          "H11: REST :query same ids, same order",
+        ).toEqual(ascIds);
+        expectR2Hidden(restBody.items ?? [], "H11");
       });
     } finally {
       await anonymous?.dispose();
