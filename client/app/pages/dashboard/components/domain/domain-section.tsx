@@ -24,24 +24,27 @@ export const DomainsSection = ({ applications }: DomainsSectionProps) => {
         // No application prop → add mode
       />
 
-      <DashboardSectionCard
-        title={t("DOMAIN_SECTION.DOMAINS")}
-        description={t("DOMAIN_SECTION.DOMAINS_WHERE_YOUR_APPS_ARE")}
-        contentClassName="p-0"
-        headerRight={
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={() => setAddDialogOpen(true)}
-          >
-            <Plus className="h-4 w-4" />
-            {t("DOMAIN_SECTION.ADD_DOMAIN")}
-          </Button>
-        }
-      >
-        <DomainTable data={applications} />
-      </DashboardSectionCard>
+      {/* The "Go to Domains" target of the Repositories section's Custom domains dialog. */}
+      <section id="domains">
+        <DashboardSectionCard
+          title={t("DOMAIN_SECTION.DOMAINS")}
+          description={t("DOMAIN_SECTION.DOMAINS_WHERE_YOUR_APPS_ARE")}
+          contentClassName="p-0"
+          headerRight={
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => setAddDialogOpen(true)}
+            >
+              <Plus className="h-4 w-4" />
+              {t("DOMAIN_SECTION.ADD_DOMAIN")}
+            </Button>
+          }
+        >
+          <DomainTable data={applications} />
+        </DashboardSectionCard>
+      </section>
     </>
   );
 };

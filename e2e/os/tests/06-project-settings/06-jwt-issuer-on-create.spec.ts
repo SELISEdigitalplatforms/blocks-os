@@ -34,9 +34,7 @@ async function dismissSessionLockIfPresent(page: import("@playwright/test").Page
 }
 
 test.describe("jwt issuer on project create (#606)", () => {
-  test("Create project succeeds with configured IAM base URL (H1 smoke)", async ({
-    page,
-  }) => {
+  test("Create project succeeds with configured IAM base URL (H1 smoke)", async ({ page }) => {
     test.setTimeout(300_000);
 
     await dismissSessionLockIfPresent(page);

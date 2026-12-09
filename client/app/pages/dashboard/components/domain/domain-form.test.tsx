@@ -160,6 +160,29 @@ describe("DomainForm", () => {
     expect(h.showSuccessToast).not.toHaveBeenCalled();
   });
 
+  it("shows a host edit refused for a repository's domain in the error toast, with no dialog (#330 G3, C13)", async () => {
+    const user = userEvent.setup();
+    const errors = {
+      domain_used_by_repository:
+        "https://abc.se-ll.com is a custom domain of org/app. Deleting it removes its proxy site and certificate, so that app would go offline. Remove it from the repository first, then delete it here.",
+    };
+    h.mutateAsync = vi.fn().mockResolvedValue({ isSuccess: false, errors });
+    const application = {
+      domain: "https://abc.se-ll.com",
+      cookieDomain: "se-ll.com",
+      isDomainVerified: false,
+    } as IDomain;
+    render(<DomainForm application={application} onAfterSubmit={vi.fn()} />);
+    const domainInput = screen.getAllByPlaceholderText("your-domain.com")[0];
+    await user.clear(domainInput);
+    await user.type(domainInput, "abc2.se-ll.com");
+    await user.click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.showSuccessToast).not.toHaveBeenCalled();
+  });
+
   it("surfaces thrown field errors through the error toast", async () => {
     const user = userEvent.setup();
     h.mutateAsync = vi.fn().mockRejectedValue({ errors: "server-error" });

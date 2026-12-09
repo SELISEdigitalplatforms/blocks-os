@@ -198,6 +198,30 @@ describe("ProjectService", () => {
       expect(result).toEqual(mockSuccessResponse);
     });
 
+    it("posts the full ordered list of custom domains (#330 §6.1)", async () => {
+      vi.mocked(http.post).mockResolvedValue(mockSuccessResponse);
+      const payload = {
+        projectKey: "proj-key",
+        projectEnv: "dev",
+        repoWithDomains: [
+          {
+            repoId: "repo-1",
+            repoUrl: "https://github.com/repo",
+            customDeploymentDomains: ["https://two.example.com", "https://one.example.com"],
+          },
+        ],
+      };
+
+      await service.repoUpdate(payload);
+
+      expect(http.post).toHaveBeenCalledWith(CLOUD_BUILD_ENDPOINTS.REPO_UPDATE, payload, undefined, {
+        absoluteUrl: true,
+      });
+      expect(vi.mocked(http.post).mock.calls[0][1]).not.toHaveProperty(
+        "repoWithDomains.0.customDeploymentDomain",
+      );
+    });
+
     it("should handle API errors", async () => {
       vi.mocked(http.post).mockRejectedValue(new Error("Repo update failed"));
 

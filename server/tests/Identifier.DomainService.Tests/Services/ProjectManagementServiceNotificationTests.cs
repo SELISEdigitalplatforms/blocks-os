@@ -25,6 +25,7 @@ namespace Identifier.DomainService.Tests.Services
             new CryptoService(),
             HttpFactoryStub.Unreachable(),
             Blocks.TestSupport.TestTenantDbKeys.NoKey(),
+            _domainUsage.Object,
             sender ?? _notifications);
 
         [Fact]

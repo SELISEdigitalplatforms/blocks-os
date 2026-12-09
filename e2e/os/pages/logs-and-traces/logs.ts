@@ -155,11 +155,7 @@ export async function searchLogStreamFlow(page: Page, query: string, hasService:
   await searchInput.fill("");
 }
 
-export async function filterLogsByTypeFlow(
-  page: Page,
-  levelName: string,
-  hasService: boolean,
-) {
+export async function filterLogsByTypeFlow(page: Page, levelName: string, hasService: boolean) {
   if (!hasService) return;
 
   const typeFilter = page.getByRole("button", { name: /Type/ });

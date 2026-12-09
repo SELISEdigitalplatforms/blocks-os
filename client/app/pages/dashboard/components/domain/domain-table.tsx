@@ -11,7 +11,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { Plug, Settings, ShieldCheck, Trash2 } from "lucide-react";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FilterControls } from "@/components/filter-toolbar";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { DASHBOARD_TABLE_PAGE_SIZE } from "../dashboard.constant";
@@ -25,9 +25,20 @@ import {
   RenderConditionally,
 } from "@seliseblocks/genesis-os/components";
 import { DomainDeleteDialog } from "./domain-delete-dialog";
+import { DomainInUseDialog } from "./domain-in-use-dialog";
+import { scrollToDashboardSection } from "../custom-domain/custom-domains";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
 
 const I18N_MODULE = "os.dashboard";
+
+/** The guard's refusal of a delete while a repository of the project serves the domain (§6.3). */
+const DOMAIN_USED_BY_REPOSITORY = "domain_used_by_repository";
+
+const usedByRepositoryMessage = (errors: unknown): string | null => {
+  if (!errors || typeof errors !== "object") return null;
+  const message = (errors as Record<string, unknown>)[DOMAIN_USED_BY_REPOSITORY];
+  return typeof message === "string" ? message : null;
+};
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
@@ -215,8 +226,11 @@ export const DomainTable = ({ data }: DomainTableProps) => {
         applicationDomain: deleteTarget.domain,
         deleteSharedApiHost,
       });
+      const inUseMessage = res.isSuccess ? null : usedByRepositoryMessage(res.errors);
       if (res.isSuccess) {
         showSuccessToast({ description: t("DOMAIN_TABLE.DOMAIN_DELETED_SUCCESSFULLY") });
+      } else if (inUseMessage) {
+        setInUseMessage(inUseMessage);
       } else {
         showErrorToast({ errors: res.errors });
       }
@@ -225,6 +239,23 @@ export const DomainTable = ({ data }: DomainTableProps) => {
     } finally {
       setDeleteDialogOpen(false);
       setDeleteTarget(null);
+    }
+  };
+
+  // ── "Can't delete this domain" dialog ──────────────────────────────────────
+  const [inUseMessage, setInUseMessage] = useState<string | null>(null);
+  const goToRepositories = useRef(false);
+  const tableRef = useRef<HTMLDivElement>(null);
+
+  // The delete button that led here closed with the delete dialog, so focus returns to the table,
+  // or, after "Go to Repositories", the page scrolls there instead.
+  const handleInUseCloseAutoFocus = (event: Event) => {
+    event.preventDefault();
+    if (goToRepositories.current) {
+      goToRepositories.current = false;
+      scrollToDashboardSection("repositories");
+    } else {
+      tableRef.current?.focus();
     }
   };
 
@@ -297,6 +328,16 @@ export const DomainTable = ({ data }: DomainTableProps) => {
         onConfirm={handleDeleteConfirm}
       />
 
+      <DomainInUseDialog
+        message={inUseMessage}
+        onClose={() => setInUseMessage(null)}
+        onGoToRepositories={() => {
+          goToRepositories.current = true;
+          setInUseMessage(null);
+        }}
+        onCloseAutoFocus={handleInUseCloseAutoFocus}
+      />
+
       {/* Setup / connect dialog — one instance, target swaps per row.
           Re-resolve the target from `data` so the open dialog reflects the
           refetched verification status instead of a stale click-time snapshot */}
@@ -324,7 +365,7 @@ export const DomainTable = ({ data }: DomainTableProps) => {
 
       {/* Table — min width keeps columns readable and scrolls horizontally
           on narrow screens, matching the repo table's behavior */}
-      <div className="relative w-full overflow-x-auto">
+      <div ref={tableRef} tabIndex={-1} className="relative w-full overflow-x-auto outline-none">
         <table className="w-full min-w-[800px] text-sm">
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
