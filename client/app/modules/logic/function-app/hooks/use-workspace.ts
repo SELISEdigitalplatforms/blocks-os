@@ -75,9 +75,13 @@ export const useSaveFile = () => {
   return useMutation({
     mutationFn: ({ path, content, expectedVersion }: { path: string; content: string; expectedVersion: number }) =>
       functionAppService.saveFile(path, content, expectedVersion),
-    onSuccess: async (result) => {
+    onSuccess: async (result, { path, content }) => {
       setVersion(queryClient, result.version);
-      await refreshWorkspace(queryClient);
+      const refresh = refreshWorkspace(queryClient);
+      // The saved text under its new hash, set after the invalidation: the editor then never sees the file as loading
+      // (it would close and reopen) and it is not fetched again.
+      queryClient.setQueryData([...FILE_QUERY_KEY, path, "wc", result.hash], { path, hash: result.hash, content });
+      await refresh;
     },
   });
 };
