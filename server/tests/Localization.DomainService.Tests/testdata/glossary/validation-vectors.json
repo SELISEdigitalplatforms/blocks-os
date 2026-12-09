@@ -1578,5 +1578,102 @@
       }
     ],
     "expectedViolations": []
+  },
+  {
+    "id": "spelling-capital-run-then-word-matches-spaced-source",
+    "source": "delta group testing",
+    "target": "DELTAgroup-Tests",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "d1",
+        "name": "DELTAgroup",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "d1",
+        "start": 0,
+        "surface": "delta group"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "spelling-capital-run-then-word-translated-is-missing",
+    "source": "delta group testing",
+    "target": "Delta-Gruppe-Testen",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "d1",
+        "name": "DELTAgroup",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "d1",
+        "start": 0,
+        "surface": "delta group"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "d1",
+        "value": "DELTAgroup"
+      }
+    ]
+  },
+  {
+    "id": "spelling-capital-run-then-word-spaced-in-target-is-missing",
+    "source": "DELTA group",
+    "target": "DELTA group Tests",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "d1",
+        "name": "DELTAgroup",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "d1",
+        "start": 0,
+        "surface": "DELTA group"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "d1",
+        "value": "DELTAgroup",
+        "found": "DELTA group"
+      }
+    ]
+  },
+  {
+    "id": "spelling-capital-run-before-a-capitalized-word-still-matches",
+    "source": "Use the HTML Parser",
+    "target": "Nutze den HTMLParser",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "h1",
+        "name": "HTMLParser",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "h1",
+        "start": 8,
+        "surface": "HTML Parser"
+      }
+    ],
+    "expectedViolations": []
   }
 ]
