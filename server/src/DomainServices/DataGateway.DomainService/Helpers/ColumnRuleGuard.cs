@@ -16,13 +16,15 @@ namespace DataGateway.DomainService.Helpers;
 /// where the column rules let them read the field on that row and null where they hide it. <see cref="Plan"/> gives
 /// each path a status (Untouched, Fast, Hidden, Conditional or Refused) and the where converter rewrites each
 /// condition by it, so a filter, a count or a mutation filter never selects a row by a value the caller cannot read.
-/// An <c>order</c> is allowed on the fast path only (309-D9). The root tenant, whose reads are never masked, is
-/// exempt. <c>select</c> is not refused: masked values are masked per row by the engine.
+/// An <c>order</c> off the fast path sorts on a computed key, null where the caller cannot read the field (spec #312,
+/// 309-D9). The root tenant, whose reads are never masked, is exempt. <c>select</c> is not refused: masked values are
+/// masked per row by the engine.
 ///
 /// Still refused, with today's FORBIDDEN code and message: a path the masker hides without any policy
 /// (<see cref="MaskedPaths"/>: Custom-level fields no column policy covers, every field of a Custom-read entity with
 /// no column policy at all, User-level fields for an anonymous caller); a whole DTO with a protected field beneath it;
-/// an <c>order</c> off the fast path; a condition the rewrite cannot test on null; a rule that cannot be evaluated.
+/// an <c>order</c> off the fast path whose visibility filter the sort key cannot reproduce; a condition the rewrite
+/// cannot test on null; a rule that cannot be evaluated.
 ///
 /// One kind of read column policy is not a column rule of its own and does not protect a path: the copies of the
 /// entity's row rules that schema assembly (<see cref="SchemaPolicyDerivation.SetFieldsPolicies"/>) gives every scalar field whose
@@ -127,13 +129,37 @@ public static class ColumnRuleGuard
         {
             var (status, filter) = StatusOf(path, entity, policies, masked, visibility);
 
-            // An order off the fast path stays refused until #309's second phase (309-D9).
+            // An order off the fast path sorts on a computed key (spec #312, 309-D9); a V the key cannot reproduce
+            // exactly, or one that may say "readable" where the masker hides the value, keeps today's refusal.
+            BsonValue? sortKey = null;
             if (orderPaths.Contains(path) && status is ColumnRuleStatus.Hidden or ColumnRuleStatus.Conditional)
-                status = ColumnRuleStatus.Refused;
+            {
+                sortKey = status == ColumnRuleStatus.Conditional && visibility.MayShowMoreThanTheMasker(path)
+                    ? null
+                    : SortKey(path, status, filter);
+                if (sortKey is null)
+                    status = ColumnRuleStatus.Refused;
+            }
 
             plan.Set(path, status, filter);
+            if (sortKey is not null)
+                plan.SetSortKey(path, sortKey);
         }
         return plan;
+    }
+
+    /// <summary>
+    /// The sort key of an order path off the fast path (spec #312 §6.1): null on every row for a Hidden path; for a
+    /// Conditional one, the stored value where V holds and null elsewhere, exactly as the masked response shows it.
+    /// Null when V cannot be translated into an aggregation expression.
+    /// </summary>
+    internal static BsonValue? SortKey(string path, ColumnRuleStatus status, BsonDocument? visibility)
+    {
+        if (status == ColumnRuleStatus.Hidden)
+            return new BsonDocument("$literal", BsonNull.Value);
+        if (visibility is null || VisibilityExpressionTranslator.Translate(visibility) is not { } visible)
+            return null;
+        return new BsonDocument("$cond", new BsonArray { visible, "$" + path, BsonNull.Value });
     }
 
     /// <summary>The status of one where/order path, with V when it is Conditional (spec #311 §6.1).</summary>

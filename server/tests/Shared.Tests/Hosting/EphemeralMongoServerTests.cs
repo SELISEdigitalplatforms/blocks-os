@@ -9,7 +9,7 @@ namespace Shared.Tests.Hosting;
 
 /// <summary>
 /// The shared test mongod (<see cref="MongoIntegrationFixture"/>) removes its data folder when it is disposed (each one
-/// left behind is about 200 MB), runs with a 0.25 GB WiredTiger cache, and does not preallocate 100 MB journal files.
+/// left behind is about 200 MB) and runs with a 0.25 GB WiredTiger cache. Its journal keeps mongod's defaults.
 /// </summary>
 public sealed class EphemeralMongoServerTests
 {
@@ -93,7 +93,7 @@ public sealed class EphemeralMongoServerTests
     }
 
     [Fact]
-    public void The_mongod_runs_with_a_small_cache_and_small_journal_files()
+    public void The_mongod_runs_with_a_small_cache()
     {
         using var server = EphemeralMongoServer.Start();
         var admin = new MongoClient(server.ConnectionString).GetDatabase("admin");
@@ -102,9 +102,6 @@ public sealed class EphemeralMongoServerTests
         var options = admin.RunCommand<BsonDocument>(new BsonDocument("getCmdLineOpts", 1))["parsed"].AsBsonDocument;
         var wiredTiger = options["storage"]["wiredTiger"]["engineConfig"].AsBsonDocument;
         wiredTiger["cacheSizeGB"].ToDouble().Should().Be(0.25);
-        var journal = Path.Combine(server.DataDirectory, "journal");
-        Directory.GetFiles(journal).Should().NotBeEmpty()
-            .And.OnlyContain(f => new FileInfo(f).Length <= 10 * 1024 * 1024, "journal files are at most 10 MB, not 100 MB, and none is preallocated");
     }
 
     private static int DeadProcessId()

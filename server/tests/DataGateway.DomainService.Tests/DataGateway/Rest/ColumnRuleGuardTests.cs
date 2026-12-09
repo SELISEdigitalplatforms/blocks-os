@@ -160,18 +160,18 @@ public class ColumnRuleGuardTests
     }
 
     [Fact]
-    public void Order_OnProtectedField_OffTheFastPath_IsForbidden()
+    public void Order_OnProtectedField_OffTheFastPath_SortsOnAComputedKey()
     {
-        // Spec #311 §6.1 step 6 (309-D9): an order is allowed on the fast path only.
+        // Spec #312 H12 (309-D9; was refused by spec #311 §6.1 step 6): Salary is hidden from this caller on every
+        // row, so it sorts as null; the admin is on the fast path and sorts on the field.
         var order = new List<OrderItem> { new("Name", SortDirection.ASC), new("Salary", SortDirection.DESC) };
 
         var act = () => Check(Standard(), null, order);
         var asAdmin = () => Check(Standard(), null, order, Admin);
 
-        act.Should().Throw<GatewayException>()
-            .Where(e => e.Code == "FORBIDDEN"
-                        && e.Message == "Field 'Salary' cannot be used in 'where' or 'order': a column access rule protects it.");
-        Plan(Standard(), null, order).StatusOf("Salary").Should().Be(ColumnRuleStatus.Refused);
+        act.Should().NotThrow();
+        Plan(Standard(), null, order).StatusOf("Salary").Should().Be(ColumnRuleStatus.Hidden);
+        Plan(Standard(), null, order).SortKeyOf("Salary").Should().NotBeNull();
         asAdmin.Should().NotThrow();
     }
 

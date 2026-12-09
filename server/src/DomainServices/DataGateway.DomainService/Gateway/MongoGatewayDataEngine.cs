@@ -103,21 +103,34 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
                 (ColumnRuleGuard.ListFilterArgument, command.LegacyFilterJson),
                 (ColumnRuleGuard.ListSortArgument, command.LegacySortJson));
 
+            // An order on a path the caller may not read on every row sorts on a computed key, so the read becomes one
+            // aggregation (spec #312 §6.2); every other read stays the same find.
+            var pipeline = plan.SortPipeline(mongoFilter, mongoSort, mongoProjection, skip, limit);
+
             gatewayOperation.CollectionName = schema.CollectionName;
-            gatewayOperation.MongoQuery = new BsonDocument
+            var mongoQuery = new BsonDocument
             {
                 { "filter", mongoFilter },
                 { "projection", mongoProjection },
                 { "sort", mongoSort ?? (BsonValue)BsonNull.Value }
-            }.ToString();
+            };
+            if (pipeline is not null)
+            {
+                mongoQuery["sort"] = pipeline[2]["$sort"];
+                mongoQuery.Add("addFields", pipeline[1]["$addFields"]);
+                mongoQuery.Add("aggregate", true);
+            }
+            gatewayOperation.MongoQuery = mongoQuery.ToString();
 
-            var documents = await _repository.GetItemsAsync(
-                schema.CollectionName,
-                mongoFilter,
-                mongoSort,
-                mongoProjection,
-                skip,
-                limit);
+            var documents = pipeline is null
+                ? await _repository.GetItemsAsync(
+                    schema.CollectionName,
+                    mongoFilter,
+                    mongoSort,
+                    mongoProjection,
+                    skip,
+                    limit)
+                : await _repository.GetItemsByPipelineAsync(schema.CollectionName, pipeline);
 
             List<Dictionary<string, object>> items;
             using (GatewayOperationActivity.Measure(GatewayPhase.Policy))
