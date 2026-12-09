@@ -269,6 +269,49 @@ describe("InlineKeyDetails — glossary-aware suggestions", () => {
   });
 });
 
+describe("InlineKeyDetails source spelling hint", () => {
+  const SELISE: IGlossary = {
+    itemId: "s1",
+    name: "SELISE",
+    isGlobal: true,
+    createDate: "",
+    lastUpdateDate: "",
+    additionalNote: GLOSSARY_META_PREFIX + JSON.stringify({ rule: "keep" }),
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    matchGlossary.mockImplementation(async (request) => matchResponse([SELISE], request.text));
+    h.useSaveBlocksLanguageKey.mockReturnValue({
+      isPending: false,
+      mutateAsync: saveAsync,
+    } as never);
+    h.useGetTranslationSuggestion.mockReturnValue({ mutateAsync: suggestAsync } as never);
+  });
+
+  it("offers the glossary spelling for the source and applies it on Use", async () => {
+    renderWithProviders(
+      <InlineKeyDetails
+        keyDetails={{
+          ...keyDetails,
+          resources: [{ culture: "en-US", value: "Welcome to selise" }],
+        }}
+        languageListData={languages}
+        languageModules={[{ itemId: "M", moduleName: "Module M" }]}
+        onTranslate={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText("“selise” is spelled “SELISE” in the glossary.")).toBeTruthy();
+    expect(button("Save changes").disabled).toBe(true);
+    fireEvent.click(button("Use SELISE"));
+    expect(textbox("English translation").value).toBe("Welcome to SELISE");
+    expect(button("Save changes").disabled).toBe(false);
+    await waitFor(() => expect(screen.queryByTestId("source-spelling-hint")).toBeNull());
+  });
+});
+
 describe("InlineKeyDetails text direction (SPEC13 issue 28)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
