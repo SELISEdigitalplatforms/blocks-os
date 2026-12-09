@@ -1,10 +1,7 @@
 import { type Page, expect } from "@playwright/test";
 import { waitForOsDashboardReady } from "../../../support/create-and-delete-project";
 
-export async function verifyConsolePageResourceLinksFlow(
-  page: Page,
-  dashboardUrl: string,
-) {
+export async function verifyConsolePageResourceLinksFlow(page: Page, dashboardUrl: string) {
   await page.goto(`${new URL(page.url()).origin}/app/console`);
   await expect(page.getByRole("heading", { name: "Your Blocks Projects" })).toBeVisible({
     timeout: 30000,

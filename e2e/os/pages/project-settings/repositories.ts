@@ -16,7 +16,10 @@ export async function verifyEmptyStateFlow(page: Page) {
 
 function repositoryRows(page: Page) {
   // Data rows only: the header row has column headers, not cells.
-  return page.getByRole("table").getByRole("row").filter({ has: page.getByRole("cell") });
+  return page
+    .getByRole("table")
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell") });
 }
 
 /** The repositories a project shows: [] for the empty state, else the connected names. */
@@ -111,9 +114,7 @@ export async function verifyConnectRepositoryProviderFlow(page: Page): Promise<b
     return false;
   }
   await expect(
-    page.getByText(
-      "Select a Git provider to import an existing project from a Git Repository.",
-    ),
+    page.getByText("Select a Git provider to import an existing project from a Git Repository."),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with GitHub" })).toBeVisible({
     timeout: 10000,
@@ -123,18 +124,14 @@ export async function verifyConnectRepositoryProviderFlow(page: Page): Promise<b
   await expect(page.getByRole("button", { name: "Continue with GitLab" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Continue with Bitbucket" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Continue with Azure DevOps" })).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "Continue with AWS CodeCommit" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Continue with AWS CodeCommit" })).toBeDisabled();
 
   await page.keyboard.press("Escape");
   await expect(connectHeading).toBeHidden({ timeout: 10000 });
   return true;
 }
 
-export async function exerciseSelectRepositoryDialogFlow(
-  page: Page,
-): Promise<boolean> {
+export async function exerciseSelectRepositoryDialogFlow(page: Page): Promise<boolean> {
   const selectHeading = page.getByRole("heading", { name: "Select repository" });
   if (!(await selectHeading.isVisible({ timeout: 3000 }))) {
     return false;
@@ -154,9 +151,9 @@ export async function exerciseSelectRepositoryDialogFlow(
     page.getByText("You will no longer be able to access the repositories."),
   ).toBeVisible({ timeout: 10000 });
   await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(
-    page.getByText("You will no longer be able to access the repositories."),
-  ).toBeHidden({ timeout: 10000 });
+  await expect(page.getByText("You will no longer be able to access the repositories.")).toBeHidden(
+    { timeout: 10000 },
+  );
 
   await page.getByText(/^(Select a repository|Loading repositories\.\.\.)$/).click();
   const searchInput = page.getByPlaceholder("Search repositories...");

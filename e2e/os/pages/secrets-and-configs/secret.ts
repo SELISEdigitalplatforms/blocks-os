@@ -38,9 +38,7 @@ export async function verifyNamePatternAndDescriptionLengthFlow(page: Page) {
   await nameInput.fill("-leading-hyphen");
   if (
     await page
-      .getByText(
-        "Start with a letter or digit; letters, digits, dot, underscore and hyphen only.",
-      )
+      .getByText("Start with a letter or digit; letters, digits, dot, underscore and hyphen only.")
       .isVisible({ timeout: 5000 })
   ) {
     await expect(
@@ -54,7 +52,9 @@ export async function verifyNamePatternAndDescriptionLengthFlow(page: Page) {
   const descriptionInput = page.getByPlaceholder("What this secret is for");
   await descriptionInput.fill("a".repeat(1001));
   if (
-    await page.getByText("A description may be at most 1000 characters.").isVisible({ timeout: 5000 })
+    await page
+      .getByText("A description may be at most 1000 characters.")
+      .isVisible({ timeout: 5000 })
   ) {
     await expect(page.getByText("A description may be at most 1000 characters.")).toBeVisible();
   }
@@ -62,9 +62,7 @@ export async function verifyNamePatternAndDescriptionLengthFlow(page: Page) {
 }
 
 export async function verifyAccessListPickerVisibleFlow(page: Page) {
-  if (
-    await page.getByText("Who may read this secret's value.").isVisible({ timeout: 5000 })
-  ) {
+  if (await page.getByText("Who may read this secret's value.").isVisible({ timeout: 5000 })) {
     await expect(page.getByText("Who may read this secret's value.")).toBeVisible();
   }
 }
@@ -122,13 +120,15 @@ export async function expandSecretRowFlow(page: Page, secretRow: Locator) {
   await expect(page.getByText("What this secret is for").or(secretRow)).toBeVisible();
 }
 
-export async function revealAndCopySecretValueFlow(page: Page, secretRow: Locator, secretValue: string) {
+export async function revealAndCopySecretValueFlow(
+  page: Page,
+  secretRow: Locator,
+  secretValue: string,
+) {
   const revealButton = secretRow.getByRole("button", { name: "Reveal value" });
   if (await revealButton.isVisible({ timeout: 5000 })) {
     await revealButton.click();
-    if (
-      await page.getByText(secretValue).isVisible({ timeout: 10000 })
-    ) {
+    if (await page.getByText(secretValue).isVisible({ timeout: 10000 })) {
       await expect(page.getByText(secretValue)).toBeVisible();
     }
     await page.keyboard.press("Escape");
@@ -164,7 +164,11 @@ export async function openActionsMenuFlow(page: Page, secretName: string): Promi
   return true;
 }
 
-export async function editSecretDescriptionFlow(page: Page, secretName: string, newDescription: string) {
+export async function editSecretDescriptionFlow(
+  page: Page,
+  secretName: string,
+  newDescription: string,
+) {
   const actionsButton = page.getByRole("button", {
     name: `Actions for ${secretName}`,
   });
@@ -187,10 +191,10 @@ export async function rotateSecretValueFlow(page: Page, secretName: string, newV
   await actionsButton.click();
   await page.getByRole("menuitem", { name: "Rotate" }).click();
   await expect(page.getByRole("heading", { name: `Rotate ${secretName}` })).toBeVisible();
-  if (
-    await page.getByText("Anything still using the old value will start failing").isVisible()
-  ) {
-    await expect(page.getByText("Anything still using the old value will start failing")).toBeVisible();
+  if (await page.getByText("Anything still using the old value will start failing").isVisible()) {
+    await expect(
+      page.getByText("Anything still using the old value will start failing"),
+    ).toBeVisible();
   }
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByPlaceholder("Paste the new secret value").fill(newValue);
@@ -229,13 +233,17 @@ export async function openAuditLogFlow(page: Page, secretName: string) {
   if (!(await actionsButton.isVisible({ timeout: 5000 }))) return;
   await actionsButton.click();
   await page.getByRole("menuitem", { name: "Audit" }).click();
-  await expect(
-    page.getByRole("heading", { name: `Audit log ${secretName}` }),
-  ).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole("heading", { name: `Audit log ${secretName}` })).toBeVisible({
+    timeout: 10000,
+  });
   await page.keyboard.press("Escape");
 }
 
-export async function deleteSecretAndRestoreFlow(page: Page, secretRow: Locator, secretName: string) {
+export async function deleteSecretAndRestoreFlow(
+  page: Page,
+  secretRow: Locator,
+  secretName: string,
+) {
   const actionsButton = page.getByRole("button", {
     name: `Actions for ${secretName}`,
   });

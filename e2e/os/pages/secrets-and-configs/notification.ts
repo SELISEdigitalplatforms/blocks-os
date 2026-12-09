@@ -235,7 +235,11 @@ export async function cancelDeleteConfirmationFlow(
   await expect(configRow).toBeVisible();
 }
 
-export async function deleteNotificationConfigFlow(page: Page, configRow: Locator, configName: string) {
+export async function deleteNotificationConfigFlow(
+  page: Page,
+  configRow: Locator,
+  configName: string,
+) {
   await configRow.getByRole("button", { name: `Actions for ${configName}` }).click();
   const deleteItem = page.getByRole("menuitem", { name: "Delete", exact: true });
   await expect(deleteItem).toBeVisible({ timeout: 8000 });

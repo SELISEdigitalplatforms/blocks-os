@@ -23,9 +23,7 @@ import {
 } from "../../pages/project-settings/people";
 
 test.describe("flows", () => {
-  test("People flow: strict validation -> send invite (active or inactive)", async ({
-    page,
-  }) => {
+  test("People flow: strict validation -> send invite (active or inactive)", async ({ page }) => {
     test.setTimeout(240_000);
 
     await test.step("Open People", async () => {
@@ -49,12 +47,9 @@ test.describe("flows", () => {
       await verifyInvalidEmailValidationFlow(page);
     });
 
-    await test.step(
-      "Multi-recipient: add a row, duplicate email in form is rejected, then remove it",
-      async () => {
-        await verifyDuplicateRecipientRowFlow(page);
-      },
-    );
+    await test.step("Multi-recipient: add a row, duplicate email in form is rejected, then remove it", async () => {
+      await verifyDuplicateRecipientRowFlow(page);
+    });
 
     const inviteEmail = uniqueTestEmail("flow-people");
 

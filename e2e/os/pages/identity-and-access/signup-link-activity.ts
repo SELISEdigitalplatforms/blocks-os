@@ -3,7 +3,9 @@ import { openIam } from "../../../support/os-helpers";
 
 export async function navigateToSignupLinkActivityFlow(page: Page) {
   await openIam(page, "signup-link-activity", "Signup Link Activity");
-  await expect(page.getByRole("heading", { name: "Signup Link Activity", exact: true })).toBeVisible({
+  await expect(
+    page.getByRole("heading", { name: "Signup Link Activity", exact: true }),
+  ).toBeVisible({
     timeout: 30_000,
   });
 }
