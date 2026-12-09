@@ -22,6 +22,12 @@ export const OS_FEATURES = [
     enabled: true,
     spec: "os/tests/01-overview/overview-flow.spec.ts",
   },
+  {
+    id: "custom-domains",
+    name: "Overview — several custom domains per repository and the domain delete guard (#330)",
+    enabled: true,
+    spec: "os/tests/01-overview/custom-domains-flow.spec.ts",
+  },
 
   // Secrets & Configs (sidebar submenu order)
   {
