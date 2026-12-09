@@ -102,6 +102,24 @@ namespace Localization.DomainService.Services
                 _patterns.Add(pattern, entry);
             }
 
+            /// <summary>
+            /// Adds the compact form of <paramref name="alternative"/> when it has two or more word parts; folded
+            /// for a case-insensitive term.
+            /// </summary>
+            public void AddAlternative(string alternative, bool caseSensitive, Entry entry)
+            {
+                var (compact, offsets) = GlossarySpelling.Layout(alternative);
+                if (offsets.Count == 0) return;
+                if (caseSensitive)
+                {
+                    Add(compact, offsets, entry);
+                    return;
+                }
+                // Folding keeps the length of letters in practice; if it ever does not, the offsets would be wrong.
+                var folded = FoldCase(compact);
+                if (folded.Length == compact.Length) Add(folded, offsets, entry);
+            }
+
             public LooseIndex ToIndex() => new() { Automaton = _patterns.ToAutomaton(), Boundaries = _boundaries };
         }
 
@@ -115,29 +133,26 @@ namespace Localization.DomainService.Services
 
             foreach (var (glossary, terminology) in glossaries)
             {
-                if (glossary == null || terminology == null) continue;
-                if (terminology.IsUnsupported || terminology.Status == GlossaryStatus.Deprecated) continue;
+                if (!IsMatchable(glossary, terminology)) continue;
 
                 var entry = new Entry { Glossary = glossary, Terminology = terminology };
-                var builder = terminology.CaseSensitive ? sensitive : insensitive;
+                var caseSensitive = terminology.CaseSensitive;
+                var builder = caseSensitive ? sensitive : insensitive;
+                var looseBuilder = caseSensitive ? looseSensitive : looseInsensitive;
                 foreach (var alternative in Alternatives(glossary, terminology))
                 {
-                    builder.Add(terminology.CaseSensitive ? alternative : FoldCase(alternative), entry);
-
-                    var (compact, offsets) = GlossarySpelling.Layout(alternative);
-                    if (offsets.Count == 0) continue;
-                    if (terminology.CaseSensitive) looseSensitive.Add(compact, offsets, entry);
-                    else
-                    {
-                        // Folding keeps the length of letters in practice; if it ever does not, the offsets would be wrong.
-                        var folded = FoldCase(compact);
-                        if (folded.Length == compact.Length) looseInsensitive.Add(folded, offsets, entry);
-                    }
+                    builder.Add(caseSensitive ? alternative : FoldCase(alternative), entry);
+                    looseBuilder.AddAlternative(alternative, caseSensitive, entry);
                 }
             }
 
             return new GlossaryMatcher(sensitive.ToAutomaton(), insensitive.ToAutomaton(), looseSensitive.ToIndex(), looseInsensitive.ToIndex());
         }
+
+        /// <summary>Deprecated terms and unsupported-version legacy documents are never matched.</summary>
+        private static bool IsMatchable(BlocksGlossary? glossary, EffectiveTerminology? terminology) =>
+            glossary != null && terminology != null
+            && !terminology.IsUnsupported && terminology.Status != GlossaryStatus.Deprecated;
 
         public List<GlossaryMatch> Match(string text, MatchOptions options)
         {
