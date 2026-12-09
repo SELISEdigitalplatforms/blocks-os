@@ -150,6 +150,7 @@
   "GLOSSARY_EDITOR_SHEET.DISCARD_DESCRIPTION": "Your changes to this glossary will be lost.",
   "GLOSSARY_EDITOR_SHEET.DISCARD_TITLE": "Discard unsaved changes?",
   "GLOSSARY_EDITOR_SHEET.DUPLICATE_EXISTS": "'{{name}}' already exists.",
+  "GLOSSARY_EDITOR_SHEET.SAME_TERM_EXISTS": "'{{name}}' is the same term written differently (only letter case or spacing differ). Add this spelling to its variants instead.",
   "GLOSSARY_EDITOR_SHEET.ERROR_DEFINITION_LENGTH": "Definition must be 1,000 characters or fewer",
   "GLOSSARY_EDITOR_SHEET.ERROR_FORBIDDEN_LENGTH": "Forbidden alternative must be {{max}} characters or fewer",
   "GLOSSARY_EDITOR_SHEET.ERROR_MAX_FORBIDDEN": "Add at most {{max}} forbidden alternatives per language",
