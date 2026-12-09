@@ -472,13 +472,78 @@ public class QueryEngineTests : IDisposable
         adminQuery.Should().Contain(WhereToMongoFilterConverter.Convert(probe, Product().Schema)!.ToString());
     }
 
-    /// <summary>E2 (spec #311 C4): an order on a protected field off the fast path keeps today's refusal and reads nothing.</summary>
+    private IReadOnlyList<BsonDocument>? _pipeline;
+
+    private void SetupPipelineRepo(List<BsonDocument> docs) =>
+        _repo.Setup(r => r.GetItemsByPipelineAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<BsonDocument>>(), It.IsAny<CancellationToken>()))
+            .Callback<string, IReadOnlyList<BsonDocument>, CancellationToken>((_, pipeline, _) => _pipeline = pipeline)
+            .ReturnsAsync(docs);
+
+    private void VerifyFind(Times times) =>
+        _repo.Verify(r => r.GetItemsAsync(
+            It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument>(),
+            It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<int>()), times);
+
+    private void VerifyAggregation(Times times) =>
+        _repo.Verify(r => r.GetItemsByPipelineAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<BsonDocument>>(), It.IsAny<CancellationToken>()), times);
+
+    /// <summary>
+    /// Spec #312 P1, P2, H12 (was spec #311 C4): an order on a protected field off the fast path is one aggregation with
+    /// the computed key, in sequence after the plain items, and nothing else is read; totalCount is still one count on
+    /// the same filter.
+    /// </summary>
     [Fact]
-    public async Task OrderOnProtectedField_OffTheFastPath_Refused_NoRead()
+    public async Task OrderOnProtectedField_OffTheFastPath_IsOneAggregation()
     {
         NonRootCaller();
+        SetupPipelineRepo([Doc("Alice")]);
 
-        var act = () => Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("Title", SortDirection.ASC), new OrderItem("brutto", SortDirection.DESC)]));
+        var result = await Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("Title", SortDirection.ASC), new OrderItem("brutto", SortDirection.DESC)]));
+        await result.GetTotalCountAsync();
+
+        result.Items.Should().HaveCount(1);
+        VerifyFind(Times.Never());
+        VerifyAggregation(Times.Once());
+        _pipeline!.Select(stage => stage.GetElement(0).Name).Should().Equal("$match", "$addFields", "$sort", "$skip", "$limit", "$project");
+        _pipeline[1]["$addFields"].Should().Be(BsonDocument.Parse("""{ __sk1: { $literal: null } }"""));
+        _pipeline[2]["$sort"].Should().Be(BsonDocument.Parse("""{ Title: 1, __sk1: -1, _id: 1 }"""));
+        _pipeline[5]["$project"].Should().Be(BsonDocument.Parse("""{ ItemId: 1, Title: 1 }"""));
+        // C5: no $count or $facet stage; totalCount is the plain count of the $match filter.
+        _repo.Verify(r => r.CountAsync("Products", It.Is<FilterDefinition<BsonDocument>>(f => Rendered(f) == _pipeline[0]["$match"])), Times.Once);
+    }
+
+    private static BsonDocument? Rendered(FilterDefinition<BsonDocument> filter) =>
+        (filter as BsonDocumentFilterDefinition<BsonDocument>)?.Document;
+
+    /// <summary>C4, H6: the aggregation's $limit is the page size, clamped to the cap exactly as a find's.</summary>
+    [Theory]
+    [InlineData(5000, 1000)]
+    [InlineData(0, 1000)]
+    [InlineData(null, 10)]
+    [InlineData(25, 25)]
+    public async Task Aggregation_LimitIsClampedToTheCap(int? pageSize, int limit)
+    {
+        NonRootCaller();
+        SetupPipelineRepo([Doc("Alice")]);
+        var command = new QueryCommand("getProducts", null, [new OrderItem("brutto", SortDirection.ASC)], 2, pageSize, ["ItemId"]);
+
+        await Engine().QueryAsync(Product(), command);
+
+        _pipeline![3]["$skip"].AsInt32.Should().Be(limit);
+        _pipeline[4]["$limit"].AsInt32.Should().Be(limit).And.BeLessThanOrEqualTo(MongoGatewayDataEngine.DefaultMaxPageSize);
+    }
+
+    /// <summary>C3: a V the translator cannot reproduce keeps today's refusal, and the repository is never called.</summary>
+    [Fact]
+    public async Task OrderOffTheFastPath_UntranslatableVisibility_RefusedAsToday_NoRead()
+    {
+        NonRootCaller();
+        // A rule whose filter is a $regex on a number: MongoDB itself rejects it, so the sort cannot reproduce it.
+        var entity = Product();
+        entity.Schema.Policies.Single(p => p.PolicyName == "brutto-read").RuleGroup =
+            Group(PolicyLogicalOperator.AND, Rule(ConditionSource.SCHEMA_FIELD, "Title", PolicyOperator.CONTAIN, staticValue: 100.0));
+
+        var act = () => Engine().QueryAsync(entity, ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
 
         var ex = (await act.Should().ThrowAsync<GatewayException>()).Which;
         ex.Code.Should().Be(GraphQlConstant.ForbiddenErrorCode);
@@ -486,7 +551,55 @@ public class QueryEngineTests : IDisposable
         VerifyNoRead();
     }
 
-    /// <summary>E2 (spec #311 H2): the same order for the admin, whose token-only rule is the fast path.</summary>
+    /// <summary>C9: the root tenant (an impersonated token) keeps the find with the stored-value sort.</summary>
+    [Fact]
+    public async Task RootTenant_OrderOnTheProtectedField_StaysAFind()
+    {
+        ClearContext();
+        SetBlocksCloud(false);
+        SetContext(impersonated: true);
+        SetupRepo([Doc("Alice")]);
+
+        await Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
+
+        VerifyFind(Times.Once());
+        VerifyAggregation(Times.Never());
+    }
+
+    /// <summary>
+    /// C10: a repository without the aggregation member refuses the read with <see cref="NotSupportedException"/>,
+    /// which the transports answer as an unexpected error; it never falls back to a stored-value sort.
+    /// </summary>
+    [Fact]
+    public async Task RepositoryWithoutTheAggregation_Throws_NeverSortsOnStoredValues()
+    {
+        NonRootCaller();
+        var repository = new Mock<IGqlDbRepository> { CallBase = true };
+
+        var act = () => new MongoGatewayDataEngine(repository.Object, Resolver(), Principals(), NullLogger.Instance)
+            .QueryAsync(Product(), ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("can't run a sorted aggregation");
+        repository.Verify(r => r.GetItemsAsync(
+            It.IsAny<string>(), It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<BsonDocument>(),
+            It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    /// <summary>P1, H8: a where on the protected field with no order on it, and unprotected orders, stay a find.</summary>
+    [Fact]
+    public async Task WithoutAProtectedOrder_StaysAFind()
+    {
+        NonRootCaller();
+        var where = new WhereNode(new Dictionary<string, object?> { ["brutto"] = Op("gt", 1.0) });
+
+        await Engine().QueryAsync(Product(), ProductQuery(where, [new OrderItem("Title", SortDirection.DESC), new OrderItem("ItemId", SortDirection.ASC)]));
+        await Engine().QueryAsync(Product(), ProductQuery(where));
+
+        VerifyFind(Times.Exactly(2));
+        VerifyAggregation(Times.Never());
+    }
+
+    /// <summary>E2 (spec #311 H2, spec #312 P1, H8): the same order for the admin, whose token-only rule is the fast path: a find.</summary>
     [Fact]
     public async Task OrderOnProtectedField_FastPath_Reads()
     {
@@ -495,6 +608,8 @@ public class QueryEngineTests : IDisposable
         var result = await Engine().QueryAsync(Product(), ProductQuery(order: [new OrderItem("brutto", SortDirection.DESC)]));
 
         result.Items.Should().HaveCount(1);
+        VerifyFind(Times.Once());
+        VerifyAggregation(Times.Never());
     }
 
     /// <summary>E3 (spec #311 H8): inside nested and / or, and inside a DTO filter (named Dto.Field), each condition on its own.</summary>

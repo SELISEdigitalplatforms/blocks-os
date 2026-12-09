@@ -64,6 +64,14 @@ public interface IGqlDbRepository
     Task<IReadOnlyList<BsonValue>> GetAccessLookupValuesAsync(string collectionName, string dbFieldName, BsonDocument match, int limit, bool defaultDatabase, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException($"{GetType().Name} can't run access lookups.");
 
+    /// <summary>
+    /// A list read that sorts on computed keys (spec #312 §6.4): runs <paramref name="pipeline"/> as one aggregation
+    /// with <c>allowDiskUse</c>, on the same data source and session as <see cref="GetItemsAsync"/>. A repository that
+    /// doesn't implement it refuses the read rather than sorting on the stored values.
+    /// </summary>
+    Task<List<BsonDocument>> GetItemsByPipelineAsync(string collectionName, IReadOnlyList<BsonDocument> pipeline, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException($"{GetType().Name} can't run a sorted aggregation.");
+
     Task<(List<BsonDocument> items, long count)> GetItemsWithCountAsync(string collectionName,
         FilterDefinition<BsonDocument> filter,
         BsonDocument? sort = null,
