@@ -1,4 +1,5 @@
-﻿using Blocks.Genesis;
+﻿using System.Diagnostics.CodeAnalysis;
+using Blocks.Genesis;
 using Identifier.DomainService.Certificate;
 using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Entities;
@@ -46,6 +47,7 @@ namespace Identifier.DomainService.Projects
         public const string DomainUsageCheckFailedErrorCode = "domain_usage_check_failed";
 
 
+        [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public ProjectManagementService(IProjectRepository projectRepository,
                                         IBlocksSecret blocksSecret,
                                         IMessageClient messageClient,
