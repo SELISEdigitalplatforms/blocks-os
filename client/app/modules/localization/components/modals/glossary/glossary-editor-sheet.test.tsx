@@ -877,6 +877,17 @@ describe("modals/glossary/glossary-editor-sheet", () => {
       expect(screen.getByText(/'Workspace' already exists/)).toBeTruthy();
     });
 
+    it("should warn that the same term written with other spacing already exists", async () => {
+      const onOpenChange = vi.fn();
+      renderSheet(undefined, onOpenChange);
+      typeName("Work Space");
+      await waitForDebounce();
+      expect(screen.queryByText(/already exists/)).toBeNull();
+      expect(screen.getByText(/'Workspace' is the same term written differently/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Open it" }));
+      expect(navigate).toHaveBeenCalledWith("/scoped/services/glossary/g1");
+    });
+
     it("should not warn for a partial match or a superseded name", async () => {
       renderSheet();
       typeName("Works");

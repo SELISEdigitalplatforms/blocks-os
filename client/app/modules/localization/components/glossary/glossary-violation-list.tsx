@@ -221,7 +221,7 @@ export const GlossaryViolationList = ({
                     <span className="text-sm text-high-emphasis">
                       {formatGlossaryIssue(violation, matches)}
                     </span>
-                    {fixable && replacement && (
+                    {fixable && replacement && violation.kind !== "missing-keep" && (
                       <span className="text-sm text-medium-emphasis">
                         {" · "}
                         {t("GLOSSARY_VIOLATION_LIST.USE_REPLACEMENT", { replacement })}

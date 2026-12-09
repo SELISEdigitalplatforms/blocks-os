@@ -12,7 +12,7 @@ import {
 } from "@/components/ui-kits/command/command";
 import { GlossaryMatch } from "@/modules/localization/models/glossary-match";
 import {
-  getGlossaryTermValue,
+  getGlossaryMatchTermValue,
   isGlossaryMatchUsed,
   TermTargetLanguage,
 } from "@/modules/localization/components/glossary/glossary-term-popover";
@@ -58,7 +58,7 @@ export const getGlossaryTermMenuItems = (
   targetText = "",
 ): GlossaryTermMenuItem[] =>
   distinctGlossaryMatches(matches).flatMap((match): GlossaryTermMenuItem[] => {
-    const term = getGlossaryTermValue(match.meta, match.surface, targetCulture);
+    const term = getGlossaryMatchTermValue(match, targetCulture);
     const item = {
       glossaryId: match.glossary.itemId,
       name: match.glossary.name || match.surface,
