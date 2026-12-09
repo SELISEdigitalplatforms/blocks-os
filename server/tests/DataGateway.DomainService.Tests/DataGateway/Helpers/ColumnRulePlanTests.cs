@@ -353,6 +353,27 @@ public class ColumnRulePlanTests
     }
 
     [Fact]
+    public void OrderOffTheFastPath_WhereVCanMatchAMissingValue_IsRefusedWithTodaysMessage()
+    {
+        // C1 (309-D4, story #325): "Owner NOT_EQUAL caller" gives V { Owner: { $ne: "u1" } }, which also matches rows
+        // with no Owner, where the masker hides Secret. Sorting on V there would move rows by a hidden value.
+        var notOwner = Group(PolicyLogicalOperator.AND,
+            Rule(ConditionSource.SCHEMA_FIELD, "Owner", PolicyOperator.NOT_EQUAL, ConditionSource.AUTH, rightOperand: "userid"));
+        var entity = Product(ClsRead(["Secret"], notOwner, "secret-not-owner"));
+        IReadOnlyList<OrderItem> order = [new OrderItem("Secret", SortDirection.ASC)];
+
+        var plan = Plan(entity, U1Admin, null, order);
+        var act = () => ColumnRuleGuard.Check(Resolver(), U1Admin, entity, null, order, PolicyOperation.READ);
+
+        plan.StatusOf("Secret").Should().Be(ColumnRuleStatus.Refused);
+        plan.SortKeyOf("Secret").Should().BeNull();
+        act.Should().Throw<GatewayException>().Where(e => e.Code == "FORBIDDEN" && e.Message == SecretRefusal);
+        // A deny only narrows V (the masker does not apply it), so a null test inside a deny does not refuse the order.
+        var denyNotOwner = Product(ClsRead(["Secret"], LiveOnly(), "secret-live"), ClsRead(["Secret"], notOwner, "deny-not-owner", allow: false));
+        Plan(denyNotOwner, U1Admin, null, order).StatusOf("Secret").Should().Be(ColumnRuleStatus.Conditional);
+    }
+
+    [Fact]
     public void OrderOffTheFastPath_WithARuleThatCannotBeEvaluated_IsRefused()
     {
         // C12 (SPEC1 A9): an unresolved lookup in a deny fails closed for an order too.

@@ -123,6 +123,7 @@ public class ColumnRuleSortParityTests
     [InlineData("live", false, "p1")]
     [InlineData("owner", true, "p2")]
     [InlineData("deny", true, "p1,p2")]
+    [InlineData("standard", false, "p1,p3")]
     public async Task HiddenValues_NeverMoveARow(string tenant, bool admin, string hiddenIds)
     {
         var responses = new List<string>();
@@ -275,21 +276,18 @@ public class ColumnRuleSortParityTests
     private static DataAccessPolicy ClsRead(PolicyRuleGroup group, string name, bool allow = true) =>
         Policy(PolicyType.CLS, PolicyOperation.READ, ["Secret"], group, isAllow: allow, priority: 1, name: name);
 
-    /// <summary>The rule kinds of H9 / H10, plus a static IN list.</summary>
-    public static TheoryData<string> RuleKinds => new()
-    {
-        "auth", "static", "schema-field", "field-to-field", "nested", "exists-in", "deny", "hod", "static-in",
-    };
-
     /// <summary>
-    /// The translator against V for the H10 kinds and a NOT_EQUAL rule. The masker treats a comparison with a null
-    /// value as false while V (Genesis's query filter) matches null to null, so for NOT_EQUAL the masker and V can
-    /// differ (found while testing; see the ticket); the translator still has to reproduce V exactly.
+    /// The rule kinds of H9 / H10, plus a static IN list and a NOT_EQUAL rule. The masker treats a comparison with a
+    /// missing or null value as false while V (Genesis's query filter) can match it (story #325), so where V's allow
+    /// part has such a test the order is refused instead of sorting on a value the response hides.
     /// </summary>
-    public static TheoryData<string> TranslatedRuleKinds => new()
+    public static TheoryData<string> RuleKinds => new()
     {
         "auth", "static", "schema-field", "field-to-field", "nested", "exists-in", "deny", "hod", "static-in", "not-equal",
     };
+
+    /// <summary>The translator reproduces V exactly for every kind, whether or not a sort may use it.</summary>
+    public static TheoryData<string> TranslatedRuleKinds => RuleKinds;
 
     private static List<DataAccessPolicy> ColumnRules(string kind) => kind switch
     {
@@ -361,6 +359,7 @@ public class ColumnRuleSortParityTests
         var resolver = Resolver();
         var mismatches = new List<string>();
         var aggregated = 0;
+        var refused = 0;
 
         foreach (var caller in Callers)
         {
@@ -377,6 +376,17 @@ public class ColumnRuleSortParityTests
                 if (status is ColumnRuleStatus.Fast)
                 {
                     pipeline.Should().BeNull();
+                    continue;
+                }
+                if (status is ColumnRuleStatus.Refused)
+                {
+                    // C1 (story #325): refused only when V can say "readable" on a row the masker hides.
+                    var where = new WhereNode(new Dictionary<string, object?> { ["Secret"] = new Dictionary<string, object?> { ["eq"] = "x" } });
+                    var visibility = ColumnRuleGuard.Plan(resolver, caller, entity, where, null, PolicyOperation.READ).VisibilityOf("Secret");
+                    visibility.Should().NotBeNull($"{kind} {caller.UserId}");
+                    VisibilityExpressionTranslator.CanMatchAMissingOrNullOperand(visibility!)
+                        .Should().BeTrue($"{kind} {caller.UserId}: V={visibility}");
+                    refused++;
                     continue;
                 }
                 pipeline.Should().NotBeNull($"{kind} {caller.UserId}: {status}");
@@ -405,7 +415,9 @@ public class ColumnRuleSortParityTests
         }
 
         mismatches.Should().BeEmpty();
-        aggregated.Should().BeGreaterThan(0, "every rule kind hides Secret from some caller");
+        (aggregated + refused).Should().BeGreaterThan(0, "every rule kind hides Secret from some caller");
+        if (kind == "not-equal")
+            refused.Should().BeGreaterThan(0, "NOT_EQUAL's V matches rows with no Owner, where the masker hides Secret");
     }
 
     /// <summary>H9, C2 (three-way): for every rule kind and caller, T(V), find(V) and the in-memory evaluator agree on every row.</summary>

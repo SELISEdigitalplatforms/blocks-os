@@ -3,6 +3,7 @@ using Blocks.Genesis;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
 using Blocks.Genesis.Entities.Data;
+using DataGateway.DomainService.Conversion;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Models.Constants;
 using MongoDB.Bson;
@@ -274,15 +275,8 @@ internal sealed class ColumnVisibility(
             .Where(p => !p.IsAllowPolicy && NamesAtAboveOrBeneath(p, path))
             .Select(TermOf));
 
-        var fast = deny.IsFalse;
-        var allowed = Term.True;
-        foreach (var prefix in DirectlyProtectedPrefixes(path))
-        {
-            var allowPolicies = clsReadPolicies.Where(p => p.IsAllowPolicy && NamesAtOrBeneath(p, prefix)).ToList();
-            var terms = allowPolicies.Select(TermOf).ToList();
-            allowed = Term.And(allowed, Term.Or(terms));
-            fast &= terms.Any(t => t.IsTrue) || RowRulesMatch(allowPolicies);
-        }
+        var (allowed, allowHoldsOrRowRulesMatch) = AllowedOf(path);
+        var fast = deny.IsFalse && allowHoldsOrRowRulesMatch;
 
         if (fast)
             return (ColumnRuleStatus.Fast, null);
@@ -294,6 +288,41 @@ internal sealed class ColumnVisibility(
         return visibility.IsTrue
             ? (ColumnRuleStatus.Fast, null)
             : (ColumnRuleStatus.Conditional, visibility.Filter);
+    }
+
+    /// <summary>The allow part of V for <paramref name="path"/>, and whether every prefix is on the fast path.</summary>
+    private (Term Allowed, bool Fast) AllowedOf(string path)
+    {
+        var fast = true;
+        var allowed = Term.True;
+        foreach (var prefix in DirectlyProtectedPrefixes(path))
+        {
+            var allowPolicies = clsReadPolicies.Where(p => p.IsAllowPolicy && NamesAtOrBeneath(p, prefix)).ToList();
+            var terms = allowPolicies.Select(TermOf).ToList();
+            allowed = Term.And(allowed, Term.Or(terms));
+            fast &= terms.Any(t => t.IsTrue) || RowRulesMatch(allowPolicies);
+        }
+        return (allowed, fast);
+    }
+
+    /// <summary>
+    /// Spec #312 (309-D4, C1): whether a sort key built from V can hold the stored value on a row where the masker
+    /// hides it. The masker never counts a comparison with a missing or null value as holding, while MongoDB's
+    /// <c>$ne</c>, <c>$nin</c>, <c>$not</c>, <c>{ f: null }</c> and the like match such rows; an allow filter with any of
+    /// those can say "readable" where the response shows null. Deny policies only narrow V (the masker ignores them),
+    /// so only the allow part counts. Fails closed: true when the rules cannot be evaluated.
+    /// </summary>
+    public bool MayShowMoreThanTheMasker(string path)
+    {
+        try
+        {
+            var (allowed, _) = AllowedOf(path);
+            return allowed.Filter is { } filter && VisibilityExpressionTranslator.CanMatchAMissingOrNullOperand(filter);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+        {
+            return true;
+        }
     }
 
     /// <summary>

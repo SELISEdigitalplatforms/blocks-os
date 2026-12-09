@@ -130,11 +130,13 @@ public static class ColumnRuleGuard
             var (status, filter) = StatusOf(path, entity, policies, masked, visibility);
 
             // An order off the fast path sorts on a computed key (spec #312, 309-D9); a V the key cannot reproduce
-            // exactly keeps today's refusal.
+            // exactly, or one that may say "readable" where the masker hides the value, keeps today's refusal.
             BsonValue? sortKey = null;
             if (orderPaths.Contains(path) && status is ColumnRuleStatus.Hidden or ColumnRuleStatus.Conditional)
             {
-                sortKey = SortKey(path, status, filter);
+                sortKey = status == ColumnRuleStatus.Conditional && visibility.MayShowMoreThanTheMasker(path)
+                    ? null
+                    : SortKey(path, status, filter);
                 if (sortKey is null)
                     status = ColumnRuleStatus.Refused;
             }

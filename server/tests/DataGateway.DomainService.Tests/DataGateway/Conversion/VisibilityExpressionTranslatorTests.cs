@@ -45,6 +45,9 @@ public class VisibilityExpressionTranslatorTests
         BsonDocument.Parse("""{ _id: "r6", S: 5, N: true, Tags: null, D: {}, A: [], Owner: null }"""),
         BsonDocument.Parse("""{ _id: "r7", S: "$Secret", N: { $date: "2026-01-01T00:00:00Z" }, Tags: ["b"], D: { z: { y: 1 } }, A: [{ b: [1, 3] }, { b: 2 }], Owner: "u4", Manager: "u4" }"""),
         BsonDocument.Parse("""{ _id: "r8", S: "live", N: { $numberDecimal: "10" }, Tags: ["a", "a"], D: [{ z: "x" }], A: [{ b: null }], Secret: "s" }"""),
+        // NaN: a query comparison never matches it, an expression sorts it below every number.
+        new BsonDocument { { "_id", "r9" }, { "S", "Live" }, { "N", double.NaN } },
+        new BsonDocument { { "_id", "r10" }, { "N", new BsonArray { new BsonDecimal128(Decimal128.QNaN), 3 } } },
     ];
 
     /// <summary>Every supported operator, the semantics edge cases, the constants, and the shapes SPEC1 builds.</summary>
@@ -66,6 +69,12 @@ public class VisibilityExpressionTranslatorTests
         """{ N: { $lt: 10 } }""",
         """{ N: { $lte: 10.0 } }""",
         """{ N: { $gt: 5, $lt: 15 } }""",
+        """{ N: { $lt: 15 } }""",
+        """{ N: { $gte: -1000 } }""",
+        """{ N: { $lte: 3 } }""",
+        """{ N: NaN }""",
+        """{ N: { $in: [NaN, 5] } }""",
+        """{ N: { $ne: NaN } }""",
         """{ N: { $lt: "5" } }""",
         """{ N: { $gt: "1" } }""",
         """{ N: { $gte: { $date: "2025-01-01T00:00:00Z" } } }""",
@@ -157,7 +166,42 @@ public class VisibilityExpressionTranslatorTests
         """{ $expr: { $getField: "S" } }""",
         """{ $expr: { $eq: [{ $setField: { field: "a", input: "$$ROOT", value: 1 } }, null] } }""",
         """{ $expr: { $eq: ["$Owner", "$$USER_ROLES"] } }""",
+        // A comparison with NaN: only NaN itself passes $gte / $lte, which the translation does not reproduce.
+        """{ N: { $gt: NaN } }""",
+        """{ N: { $lte: NaN } }""",
+        """{ N: { $gte: { $numberDecimal: "NaN" } } }""",
     };
+
+    /// <summary>
+    /// Spec #312 (309-D4, C1): the tests a missing or null value can pass. The masker never counts them as holding, so
+    /// a sort key must not use an allow filter that has one.
+    /// </summary>
+    [Theory]
+    [InlineData("""{ Owner: null }""", true)]
+    [InlineData("""{ Owner: { $eq: null } }""", true)]
+    [InlineData("""{ Owner: { $ne: "u1" } }""", true)]
+    [InlineData("""{ Owner: { $ne: null } }""", true)]
+    [InlineData("""{ Owner: { $nin: ["u1"] } }""", true)]
+    [InlineData("""{ Owner: { $in: ["u1", null] } }""", true)]
+    [InlineData("""{ Owner: { $all: [null] } }""", true)]
+    [InlineData("""{ Owner: { $not: { $eq: "u1" } } }""", true)]
+    [InlineData("""{ Owner: { $exists: false } }""", true)]
+    [InlineData("""{ Owner: [null] }""", true)]
+    [InlineData("""{ $nor: [{ Owner: "u1" }] }""", true)]
+    [InlineData("""{ $or: [{ S: "Live" }, { Owner: { $ne: "u1" } }] }""", true)]
+    [InlineData("""{ $and: [{ S: "Live" }, { $and: [{ Owner: null }] }] }""", true)]
+    [InlineData("""{ $or: "x" }""", true)]
+    [InlineData("""{ $where: "true" }""", true)]
+    [InlineData("""{ Owner: "u1" }""", false)]
+    [InlineData("""{ Owner: { $in: ["u1", "u2"] } }""", false)]
+    [InlineData("""{ N: { $gt: 5, $lt: 15 } }""", false)]
+    [InlineData("""{ _id: { $exists: true } }""", false)]
+    [InlineData("""{ $or: [{ S: "Live" }, { Owner: "u1" }] }""", false)]
+    [InlineData("""{ $expr: { $setIsSubset: [["a"], "$Roles"] } }""", false)]
+    [InlineData("""{ D: { z: null } }""", false)]
+    [InlineData("{}", false)]
+    public void CanMatchAMissingOrNullOperand_FindsTheTestsTheMaskerTreatsDifferently(string filterJson, bool expected) =>
+        VisibilityExpressionTranslator.CanMatchAMissingOrNullOperand(BsonDocument.Parse(filterJson)).Should().Be(expected, filterJson);
 
     [Theory]
     [MemberData(nameof(Translatable))]

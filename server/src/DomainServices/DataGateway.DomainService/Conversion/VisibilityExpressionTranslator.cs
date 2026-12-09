@@ -276,7 +276,7 @@ public static class VisibilityExpressionTranslator
     /// </summary>
     private static BsonValue? Compare(string[] segments, string op, BsonValue operand)
     {
-        if (operand.IsBsonNull || !IsSupportedScalar(operand))
+        if (operand.IsBsonNull || !IsSupportedScalar(operand) || IsNaN(operand))
             return null;
 
         var constant = Lit(operand);
@@ -395,14 +395,80 @@ public static class VisibilityExpressionTranslator
         new(Eq, new BsonArray { new BsonDocument(Type, value), type });
 
     /// <summary>The type-bracket test of a comparison: numbers compare with numbers, strings with strings, and so on.</summary>
+    /// <summary>
+    /// The value is in the operand's type bracket. A query comparison never matches NaN (it sorts below every number in
+    /// an expression), so NaN is left out of the number bracket.
+    /// </summary>
     private static BsonDocument SameBracket(BsonValue value, BsonType operandType) => operandType switch
     {
-        BsonType.Int32 or BsonType.Int64 or BsonType.Double or BsonType.Decimal128 => new BsonDocument("$isNumber", value),
+        BsonType.Int32 or BsonType.Int64 or BsonType.Double or BsonType.Decimal128 => new BsonDocument(And, new BsonArray
+        {
+            new BsonDocument("$isNumber", value),
+            new BsonDocument("$ne", new BsonArray { value, Lit(new BsonDouble(double.NaN)) }),
+        }),
         BsonType.String => IsType(value, "string"),
         BsonType.Boolean => IsType(value, "bool"),
         BsonType.DateTime => IsType(value, "date"),
         _ => IsType(value, "objectId"),
     };
+
+    private static bool IsNaN(BsonValue value) => value switch
+    {
+        BsonDouble number => double.IsNaN(number.Value),
+        BsonDecimal128 number => Decimal128.IsNaN(number.Value),
+        _ => false,
+    };
+
+    /// <summary>
+    /// Spec #312 (309-D4, C1): whether <paramref name="filter"/> can match a row on a test of a field that is missing or
+    /// null there: <c>{ f: null }</c>, <c>$ne</c>, <c>$nin</c>, <c>$not</c>, <c>$nor</c>, <c>$exists</c> (other than on
+    /// <c>_id</c>), or a null among <c>$in</c> / <c>$all</c> / <c>$eq</c> operands. The row masker never counts such a
+    /// comparison as holding, so a sort key built from that filter could use a value the response hides. Unknown
+    /// shapes count as true (fail closed).
+    /// </summary>
+    public static bool CanMatchAMissingOrNullOperand(BsonDocument filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        foreach (var element in filter)
+        {
+            var unsafeElement = element.Name switch
+            {
+                And or Or => element.Value is not BsonArray parts
+                    || parts.Any(part => part is not BsonDocument document || CanMatchAMissingOrNullOperand(document)),
+                "$expr" => false,
+                _ when element.Name.StartsWith('$') => true,
+                _ => FieldCanMatchAMissingOrNull(element.Name, element.Value),
+            };
+            if (unsafeElement)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool FieldCanMatchAMissingOrNull(string field, BsonValue condition)
+    {
+        if (condition.IsBsonNull)
+            return true;
+        if (condition is BsonArray values)
+            return values.Any(value => value.IsBsonNull);
+        if (condition is not BsonDocument operators || operators.ElementCount == 0 || !operators.GetElement(0).Name.StartsWith('$'))
+            return false;
+
+        foreach (var op in operators)
+        {
+            var unsafeOperator = op.Name switch
+            {
+                "$ne" or "$nin" or Not => true,
+                "$exists" => field != "_id",
+                Eq => op.Value.IsBsonNull,
+                In or "$all" => op.Value is not BsonArray list || list.Any(value => value.IsBsonNull),
+                _ => false,
+            };
+            if (unsafeOperator)
+                return true;
+        }
+        return false;
+    }
 
     private static bool IsSupportedScalar(BsonValue value) => value.BsonType is
         BsonType.String or BsonType.Int32 or BsonType.Int64 or BsonType.Double or BsonType.Decimal128
