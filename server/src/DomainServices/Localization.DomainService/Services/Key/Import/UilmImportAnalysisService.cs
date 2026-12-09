@@ -32,8 +32,7 @@ namespace Localization.DomainService.Services.Import
             IUilmImportReviewRepository reviewRepository,
             IKeyRepository keyRepository,
             ILanguageManagementService languageService,
-            IStorageDriverService storage,
-            IHttpClientFactory httpClientFactory,
+            UilmImportFileAccess fileAccess,
             INotificationService notificationService,
             ILogger<UilmImportAnalysisService> logger,
             TimeProvider? timeProvider = null)
@@ -41,8 +40,9 @@ namespace Localization.DomainService.Services.Import
             _reviewRepository = reviewRepository;
             _keyRepository = keyRepository;
             _languageService = languageService;
-            _storage = storage;
-            _httpClientFactory = httpClientFactory;
+            ArgumentNullException.ThrowIfNull(fileAccess);
+            _storage = fileAccess.Storage;
+            _httpClientFactory = fileAccess.HttpClientFactory;
             _notificationService = notificationService;
             _logger = logger;
             _timeProvider = timeProvider ?? TimeProvider.System;

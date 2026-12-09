@@ -2285,23 +2285,10 @@ namespace Localization.DomainService.Services
             _logger.LogInformation("Importing Uilm file with ID: {FileId}", request.FileId);
             if (!string.IsNullOrWhiteSpace(request.ReviewId))
             {
-                // A wizard import: written from the applied review's stored rows, without the file (spec #305 §6.7).
-                var reviewRepository = _serviceProvider.GetRequiredService<IUilmImportReviewRepository>();
-                var review = await reviewRepository.GetByIdAsync(request.ReviewId.Trim()).ConfigureAwait(false);
-                if (review is null)
+                var reviewResult = await ImportFromReviewAsync(request, request.ReviewId).ConfigureAwait(false);
+                if (reviewResult is not null)
                 {
-                    LogImportReviewGone(_logger, request.ReviewId, request.FileId);
-                    return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
-                }
-                if (review.HasStoredRows)
-                {
-                    // Only an applied review is imported: the apply check made it so after its checks (§6.5).
-                    if (review.AppliedAt is null)
-                    {
-                        LogImportReviewGone(_logger, request.ReviewId, request.FileId);
-                        return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
-                    }
-                    return await ImportReviewRowsAsync(review, reviewRepository, request.ProjectKey).ConfigureAwait(false);
+                    return reviewResult;
                 }
             }
 
@@ -2315,14 +2302,7 @@ namespace Localization.DomainService.Services
             var extension = Path.GetExtension(fileData.Name ?? string.Empty);
             if (extension.Equals(".xlf", StringComparison.OrdinalIgnoreCase))
             {
-                var stream = await GetFileStream(fileData).ConfigureAwait(false);
-                if (stream is null)
-                {
-                    return UilmImportResult.Failed(UilmImportErrorCodes.FileDownloadFailed);
-                }
-                return await ImportXlfFile(stream, fileData).ConfigureAwait(false)
-                    ? new UilmImportResult()
-                    : UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+                return await ImportXlfFileWithResultAsync(fileData).ConfigureAwait(false);
             }
 
             var format = UilmImportAnalyzer.FormatOf(fileData.Name);
@@ -2354,6 +2334,45 @@ namespace Localization.DomainService.Services
             }
 
             return await ImportAnalyzedFileAsync(ImportMethodName(format), read.Parsed!, fileData, request.ProjectKey).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// A wizard import: written from the applied review's stored rows, without the file (spec #305 §6.7). Null when
+        /// the review was stored before the background analysis (no rows to write from), so it is imported from its file.
+        /// </summary>
+        private async Task<UilmImportResult?> ImportFromReviewAsync(UilmImportEvent request, string reviewId)
+        {
+            var reviewRepository = _serviceProvider.GetRequiredService<IUilmImportReviewRepository>();
+            var review = await reviewRepository.GetByIdAsync(reviewId.Trim()).ConfigureAwait(false);
+            if (review is null)
+            {
+                LogImportReviewGone(_logger, reviewId, request.FileId);
+                return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+            }
+            if (!review.HasStoredRows)
+            {
+                return null;
+            }
+
+            // Only an applied review is imported: the apply check made it so after its checks (§6.5).
+            if (review.AppliedAt is null)
+            {
+                LogImportReviewGone(_logger, reviewId, request.FileId);
+                return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+            }
+            return await ImportReviewRowsAsync(review, reviewRepository, request.ProjectKey).ConfigureAwait(false);
+        }
+
+        private async Task<UilmImportResult> ImportXlfFileWithResultAsync(FileResponse fileData)
+        {
+            var stream = await GetFileStream(fileData).ConfigureAwait(false);
+            if (stream is null)
+            {
+                return UilmImportResult.Failed(UilmImportErrorCodes.FileDownloadFailed);
+            }
+            return await ImportXlfFile(stream, fileData).ConfigureAwait(false)
+                ? new UilmImportResult()
+                : UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
         }
 
         private void LogImportParseRefusal(string method, FileResponse fileData, string code, UilmImportException? refusal)
@@ -2527,12 +2546,10 @@ namespace Localization.DomainService.Services
 
             var pairs = page.Select(r => (ModuleOf(r), r.KeyName)).Where(p => p.Item1.Length > 0).Distinct().ToList();
             var latest = new Dictionary<(string, string), BlocksLanguageKey>();
-            foreach (var key in await _keyRepository.GetKeysForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>())
+            var found = await _keyRepository.GetKeysForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
+            foreach (var key in found.Where(k => k?.ModuleId is not null && k.KeyName is not null))
             {
-                if (key?.ModuleId is not null && key.KeyName is not null)
-                {
-                    latest.TryAdd((key.ModuleId, key.KeyName), key);
-                }
+                latest.TryAdd((key.ModuleId, key.KeyName), key);
             }
 
             var now = DateTime.UtcNow;

@@ -80,9 +80,9 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             var http = new Mock<IHttpClientFactory>();
             http.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new FileHandler(this)));
 
-            _service = new UilmImportReviewService(_keyRepository, _languages.Object, _reviewRepository, _storage.Object, http.Object,
+            _service = new UilmImportReviewService(_keyRepository, _languages.Object, _reviewRepository, new UilmImportFileAccess(_storage.Object, http.Object),
                 _keyManagement.Object, NullLogger<UilmImportReviewService>.Instance, _clock);
-            _analysis = new UilmImportAnalysisService(_reviewRepository, _keyRepository, _languages.Object, _storage.Object, http.Object,
+            _analysis = new UilmImportAnalysisService(_reviewRepository, _keyRepository, _languages.Object, new UilmImportFileAccess(_storage.Object, http.Object),
                 _notifications.Object, NullLogger<UilmImportAnalysisService>.Instance, _clock);
 
             Modules.InsertOne(new BlocksLanguageModule { ItemId = "m1", ModuleName = "web" });
