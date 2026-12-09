@@ -42,6 +42,32 @@ namespace Localization.DomainService.Tests.Terminology
                 .Should().Equal("Reg Doc Blocks", "regdoc-blocks");
         }
 
+        [Theory]
+        [InlineData("DELTAgroup", "DELTAgroup", new[] { 4, 5 })]
+        [InlineData("HTMLParser", "HTMLParser", new[] { 4, 5 })]
+        [InlineData("RegDocBlocks", "RegDocBlocks", new[] { 3, 6 })]
+        [InlineData("Reg Doc Blocks", "RegDocBlocks", new[] { 3, 6 })]
+        [InlineData("SELISE", "SELISE", new int[0])]
+        [InlineData("Setup", "Setup", new int[0])]
+        public void Layout_allows_a_separator_between_parts_and_either_side_of_a_capital_run(string value, string compact, int[] offsets)
+        {
+            var layout = GlossarySpelling.Layout(value);
+
+            layout.Compact.Should().Be(compact);
+            layout.Offsets.Should().Equal(offsets);
+        }
+
+        [Theory]
+        [InlineData("delta group testing", "delta group")]
+        [InlineData("DELTA-group", "DELTA-group")]
+        [InlineData("Deltagroup", "Deltagroup")]
+        public void A_capital_run_followed_by_a_word_is_found_written_either_way(string text, string expected)
+        {
+            GlossarySpelling.FindVariants(text, "DELTAgroup", "de-DE")
+                .Select(v => text.Substring(v.Start, v.Length))
+                .Should().Equal(expected);
+        }
+
         [Fact]
         public void A_split_inside_a_part_is_not_a_variant()
         {

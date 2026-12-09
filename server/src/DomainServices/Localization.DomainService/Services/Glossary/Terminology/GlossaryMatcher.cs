@@ -79,7 +79,8 @@ namespace Localization.DomainService.Services
         /// <summary>
         /// Terms of two or more word parts (<see cref="GlossarySpelling"/>), searched in a copy of the text where a
         /// single space or hyphen between two letters is dropped. A hit is kept only when every dropped separator
-        /// falls between two parts of the term, so "Reg Doc Blocks" matches "RegDocBlocks" but "Re gDoc" does not.
+        /// falls where the term allows one (<see cref="GlossarySpelling.Layout"/>), so "Reg Doc Blocks" matches
+        /// "RegDocBlocks" and "DELTA group" matches "DELTAgroup", but "Re gDoc" does not.
         /// </summary>
         private sealed class LooseIndex
         {
@@ -93,17 +94,11 @@ namespace Localization.DomainService.Services
             private readonly AutomatonBuilder _patterns = new();
             private readonly Dictionary<string, HashSet<int>> _boundaries = new(StringComparer.Ordinal);
 
-            public void Add(List<string> parts, Entry entry)
+            public void Add(string pattern, SortedSet<int> separatorOffsets, Entry entry)
             {
-                var pattern = string.Concat(parts);
-                if (pattern.Length == 0) return;
+                if (pattern.Length == 0 || separatorOffsets.Count == 0) return;
                 if (!_boundaries.TryGetValue(pattern, out var offsets)) _boundaries[pattern] = offsets = new HashSet<int>();
-                var offset = 0;
-                for (var i = 0; i < parts.Count - 1; i++)
-                {
-                    offset += parts[i].Length;
-                    offsets.Add(offset);
-                }
+                offsets.UnionWith(separatorOffsets);
                 _patterns.Add(pattern, entry);
             }
 
@@ -129,10 +124,15 @@ namespace Localization.DomainService.Services
                 {
                     builder.Add(terminology.CaseSensitive ? alternative : FoldCase(alternative), entry);
 
-                    var parts = GlossarySpelling.Parts(alternative);
-                    if (parts.Count < 2) continue;
-                    if (terminology.CaseSensitive) looseSensitive.Add(parts, entry);
-                    else looseInsensitive.Add(parts.Select(FoldCase).ToList(), entry);
+                    var (compact, offsets) = GlossarySpelling.Layout(alternative);
+                    if (offsets.Count == 0) continue;
+                    if (terminology.CaseSensitive) looseSensitive.Add(compact, offsets, entry);
+                    else
+                    {
+                        // Folding keeps the length of letters in practice; if it ever does not, the offsets would be wrong.
+                        var folded = FoldCase(compact);
+                        if (folded.Length == compact.Length) looseInsensitive.Add(folded, offsets, entry);
+                    }
                 }
             }
 
