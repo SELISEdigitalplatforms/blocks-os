@@ -81,7 +81,8 @@ namespace Localization.DomainService.Tests.Repositories
             var rendered = captured!
                 .Render(new RenderArgs<BlocksGlossary>(BsonSerializer.SerializerRegistry.GetSerializer<BlocksGlossary>(), BsonSerializer.SerializerRegistry))
                 .ToString();
-            rendered.Should().Contain(@"a\\.b\\(");
+            // Each metacharacter escaped (an optional space or hyphen goes between two characters).
+            rendered.Should().Contain(@"\\.").And.Contain(@"\\(");
         }
 
         [Fact]
@@ -129,9 +130,9 @@ namespace Localization.DomainService.Tests.Repositories
         }
 
         [Theory]
-        [InlineData("C++ (beta)", @"C\+\+\ \(beta\)")]
-        [InlineData(".*", @"\.\*")]
-        public async Task GetAllAsync_SearchText_IsEscapedAndCaseInsensitive(string searchText, string escaped)
+        [InlineData("C++ (beta)", "my c++ (BETA) term", "c (beta)")]
+        [InlineData(".*", "a .* b", "anything")]
+        public async Task GetAllAsync_SearchText_IsEscapedAndCaseInsensitive(string searchText, string matching, string notMatching)
         {
             var (filter, _) = CaptureFind(new List<BlocksGlossary>());
             MockCursorHelper.SetupCountDocuments(_blocksGlossaryCollection, 0);
@@ -139,8 +140,29 @@ namespace Localization.DomainService.Tests.Repositories
             await _repo.GetAllAsync(new GetGlossariesRequest { PageNumber = 0, PageSize = 10, SearchText = searchText });
 
             var regex = RenderFilter(filter()!)["$or"][0]["Name"].AsBsonRegularExpression;
-            regex.Pattern.Should().Be($".*{escaped}.*");
             regex.Options.Should().Be("i");
+            var dotnet = new System.Text.RegularExpressions.Regex(regex.Pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            dotnet.IsMatch(matching).Should().BeTrue();
+            dotnet.IsMatch(notMatching).Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData("reg doc blocks")]
+        [InlineData("RegDoc Blocks")]
+        [InlineData("regdocblocks")]
+        [InlineData("Reg-Doc-Blocks")]
+        public async Task GetAllAsync_SearchText_IgnoresSpacingBetweenLetters(string searchText)
+        {
+            var (filter, _) = CaptureFind(new List<BlocksGlossary>());
+            MockCursorHelper.SetupCountDocuments(_blocksGlossaryCollection, 0);
+
+            await _repo.GetAllAsync(new GetGlossariesRequest { PageNumber = 0, PageSize = 10, SearchText = searchText });
+
+            var regex = RenderFilter(filter()!)["$or"][0]["Name"].AsBsonRegularExpression;
+            var dotnet = new System.Text.RegularExpressions.Regex(regex.Pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            dotnet.IsMatch("RegDocBlocks").Should().BeTrue();
+            dotnet.IsMatch("Reg Doc Blocks").Should().BeTrue();
+            dotnet.IsMatch("RegDocs").Should().BeFalse();
         }
 
         [Fact]

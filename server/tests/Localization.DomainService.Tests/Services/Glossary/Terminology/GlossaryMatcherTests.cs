@@ -7,6 +7,7 @@ using static Localization.DomainService.Tests.Terminology.TerminologyTestData;
 
 namespace Localization.DomainService.Tests.Terminology
 {
+    [Collection(Localization.DomainService.Tests.Shared.MemorySensitiveTests.Name)]
     public class GlossaryMatcherTests
     {
         private static BlocksGlossary Term(string id, string name, object? meta = null, bool isGlobal = true, List<string>? modules = null, GlossaryStatus? status = null) =>
