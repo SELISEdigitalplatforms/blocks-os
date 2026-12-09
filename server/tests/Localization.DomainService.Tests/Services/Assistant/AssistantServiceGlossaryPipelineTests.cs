@@ -304,6 +304,35 @@ namespace Localization.DomainService.Tests.Services.Assistant
         }
 
         [Fact]
+        public async Task A_keep_term_written_with_other_spacing_gets_its_stored_spelling()
+        {
+            // Stored "RegDocBlocks"; the source writes "Reg Doc Blocks" and the model copies it.
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "RegDocBlocks")),
+                "Öffne Reg Doc Blocks", "never used");
+
+            var result = await service.SuggestTranslation(KeepRequest("Open Reg Doc Blocks", "German", "de-DE"));
+
+            service.Prompts.Should().ContainSingle().Which.Should()
+                .Contain("- Keep \"RegDocBlocks\" exactly as written; do not translate it. Where the text has \"Reg Doc Blocks\", write \"RegDocBlocks\".");
+            result.Content.Should().Be("Öffne RegDocBlocks");
+            result.AppliedTerms.Should().ContainSingle(t => t.GlossaryId == "k1" && t.Rule == "keep");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task A_transliterated_spaced_keep_term_is_masked_and_restored_in_its_stored_spelling()
+        {
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "RegDocBlocks")),
+                "রেগ ডক ব্লকস খুলুন", "{{GLOSSARY_KEEP_1}} খুলুন");
+
+            var result = await service.SuggestTranslation(KeepRequest("Open RegDoc Blocks", "Bengali", "bn-BD"));
+
+            service.Prompts[1].Should().EndWith("\nOpen {{GLOSSARY_KEEP_1}}\n```");
+            result.Content.Should().Be("RegDocBlocks খুলুন");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
         public async Task A_transliterated_keep_term_is_masked_in_the_correction_and_restored()
         {
             var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "Portal")),

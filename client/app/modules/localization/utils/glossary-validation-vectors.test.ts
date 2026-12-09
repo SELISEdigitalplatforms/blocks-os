@@ -13,7 +13,9 @@ import {
 } from "@/modules/localization/utils/glossary-validation";
 
 vi.mock("@seliseblocks/genesis-os", async () => ({
-  ...(await vi.importActual<Record<string, unknown>>("@seliseblocks/genesis-os")), useProjectStore: () => ({}) }));
+  ...(await vi.importActual<Record<string, unknown>>("@seliseblocks/genesis-os")),
+  useProjectStore: () => ({}),
+}));
 vi.mock("@/modules/localization/services/language-manager.service", () => ({
   languageManagerService: {},
 }));
@@ -37,7 +39,10 @@ interface VectorMatch {
 interface VectorViolation {
   kind: GlossaryViolationKind;
   glossaryId: string;
+  /** The expected value, or for forbidden-used the text found. */
   value: string;
+  /** missing-keep only: the other spelling the target used. */
+  found?: string;
 }
 
 interface Vector {
@@ -53,7 +58,11 @@ interface Vector {
 }
 
 /** Repo-root relative; Vitest runs from `client/`. */
-const VECTORS_PATH = join(process.cwd(), "..", "server/tests/Localization.DomainService.Tests/testdata/glossary/validation-vectors.json");
+const VECTORS_PATH = join(
+  process.cwd(),
+  "..",
+  "server/tests/Localization.DomainService.Tests/testdata/glossary/validation-vectors.json",
+);
 
 const vectors: Vector[] = JSON.parse(readFileSync(VECTORS_PATH, "utf8"));
 
@@ -112,11 +121,11 @@ describe("testdata/glossary/validation-vectors.json (shared with the server)", (
 
     const violations = validateTranslation(vector.target, matchesOf(vector), vector.culture);
     expect(
-      violations.map(({ kind, glossaryId, found, expected }) => ({
-        kind,
-        glossaryId,
-        value: found ?? expected ?? "",
-      })),
+      violations.map(({ kind, glossaryId, found, expected }) =>
+        kind === "missing-keep"
+          ? { kind, glossaryId, value: expected ?? "", ...(found ? { found } : {}) }
+          : { kind, glossaryId, value: found ?? expected ?? "" },
+      ),
     ).toEqual(vector.expectedViolations);
 
     const target = vector.target.normalize("NFC");

@@ -175,7 +175,14 @@ describe("utils/glossary-validation validateTranslation", () => {
     const keepMatches = match([G2], "SELISE and Selise");
     expect(validateTranslation("SELISE und Selise", keepMatches, "de-DE")).toEqual([]);
     expect(validateTranslation("selise und Selise", keepMatches, "de-DE")).toEqual([
-      { glossaryId: "g2", term: "SELISE", kind: "missing-keep", expected: "SELISE" },
+      // The other spelling it used, which Fix replaces.
+      {
+        glossaryId: "g2",
+        term: "SELISE",
+        kind: "missing-keep",
+        expected: "SELISE",
+        found: "selise",
+      },
     ]);
     expect(validateTranslation("Die Firma", keepMatches, "de-DE")).toHaveLength(2);
   });

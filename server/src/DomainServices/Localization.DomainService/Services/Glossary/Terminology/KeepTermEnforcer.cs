@@ -7,8 +7,8 @@ namespace Localization.DomainService.Services
     /// <summary>
     /// Makes the Keep rule hold in code rather than relying only on the prompt, which a model can ignore.
     /// <list type="bullet">
-    /// <item><see cref="RepairCase"/>: a Keep term the model wrote in another letter case ("Selise" for the stored
-    /// "SELISE") is rewritten to its stored spelling.</item>
+    /// <item><see cref="RepairCase"/>: a Keep term the model wrote in another letter case or spacing ("Selise" for
+    /// the stored "SELISE", "Reg Doc Blocks" for "RegDocBlocks") is rewritten to its stored spelling.</item>
     /// <item><see cref="Mask"/>: a Keep term the model rewrote in the target script ("Portal" → "পোর্টাল") is replaced
     /// in the source by a placeholder for the correction attempt, so the model cannot change it; the placeholder is
     /// then restored to the stored spelling.</item>
@@ -39,15 +39,15 @@ namespace Localization.DomainService.Services
                 var stored = GlossaryMatcher.Alternatives(group.Glossary, group.Matches[0].Terminology).ToList();
                 foreach (var form in KeepForms(group))
                 {
-                    // Two stored spellings that differ only in case ("SELISE" and "Selise"): either is right.
-                    if (stored.Any(v => !string.Equals(v, form, StringComparison.Ordinal) && string.Equals(v, form, StringComparison.OrdinalIgnoreCase)))
+                    // Two stored spellings of the same term ("SELISE" and "Selise"): either is right.
+                    if (stored.Any(v => !string.Equals(v, form, StringComparison.Ordinal) && GlossarySpelling.IsSameTerm(v, form)))
                         continue;
 
                     var searchable = PlaceholderMask.Apply(text);
                     if (TranslationValidator.FindOccurrences(searchable, form, false, targetCulture).Count > 0) continue;
 
-                    // Last first, so earlier offsets stay valid.
-                    foreach (var (start, length) in TranslationValidator.FindOccurrences(searchable, form, true, targetCulture).OrderByDescending(o => o.Start))
+                    // Another case or spacing ("Selise", "Reg Doc Blocks"); last first, so earlier offsets stay valid.
+                    foreach (var (start, length) in GlossarySpelling.FindVariants(searchable, form, targetCulture).OrderByDescending(o => o.Start))
                     {
                         text = string.Concat(text.AsSpan(0, start), form, text.AsSpan(start + length));
                         changed = true;

@@ -21,7 +21,8 @@ namespace Localization.DomainService.Tests.Terminology
 
         internal sealed record VectorMatch(string GlossaryId, int Start, string Surface);
 
-        internal sealed record VectorViolation(string Kind, string GlossaryId, string Value);
+        /// <summary>Value: the expected value, or for forbidden-used the text found. Found: for missing-keep, the other spelling used.</summary>
+        internal sealed record VectorViolation(string Kind, string GlossaryId, string Value, string? Found = null);
 
         internal sealed record Vector(
             string Id,
@@ -77,7 +78,9 @@ namespace Localization.DomainService.Tests.Terminology
                 .Should().Equal(vector.ExpectedMatches);
 
             TranslationValidator.Validate(vector.Target, vector.Culture, matches)
-                .Select(v => new VectorViolation(v.Kind, v.GlossaryId, v.Found ?? v.Expected ?? ""))
+                .Select(v => v.Kind == GlossaryViolationKinds.MissingKeep
+                    ? new VectorViolation(v.Kind, v.GlossaryId, v.Expected ?? "", v.Found)
+                    : new VectorViolation(v.Kind, v.GlossaryId, v.Found ?? v.Expected ?? ""))
                 .Should().Equal(vector.ExpectedViolations);
         }
     }
