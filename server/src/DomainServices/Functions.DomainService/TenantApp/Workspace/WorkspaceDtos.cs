@@ -11,10 +11,14 @@ namespace Functions.DomainService.TenantApp.Workspace
 
     public sealed record WorkspaceFileView(string Path, string Hash, int Size, string Status);
 
-    /// <summary>A user's working copy. <c>Behind</c>: someone committed after the base (the next commit merges).</summary>
+    /// <summary>
+    /// A user's working copy. <c>Behind</c>: someone committed after the base (the next commit merges).
+    /// <c>Notice</c>: <c>HEAD_COMMIT_MISSING</c> or <c>BASE_COMMIT_MISSING</c> when a stored commit was missing and the
+    /// draft was started or moved from what exists; null otherwise.
+    /// </summary>
     public sealed record WorkingCopyView(
         string? BaseCommitId, string? HeadCommitId, long Version, bool Behind,
-        IReadOnlyList<WorkspaceFileView> Files, IReadOnlyList<string> Conflicts);
+        IReadOnlyList<WorkspaceFileView> Files, IReadOnlyList<string> Conflicts, string? Notice = null);
 
     public sealed record WorkspaceFileContent(string Path, string Hash, string Content);
 

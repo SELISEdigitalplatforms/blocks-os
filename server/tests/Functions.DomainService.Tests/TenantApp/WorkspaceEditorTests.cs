@@ -288,5 +288,40 @@ namespace Functions.DomainService.Tests.TenantApp
 
             (await Refused(() => _sync.UpdateAsync(_tenant, U1, version - 1))).StatusCode.Should().Be(409);
         }
+
+        // ---- a head or draft that names a commit no longer stored ----
+
+        [Fact]
+        public async Task HeadOnAMissingCommit_OpensWithTheDefaultFiles_AndTheNextCommitMovesTheHead()
+        {
+            var lost = await SeedAsync();
+            await _commitRepository.DeleteAsync(_tenant, lost);
+
+            var copy = await _workspace.GetWorkingCopyAsync(_tenant, U2);
+
+            copy.Notice.Should().Be(WorkspaceDrafts.HeadCommitMissing);
+            copy.HeadCommitId.Should().BeNull();
+            copy.Files.Select(f => f.Path).Should().BeEquivalentTo(WorkspaceDefaults.Files.Keys);
+            await SaveAsync(U2, Orders, "u2 after the loss");
+            var next = (await CommitAsync(U2, "after the loss")).Commit!;
+            (await _commitRepository.GetHeadAsync(_tenant))!.CommitId.Should().Be(next.Id);
+        }
+
+        [Fact]
+        public async Task DraftOnAMissingBase_OpensOnTheHead_KeepsTheEdits_AndCommits()
+        {
+            var lost = await SeedAsync();
+            await SaveAsync(U2, Orders, "u2 draft");
+            await SaveAsync(U1, Price, "second\n");
+            var head = (await CommitAsync(U1, "second")).Commit!.Id;
+            await _commitRepository.DeleteAsync(_tenant, lost);
+
+            var copy = await _workspace.GetWorkingCopyAsync(_tenant, U2);
+
+            copy.Notice.Should().Be(WorkspaceDrafts.BaseCommitMissing);
+            copy.BaseCommitId.Should().Be(head);
+            (await _workspace.GetFileAsync(_tenant, U2, Orders, null)).Content.Should().Be("u2 draft");
+            (await CommitAsync(U2, "after the loss")).Commit!.ParentId.Should().Be(head);
+        }
     }
 }
