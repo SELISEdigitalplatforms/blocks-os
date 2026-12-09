@@ -70,12 +70,12 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
     if (review.versions.length === 0) return <p className="text-sm text-medium-emphasis">{t("SCM.NOTHING_SAVED")}</p>;
     return (
       <Select value={commitId ?? undefined} onValueChange={onCommitChange}>
-        <SelectTrigger aria-label={t("SCM.VERSION_TO_DEPLOY")}>
+        <SelectTrigger className="gap-2 text-left [&>span]:min-w-0 [&>span]:break-all" aria-label={t("SCM.VERSION_TO_DEPLOY")}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {review.versions.map((version, index) => (
-            <SelectItem key={version.id} value={version.id}>
+            <SelectItem key={version.id} value={version.id} className="max-w-[min(36rem,90vw)] break-all">
               {t(index === 0 ? "SCM.VERSION_OPTION_LATEST" : "SCM.VERSION_OPTION", {
                 number: review.numbers.get(version.id) ?? "",
                 message: version.message || t("SCM.NO_DESCRIPTION"),
@@ -128,7 +128,7 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
               return (
                 <li key={file.path} className="flex items-center gap-3 px-3 py-2">
                   <span className={`grid h-4 w-4 place-items-center rounded-sm text-[10px] font-bold ${MARK_CLASS[mark] ?? ""}`}>{mark}</span>
-                  <span className="truncate">{file.path}</span>
+                  <span className="min-w-0 truncate">{file.path}</span>
                 </li>
               );
             })}
