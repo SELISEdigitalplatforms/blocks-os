@@ -39,6 +39,34 @@ describe("useFileDraft", () => {
     expect(service.current.saveFile).toHaveBeenCalledWith(PATH, "mine", 5);
   });
 
+  it("after a save the file is not loading again (the editor stays open): the saved text is cached under its new hash", async () => {
+    service.current.saveFile.mockResolvedValue({ version: 6, hash: "h2", findings: [] });
+    const renders: { isLoading: boolean; draft: string }[] = [];
+    const { result } = renderHook(
+      () => {
+        const draft = useFileDraft(PATH);
+        renders.push({ isLoading: draft.isLoading, draft: draft.draft });
+        return draft;
+      },
+      { wrapper: makeHookWrapper() },
+    );
+    await waitFor(() => expect(result.current.savedText).toBe("old"));
+    act(() => result.current.setDraft("mine"));
+
+    service.current.getWorkspace.mockResolvedValue(
+      workspaceFixture({ version: 6, files: [{ path: PATH, hash: "h2", size: 4, status: "modified" }] }),
+    );
+    service.current.getFile.mockResolvedValue({ path: PATH, hash: "h2", content: "mine" });
+    renders.length = 0;
+    await act(async () => {
+      await result.current.saveDraft();
+    });
+    await waitFor(() => expect(result.current.status).toBe("modified"));
+
+    expect(renders.every((render) => !render.isLoading && render.draft === "mine")).toBe(true);
+    expect(result.current.isDirty).toBe(false);
+  });
+
   it("a save with a stale version is stopped and keeps both texts as a conflict", async () => {
     service.current.saveFile.mockRejectedValueOnce(stale).mockResolvedValueOnce({ version: 8, hash: "h3", findings: [] });
     const { result } = renderHook(() => useFileDraft(PATH), { wrapper: makeHookWrapper() });
