@@ -29,7 +29,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         public async Task<WorkspaceUpdateResult> UpdateAsync(string tenantId, string userId, long expectedVersion, CancellationToken cancellationToken = default)
         {
             WorkspaceService.RequireUser(userId);
-            var head = await _commits.GetHeadAsync(tenantId, cancellationToken);
+            var head = await _drafts.HeadAsync(tenantId, cancellationToken);
             var copy = await _drafts.LoadOrStartAsync(tenantId, userId, head, cancellationToken);
             if (copy.Version != expectedVersion) throw WorkspaceDrafts.StaleVersion();
             if (copy.BaseCommitId == head?.CommitId) return new WorkspaceUpdateResult(copy.Version, copy.Conflicts);
