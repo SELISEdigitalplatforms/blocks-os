@@ -1,24 +1,12 @@
 {
   "response": {
-    "errors": [
-      {
-        "message": "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.",
-        "locations": [
-          {
-            "line": 1,
-            "column": 3
-          }
-        ],
-        "path": [
-          "getProducts"
-        ],
-        "extensions": {
-          "code": "FORBIDDEN"
-        }
-      }
-    ],
     "data": {
-      "getProducts": null
+      "getProducts": {
+        "items": [],
+        "totalCount": 0,
+        "totalPages": 0,
+        "hasNextPage": false
+      }
     }
   },
   "mongoAfter": {
@@ -117,14 +105,14 @@
   "operationTags": {
     "SchemaName": "getProducts",
     "EntityName": "Product",
-    "CollectionName": "",
+    "CollectionName": "Products",
     "OperationType": "query",
     "OperationQuery": "{\n  getProducts(where: { Secret: { startsWith: \"s-\" } }) {\n    items {\n      ItemId\n    }\n    totalCount\n    totalPages\n    hasNextPage\n  }\n}",
-    "MongoQuery": "",
-    "ResponseStatus": "failed",
-    "FailureKind": "authorization",
-    "FailureCode": "FORBIDDEN",
-    "FailureMessage": "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.",
+    "MongoQuery": "{ \"filter\" : { \"$and\" : [{ \"_id\" : { \"$exists\" : false } }, { \"Owner\" : \"u1\" }] }, \"projection\" : { \"_id\" : 1 }, \"sort\" : { } }",
+    "ResponseStatus": "success",
+    "FailureKind": "",
+    "FailureCode": "",
+    "FailureMessage": "",
     "ResponseSize": 0,
     "DocumentCount": 0,
     "InAppRequest": true,

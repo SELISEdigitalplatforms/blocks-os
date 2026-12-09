@@ -1,24 +1,13 @@
 {
   "response": {
-    "errors": [
-      {
-        "message": "Field 'Billing.Zip' cannot be used in 'where' or 'order': a column access rule protects it.",
-        "locations": [
-          {
-            "line": 1,
-            "column": 3
-          }
-        ],
-        "path": [
-          "getProducts"
-        ],
-        "extensions": {
-          "code": "FORBIDDEN"
-        }
-      }
-    ],
     "data": {
-      "getProducts": null
+      "getProducts": {
+        "items": [
+          {
+            "ItemId": "p1"
+          }
+        ]
+      }
     }
   },
   "mongoAfter": {
@@ -121,16 +110,16 @@
   "operationTags": {
     "SchemaName": "getProducts",
     "EntityName": "Product",
-    "CollectionName": "",
+    "CollectionName": "Products",
     "OperationType": "query",
     "OperationQuery": "{\n  getProducts(where: { Billing: { Zip: { eq: \"3000\" } } }) {\n    items {\n      ItemId\n    }\n  }\n}",
-    "MongoQuery": "",
-    "ResponseStatus": "failed",
-    "FailureKind": "authorization",
-    "FailureCode": "FORBIDDEN",
-    "FailureMessage": "Field 'Billing.Zip' cannot be used in 'where' or 'order': a column access rule protects it.",
-    "ResponseSize": 0,
-    "DocumentCount": 0,
+    "MongoQuery": "{ \"filter\" : { \"Billing.Zip\" : { \"$eq\" : \"3000\" } }, \"projection\" : { \"_id\" : 1 }, \"sort\" : { } }",
+    "ResponseStatus": "success",
+    "FailureKind": "",
+    "FailureCode": "",
+    "FailureMessage": "",
+    "ResponseSize": 17,
+    "DocumentCount": 1,
     "InAppRequest": true,
     "IsIntrospection": false
   }
