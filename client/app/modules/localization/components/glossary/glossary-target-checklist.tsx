@@ -25,11 +25,16 @@ type TermStatus = "pending" | "followed" | "issue" | "no-value";
 /** What the target should contain for one term, read by rule (Phase 2 A9). */
 const termGuidance = (t: TFunction, match: GlossaryMatch, targetCulture: string) => {
   switch (match.meta.rule) {
-    case "keep":
+    case "keep": {
+      const value = keepForm(match, match.surface);
       return {
-        value: keepForm(match, match.surface),
-        note: t("GLOSSARY_TARGET_CHECKLIST.KEEP_AS_WRITTEN"),
+        value,
+        note:
+          value === match.surface
+            ? t("GLOSSARY_TARGET_CHECKLIST.KEEP_AS_WRITTEN")
+            : t("GLOSSARY_TARGET_CHECKLIST.GLOSSARY_SPELLING"),
       };
+    }
     case "forbidden":
       return { value: null, note: t("GLOSSARY_TARGET_CHECKLIST.DO_NOT_USE") };
     default: {
@@ -58,9 +63,14 @@ const problemText = (t: TFunction, violation: GlossaryViolation) => {
     case "missing-translation":
       return t("GLOSSARY_TARGET_CHECKLIST.NOT_USED_YET");
     case "missing-keep":
-      return t("GLOSSARY_TARGET_CHECKLIST.MISSING_OR_CHANGED", {
-        value: violation.expected ?? violation.term,
-      });
+      return violation.found
+        ? t("GLOSSARY_TARGET_CHECKLIST.SPELLED_DIFFERENTLY", {
+            value: violation.expected ?? violation.term,
+            found: violation.found,
+          })
+        : t("GLOSSARY_TARGET_CHECKLIST.MISSING_OR_CHANGED", {
+            value: violation.expected ?? violation.term,
+          });
     default:
       return t("GLOSSARY_TARGET_CHECKLIST.NOT_ALLOWED", {
         value: violation.found ?? violation.term,
@@ -201,6 +211,8 @@ const TermIssue = ({
         {issueText(t, violation, draft)}
         {fixable &&
           replacement &&
+          // A spelling issue already names the spelling to use.
+          violation.kind !== "missing-keep" &&
           ` · ${t("GLOSSARY_TARGET_CHECKLIST.USE_REPLACEMENT", { replacement })}`}
       </p>
       {fixable && (
@@ -257,7 +269,8 @@ const ChecklistTerm = ({
         <span className="sr-only">{label}:</span>
         <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-sm">
           <span className="text-medium-emphasis">{match.surface}</span>
-          {value && rule === "translate" && (
+          {/* A Keep term the source spells another way also shows the spelling to write. */}
+          {value && (rule === "translate" || value !== match.surface) && (
             <>
               <span className="text-low-emphasis" aria-hidden="true">
                 →

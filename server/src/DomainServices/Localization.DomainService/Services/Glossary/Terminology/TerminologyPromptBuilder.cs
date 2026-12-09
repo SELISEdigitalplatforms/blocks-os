@@ -329,8 +329,9 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// The spelling a Keep term must have in the translation: the stored name or variant the source surface
-        /// matched, exactly as stored (a case-insensitive "SELISE" turns "selise" into "SELISE"). An exact match
-        /// wins over one that differs only in case; the surface itself when neither is found.
+        /// matched, exactly as stored (a case-insensitive "SELISE" turns "selise" into "SELISE", and "Reg Doc Blocks"
+        /// becomes "RegDocBlocks", see <see cref="GlossarySpelling"/>). An exact match wins over one that differs only
+        /// in case, which wins over one written with other spacing; the surface itself when none is found.
         /// </summary>
         internal static string KeepForm(MatchedGlossaryGroup group, string surface)
         {
@@ -339,6 +340,7 @@ namespace Localization.DomainService.Services
             var stored = GlossaryMatcher.Alternatives(group.Glossary, group.Matches[0].Terminology).ToList();
             return stored.FirstOrDefault(v => string.Equals(v, normalized, StringComparison.Ordinal))
                 ?? stored.FirstOrDefault(v => string.Equals(v, normalized, StringComparison.OrdinalIgnoreCase))
+                ?? stored.FirstOrDefault(v => GlossarySpelling.IsSameTerm(v, normalized))
                 ?? surface ?? "";
         }
 
