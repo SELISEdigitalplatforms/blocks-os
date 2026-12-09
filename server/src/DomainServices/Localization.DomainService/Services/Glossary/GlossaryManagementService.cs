@@ -241,15 +241,26 @@ namespace Localization.DomainService.Services
             foreach (var other in others)
             {
                 if (other == null || string.Equals(other.ItemId, candidate.ItemId, StringComparison.Ordinal)) continue;
-                var terminology = GlossaryTerminologyResolver.Resolve(other);
-                if (terminology.Status == GlossaryStatus.Deprecated) continue;
-                foreach (var spelling in GlossaryMatcher.Alternatives(other, terminology))
-                {
-                    var value = added.FirstOrDefault(a => GlossarySpelling.IsSameTerm(a, spelling));
-                    if (value == null) continue;
-                    var property = string.Equals(value, name, StringComparison.Ordinal) ? nameof(Glossary.Name) : nameof(Glossary.Variants);
-                    return ValidationError(property, SameTermMessage(value, other.Name ?? spelling));
-                }
+                var conflict = SameTermConflictWith(other, added, name);
+                if (conflict != null) return conflict;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The error when one of the <paramref name="added"/> spellings is the same term as a name or variant of
+        /// <paramref name="other"/>; null when there is none or <paramref name="other"/> is Deprecated.
+        /// </summary>
+        private static ApiResponse? SameTermConflictWith(BlocksGlossary other, List<string> added, string name)
+        {
+            var terminology = GlossaryTerminologyResolver.Resolve(other);
+            if (terminology.Status == GlossaryStatus.Deprecated) return null;
+            foreach (var spelling in GlossaryMatcher.Alternatives(other, terminology))
+            {
+                var value = added.FirstOrDefault(a => GlossarySpelling.IsSameTerm(a, spelling));
+                if (value == null) continue;
+                var property = string.Equals(value, name, StringComparison.Ordinal) ? nameof(Glossary.Name) : nameof(Glossary.Variants);
+                return ValidationError(property, SameTermMessage(value, other.Name ?? spelling));
             }
             return null;
         }
