@@ -46,12 +46,26 @@ describe("GlossaryIssueBadge", () => {
           expected: "Espace de travail",
           found: undefined,
         }),
-        violation({ culture: "es-ES", term: "SELISE", kind: "missing-keep", expected: "SELISE" }),
+        violation({
+          culture: "es-ES",
+          term: "SELISE",
+          kind: "missing-keep",
+          expected: "SELISE",
+          found: undefined,
+        }),
+        violation({
+          culture: "it-IT",
+          term: "RegDocBlocks",
+          kind: "missing-keep",
+          expected: "RegDocBlocks",
+          found: "Reg Doc Blocks",
+        }),
       ]),
     ).toEqual([
       'de-DE: "Werkbereich" is not allowed',
       'fr-FR: Expected "Espace de travail" for "Workspace"',
       'es-ES: Keep "SELISE" unchanged',
+      'it-IT: Write "Reg Doc Blocks" as "RegDocBlocks" (glossary spelling)',
     ]);
   });
 

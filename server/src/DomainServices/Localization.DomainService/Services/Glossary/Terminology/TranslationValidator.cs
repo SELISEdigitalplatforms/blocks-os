@@ -30,11 +30,13 @@ namespace Localization.DomainService.Services
             List<Occurrence> FindBanned(string value, bool caseInsensitive) =>
                 Find(value, caseInsensitive).Where(o => EndsForbiddenWord(searchable, o, value, culture)).ToList();
             bool ContainsApproved(string value) => ContainsApprovedTranslation(searchable, value, culture);
+            Occurrence? FindVariant(string form) => GlossarySpelling.FindVariants(searchable, form, culture)
+                .Select(v => (Occurrence?)new Occurrence(v.Start, v.Length)).FirstOrDefault();
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var group in TerminologyPromptBuilder.GroupByGlossary(ruleMatches))
             {
-                foreach (var violation in GlossaryViolations(text, group, culture, Find, FindBanned, ContainsApproved))
+                foreach (var violation in GlossaryViolations(text, group, culture, Find, FindBanned, ContainsApproved, FindVariant))
                 {
                     var id = string.Join('\0', violation.GlossaryId, violation.Kind, violation.Found ?? violation.Expected ?? "");
                     if (seen.Add(id)) violations.Add(violation);
@@ -49,7 +51,8 @@ namespace Localization.DomainService.Services
             string targetCulture,
             Func<string, bool, List<Occurrence>> find,
             Func<string, bool, List<Occurrence>> findBanned,
-            Func<string, bool> containsApproved)
+            Func<string, bool> containsApproved,
+            Func<string, Occurrence?> findVariant)
         {
             var terminology = group.Matches[0].Terminology;
             var glossaryId = group.Glossary.ItemId ?? "";
@@ -57,11 +60,20 @@ namespace Localization.DomainService.Services
 
             if (terminology.Rule == GlossaryRule.Keep)
             {
-                // Every matched source surface must appear in its stored spelling ("selise" -> "SELISE").
+                // Every matched source surface must appear in its stored spelling ("selise", "Reg Doc Blocks" ->
+                // the stored "SELISE", "RegDocBlocks"). Found: the other spelling the text used, which Fix replaces.
                 foreach (var form in group.Surfaces.Select(s => TerminologyPromptBuilder.KeepForm(group, s)).Distinct(StringComparer.Ordinal))
                 {
-                    if (find(form, false).Count == 0)
-                        yield return new GlossaryViolationDto { GlossaryId = glossaryId, Term = term, Kind = GlossaryViolationKinds.MissingKeep, Expected = form };
+                    if (find(form, false).Count > 0) continue;
+                    var variant = findVariant(form);
+                    yield return new GlossaryViolationDto
+                    {
+                        GlossaryId = glossaryId,
+                        Term = term,
+                        Kind = GlossaryViolationKinds.MissingKeep,
+                        Expected = form,
+                        Found = variant == null ? null : text.Substring(variant.Value.Start, variant.Value.Length)
+                    };
                 }
                 yield break;
             }
