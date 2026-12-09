@@ -1,24 +1,12 @@
 {
   "response": {
-    "errors": [
-      {
-        "message": "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.",
-        "locations": [
-          {
-            "line": 1,
-            "column": 12
-          }
-        ],
-        "path": [
-          "deleteProduct"
-        ],
-        "extensions": {
-          "code": "FORBIDDEN"
-        }
-      }
-    ],
     "data": {
-      "deleteProduct": null
+      "deleteProduct": {
+        "acknowledged": true,
+        "itemId": "p1",
+        "totalImpactedData": 1,
+        "message": null
+      }
     }
   },
   "mongoAfter": {
@@ -30,36 +18,54 @@
         "_id": "n1"
       }
     ],
-    "ObjectAuditLogs": [],
-    "Products": [
+    "ObjectAuditLogs": [
       {
-        "Address": {
-          "City": "Zurich",
-          "Zip": "8000"
-        },
-        "CreatedDate": "2024-01-01T00:00:00Z",
-        "IsDeleted": false,
-        "ItemId": "p1",
-        "LastUpdatedDate": "2024-01-01T00:00:00Z",
-        "Location": {
-          "coordinates": [
-            8.5417000000000005,
-            47.376899999999999
+        "Action": "data-delete",
+        "CreatedBy": "u1",
+        "CreatedDate": "<now>",
+        "Detail": "{\"CollectionName\":\"Products\",\"SchemaName\":\"Product\",\"SchemaId\":\"lockin-product\"}",
+        "Granted": true,
+        "Language": null,
+        "LastUpdatedBy": "u1",
+        "LastUpdatedDate": "<now>",
+        "OrganizationId": "org-1",
+        "Record": {
+          "Address": {
+            "City": "Zurich",
+            "Zip": "8000"
+          },
+          "CreatedDate": "2024-01-01T00:00:00Z",
+          "IsDeleted": false,
+          "ItemId": "p1",
+          "LastUpdatedDate": "2024-01-01T00:00:00Z",
+          "Location": {
+            "coordinates": [
+              8.5417000000000005,
+              47.376899999999999
+            ],
+            "type": "Point"
+          },
+          "Owner": "u1",
+          "Price": 10.5,
+          "Secret": "s-one",
+          "Status": "Draft",
+          "Stock": 5,
+          "Tags": [
+            "red",
+            "new"
           ],
-          "type": "Point"
+          "Title": "Alpha",
+          "_id": "p1"
         },
-        "Owner": "u1",
-        "Price": 10.5,
-        "Secret": "s-one",
-        "Status": "Draft",
-        "Stock": 5,
-        "Tags": [
-          "red",
-          "new"
-        ],
-        "Title": "Alpha",
-        "_id": "p1"
-      },
+        "ResourceId": "p1",
+        "ResourceType": "DataRecord",
+        "Tags": [],
+        "TenantId": "lockin",
+        "UserId": "u1",
+        "_id": "<generated-id>"
+      }
+    ],
+    "Products": [
       {
         "Address": {
           "City": "Lucerne",
@@ -114,20 +120,58 @@
       }
     ]
   },
-  "events": [],
+  "events": [
+    {
+      "CollectionName": "Products",
+      "Data": [
+        {
+          "Address": {
+            "City": "Zurich",
+            "Zip": "8000"
+          },
+          "CreatedDate": "2024-01-01T00:00:00Z",
+          "IsDeleted": false,
+          "ItemId": "p1",
+          "LastUpdatedDate": "2024-01-01T00:00:00Z",
+          "Location": {
+            "coordinates": [
+              8.5417000000000005,
+              47.376899999999999
+            ],
+            "type": "Point"
+          },
+          "Owner": "u1",
+          "Price": 10.5,
+          "Secret": "s-one",
+          "Status": "Draft",
+          "Stock": 5,
+          "Tags": [
+            "red",
+            "new"
+          ],
+          "Title": "Alpha",
+          "_id": "p1"
+        }
+      ],
+      "Kind": "Publish",
+      "Operation": "Deleted",
+      "SchemaName": "Product",
+      "UpdatedDocuments": null
+    }
+  ],
   "operationTags": {
     "SchemaName": "deleteProduct",
     "EntityName": "Product",
-    "CollectionName": "",
+    "CollectionName": "Products",
     "OperationType": "mutation",
     "OperationQuery": "mutation {\n  deleteProduct(where: { Secret: { eq: \"s-one\" } }, input: { isHardDelete: false }) {\n    acknowledged\n    itemId\n    totalImpactedData\n    message\n  }\n}",
-    "MongoQuery": "",
-    "ResponseStatus": "failed",
-    "FailureKind": "authorization",
-    "FailureCode": "FORBIDDEN",
-    "FailureMessage": "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.",
-    "ResponseSize": 0,
-    "DocumentCount": 0,
+    "MongoQuery": "{ \"filter\" : { \"Secret\" : { \"$eq\" : \"s-one\" } } }",
+    "ResponseStatus": "success",
+    "FailureKind": "",
+    "FailureCode": "",
+    "FailureMessage": "",
+    "ResponseSize": 332,
+    "DocumentCount": 1,
     "InAppRequest": true,
     "IsIntrospection": false
   }

@@ -1,24 +1,12 @@
 {
   "response": {
-    "errors": [
-      {
-        "message": "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.",
-        "locations": [
-          {
-            "line": 1,
-            "column": 12
-          }
-        ],
-        "path": [
-          "deleteManyProduct"
-        ],
-        "extensions": {
-          "code": "FORBIDDEN"
-        }
-      }
-    ],
     "data": {
-      "deleteManyProduct": null
+      "deleteManyProduct": {
+        "acknowledged": false,
+        "itemId": null,
+        "totalImpactedData": 0,
+        "message": "No data found to DELETE or you don't have permission to DELETE this record."
+      }
     }
   },
   "mongoAfter": {
@@ -118,14 +106,14 @@
   "operationTags": {
     "SchemaName": "deleteManyProduct",
     "EntityName": "Product",
-    "CollectionName": "",
+    "CollectionName": "Products",
     "OperationType": "mutation",
     "OperationQuery": "mutation {\n  deleteManyProduct(where: { Secret: { startsWith: \"s-\" } }, input: { isHardDelete: false }) {\n    acknowledged\n    itemId\n    totalImpactedData\n    message\n  }\n}",
-    "MongoQuery": "",
-    "ResponseStatus": "failed",
-    "FailureKind": "authorization",
-    "FailureCode": "FORBIDDEN",
-    "FailureMessage": "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.",
+    "MongoQuery": "{ \"filter\" : { \"$and\" : [{ \"_id\" : { \"$exists\" : false } }, { \"Owner\" : \"u1\" }] } }",
+    "ResponseStatus": "success",
+    "FailureKind": "",
+    "FailureCode": "",
+    "FailureMessage": "",
     "ResponseSize": 0,
     "DocumentCount": 0,
     "InAppRequest": true,
