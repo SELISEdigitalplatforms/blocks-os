@@ -1,4 +1,5 @@
 using Functions.DomainService.TenantApp.Access;
+using Microsoft.Extensions.Logging;
 
 namespace Functions.DomainService.TenantApp.Workspace
 {
@@ -50,26 +51,27 @@ namespace Functions.DomainService.TenantApp.Workspace
         private readonly IFunctionPermissionService? _permissions;
 
         /// <param name="permissions">Registers the IAM permission of a function's <c>access.resource</c> on save; null = none (tests).</param>
-        public WorkspaceService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker, IFunctionPermissionService? permissions = null)
+        /// <param name="logger">Warns when a head or draft names a missing commit; null = none (tests).</param>
+        public WorkspaceService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker, IFunctionPermissionService? permissions = null, ILogger<WorkspaceService>? logger = null)
         {
             _blobs = blobs;
             _commits = commits;
             _copies = copies;
             _checker = checker;
             _permissions = permissions;
-            _drafts = new WorkspaceDrafts(blobs, commits, copies);
+            _drafts = new WorkspaceDrafts(blobs, commits, copies, logger);
         }
 
         public async Task<WorkingCopyView> GetWorkingCopyAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
-            var head = await _commits.GetHeadAsync(tenantId, cancellationToken);
+            var head = await _drafts.HeadAsync(tenantId, cancellationToken);
             var copy = await _drafts.LoadOrStartAsync(tenantId, userId, head, cancellationToken);
             var baseFiles = await _drafts.FilesOfAsync(tenantId, copy.BaseCommitId, cancellationToken);
             var files = WorkspaceSnapshots.Compare(baseFiles, copy.Files)
                 .Select(c => new WorkspaceFileView(c.Path, c.New?.Hash ?? c.Old!.Hash, c.New?.Size ?? 0, c.Status))
                 .ToList();
-            return new WorkingCopyView(copy.BaseCommitId, head?.CommitId, copy.Version, copy.BaseCommitId != head?.CommitId, files, copy.Conflicts);
+            return new WorkingCopyView(copy.BaseCommitId, head?.CommitId, copy.Version, copy.BaseCommitId != head?.CommitId, files, copy.Conflicts, copy.Notice);
         }
 
         public async Task<WorkspaceFileContent> GetFileAsync(string tenantId, string userId, string path, string? commitId, CancellationToken cancellationToken = default)

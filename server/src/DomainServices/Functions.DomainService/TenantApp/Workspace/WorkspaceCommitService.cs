@@ -40,7 +40,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             _commits = commits;
             _copies = copies;
             _logger = logger;
-            _drafts = new WorkspaceDrafts(blobs, commits, copies);
+            _drafts = new WorkspaceDrafts(blobs, commits, copies, logger);
             _merge = new WorkspaceMergeSteps(blobs, _drafts);
         }
 
@@ -56,7 +56,8 @@ namespace Functions.DomainService.TenantApp.Workspace
 
             for (var attempt = 1; attempt <= MaxHeadTries; attempt++)
             {
-                var head = await _commits.GetHeadAsync(tenantId, cancellationToken);
+                var head = await _drafts.HeadAsync(tenantId, cancellationToken);
+                await _drafts.KeepOnExistingBaseAsync(copy, head, cancellationToken);
                 IReadOnlyList<WorkspaceFileRef> files = copy.Files;
                 if (copy.BaseCommitId != head?.CommitId)
                 {
@@ -87,7 +88,7 @@ namespace Functions.DomainService.TenantApp.Workspace
 
             for (var attempt = 1; attempt <= MaxHeadTries; attempt++)
             {
-                var head = await _commits.GetHeadAsync(tenantId, cancellationToken);
+                var head = await _drafts.HeadAsync(tenantId, cancellationToken);
                 if (head?.CommitId == target.Id) throw FunctionAppException.BadRequest("This version is already the head.");
 
                 var commit = NewCommit(tenantId, head?.CommitId, null, (userId, email, text), target.Files);
