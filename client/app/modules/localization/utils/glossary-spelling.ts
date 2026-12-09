@@ -102,6 +102,13 @@ export const findSpellingVariants = (
     if (offsets.has(i)) source += String.raw`[ \u00A0-]?`;
     source += escapeRegExp(compact[i]);
   }
+  // RegExp stays because a matcher without it would change what matches: "iu" compares per code point
+  // with Unicode simple case folding, and no string API has that mapping (toLowerCase/toUpperCase use
+  // full mappings, localeCompare and Intl.Collator locale rules), so variants with letters such as a
+  // dotted capital I, sharp s or the Kelvin sign would match differently and offsets could shift.
+  // Every character of `form` is escaped and the only quantifier is one optional separator between
+  // literals, so the pattern runs in linear time.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   const pattern = new RegExp(source, "giu");
   const substring = isNoSpaceCulture(targetCulture);
   const found: SpellingOccurrence[] = [];
