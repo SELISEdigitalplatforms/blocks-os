@@ -94,7 +94,7 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
         var collection = database.GetCollection<BsonDocument>(collectionName);
         if (session is null)
             return await MongoCollectionOperations.AggregateAsync(collection, null, pipeline, cancellationToken);
-        using var gate = await GatewayWriteScope.SessionGateAsync();
+        using var gate = await GatewayWriteScope.SessionGateAsync(cancellationToken);
         var items = await MongoCollectionOperations.AggregateAsync(collection, session, pipeline, cancellationToken);
         gate.Succeeded();
         return items;
