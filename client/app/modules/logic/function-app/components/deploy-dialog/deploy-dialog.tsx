@@ -71,7 +71,7 @@ export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = 
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl grid-cols-[minmax(0,1fr)]">
         {showProgress ? (
           <DeployProgress
             commitId={picked}
