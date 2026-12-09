@@ -44,6 +44,10 @@ vi.mock("@/modules/localization/services/language-manager.service", () => ({
     generateUilmFile: vi.fn(),
     getTranslationSuggestion: vi.fn(),
     importLanguageFile: vi.fn(),
+    previewLanguageImport: vi.fn(),
+    getLanguageImportReview: vi.fn(),
+    getOpenLanguageImportReview: vi.fn(),
+    cancelLanguageImportReview: vi.fn(),
     saveLanguageKeyUilmExport: vi.fn(),
     getKeysTimeline: vi.fn(),
     getExportHistory: vi.fn(),
@@ -1420,6 +1424,25 @@ describe("localization/hooks/use-language-manager", () => {
     const { result } = renderQ(() => hooks.useImportLanguageFile());
     await result.current.mutateAsync({ fileId: "f" } as never);
     expect(svc.importLanguageFile).toHaveBeenCalled();
+  });
+
+  it("the import review hooks invoke the service (#305 §6.9)", async () => {
+    svc.previewLanguageImport.mockResolvedValue({ reviewId: "r1" } as never);
+    svc.getLanguageImportReview.mockResolvedValue({ reviewId: "r1" } as never);
+    svc.getOpenLanguageImportReview.mockResolvedValue({ reviewId: "r1" } as never);
+    svc.cancelLanguageImportReview.mockResolvedValue({ isSuccess: true } as never);
+    const preview = renderQ(() => hooks.usePreviewLanguageImport()).result;
+    const status = renderQ(() => hooks.useGetLanguageImportReview()).result;
+    const open = renderQ(() => hooks.useGetOpenLanguageImportReview()).result;
+    const cancel = renderQ(() => hooks.useCancelLanguageImportReview()).result;
+    await preview.current.mutateAsync({ fileId: "f1" });
+    await status.current.mutateAsync({ reviewId: "r1" });
+    await open.current.mutateAsync();
+    await cancel.current.mutateAsync({ reviewId: "r1" });
+    expect(svc.previewLanguageImport).toHaveBeenCalled();
+    expect(svc.getLanguageImportReview).toHaveBeenCalled();
+    expect(svc.getOpenLanguageImportReview).toHaveBeenCalled();
+    expect(svc.cancelLanguageImportReview).toHaveBeenCalled();
   });
 
   it("useSaveLanguageKeyUilmExport should invoke the service", async () => {

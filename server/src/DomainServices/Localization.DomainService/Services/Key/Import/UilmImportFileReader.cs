@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Blocks.Genesis;
 using DomainService.Storage;
 using Microsoft.Extensions.Logging;
@@ -5,19 +6,125 @@ using StorageDriver;
 
 namespace Localization.DomainService.Services.Import
 {
-    /// <summary>An import file read from Storage: its metadata and bytes, or the error code of why it could not be read.</summary>
+    /// <summary>
+    /// An import file read from Storage: its metadata, the parsed rows and the sha256 of its bytes, or the error code
+    /// (with its HTTP status and problems) of why it could not be read or was refused.
+    /// </summary>
     internal sealed class UilmImportFile
     {
         public FileResponse? File { get; init; }
-        public byte[]? Bytes { get; init; }
+        public ParsedImportFile? Parsed { get; init; }
+        public string? Hash { get; init; }
         public string? ErrorCode { get; init; }
         public int StatusCode { get; init; } = 200;
+        public IReadOnlyList<UilmImportProblem>? Problems { get; init; }
 
-        public static UilmImportFile Failed(string code, int statusCode, FileResponse? file = null) =>
-            new() { ErrorCode = code, StatusCode = statusCode, File = file };
+        /// <summary>Why the file was refused (it names the problems, never a value); null when it was not refused.</summary>
+        public UilmImportException? Refusal { get; init; }
+
+        public static UilmImportFile Failed(string code, int statusCode, FileResponse? file = null, IReadOnlyList<UilmImportProblem>? problems = null) =>
+            new() { ErrorCode = code, StatusCode = statusCode, File = file, Problems = problems };
     }
 
-    /// <summary>Reads an import file from the caller's tenant Storage, never more than the size limit.</summary>
+    /// <summary>
+    /// A read-only stream over a download that hashes (sha256) what it reads and refuses to read past a size:
+    /// <c>FILE_TOO_LARGE</c> (413) as soon as more than the limit has arrived.
+    /// </summary>
+    internal sealed class UilmImportHashingStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly long _maxBytes;
+        private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        private readonly CancellationToken _readToken;
+        private long _read;
+
+        /// <param name="inner">The body.</param>
+        /// <param name="maxBytes">The size limit.</param>
+        /// <param name="readToken">
+        /// Applies to every read, whatever token the reader passes: a reader above may not pass one (Newtonsoft's async
+        /// JSON reader reads through <see cref="TextReader"/> without a token), and a stalled body must still end at the deadline.
+        /// </param>
+        public UilmImportHashingStream(Stream inner, long maxBytes, CancellationToken readToken = default)
+        {
+            _inner = inner;
+            _maxBytes = maxBytes;
+            _readToken = readToken;
+        }
+
+        /// <summary>How many bytes were read so far.</summary>
+        public long BytesRead => _read;
+
+        /// <summary>Reads the rest of the stream (a parser may stop before trailing whitespace), then returns the lower-case hex sha256.</summary>
+        public async Task<string> FinishAsync(CancellationToken cancellationToken)
+        {
+            var buffer = new byte[81920];
+            while (await ReadAsync(buffer, cancellationToken).ConfigureAwait(false) > 0)
+            {
+                // Only hashed and counted.
+            }
+            return Convert.ToHexStringLower(_hash.GetHashAndReset());
+        }
+
+        private int Counted(ReadOnlySpan<byte> data)
+        {
+            _read += data.Length;
+            if (_read > _maxBytes)
+            {
+                throw new UilmImportException(UilmImportErrorCodes.FileTooLarge, 413);
+            }
+            _hash.AppendData(data);
+            return data.Length;
+        }
+
+        // A synchronous read also ends at the deadline: it waits on the asynchronous one (no synchronization context in a worker).
+        public override int Read(byte[] buffer, int offset, int count) =>
+            _readToken.CanBeCanceled
+                ? ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().GetAwaiter().GetResult()
+                : Counted(buffer.AsSpan(offset, _inner.Read(buffer, offset, count)));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read;
+            if (!_readToken.CanBeCanceled || _readToken == cancellationToken)
+            {
+                read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+            else if (!cancellationToken.CanBeCanceled)
+            {
+                read = await _inner.ReadAsync(buffer, _readToken).ConfigureAwait(false);
+            }
+            else
+            {
+                using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _readToken);
+                read = await _inner.ReadAsync(buffer, both.Token).ConfigureAwait(false);
+            }
+            return Counted(buffer.Span[..read]);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _hash.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Reads an import file from the caller's tenant Storage as a stream, never more than the size limit.</summary>
     internal static partial class UilmImportFileReader
     {
         /// <summary>The named client the download uses; registered with <see cref="UilmImportLimits.DownloadTimeout"/>.</summary>
@@ -47,13 +154,20 @@ namespace Localization.DomainService.Services.Import
             return file;
         }
 
+        [LoggerMessage(Level = LogLevel.Warning, Message = "ImportUilmFile: FileId {FileId} refused with {Code}")]
+        private static partial void LogRefused(ILogger logger, string? fileId, string code);
+
         /// <summary>
-        /// Downloads the file with the <see cref="HttpClientName"/> client. <c>FILE_TOO_LARGE</c> (413) beyond
-        /// <paramref name="maxBytes"/>, read at most one chunk past it; <c>FILE_DOWNLOAD_FAILED</c> (502) when the download
-        /// fails or times out.
+        /// Downloads the file with the <see cref="HttpClientName"/> client and parses it as it arrives (spec #305 §6.8),
+        /// hashing the bytes while reading; nothing holds the whole file. <c>FILE_TOO_LARGE</c> (413) when the declared,
+        /// announced or read size passes <paramref name="maxBytes"/>; <c>FILE_DOWNLOAD_FAILED</c> (502) when the download
+        /// fails or passes its deadline (which covers the body); a refused file is its parse error with its problems.
         /// </summary>
-        public static async Task<UilmImportFile> DownloadAsync(IHttpClientFactory httpClientFactory, FileResponse file, ILogger logger, long maxBytes = UilmImportLimits.MaxFileBytes, TimeSpan? timeout = null)
+        public static async Task<UilmImportFile> ReadAsync(
+            IHttpClientFactory httpClientFactory, FileResponse file, ILogger logger,
+            long maxBytes = UilmImportLimits.MaxFileBytes, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
         {
+            ArgumentNullException.ThrowIfNull(file);
             if (file.SizeInBytes > maxBytes)
             {
                 LogFileTooLarge(logger, file.ItemId, maxBytes);
@@ -64,8 +178,9 @@ namespace Localization.DomainService.Services.Import
             using var request = new HttpRequestMessage(HttpMethod.Get, file.Url);
             request.Headers.Add("X-Blocks-Key", BlocksContext.GetContext()?.TenantId);
 
-            // The client's timeout ends with the headers; this one also covers reading the body.
-            using var deadline = new CancellationTokenSource(timeout ?? UilmImportLimits.DownloadTimeout);
+            // The client's timeout ends with the headers; this one also covers reading (and parsing) the body.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout ?? UilmImportLimits.DownloadTimeout);
             try
             {
                 using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
@@ -81,22 +196,30 @@ namespace Localization.DomainService.Services.Import
                     return UilmImportFile.Failed(UilmImportErrorCodes.FileTooLarge, 413, file);
                 }
 
-                var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
-                await using var streamScope = stream.ConfigureAwait(false);
-                using var buffer = new MemoryStream();
-                var chunk = new byte[81920];
-                int read;
-                while ((read = await stream.ReadAsync(chunk, deadline.Token).ConfigureAwait(false)) > 0)
+                var body = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+                await using var bodyScope = body.ConfigureAwait(false);
+                var hashing = new UilmImportHashingStream(body, maxBytes, deadline.Token);
+                await using var hashingScope = hashing.ConfigureAwait(false);
+                var parsed = await UilmImportStreamParser.ParseAsync(hashing, file.Name, deadline.Token).ConfigureAwait(false);
+                var hash = await hashing.FinishAsync(deadline.Token).ConfigureAwait(false);
+                return new UilmImportFile { File = file, Parsed = parsed, Hash = hash };
+            }
+            catch (UilmImportException ex)
+            {
+                if (ex.Code == UilmImportErrorCodes.FileTooLarge)
                 {
-                    await buffer.WriteAsync(chunk.AsMemory(0, read)).ConfigureAwait(false);
-                    if (buffer.Length > maxBytes)
-                    {
-                        LogFileTooLarge(logger, file.ItemId, maxBytes);
-                        return UilmImportFile.Failed(UilmImportErrorCodes.FileTooLarge, 413, file);
-                    }
+                    LogFileTooLarge(logger, file.ItemId, maxBytes);
                 }
-
-                return new UilmImportFile { File = file, Bytes = buffer.ToArray() };
+                else
+                {
+                    LogRefused(logger, file.ItemId, ex.Code);
+                }
+                return new UilmImportFile { ErrorCode = ex.Code, StatusCode = ex.StatusCode, File = file, Problems = ex.Problems, Refusal = ex };
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The caller stopped (a cancelled request or a stopping worker): not a failed download.
+                throw;
             }
             catch (HttpRequestException ex)
             {

@@ -30,8 +30,8 @@ import {
   IGetTimelineByOperationIdResponse,
   IGetTimelineResponse,
   IImportFile,
-  ILanguageImportReview,
   ILanguageImportReviewKeysRequest,
+  ILanguageImportReviewState,
   ILanguageImportReviewKeysResponse,
   IBulkKeyActionResponse,
   IDeleteKeysPayload,
@@ -349,9 +349,23 @@ export class LanguageManagerService {
     return this.httpClient.post(url, payload);
   };
 
-  /** Reviews an uploaded file without writing anything (SPEC20 §6.2). */
-  previewLanguageImport = (payload: { fileId: string }): Promise<ILanguageImportReview> =>
+  /** Starts the background review of an uploaded file; answers `analysing` (#305 §6.3). */
+  previewLanguageImport = (payload: { fileId: string }): Promise<ILanguageImportReviewState> =>
     this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW, payload);
+
+  /** The status of one of the caller's reviews; 404 when it is gone (#305 §6.3). */
+  getLanguageImportReview = (payload: { reviewId: string }): Promise<ILanguageImportReviewState> =>
+    this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_REVIEW, payload);
+
+  /** The caller's newest open review; 404 when there is none (#305 §6.3). */
+  getOpenLanguageImportReview = (): Promise<ILanguageImportReviewState> =>
+    this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_OPEN_REVIEW, {});
+
+  /** Deletes one of the caller's reviews that was not imported (#305 §6.3). */
+  cancelLanguageImportReview = (payload: {
+    reviewId: string;
+  }): Promise<{ isSuccess: boolean; errors?: unknown }> =>
+    this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_CANCEL_REVIEW, payload);
 
   /** One page of a review's key rows (SPEC20 §6.3). */
   getLanguageImportReviewKeys = (

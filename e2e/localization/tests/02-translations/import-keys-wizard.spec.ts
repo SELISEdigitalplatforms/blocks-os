@@ -4,22 +4,34 @@ import type { Page, Request } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
 import { LocalizationApi, TranslationsPage } from "../../support/pages/translations.page";
 import { openTranslations } from "../../support/localization-helpers";
+import { BulkKeyApi } from "../../support/bulk-key-api";
+import {
+  ImportReviewApi,
+  holdReviewStatus,
+  isPresignRequest,
+  isPreviewRequest,
+  readImportFileLimit,
+} from "../../support/import-review-api";
 import { writeTooManyKeysFile } from "../../test-data/import-wizard/generate-too-many";
 
 // The step-wise "Import keys" wizard (SPEC21) against the deployed API with SPEC20: Choose file → Review
 // changes → Done. SPEC30 adds one dialog width for every step, module badges in their Translations-list
-// colours, and field focus rings that are flush, keyboard-only and never clipped. The project is the e2e Localization project (languages en-US and de-DE). Fixtures live in
-// test-data/import-wizard; the 20,001-key file is generated at run time.
+// colours, and field focus rings that are flush, keyboard-only and never clipped. The project is the e2e
+// Localization project (languages en-US and de-DE). Fixtures live in test-data/import-wizard; the
+// 50,001-key file is generated at run time.
+//
+// Since blocks-os-net-react#305 the worker analyses the file in the background: Review answers
+// "analysing", the dialog shows "Analysing file…" and then the review. Reopening the dialog shows the
+// account's newest open review (D17), so every step that reopens it first ends the review it left open
+// (imported, or cancelled through UilmImportOpenReview → UilmImportCancelReview).
 
 const FIXTURES = path.resolve(__dirname, "../../test-data/import-wizard");
 const fixture = (name: string) => path.join(FIXTURES, name);
 const MODULE = "e2e-import-wizard";
 const NEW_MODULE = "e2e-import-wizard-app";
 
-const isPreview = (request: Request) =>
-  request.url().endsWith("/Key/UilmImportPreview") && request.method() === "POST";
-const isPresign = (request: Request) =>
-  request.url().includes("/Storage/GetPreSignedUrlForUpload") && request.method() === "POST";
+const isPreview = isPreviewRequest;
+const isPresign = isPresignRequest;
 const isImport = (request: Request) =>
   request.url().endsWith("/Key/UilmImport") && request.method() === "POST";
 
@@ -98,6 +110,8 @@ test.describe("Import keys wizard", () => {
     test.setTimeout(600_000);
     const translations = new TranslationsPage(page);
     const api = await LocalizationApi.capture(page);
+    const reviews = new ImportReviewApi(await BulkKeyApi.capture(page));
+    await reviews.cancelOpenReviews();
     await cleanUp(api);
 
     const languages = (await api.languages()).map((language) => language.languageCode);
@@ -119,18 +133,20 @@ test.describe("Import keys wizard", () => {
 
     try {
       let moduleColour = "";
-      await test.step("1. Step 0 (H1, H11; SPEC30 H1)", async () => {
+      await test.step("1. Step 0 (H1, H11; SPEC30 H1; #305 H10)", async () => {
         await page.setViewportSize({ width: 1440, height: 900 });
-        await openTranslations(page);
-        await translations.expectPageLoaded();
-        // SPEC30 H4: the module's badge colour in the Translations list, compared on the review below.
-        await translations.searchKeys("btn.save");
-        const listBadge = page.locator("table").getByText(MODULE, { exact: true }).first();
-        await expect(listBadge).toBeVisible({ timeout: 30_000 });
-        moduleColour = await backgroundOf(listBadge);
-        await translations.clearSearch();
-        await translations.openImportExportMenu();
-        await translations.openImportKeysModal();
+        const limit = await readImportFileLimit(page, async () => {
+          await openTranslations(page);
+          await translations.expectPageLoaded();
+          // SPEC30 H4: the module's badge colour in the Translations list, compared on the review below.
+          await translations.searchKeys("btn.save");
+          const listBadge = page.locator("table").getByText(MODULE, { exact: true }).first();
+          await expect(listBadge).toBeVisible({ timeout: 30_000 });
+          moduleColour = await backgroundOf(listBadge);
+          await translations.clearSearch();
+          await translations.openImportExportMenu();
+          await translations.openImportKeysModal();
+        });
         const dialog = translations.importDialog();
         await expect(dialog).toHaveClass(/w-\[min\(96vw,1100px\)\]/);
         await expect(dialog).not.toHaveClass(/sm:max-w-\[640px\]/);
@@ -140,7 +156,7 @@ test.describe("Import keys wizard", () => {
           "step",
         );
         await expect(page.getByTestId("import-format-note")).toBeVisible();
-        await expect(page.getByText("JSON, CSV, XLSX · one file · max 10 MB")).toBeVisible();
+        await expect(page.getByText(limit.limitLine)).toBeVisible();
         await expect(translations.reviewChangesButton()).toBeDisabled();
         await screenshot(page, "step0-empty-1440");
       });
@@ -157,7 +173,7 @@ test.describe("Import keys wizard", () => {
         expect(presigns).toHaveLength(0);
       });
 
-      await test.step("3. Missing columns inline (C2)", async () => {
+      await test.step("3. Missing columns inline after the analysis (C2; #305 C2)", async () => {
         await chooseFile(page, fixture("bad-columns.csv"));
         await translations.clickReviewChanges();
         await translations.expectFileError("missing required columns");
@@ -166,18 +182,29 @@ test.describe("Import keys wizard", () => {
         await screenshot(page, "step0-file-error-1440");
       });
 
-      await test.step("4. Too many keys inline (C2)", async () => {
-        const tooMany = writeTooManyKeysFile(test.info().outputPath("too-many.json"));
+      await test.step("4. Too many keys inline (C2; #305 C1)", async () => {
+        const tooMany = writeTooManyKeysFile(test.info().outputPath("too-many.csv"), MODULE);
         await translations.removeUploadedFile();
         await chooseFile(page, tooMany);
         await translations.clickReviewChanges();
-        await translations.expectFileError("more than 20,000 keys");
+        await translations.expectFileError("more than 50,000 keys");
       });
 
-      await test.step("5. Review mixed.json (H2, H3, H4, C13, C14)", async () => {
+      await test.step("5. Review mixed.json (H2, H3, H4, C13, C14; #305 H1, H3)", async () => {
         await translations.removeUploadedFile();
         await chooseFile(page, fixture("mixed.json"));
-        await translations.clickReviewChanges();
+        // The status reads are held so "Analysing file…" stays on screen while it is checked.
+        const held = await holdReviewStatus(page);
+        try {
+          const previewAnswer = page.waitForResponse((response) => isPreview(response.request()));
+          await translations.clickReviewChanges();
+          const answer = (await (await previewAnswer).json()) as { status?: string };
+          expect(answer.status).toBe("analysing");
+          await expect(page.getByTestId("import-analysing")).toContainText("Analysing file…");
+          await expect(page.getByTestId("import-analysing-file")).toHaveText("mixed.json");
+        } finally {
+          await held.release();
+        }
         await translations.expectReviewLoaded();
         await expect(translations.importDialog()).toHaveClass(/w-\[min\(96vw,1100px\)\]/);
         await expectStableFrame(page, translations);
@@ -335,7 +362,8 @@ test.describe("Import keys wizard", () => {
           ),
         ).toBeVisible({ timeout: 30_000 });
         await expect.poll(() => previews.length).toBeGreaterThan(previewsBefore);
-        await expect(page.getByTestId("import-review-summary")).toBeVisible();
+        // The new review is analysed again (#305) before its summary shows.
+        await translations.expectReviewLoaded();
       });
 
       await test.step("9. Import → Done with the result (H7, H8)", async () => {
@@ -370,6 +398,8 @@ test.describe("Import keys wizard", () => {
         await expect(translations.importSubmitButton()).toHaveText("Nothing to import");
         await screenshot(page, "step1-nothing-1440");
         await translations.closeImportDialogFooter();
+        // Nothing to import leaves the review open; step 11 expects the empty file step.
+        await reviews.cancelOpenReviews();
       });
 
       await test.step("11. Update-only import, dialog closed at once → page completion (H9)", async () => {
@@ -411,6 +441,8 @@ test.describe("Import keys wizard", () => {
       });
     } finally {
       await test.step("14. Cleanup", async () => {
+        // Later specs open the dialog on the empty file step (#305 §10).
+        await reviews.cancelOpenReviews();
         await cleanUp(api);
       });
     }

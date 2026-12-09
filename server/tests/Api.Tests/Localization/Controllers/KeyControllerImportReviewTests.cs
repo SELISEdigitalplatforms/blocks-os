@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Api.Tests.Localization.Controllers
 {
-    /// <summary>SPEC20 §6.2–§6.6: the review actions and the extended, backward compatible UilmImport.</summary>
+    /// <summary>SPEC20 §6.2–§6.6 and #305 §6.3: the review actions and the extended, backward compatible UilmImport.</summary>
     public sealed class KeyControllerImportReviewTests
     {
         private readonly Mock<IKeyManagementService> _keys = new();
@@ -35,6 +35,9 @@ namespace Api.Tests.Localization.Controllers
         [InlineData(nameof(KeyController.UilmImport))]
         [InlineData(nameof(KeyController.UilmImportPreviewAsync))]
         [InlineData(nameof(KeyController.UilmImportReviewKeysAsync))]
+        [InlineData(nameof(KeyController.UilmImportReviewAsync))]
+        [InlineData(nameof(KeyController.UilmImportOpenReviewAsync))]
+        [InlineData(nameof(KeyController.UilmImportCancelReviewAsync))]
         public void C1_every_import_action_needs_the_uilmimport_permission(string action)
         {
             var method = typeof(KeyController).GetMethod(action)!;
@@ -42,6 +45,36 @@ namespace Api.Tests.Localization.Controllers
 
             ((string)attribute.ConstructorArguments[0].Value!).Should().EndWith("::key::uilmimport");
             method.GetCustomAttributes(typeof(HttpPostAttribute), false).Should().ContainSingle();
+        }
+
+        [Fact]
+        public async Task Issue305_the_status_and_open_review_actions_answer_with_the_status_and_body_of_the_service()
+        {
+            var ready = new UilmImportReviewResponse { IsSuccess = true, ReviewId = "r1", Status = "ready" };
+            var missing = new UilmImportReviewResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["ReviewId"] = "REVIEW_NOT_FOUND" } };
+            var request = new UilmImportReviewIdRequest { ReviewId = "r1" };
+            _review.Setup(r => r.GetReviewAsync(request, It.IsAny<CancellationToken>())).ReturnsAsync(new UilmImportMutationOutcome<UilmImportReviewResponse>(200, ready));
+            _review.Setup(r => r.GetOpenReviewAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UilmImportMutationOutcome<UilmImportReviewResponse>(404, missing));
+
+            var (status, body) = Unwrap<UilmImportReviewResponse>(await _controller.UilmImportReviewAsync(request, CancellationToken.None));
+            var (openStatus, openBody) = Unwrap<UilmImportReviewResponse>(await _controller.UilmImportOpenReviewAsync(CancellationToken.None));
+
+            (status, openStatus).Should().Be((200, 404));
+            body.Should().BeSameAs(ready);
+            openBody.Should().BeSameAs(missing);
+        }
+
+        [Fact]
+        public async Task Issue305_cancel_answers_with_the_status_and_body_of_the_service()
+        {
+            var applied = new BaseMutationResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["ReviewId"] = "REVIEW_ALREADY_APPLIED" } };
+            var request = new UilmImportReviewIdRequest { ReviewId = "r1" };
+            _review.Setup(r => r.CancelReviewAsync(request, It.IsAny<CancellationToken>())).ReturnsAsync(new UilmImportMutationOutcome<BaseMutationResponse>(409, applied));
+
+            var (status, body) = Unwrap<BaseMutationResponse>(await _controller.UilmImportCancelReviewAsync(request, CancellationToken.None));
+
+            status.Should().Be(409);
+            body.Should().BeSameAs(applied);
         }
 
         [Fact]

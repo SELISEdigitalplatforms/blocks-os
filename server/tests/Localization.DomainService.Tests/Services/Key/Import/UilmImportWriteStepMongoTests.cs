@@ -7,6 +7,7 @@ using DomainService.Storage;
 using FluentAssertions;
 using FluentValidation;
 using Localization.DomainService.Repositories;
+using Localization.DomainService.Repositories.Import;
 using Localization.DomainService.Services;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Services.Import;
@@ -47,6 +48,8 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private readonly List<string> _clientNames = new();
         private readonly ConcurrentQueue<BsonDocument> _commands = new();
         private readonly KeyRepository _repository;
+        private readonly UilmImportReviewRepository _reviews;
+        private readonly Mock<ILanguageManagementService> _languages = new();
         private (string Name, byte[] Content) _file;
         private Func<HttpResponseMessage>? _response;
 
@@ -65,6 +68,8 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             _database = _client.GetDatabase(_databaseName);
             _provider.Setup(p => p.GetDatabase(It.IsAny<string>())).Returns(_database);
             _repository = new KeyRepository(_provider.Object, NullLogger<KeyRepository>.Instance);
+            _reviews = new UilmImportReviewRepository(_provider.Object);
+            _languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
             _storage.Setup(s => s.GetUrlForDownloadFileAsync(It.IsAny<GetFileRequest>()))
                 .ReturnsAsync((GetFileRequest r) => new FileResponse { ItemId = r.FileId, Name = _file.Name, Url = "https://storage.test/" + r.FileId, SizeInBytes = _file.Content.LongLength });
             _timelineRepository.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>())).Callback<KeyTimeline>(_timeline.Add).Returns(Task.CompletedTask);
@@ -97,7 +102,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
                 Task.FromResult(_owner._response?.Invoke() ?? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_owner._file.Content) });
         }
 
-        private KeyManagementService Service(IKeyRepository? repository = null)
+        private IHttpClientFactory Http()
         {
             var http = new Mock<IHttpClientFactory>();
             http.Setup(f => f.CreateClient(It.IsAny<string>())).Returns((string name) =>
@@ -105,13 +110,17 @@ namespace Localization.DomainService.Tests.Services.Key.Import
                 _clientNames.Add(name);
                 return new HttpClient(new Handler(this));
             });
+            return http.Object;
+        }
+
+        private KeyManagementService Service(IKeyRepository? repository = null)
+        {
             var provider = new Mock<IServiceProvider>();
-            provider.Setup(p => p.GetService(typeof(IHttpClientFactory))).Returns(http.Object);
-            var languages = new Mock<ILanguageManagementService>();
-            languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
+            provider.Setup(p => p.GetService(typeof(IHttpClientFactory))).Returns(Http());
+            provider.Setup(p => p.GetService(typeof(IUilmImportReviewRepository))).Returns(_reviews);
 
             return new KeyManagementService(repository ?? _repository, _timelineRepository.Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
-                new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, languages.Object,
+                new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, _languages.Object,
                 new Mock<IModuleManagementService>().Object, new Mock<IMessageClient>().Object, new Mock<IAssistantService>().Object,
                 _storage.Object, new StorageHelper(NullLogger<StorageHelper>.Instance, _storage.Object), provider.Object,
                 new Mock<INotificationService>().Object, new Mock<IGlossaryRepository>().Object);
@@ -125,6 +134,34 @@ namespace Localization.DomainService.Tests.Services.Key.Import
                 FileId = "f1", ProjectKey = projectKey, MessageCoRelationId = "c1", ContentHash = contentHash, ReviewId = reviewId,
             });
         }
+
+        /// <summary>A review of the file analysed in the background (#305 §6.4), then applied, as the wizard leaves it for the worker.</summary>
+        private async Task<UilmImportReviewDocument> AppliedReview(string name, string content, bool apply = true)
+        {
+            _file = (name, Encoding.UTF8.GetBytes(content));
+            var now = DateTime.UtcNow;
+            var review = new UilmImportReviewDocument
+            {
+                ItemId = Guid.NewGuid().ToString(), FileId = "f1", FileName = name, Status = UilmImportReviewStatus.Analysing,
+                CreatedBy = _user, CreatedAt = now, ExpiresAt = now.AddMinutes(90),
+            };
+            await _reviews.CreateAsync(review);
+            await new UilmImportAnalysisService(_reviews, _repository, _languages.Object, new UilmImportFileAccess(_storage.Object, Http()), new Mock<INotificationService>().Object,
+                NullLogger<UilmImportAnalysisService>.Instance).AnalyseAsync(new UilmImportAnalysisEvent { ReviewId = review.ItemId, FileId = "f1", CreatedBy = _user });
+            if (apply)
+            {
+                (await _reviews.MarkAppliedAsync(review.ItemId, _user, DateTime.UtcNow)).Should().BeTrue();
+            }
+            var stored = await _reviews.GetByIdAsync(review.ItemId);
+            stored!.Status.Should().Be(UilmImportReviewStatus.Ready, stored.ErrorCode);
+            return stored;
+        }
+
+        private Task<UilmImportResult> ImportReview(UilmImportReviewDocument review, IKeyRepository? repository = null) =>
+            Service(repository).ImportUilmFileWithResultAsync(new UilmImportEvent
+            {
+                FileId = review.FileId, ProjectKey = _projectKey, MessageCoRelationId = "c1", ContentHash = review.ContentHash, ReviewId = review.ItemId,
+            });
 
         private static BlocksLanguageKey StoredKey(string itemId, string moduleId, string keyName, string value) => new()
         {
@@ -152,6 +189,103 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private void SeedKeys(int count, string prefix, string value)
         {
             Keys.InsertMany(Enumerable.Range(0, count).Select(i => StoredKey($"{prefix}-id-{i}", "m1", $"{prefix}.{i}", value)));
+        }
+
+        // ---------------------------------------------------------------- #305 §6.7: the worker writes the applied review's rows
+
+        [Fact]
+        public async Task H8_an_applied_review_is_written_from_its_rows_without_reading_the_file()
+        {
+            Keys.InsertMany(new[] { StoredKey("a-id", "m1", "a", "Alpha"), StoredKey("b-id", "m1", "b", "Beta") });
+            var review = await AppliedReview("keys.json", Json(new[] { ("web", "a", "Alpha"), ("web", "b", "Beta 2"), ("app", "c", "Gamma"), ("", "d", "blocked") }));
+            var downloads = _clientNames.Count;
+            _file = ("keys.json", Encoding.UTF8.GetBytes("[{ the file changed and is no longer valid"));
+
+            var result = await ImportReview(review);
+
+            result.Should().BeEquivalentTo(new UilmImportResult { Created = 1, Updated = 1, Unchanged = 1, Skipped = 1, NewModules = 1, SkippedLanguages = new List<string>(), ErrorCode = null });
+            _clientNames.Should().HaveCount(downloads, "the worker reads no file");
+            (await Stored("a")).LastUpdateDate.Should().Be(_stored, "an unchanged key is not written");
+            var b = await Stored("b");
+            b.Resources.Single().Value.Should().Be("Beta 2");
+            b.IsPartiallyTranslated.Should().BeTrue("the file does not carry the flag, so the stored one stays");
+            b.Routes.Should().Equal("/home");
+            var c = await Stored("c");
+            (await Modules.Find(m => m.ModuleName == "app").SingleAsync()).ItemId.Should().Be(c.ModuleId);
+            (await Modules.Find(m => m.ModuleName == "app").SingleAsync()).ItemId.Should().Be(review.NewModules!.Single().ItemId);
+            (await Keys.CountDocumentsAsync(k => k.KeyName == "d")).Should().Be(0);
+            _timeline.Select(t => t.LogFrom).Should().BeEquivalentTo(new[] { "UilmImport.Update", "UilmImport.Insert" });
+            _timeline.Select(t => t.OperationId).Distinct().Should().ContainSingle();
+            _timelineBatches.Should().OnlyContain(b => b.ProjectKey == _projectKey);
+        }
+
+        [Fact]
+        public async Task C6_a_reviewed_key_edited_after_the_apply_check_refuses_the_import_and_writes_nothing()
+        {
+            Keys.InsertOne(StoredKey("a-id", "m1", "a", "Alpha"));
+            var review = await AppliedReview("keys.json", Json(new[] { ("web", "a", "Alpha 2"), ("app", "c", "Gamma") }));
+            await Keys.UpdateOneAsync(k => k.ItemId == "a-id", Builders<BlocksLanguageKey>.Update.Set(k => k.LastUpdateDate, DateTime.UtcNow));
+
+            var result = await ImportReview(review);
+
+            result.ErrorCode.Should().Be("KEYS_CHANGED_AFTER_REVIEW");
+            (await Stored("a")).Resources.Single().Value.Should().Be("Alpha");
+            (await Keys.CountDocumentsAsync(FilterDefinition<BlocksLanguageKey>.Empty)).Should().Be(1);
+            (await Modules.CountDocumentsAsync(FilterDefinition<BlocksLanguageModule>.Empty)).Should().Be(1);
+            _timeline.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task H8_a_key_of_a_later_page_edited_while_the_import_runs_is_merged_never_refused()
+        {
+            var count = UilmImportLimits.WriteChunkSize + 10;
+            SeedKeys(count, "p", "old");
+            var review = await AppliedReview("keys.json", Json(Enumerable.Range(0, count).Select(i => ("web", $"p.{i}", "new"))));
+            var proxy = KeyRepositoryProxy.Create(_repository);
+            // Before the second page is read, another user adds a language value to one of its keys.
+            proxy.BeforeCall = (name, call) =>
+            {
+                if (name == nameof(IKeyRepository.GetKeysForImportAsync) && call == 2)
+                {
+                    Keys.UpdateOne(k => k.KeyName == $"p.{count - 1}", Builders<BlocksLanguageKey>.Update
+                        .Set(k => k.Resources, new[] { new Resource { Culture = "en-US", Value = "old" }, new Resource { Culture = "c2", Value = "edited" } })
+                        .Set(k => k.LastUpdateDate, DateTime.UtcNow));
+                }
+            };
+
+            var result = await ImportReview(review, (IKeyRepository)(object)proxy);
+
+            result.Should().BeEquivalentTo(new { Updated = count, ErrorCode = (string?)null });
+            (await Stored($"p.{count - 1}")).Resources.Select(r => (r.Culture, r.Value)).Should().BeEquivalentTo(new[] { ("en-US", "new"), ("c2", "edited") });
+            (await Stored("p.0")).Resources.Single().Value.Should().Be("new");
+        }
+
+        [Fact]
+        public async Task A5_a_review_that_is_gone_or_was_never_applied_imports_nothing()
+        {
+            var notApplied = await AppliedReview("keys.json", Json(new[] { ("web", "a", "Alpha") }), apply: false);
+            var gone = await AppliedReview("keys.json", Json(new[] { ("web", "a", "Alpha") }));
+            await _reviews.DeleteRowsAsync(gone.ItemId);
+            await _database.GetCollection<UilmImportReviewDocument>(UilmImportReviewRepository.ReviewsCollection).DeleteOneAsync(r => r.ItemId == gone.ItemId);
+
+            (await ImportReview(notApplied)).ErrorCode.Should().Be("IMPORT_FAILED");
+            (await ImportReview(gone)).ErrorCode.Should().Be("IMPORT_FAILED");
+            (await Keys.CountDocumentsAsync(FilterDefinition<BlocksLanguageKey>.Empty)).Should().Be(0);
+            _timeline.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task C7_a_failure_while_writing_review_rows_is_partially_applied_and_recounts()
+        {
+            Keys.InsertOne(StoredKey("a-id", "m1", "a", "Alpha"));
+            var review = await AppliedReview("keys.json", Json(new[] { ("web", "a", "Alpha 2"), ("app", "c", "Gamma") }));
+            var proxy = KeyRepositoryProxy.Create(_repository);
+            proxy.FailOnCall = (name, _) => name == nameof(IKeyRepository.InsertOrMergeResourceKeysAsync);
+
+            var result = await ImportReview(review, (IKeyRepository)(object)proxy);
+
+            result.ErrorCode.Should().Be("PARTIALLY_APPLIED");
+            proxy.Recounted.Should().NotBeEmpty();
         }
 
         // ---------------------------------------------------------------- H1, H2, H3, H8
@@ -182,10 +316,16 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         }
 
         [Fact]
-        public async Task H2_a_wizard_import_with_its_reviewed_hash_writes_only_new_and_changed_keys()
+        public async Task H2_A6_a_wizard_import_of_a_review_stored_before_the_background_analysis_reads_its_file_and_writes_only_new_and_changed_keys()
         {
             Keys.InsertMany(new[] { StoredKey("a-id", "m1", "a", "Alpha"), StoredKey("b-id", "m1", "b", "Beta") });
             var content = Json(new[] { ("web", "a", "Alpha"), ("web", "b", "Beta 2") });
+            // The previous version stored reviews without a status.
+            await _reviews.SaveAsync(new UilmImportReviewDocument
+            {
+                ItemId = "review-1", FileId = "f1", FileName = "keys.json", CreatedBy = _user, CreatedAt = DateTime.UtcNow,
+                ExpiresAt = DateTime.UtcNow.AddMinutes(60), AppliedAt = DateTime.UtcNow,
+            }, Array.Empty<UilmImportReviewKeyDocument>());
 
             var result = await Import("keys.json", content, contentHash: UilmImportAnalyzer.Hash(Encoding.UTF8.GetBytes(content)), reviewId: "review-1");
 
@@ -468,6 +608,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private readonly Dictionary<string, int> _calls = new();
         public IKeyRepository Target { get; set; } = null!;
         public Func<string, int, bool>? FailOnCall { get; set; }
+        public Action<string, int>? BeforeCall { get; set; }
         public bool MergeAllInserts { get; set; }
         public List<string> Recounted { get; } = new();
         public List<string> UpdatedModules { get; } = new();
@@ -483,6 +624,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         {
             ArgumentNullException.ThrowIfNull(targetMethod);
             var call = _calls[targetMethod.Name] = _calls.GetValueOrDefault(targetMethod.Name) + 1;
+            BeforeCall?.Invoke(targetMethod.Name, call);
             if (FailOnCall?.Invoke(targetMethod.Name, call) == true)
             {
                 throw new MongoException("connection lost in " + targetMethod.Name);

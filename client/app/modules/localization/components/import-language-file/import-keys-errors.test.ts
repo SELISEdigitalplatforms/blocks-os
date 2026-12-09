@@ -6,8 +6,13 @@ import {
   IMPORT_KEYS_ERROR_CODES,
   importKeysErrorText,
   importResultErrorText,
+  isStorageSizeRefusal,
   placementOf,
   readImportKeysError,
+  readReviewFailure,
+  reviewFailureToastText,
+  storageLimitErrorText,
+  toLimitMb,
   type ImportKeysErrorCode,
 } from "./import-keys-errors";
 
@@ -74,7 +79,7 @@ describe("readImportKeysError", () => {
 });
 
 describe("placementOf (SPEC21 §6 error mapping)", () => {
-  const cases: [ImportKeysErrorCode, "preview" | "page" | "apply", string][] = [
+  const cases: [ImportKeysErrorCode, "preview" | "analysis" | "page" | "apply", string][] = [
     ["FILE_TOO_LARGE", "preview", "file-inline"],
     ["UNSUPPORTED_FILE_TYPE", "preview", "file-inline"],
     ["INVALID_FILE", "preview", "file-inline"],
@@ -93,6 +98,11 @@ describe("placementOf (SPEC21 §6 error mapping)", () => {
     ["REVIEW_MISMATCH", "apply", "review-inline"],
     ["REVIEW_FILE_MISMATCH", "apply", "review-inline"],
     ["INVALID_REQUEST", "page", "toast"],
+    ["ANALYSIS_TIMED_OUT", "preview", "file-inline"],
+    ["IMPORT_FAILED", "preview", "file-inline"],
+    ["ANALYSIS_TIMED_OUT", "analysis", "file-inline"],
+    ["FILE_DOWNLOAD_FAILED", "analysis", "file-inline"],
+    ["MISSING_COLUMNS", "analysis", "file-inline"],
   ];
   it.each(cases)("%s on %s → %s", (code, stage, placement) => {
     expect(placementOf(code, stage)).toBe(placement);
@@ -131,6 +141,7 @@ describe("texts", () => {
       "EMPTY_FILE",
       "TOO_MANY_KEYS",
       "FILE_CHANGED",
+      "KEYS_CHANGED_AFTER_REVIEW",
       "PARTIALLY_APPLIED",
       "IMPORT_FAILED",
     ]) {
@@ -142,5 +153,96 @@ describe("texts", () => {
       dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_GENERIC"],
     );
     expect(importResultErrorText(null)).toBe(dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_GENERIC"]);
+  });
+});
+
+describe("failed reviews (#305 §6.3, C2–C4)", () => {
+  it("reads the code and problems of a failed status", () => {
+    expect(
+      readReviewFailure({
+        errorCode: "MISSING_COLUMNS",
+        problems: [{ row: 0, message: "KeyName" }],
+      }),
+    ).toEqual({ code: "MISSING_COLUMNS", problems: [{ row: 0, message: "KeyName" }] });
+  });
+
+  it("falls back on the errors map, and on IMPORT_FAILED for a code it does not know", () => {
+    expect(
+      readReviewFailure({
+        errors: { FileId: "TOO_MANY_KEYS", Problems: '[{"Row":3,"Message":"x"}]' },
+      }),
+    ).toEqual({ code: "TOO_MANY_KEYS", problems: [{ row: 3, message: "x" }] });
+    expect(readReviewFailure({ errorCode: "SOMETHING_NEW" })).toEqual({
+      code: "IMPORT_FAILED",
+      problems: [],
+    });
+  });
+
+  it("says ANALYSIS_TIMED_OUT and IMPORT_FAILED in English", () => {
+    expect(importKeysErrorText({ code: "ANALYSIS_TIMED_OUT", problems: [] }).message).toBe(
+      "Analysing the file took too long. Try again.",
+    );
+    expect(importKeysErrorText({ code: "IMPORT_FAILED", problems: [] }).message).toBe(
+      dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_IMPORT_FAILED"],
+    );
+  });
+
+  it("gives the page toast a full sentence per code (#305 §4 Page notice)", () => {
+    expect(reviewFailureToastText("MISSING_COLUMNS")).toBe("The file is missing required columns.");
+    expect(reviewFailureToastText("TOO_MANY_KEYS")).toBe("The file has more than 50,000 keys.");
+    expect(reviewFailureToastText("ANALYSIS_TIMED_OUT")).toBe(
+      "Analysing the file took too long. Try again.",
+    );
+    expect(reviewFailureToastText("SOMETHING_NEW")).toBe(
+      dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_GENERIC"],
+    );
+    expect(reviewFailureToastText(null)).toBe(
+      dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_GENERIC"],
+    );
+  });
+});
+
+describe("storage limit (#305 C11)", () => {
+  it("recognises Storage's size refusal at completion and at presign", () => {
+    expect(isStorageSizeRefusal(new Error("actual_size_exceeds_maximum_allowed"))).toBe(true);
+    expect(isStorageSizeRefusal({ SizeInBytes: "declared_size_exceeds_maximum_allowed" })).toBe(
+      true,
+    );
+    expect(isStorageSizeRefusal(["actual_size_exceeds_maximum_allowed"])).toBe(true);
+    expect(isStorageSizeRefusal(new Error("File failed verification"))).toBe(false);
+    expect(isStorageSizeRefusal("Storage is down")).toBe(false);
+    expect(isStorageSizeRefusal(null)).toBe(false);
+  });
+
+  it("names the limit when it is known", () => {
+    expect(storageLimitErrorText(5 * 1024 * 1024)).toEqual({
+      message:
+        "This file is larger than your project's storage limit (5 MB). A project admin can raise it in Storage settings.",
+      details: [],
+    });
+    expect(storageLimitErrorText(null).message).toBe(
+      "This file is larger than your project's storage limit. A project admin can raise it in Storage settings.",
+    );
+  });
+
+  it("writes limits in whole MB, rounded down, and in tenths below 1 MB", () => {
+    expect(toLimitMb(50 * 1024 * 1024)).toBe(50);
+    expect(toLimitMb(5.9 * 1024 * 1024)).toBe(5);
+    expect(toLimitMb(512 * 1024)).toBe(0.5);
+  });
+});
+
+describe("new limits (#305 C1, H12)", () => {
+  it("names 50,000 keys and 49 MB in the refusal texts", () => {
+    expect(dictionary["IMPORT_KEYS_DIALOG.ERROR_TOO_MANY_KEYS"]).toContain("50,000 keys");
+    expect(dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_TOO_MANY_KEYS"]).toContain("50,000 keys");
+    expect(dictionary["IMPORT_KEYS_DIALOG.ERROR_FILE_TOO_LARGE"]).toContain("49 MB");
+    expect(dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_FILE_TOO_LARGE"]).toContain("49 MB");
+  });
+
+  it("says a KEYS_CHANGED_AFTER_REVIEW result wrote nothing (#305 §4 Done)", () => {
+    expect(importResultErrorText("KEYS_CHANGED_AFTER_REVIEW")).toBe(
+      "Keys changed after your review. Nothing was imported. Review the file again.",
+    );
   });
 });

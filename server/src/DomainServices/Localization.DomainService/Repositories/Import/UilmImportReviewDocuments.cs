@@ -4,7 +4,10 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace Localization.DomainService.Repositories.Import
 {
-    /// <summary>A stored review (collection <c>UilmImportReviews</c>); removed by its TTL index at <see cref="ExpiresAt"/>.</summary>
+    /// <summary>
+    /// A stored review (collection <c>UilmImportReviews</c>); removed by its TTL index at <see cref="ExpiresAt"/>. It is
+    /// created <c>analysing</c> by the preview; the analysis sets it <c>ready</c> (with the comparison) or <c>failed</c>.
+    /// </summary>
     [BsonIgnoreExtraElements]
     internal sealed class UilmImportReviewDocument
     {
@@ -12,6 +15,15 @@ namespace Localization.DomainService.Repositories.Import
         public string ItemId { get; set; } = string.Empty;
         public string FileId { get; set; } = string.Empty;
         public string? FileName { get; set; }
+        /// <summary><see cref="UilmImportReviewStatus"/>; null in a review stored before the background analysis, which is ready.</summary>
+        [BsonIgnoreIfNull]
+        public string? Status { get; set; }
+        [BsonIgnoreIfNull]
+        public string? ErrorCode { get; set; }
+        [BsonIgnoreIfNull]
+        public List<UilmImportProblem>? Problems { get; set; }
+        [BsonIgnoreIfNull]
+        public string? ProjectKey { get; set; }
         public string Format { get; set; } = string.Empty;
         public string ContentHash { get; set; } = string.Empty;
         public string ReviewFingerprint { get; set; } = string.Empty;
@@ -20,10 +32,36 @@ namespace Localization.DomainService.Repositories.Import
         public List<string> ImportedLanguages { get; set; } = new();
         public List<string> UnknownLanguages { get; set; } = new();
         public List<UilmImportWarningDocument> Warnings { get; set; } = new();
+        /// <summary>Every existing module the analysis referenced (fingerprint input).</summary>
+        [BsonIgnoreIfNull]
+        public List<string>? ExistingModuleIds { get; set; }
+        /// <summary>The modules the import creates (fingerprint input, and what the worker inserts).</summary>
+        [BsonIgnoreIfNull]
+        public List<UilmImportReviewNewModuleDocument>? NewModules { get; set; }
         public string CreatedBy { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
+        [BsonIgnoreIfNull]
+        public DateTime? ReadyAt { get; set; }
+        [BsonIgnoreIfNull]
+        public DateTime? FailedAt { get; set; }
         public DateTime ExpiresAt { get; set; }
         public DateTime? AppliedAt { get; set; }
+
+        /// <summary>The status, a review stored before the background analysis read as ready (A6).</summary>
+        [BsonIgnore]
+        public string EffectiveStatus => Status ?? UilmImportReviewStatus.Ready;
+
+        /// <summary>True for a review the background analysis wrote: its rows carry what the worker writes.</summary>
+        [BsonIgnore]
+        public bool HasStoredRows => Status is not null;
+    }
+
+    /// <summary>A module the import creates: the id it gets and its name.</summary>
+    [BsonIgnoreExtraElements]
+    internal sealed class UilmImportReviewNewModuleDocument
+    {
+        public string ItemId { get; set; } = string.Empty;
+        public string ModuleName { get; set; } = string.Empty;
     }
 
     [BsonIgnoreExtraElements]
@@ -62,7 +100,28 @@ namespace Localization.DomainService.Repositories.Import
         public string Status { get; set; } = string.Empty;
         public string? ReasonCode { get; set; }
         public List<UilmImportKeyChangeDocument> Changes { get; set; } = new();
+        /// <summary>New and changed rows: the folded project-culture values the import writes.</summary>
+        [BsonIgnoreIfNull]
+        public List<UilmImportIncomingDocument>? Incoming { get; set; }
+        [BsonIgnoreIfNull]
+        public bool? IsPartiallyTranslated { get; set; }
+        /// <summary>New keys: the routes the file gives.</summary>
+        [BsonIgnoreIfNull]
+        public List<string>? Routes { get; set; }
+        /// <summary>The new module the key goes to (<see cref="ModuleId"/> is then null).</summary>
+        [BsonIgnoreIfNull]
+        public string? NewModuleName { get; set; }
         public DateTime ExpiresAt { get; set; }
+    }
+
+    /// <summary>One culture value a row writes; <see cref="CharacterLength"/> only when the file gives one.</summary>
+    [BsonIgnoreExtraElements]
+    internal sealed class UilmImportIncomingDocument
+    {
+        public string Culture { get; set; } = string.Empty;
+        public string? Value { get; set; }
+        [BsonIgnoreIfNull]
+        public int? CharacterLength { get; set; }
     }
 
     [BsonIgnoreExtraElements]

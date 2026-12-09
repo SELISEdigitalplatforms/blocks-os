@@ -1,22 +1,39 @@
 using System.Text.Json;
 using Blocks.Genesis;
+using DomainService.Storage;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Repositories.Import;
+using Localization.DomainService.Shared.Events;
 using Microsoft.Extensions.Logging;
 using StorageDriver;
 
 namespace Localization.DomainService.Services.Import
 {
-    /// <summary>The step-wise Localization key import: review a file, page its keys, apply a review (SPEC20 §6.2–§6.6).</summary>
+    /// <summary>
+    /// The step-wise Localization key import (SPEC20 §6.2–§6.6, #305 §6.3): start a review of a file (analysed in the
+    /// background), read its status or the caller's open review, cancel it, page its keys, apply it.
+    /// </summary>
     public interface IUilmImportReviewService
     {
-        /// <summary>Reviews one uploaded file against the project and stores the review. Writes no key, module or language.</summary>
+        /// <summary>
+        /// Checks the request and the file's metadata, replaces the caller's open reviews with a new <c>analysing</c>
+        /// one and queues its analysis. Neither downloads nor parses the file; writes no key, module or language.
+        /// </summary>
         Task<UilmImportMutationOutcome<UilmImportReviewResponse>> PreviewAsync(UilmImportPreviewRequest? request, CancellationToken cancellationToken = default);
 
-        /// <summary>One page of a review's key rows.</summary>
+        /// <summary>The caller's review: <c>analysing</c>, <c>ready</c> with the comparison, or <c>failed</c> with its error.</summary>
+        Task<UilmImportMutationOutcome<UilmImportReviewResponse>> GetReviewAsync(UilmImportReviewIdRequest? request, CancellationToken cancellationToken = default);
+
+        /// <summary>The caller's newest open review (not applied, not expired), as <see cref="GetReviewAsync"/> answers it.</summary>
+        Task<UilmImportMutationOutcome<UilmImportReviewResponse>> GetOpenReviewAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>Deletes the caller's review that is not applied, with its rows.</summary>
+        Task<UilmImportMutationOutcome<BaseMutationResponse>> CancelReviewAsync(UilmImportReviewIdRequest? request, CancellationToken cancellationToken = default);
+
+        /// <summary>One page of a ready review's key rows.</summary>
         Task<UilmImportMutationOutcome<UilmImportReviewKeysResponse>> GetReviewKeysAsync(UilmImportReviewKeysRequest? request, CancellationToken cancellationToken = default);
 
-        /// <summary>Re-checks a review (owner, file, hash, fingerprint) and queues its import once.</summary>
+        /// <summary>Re-checks a ready review (owner, file, hash, fingerprint against the project now) and queues its import once.</summary>
         Task<UilmImportMutationOutcome<BaseMutationResponse>> ApplyAsync(UilmImportRequest request, CancellationToken cancellationToken = default);
     }
 
@@ -35,6 +52,43 @@ namespace Localization.DomainService.Services.Import
         }
     }
 
+    /// <summary>The analysis timeout rule (#305 §6.2), applied by every read of a review.</summary>
+    internal static class UilmImportReviewTimeout
+    {
+        /// <summary>True when the review is <c>analysing</c> and its analysis timeout has passed.</summary>
+        public static bool HasTimedOut(UilmImportReviewDocument review, DateTime now) =>
+            review.Status == UilmImportReviewStatus.Analysing && now >= review.CreatedAt.Add(UilmImportLimits.AnalysisTimeout);
+
+        /// <summary>
+        /// A review still <c>analysing</c> at <c>CreatedAt + AnalysisTimeout</c> has failed with <c>ANALYSIS_TIMED_OUT</c> at
+        /// that moment: stored with a conditional update and, when this call made it, its rows deleted. Returns the review
+        /// as it is now (null when it was deleted meanwhile).
+        /// </summary>
+        public static async Task<UilmImportReviewDocument?> ApplyAsync(UilmImportReviewDocument review, DateTime now, IUilmImportReviewRepository repository, CancellationToken cancellationToken)
+        {
+            if (!HasTimedOut(review, now))
+            {
+                return review;
+            }
+
+            var failedAt = review.CreatedAt.Add(UilmImportLimits.AnalysisTimeout);
+            var expiresAt = failedAt.Add(UilmImportLimits.ReviewLifetime);
+            if (!await repository.TryMarkFailedAsync(review.ItemId, UilmImportErrorCodes.AnalysisTimedOut, null, failedAt, expiresAt, cancellationToken).ConfigureAwait(false))
+            {
+                // Someone else changed it first (failed it, or deleted it): read what it is now.
+                return await repository.GetByIdAsync(review.ItemId, cancellationToken).ConfigureAwait(false);
+            }
+
+            await repository.DeleteRowsAsync(review.ItemId, cancellationToken).ConfigureAwait(false);
+            review.Status = UilmImportReviewStatus.Failed;
+            review.ErrorCode = UilmImportErrorCodes.AnalysisTimedOut;
+            review.Problems = null;
+            review.FailedAt = failedAt;
+            review.ExpiresAt = expiresAt;
+            return review;
+        }
+    }
+
     internal sealed partial class UilmImportReviewService : IUilmImportReviewService
     {
         private const string _fileIdField = "FileId";
@@ -47,27 +101,35 @@ namespace Localization.DomainService.Services.Import
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IKeyManagementService _keyManagementService;
         private readonly ILogger<UilmImportReviewService> _logger;
+        private readonly TimeProvider _timeProvider;
 
         public UilmImportReviewService(
             IKeyRepository keyRepository,
             ILanguageManagementService languageService,
             IUilmImportReviewRepository reviewRepository,
-            IStorageDriverService storage,
-            IHttpClientFactory httpClientFactory,
+            UilmImportFileAccess fileAccess,
             IKeyManagementService keyManagementService,
-            ILogger<UilmImportReviewService> logger)
+            ILogger<UilmImportReviewService> logger,
+            TimeProvider? timeProvider = null)
         {
             _keyRepository = keyRepository;
             _languageService = languageService;
             _reviewRepository = reviewRepository;
-            _storage = storage;
-            _httpClientFactory = httpClientFactory;
+            ArgumentNullException.ThrowIfNull(fileAccess);
+            _storage = fileAccess.Storage;
+            _httpClientFactory = fileAccess.HttpClientFactory;
             _keyManagementService = keyManagementService;
             _logger = logger;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
-        [LoggerMessage(Level = LogLevel.Information, Message = "UilmImportPreview: review {ReviewId} of FileId {FileId}: {TotalKeys} keys, {NewKeys} new, {ChangedKeys} changed, {BlockedKeys} blocked")]
-        private static partial void LogReviewed(ILogger logger, string reviewId, string fileId, int totalKeys, int newKeys, int changedKeys, int blockedKeys);
+        private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "UilmImportPreview: review {ReviewId} gave way to the concurrent, later review {LatestReviewId}")]
+        private static partial void LogPreviewLostRace(ILogger logger, string reviewId, string latestReviewId);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "UilmImportPreview: review {ReviewId} of FileId {FileId} queued for analysis; {Replaced} earlier open reviews replaced")]
+        private static partial void LogReviewQueued(ILogger logger, string reviewId, string fileId, int replaced);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "UilmImportPreview: FileId {FileId} refused with {Code}")]
         private static partial void LogRefused(ILogger logger, string fileId, string code);
@@ -78,6 +140,9 @@ namespace Localization.DomainService.Services.Import
         [LoggerMessage(Level = LogLevel.Information, Message = "UilmImport: review {ReviewId} of FileId {FileId} queued")]
         private static partial void LogApplied(ILogger logger, string reviewId, string fileId);
 
+        [LoggerMessage(Level = LogLevel.Information, Message = "UilmImportCancelReview: review {ReviewId} cancelled")]
+        private static partial void LogCancelled(ILogger logger, string reviewId);
+
         private static string UserId() => BlocksContext.GetContext()?.UserId ?? string.Empty;
 
         private static Dictionary<string, string> Error(string field, string code) => new() { [field] = code };
@@ -86,18 +151,24 @@ namespace Localization.DomainService.Services.Import
         private static readonly JsonSerializerOptions _problemsJson = new(JsonSerializerDefaults.Web);
 
         /// <summary>
-        /// A refused preview. The problems are the top-level <c>problems</c> array (SPEC20 §6.2) and, because the console's
-        /// HTTP client only keeps <c>errors</c>, also <c>errors.Problems</c> as a JSON array string.
+        /// The error fields of a refused file. The problems are the top-level <c>problems</c> array (SPEC20 §6.2) and,
+        /// because the console's HTTP client only keeps <c>errors</c>, also <c>errors.Problems</c> as a JSON array string.
         /// </summary>
-        private static UilmImportMutationOutcome<UilmImportReviewResponse> PreviewError(int status, string code, IReadOnlyList<UilmImportProblem>? problems = null)
+        private static Dictionary<string, string> FileErrors(string code, IReadOnlyList<UilmImportProblem>? problems)
         {
             var errors = Error(_fileIdField, code);
             if (problems is { Count: > 0 })
             {
                 errors[_problemsField] = JsonSerializer.Serialize(problems, _problemsJson);
             }
-            return new(status, new UilmImportReviewResponse { IsSuccess = false, Errors = errors, Problems = problems is { Count: > 0 } ? problems : null });
+            return errors;
         }
+
+        private static UilmImportMutationOutcome<UilmImportReviewResponse> PreviewError(int status, string code, IReadOnlyList<UilmImportProblem>? problems = null) =>
+            new(status, new UilmImportReviewResponse { IsSuccess = false, Errors = FileErrors(code, problems), Problems = problems is { Count: > 0 } ? problems : null });
+
+        private static UilmImportMutationOutcome<UilmImportReviewResponse> ReviewError(int status, string code) =>
+            new(status, new UilmImportReviewResponse { IsSuccess = false, Errors = Error(_reviewIdField, code) });
 
         private static UilmImportMutationOutcome<BaseMutationResponse> ApplyError(int status, string field, string code) =>
             new(status, new BaseMutationResponse { IsSuccess = false, Errors = Error(field, code) });
@@ -109,35 +180,31 @@ namespace Localization.DomainService.Services.Import
             return string.IsNullOrEmpty(trimmed) || trimmed.Length > UilmImportLimits.MaxFileIdLength ? null : trimmed;
         }
 
-        /// <summary>Reads and parses the file: the parsed file and its hash, or the refusal.</summary>
-        private async Task<(ParsedImportFile? File, string? Hash, string? FileName, int Status, string? Code, IReadOnlyList<UilmImportProblem>? Problems)> ReadAsync(string fileId)
+        /// <summary>The trimmed review id, or null when it is blank.</summary>
+        private static string? ValidReviewId(string? reviewId)
         {
-            var metadata = await UilmImportFileReader.GetMetadataAsync(_storage, fileId, _logger).ConfigureAwait(false);
+            var trimmed = reviewId?.Trim();
+            return string.IsNullOrEmpty(trimmed) || trimmed.Length > UilmImportLimits.MaxFileIdLength ? null : trimmed;
+        }
+
+        // ---------------------------------------------------------------- preview
+
+        /// <summary>Why a file cannot be previewed (status and error code), or null when it can.</summary>
+        private static (int Status, string Code)? FileRefusal(FileResponse? metadata)
+        {
             if (metadata is null)
             {
-                return (null, null, null, 404, UilmImportErrorCodes.FileNotFound, null);
+                return (404, UilmImportErrorCodes.FileNotFound);
             }
-
             if (UilmImportAnalyzer.FormatOf(metadata.Name) is null)
             {
-                return (null, null, metadata.Name, 400, UilmImportErrorCodes.UnsupportedFileType, null);
+                return (400, UilmImportErrorCodes.UnsupportedFileType);
             }
-
-            var download = await UilmImportFileReader.DownloadAsync(_httpClientFactory, metadata, _logger).ConfigureAwait(false);
-            if (download.ErrorCode is not null)
+            if (metadata.SizeInBytes > UilmImportLimits.MaxFileBytes)
             {
-                return (null, null, metadata.Name, download.StatusCode, download.ErrorCode, null);
+                return (413, UilmImportErrorCodes.FileTooLarge);
             }
-
-            try
-            {
-                var parsed = UilmImportAnalyzer.Parse(download.Bytes!, metadata.Name);
-                return (parsed, UilmImportAnalyzer.Hash(download.Bytes!), metadata.Name, 200, null, null);
-            }
-            catch (UilmImportException ex)
-            {
-                return (null, null, metadata.Name, ex.StatusCode, ex.Code, ex.Problems);
-            }
+            return null;
         }
 
         public async Task<UilmImportMutationOutcome<UilmImportReviewResponse>> PreviewAsync(UilmImportPreviewRequest? request, CancellationToken cancellationToken = default)
@@ -148,73 +215,184 @@ namespace Localization.DomainService.Services.Import
                 return PreviewError(400, UilmImportErrorCodes.FileIdRequired);
             }
 
-            var read = await ReadAsync(fileId).ConfigureAwait(false);
-            if (read.Code is not null)
+            var metadata = await UilmImportFileReader.GetMetadataAsync(_storage, fileId, _logger).ConfigureAwait(false);
+            if (FileRefusal(metadata) is { } refused)
             {
-                LogRefused(_logger, fileId, read.Code);
-                return PreviewError(read.Status, read.Code, read.Problems);
+                LogRefused(_logger, fileId, refused.Code);
+                return PreviewError(refused.Status, refused.Code);
             }
 
-            var analysis = await UilmImportProject.AnalyzeAsync(read.File!, _keyRepository, _languageService).ConfigureAwait(false);
-
-            var now = DateTime.UtcNow;
-            var reviewId = Guid.NewGuid().ToString();
-            var expiresAt = now.Add(UilmImportLimits.ReviewLifetime);
+            // MongoDB keeps milliseconds. A preview made after another one is always the later one: its CreatedAt is past the
+            // caller's newest open review, so the (CreatedAt, ItemId) order only decides between truly concurrent ones (A3).
+            var now = UtcNow;
+            now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+            var newest = await _reviewRepository.GetNewestOpenAsync(UserId(), cancellationToken).ConfigureAwait(false);
+            if (newest is not null && newest.CreatedAt >= now)
+            {
+                now = newest.CreatedAt.AddMilliseconds(1);
+            }
             var review = new UilmImportReviewDocument
             {
-                ItemId = reviewId,
+                ItemId = Guid.NewGuid().ToString(),
                 FileId = fileId,
-                FileName = read.FileName,
-                Format = analysis.Format,
-                ContentHash = read.Hash!,
-                ReviewFingerprint = analysis.Fingerprint,
-                Summary = analysis.Summary,
-                Modules = analysis.Modules.Select(m => new UilmImportReviewModuleDocument
-                {
-                    ModuleName = m.ModuleName, ModuleId = m.ModuleId, IsNew = m.IsNew,
-                    NewKeys = m.NewKeys, ChangedKeys = m.ChangedKeys, UnchangedKeys = m.UnchangedKeys, BlockedKeys = m.BlockedKeys,
-                }).ToList(),
-                ImportedLanguages = analysis.Languages.Imported.ToList(),
-                UnknownLanguages = analysis.Languages.Unknown.ToList(),
-                Warnings = analysis.Warnings.Select(w => new UilmImportWarningDocument { Code = w.Code, Count = w.Count, Samples = w.Samples.ToList() }).ToList(),
+                FileName = metadata!.Name,
+                Status = UilmImportReviewStatus.Analysing,
+                ProjectKey = BlocksContext.GetContext()?.TenantId,
                 CreatedBy = UserId(),
                 CreatedAt = now,
-                ExpiresAt = expiresAt,
+                // Long enough to time out and then stay open as failed for the review lifetime.
+                ExpiresAt = now.Add(UilmImportLimits.AnalysisTimeout).Add(UilmImportLimits.ReviewLifetime),
             };
-            var rows = analysis.Rows.Select(r => new UilmImportReviewKeyDocument
+
+            // Insert first, then remove the earlier ones: of two racing previews the later one stays (A3).
+            await _reviewRepository.CreateAsync(review, cancellationToken).ConfigureAwait(false);
+            var replaced = await _reviewRepository.DeleteEarlierOpenReviewsAsync(review, cancellationToken).ConfigureAwait(false);
+            var latest = await _reviewRepository.GetNewestOpenAsync(review.CreatedBy, cancellationToken).ConfigureAwait(false);
+            if (latest is not null && !string.Equals(latest.ItemId, review.ItemId, StringComparison.Ordinal))
             {
-                ReviewId = reviewId,
-                RowIndex = r.Row.RowIndex,
-                ModuleName = r.Row.ModuleName,
-                ModuleId = r.ModuleId,
-                KeyName = r.Row.KeyName,
-                ExistingItemId = r.ExistingItemId,
-                ExistingLastUpdateDate = r.ExistingLastUpdateDate,
-                Status = r.Row.Status,
-                ReasonCode = r.Row.ReasonCode,
-                Changes = r.Row.Changes.Select(c => new UilmImportKeyChangeDocument { Culture = c.Culture, Current = c.Current, Incoming = c.Incoming }).ToList(),
-                ExpiresAt = expiresAt,
-            }).ToList();
+                // A concurrent preview is the later one and missed this review: this one gives way, and the open review is answered (A3).
+                await _reviewRepository.DeleteOpenAsync(review.ItemId, review.CreatedBy, CancellationToken.None).ConfigureAwait(false);
+                LogPreviewLostRace(_logger, review.ItemId, latest.ItemId);
+                return new(200, ToResponse(latest));
+            }
+            try
+            {
+                await _keyManagementService.SendUilmImportAnalysisEvent(new UilmImportAnalysisEvent
+                {
+                    ReviewId = review.ItemId,
+                    FileId = fileId,
+                    ProjectKey = review.ProjectKey,
+                    CreatedBy = review.CreatedBy,
+                }).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Without its analysis the review would only time out: remove it, and let the caller retry.
+                await _reviewRepository.DeleteOpenAsync(review.ItemId, review.CreatedBy, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
 
-            await _reviewRepository.SaveAsync(review, rows, cancellationToken).ConfigureAwait(false);
-            LogReviewed(_logger, reviewId, fileId, analysis.Summary.TotalKeys, analysis.Summary.NewKeys, analysis.Summary.ChangedKeys, analysis.Summary.BlockedKeys);
-
-            return new UilmImportMutationOutcome<UilmImportReviewResponse>(200, new UilmImportReviewResponse
+            LogReviewQueued(_logger, review.ItemId, fileId, replaced);
+            return new(200, new UilmImportReviewResponse
             {
                 IsSuccess = true,
                 Errors = new Dictionary<string, string>(),
-                ReviewId = reviewId,
-                ExpiresAt = expiresAt,
-                FileName = read.FileName,
-                Format = analysis.Format,
-                ContentHash = read.Hash,
-                ReviewFingerprint = analysis.Fingerprint,
-                Summary = analysis.Summary,
-                Modules = analysis.Modules,
-                Languages = analysis.Languages,
-                Warnings = analysis.Warnings,
+                ReviewId = review.ItemId,
+                Status = review.Status,
+                FileId = fileId,
+                FileName = review.FileName,
+                CreatedAt = review.CreatedAt,
             });
         }
+
+        // ---------------------------------------------------------------- status, open review, cancel
+
+        /// <summary>The answer for a review: its status, plus the comparison when ready or the error when failed.</summary>
+        internal static UilmImportReviewResponse ToResponse(UilmImportReviewDocument review)
+        {
+            var status = review.EffectiveStatus;
+            var response = new UilmImportReviewResponse
+            {
+                IsSuccess = true,
+                Errors = new Dictionary<string, string>(),
+                ReviewId = review.ItemId,
+                Status = status,
+                FileId = review.FileId,
+                FileName = review.FileName,
+                CreatedAt = review.CreatedAt,
+            };
+
+            if (status == UilmImportReviewStatus.Failed)
+            {
+                var code = review.ErrorCode ?? UilmImportErrorCodes.ImportFailed;
+                var problems = review.Problems is { Count: > 0 } ? review.Problems : null;
+                response.ErrorCode = code;
+                response.Problems = problems;
+                response.Errors = FileErrors(code, problems);
+            }
+            else if (status == UilmImportReviewStatus.Ready)
+            {
+                response.ExpiresAt = review.ExpiresAt;
+                response.Format = review.Format;
+                response.ContentHash = review.ContentHash;
+                response.ReviewFingerprint = review.ReviewFingerprint;
+                response.Summary = review.Summary;
+                response.Modules = review.Modules.Select(m => new UilmImportReviewModule
+                {
+                    ModuleName = m.ModuleName, ModuleId = m.ModuleId, IsNew = m.IsNew,
+                    NewKeys = m.NewKeys, ChangedKeys = m.ChangedKeys, UnchangedKeys = m.UnchangedKeys, BlockedKeys = m.BlockedKeys,
+                }).ToList();
+                response.Languages = new UilmImportReviewLanguages { Imported = review.ImportedLanguages, Unknown = review.UnknownLanguages };
+                response.Warnings = review.Warnings.Select(w => new UilmImportWarning { Code = w.Code, Count = w.Count, Samples = w.Samples }).ToList();
+            }
+
+            return response;
+        }
+
+        /// <summary>The caller's open review by id after the timeout rule: not applied, not expired; otherwise null.</summary>
+        private async Task<UilmImportReviewDocument?> OpenReviewAsync(string reviewId, CancellationToken cancellationToken)
+        {
+            var review = await _reviewRepository.GetAsync(reviewId, UserId(), cancellationToken).ConfigureAwait(false);
+            if (review is null || review.AppliedAt is not null)
+            {
+                return null;
+            }
+
+            review = await UilmImportReviewTimeout.ApplyAsync(review, UtcNow, _reviewRepository, cancellationToken).ConfigureAwait(false);
+            return review is null || review.AppliedAt is not null ? null : review;
+        }
+
+        public async Task<UilmImportMutationOutcome<UilmImportReviewResponse>> GetReviewAsync(UilmImportReviewIdRequest? request, CancellationToken cancellationToken = default)
+        {
+            var reviewId = ValidReviewId(request?.ReviewId);
+            if (reviewId is null)
+            {
+                return ReviewError(400, UilmImportErrorCodes.InvalidRequest);
+            }
+
+            var review = await OpenReviewAsync(reviewId, cancellationToken).ConfigureAwait(false);
+            return review is null
+                ? ReviewError(404, UilmImportErrorCodes.ReviewNotFound)
+                : new(200, ToResponse(review));
+        }
+
+        public async Task<UilmImportMutationOutcome<UilmImportReviewResponse>> GetOpenReviewAsync(CancellationToken cancellationToken = default)
+        {
+            var review = await _reviewRepository.GetNewestOpenAsync(UserId(), cancellationToken).ConfigureAwait(false);
+            if (review is not null)
+            {
+                review = await UilmImportReviewTimeout.ApplyAsync(review, UtcNow, _reviewRepository, cancellationToken).ConfigureAwait(false);
+            }
+
+            return review is null || review.AppliedAt is not null
+                ? ReviewError(404, UilmImportErrorCodes.ReviewNotFound)
+                : new(200, ToResponse(review));
+        }
+
+        public async Task<UilmImportMutationOutcome<BaseMutationResponse>> CancelReviewAsync(UilmImportReviewIdRequest? request, CancellationToken cancellationToken = default)
+        {
+            var reviewId = ValidReviewId(request?.ReviewId);
+            if (reviewId is null)
+            {
+                return ApplyError(400, _reviewIdField, UilmImportErrorCodes.InvalidRequest);
+            }
+
+            // No timeout rule here: a cancelled review is deleted whatever its status.
+            var deleted = await _reviewRepository.DeleteOpenAsync(reviewId, UserId(), cancellationToken).ConfigureAwait(false);
+            if (deleted is null)
+            {
+                return ApplyError(404, _reviewIdField, UilmImportErrorCodes.ReviewNotFound);
+            }
+            if (deleted is false)
+            {
+                return ApplyError(409, _reviewIdField, UilmImportErrorCodes.ReviewAlreadyApplied);
+            }
+
+            LogCancelled(_logger, reviewId);
+            return new(200, new BaseMutationResponse { IsSuccess = true, Errors = new Dictionary<string, string>() });
+        }
+
+        // ---------------------------------------------------------------- review keys
 
         private static Dictionary<string, string> ValidateReviewKeysRequest(UilmImportReviewKeysRequest? request)
         {
@@ -242,8 +420,8 @@ namespace Localization.DomainService.Services.Import
             }
 
             var reviewId = request!.ReviewId!.Trim();
-            var review = await _reviewRepository.GetAsync(reviewId, UserId(), cancellationToken).ConfigureAwait(false);
-            if (review is null)
+            var review = await OpenReviewAsync(reviewId, cancellationToken).ConfigureAwait(false);
+            if (review is null || review.EffectiveStatus != UilmImportReviewStatus.Ready)
             {
                 return new(404, new UilmImportReviewKeysResponse { IsSuccess = false, Errors = Error(_reviewIdField, UilmImportErrorCodes.ReviewNotFound) });
             }
@@ -269,6 +447,8 @@ namespace Localization.DomainService.Services.Import
                 }).ToList(),
             });
         }
+
+        // ---------------------------------------------------------------- apply
 
         public async Task<UilmImportMutationOutcome<BaseMutationResponse>> ApplyAsync(UilmImportRequest request, CancellationToken cancellationToken = default)
         {
@@ -300,14 +480,23 @@ namespace Localization.DomainService.Services.Import
             return new(200, new BaseMutationResponse { IsSuccess = true });
         }
 
-        /// <summary>SPEC20 §6.6 steps 1–8: null when the review can be queued, otherwise the refusal.</summary>
+        /// <summary>#305 §6.5, in order: null when the review can be queued, otherwise the refusal. Downloads nothing.</summary>
         private async Task<UilmImportMutationOutcome<BaseMutationResponse>?> CheckAsync(UilmImportRequest request, string reviewId, string fileId, CancellationToken cancellationToken)
         {
             var userId = UserId();
             var review = reviewId.Length == 0 ? null : await _reviewRepository.GetAsync(reviewId, userId, cancellationToken).ConfigureAwait(false);
+            if (review is not null)
+            {
+                review = await UilmImportReviewTimeout.ApplyAsync(review, UtcNow, _reviewRepository, cancellationToken).ConfigureAwait(false);
+            }
             if (review is null)
             {
                 return ApplyError(400, _reviewIdField, UilmImportErrorCodes.ReviewNotFound);
+            }
+            // An analysing or failed review has no hash or fingerprint to apply yet (A8).
+            if (review.EffectiveStatus != UilmImportReviewStatus.Ready)
+            {
+                return ApplyError(400, _reviewIdField, UilmImportErrorCodes.ReviewMismatch);
             }
             if (!string.Equals(review.FileId, fileId, StringComparison.Ordinal))
             {
@@ -323,21 +512,12 @@ namespace Localization.DomainService.Services.Import
                 return ApplyError(400, _reviewIdField, UilmImportErrorCodes.ReviewMismatch);
             }
 
-            // The file again: the same bytes, then the same project state.
-            var read = await ReadAsync(fileId).ConfigureAwait(false);
-            if (read.Code is UilmImportErrorCodes.FileNotFound or UilmImportErrorCodes.FileDownloadFailed)
+            var changed = review.HasStoredRows
+                ? await KeysChangedAsync(review, cancellationToken).ConfigureAwait(false)
+                : await FileOrKeysChangedAsync(review, fileId, cancellationToken).ConfigureAwait(false);
+            if (changed is not null)
             {
-                return ApplyError(read.Status, _fileIdField, read.Code);
-            }
-            if (read.Code is not null || !string.Equals(read.Hash, review.ContentHash, StringComparison.Ordinal))
-            {
-                return ApplyError(409, _reviewIdField, UilmImportErrorCodes.FileChanged);
-            }
-
-            var analysis = await UilmImportProject.AnalyzeAsync(read.File!, _keyRepository, _languageService).ConfigureAwait(false);
-            if (!string.Equals(analysis.Fingerprint, review.ReviewFingerprint, StringComparison.Ordinal))
-            {
-                return ApplyError(409, _reviewIdField, UilmImportErrorCodes.KeysChangedAfterReview);
+                return changed;
             }
 
             if (review.Summary.NewKeys + review.Summary.ChangedKeys == 0)
@@ -346,12 +526,49 @@ namespace Localization.DomainService.Services.Import
             }
 
             // Only one request applies a review; the other is told it is already applied.
-            if (!await _reviewRepository.MarkAppliedAsync(reviewId, userId, DateTime.UtcNow, cancellationToken).ConfigureAwait(false))
+            if (!await _reviewRepository.MarkAppliedAsync(reviewId, userId, UtcNow, cancellationToken).ConfigureAwait(false))
             {
                 return ApplyError(409, _reviewIdField, UilmImportErrorCodes.ReviewAlreadyApplied);
             }
 
             return null;
+        }
+
+        /// <summary>The fingerprint recomputed from the stored rows and the project now (§6.6); 409 when it differs.</summary>
+        private async Task<UilmImportMutationOutcome<BaseMutationResponse>?> KeysChangedAsync(UilmImportReviewDocument review, CancellationToken cancellationToken)
+        {
+            var fingerprint = await UilmImportFingerprint.RecomputeAsync(review, _reviewRepository, _keyRepository, _languageService, cancellationToken).ConfigureAwait(false);
+            return string.Equals(fingerprint, review.ReviewFingerprint, StringComparison.Ordinal)
+                ? null
+                : ApplyError(409, _reviewIdField, UilmImportErrorCodes.KeysChangedAfterReview);
+        }
+
+        /// <summary>
+        /// A review stored before the background analysis has no rows to recompute from: it is checked as before (A6),
+        /// by reading the file again (the same bytes, then the same project state).
+        /// </summary>
+        private async Task<UilmImportMutationOutcome<BaseMutationResponse>?> FileOrKeysChangedAsync(UilmImportReviewDocument review, string fileId, CancellationToken cancellationToken)
+        {
+            var metadata = await UilmImportFileReader.GetMetadataAsync(_storage, fileId, _logger).ConfigureAwait(false);
+            if (metadata is null)
+            {
+                return ApplyError(404, _fileIdField, UilmImportErrorCodes.FileNotFound);
+            }
+
+            var read = await UilmImportFileReader.ReadAsync(_httpClientFactory, metadata, _logger, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (read.ErrorCode is UilmImportErrorCodes.FileDownloadFailed)
+            {
+                return ApplyError(read.StatusCode, _fileIdField, read.ErrorCode);
+            }
+            if (read.ErrorCode is not null || !string.Equals(read.Hash, review.ContentHash, StringComparison.Ordinal))
+            {
+                return ApplyError(409, _reviewIdField, UilmImportErrorCodes.FileChanged);
+            }
+
+            var analysis = await UilmImportProject.AnalyzeAsync(read.Parsed!, _keyRepository, _languageService).ConfigureAwait(false);
+            return string.Equals(analysis.Fingerprint, review.ReviewFingerprint, StringComparison.Ordinal)
+                ? null
+                : ApplyError(409, _reviewIdField, UilmImportErrorCodes.KeysChangedAfterReview);
         }
     }
 }

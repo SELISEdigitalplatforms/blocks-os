@@ -23,6 +23,7 @@ public class HeavyConsumerCapTests
         ["GenerateUilmFiles"] = typeof(GenerateUilmFilesEvent),
         ["TranslateAll"] = typeof(TranslateAllEvent),
         ["UilmImport"] = typeof(UilmImportEvent),
+        ["UilmImportAnalysis"] = typeof(Localization.DomainService.Shared.Events.UilmImportAnalysisEvent),
         ["UilmExport"] = typeof(UilmExportEvent),
         ["EnvironmentDataMigration"] = typeof(Localization.DomainService.Shared.Events.EnvironmentDataMigrationEvent),
         ["SchemaImport"] = typeof(SchemaImportEvent),

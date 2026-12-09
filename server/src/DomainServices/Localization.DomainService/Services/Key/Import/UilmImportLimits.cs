@@ -15,17 +15,30 @@ namespace Localization.DomainService.Services.Import
         //                                keys written and timeline rows 20,000 -> 50; update commands 20,043 -> 5.
         //   2 concurrent (b), JSON 10 lang: both imports 32745 -> 13874 ms; worker alloc 3068 -> 905 MB.
         // Analysis and apply are unchanged in this phase (about 1-4 s each); peak working set at most 1.6 GB.
-        /// <summary>The largest import file: 10 MB.</summary>
-        public const long MaxFileBytes = 10 * 1024 * 1024;
+        //
+        // #305 limits (D3, D16; 2026-12-08, bot host 16 cores, load 1.8-3.1, Release, 2 imports at once, median of 3,
+        // tenant key indexes in place). Thresholds: preview <= 2 s, status <= 1 s, apply <= 10 s, analysis and worker
+        // <= 10 min, peak working set <= 2048 MiB. Worst workload per size (preview / status / analysis / apply / worker
+        // ms, peak MiB; the worse of 2 runs where rerun; file sizes in MiB):
+        //   20,000 keys, 12 workloads:  all pass; max 550 / 2 / 2998 / 498 / 3611, 622 MiB.
+        //   50,000 keys, 12 workloads:  all pass; max 1136 / 6 / 8359 / 1191 / 8330, 1109 MiB.
+        //   50,000 keys near 50 MB:     M-J 49.0 1121 / 1 / 7527 / 795 / 9655, 1272 MiB; M-C 49.5 951 / 1 / 5165 /
+        //                               792 / 8778, 1385 MiB; M-X 48.8 1385 / 2 / 12247 / 1017 / 14345, 1984 MiB. Pass.
+        //   100,000 keys:               fails: J10b 2130 ms preview and 2120 MiB (rerun 2057 MiB), N-X 2252 ms and
+        //                               2117 MiB (rerun 2392 MiB); preview 1771-2252 ms across the 15 workloads.
+        // So MaxKeyRows = 50,000 (largest passing count) and MaxFileBytes = 49 MB (the largest passing file, M-C, 49.5 MiB,
+        // rounded down to whole MB; the 100,000-key near-50 MB workloads do not all pass).
+        /// <summary>The largest import file: 49 MB.</summary>
+        public const long MaxFileBytes = 49 * 1024 * 1024;
 
         /// <summary>The most key rows one file may hold.</summary>
-        public const int MaxKeyRows = 20_000;
+        public const int MaxKeyRows = 50_000;
 
         /// <summary>
-        /// The most an XLSX may expand to (the sum of its uncompressed parts) before ClosedXML loads it: ten times
-        /// <see cref="MaxFileBytes"/>, far above a real 20,000-key sheet. Guards against a decompression bomb.
+        /// The most an XLSX may expand to (the sum of its uncompressed parts) before its cells are read: ten times
+        /// <see cref="MaxFileBytes"/>. Guards against a decompression bomb.
         /// </summary>
-        public const long MaxXlsxUncompressedBytes = 100L * 1024 * 1024;
+        public const long MaxXlsxUncompressedBytes = 10 * MaxFileBytes;
 
         /// <summary>The most structure problems one error lists.</summary>
         public const int MaxProblems = 20;
@@ -36,8 +49,14 @@ namespace Localization.DomainService.Services.Import
         /// <summary>A file id is 1 to 128 characters after trimming.</summary>
         public const int MaxFileIdLength = 128;
 
-        /// <summary>How long a review can be applied or paged.</summary>
+        /// <summary>How long a review can be applied or paged: counted from when it became ready (or failed, or was applied).</summary>
         public static readonly TimeSpan ReviewLifetime = TimeSpan.FromMinutes(60);
+
+        /// <summary>A review still analysing this long after it was created has failed with <c>ANALYSIS_TIMED_OUT</c>.</summary>
+        public static readonly TimeSpan AnalysisTimeout = TimeSpan.FromMinutes(30);
+
+        /// <summary>How long the rows of an applied review outlive it, so a queued import can still read them.</summary>
+        public static readonly TimeSpan AppliedRowsGrace = ReviewLifetime;
 
         public const int DefaultReviewPageSize = 50;
         public const int MaxReviewPageSize = 100;
@@ -52,7 +71,7 @@ namespace Localization.DomainService.Services.Import
         /// <summary>The stored keys of an import are looked up this many (module id, key name) pairs at a time.</summary>
         public const int LookupChunkSize = 1000;
 
-        /// <summary>How long the download of an import file may take (a 50 MB file at about 0.7 Mbit/s).</summary>
+        /// <summary>How long the download of an import file may take (a 49 MB file at about 0.7 Mbit/s).</summary>
         public static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
     }
 }

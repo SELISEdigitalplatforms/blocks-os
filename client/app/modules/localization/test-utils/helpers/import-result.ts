@@ -4,6 +4,8 @@ import type {
   ILanguageImportReviewKey,
   ILanguageImportReviewKeysRequest,
   ILanguageImportReviewKeysResponse,
+  ILanguageImportReviewProblem,
+  ILanguageImportReviewState,
 } from "@/modules/localization/models/language";
 
 /**
@@ -16,6 +18,9 @@ export const exampleReview = (
 ): ILanguageImportReview => ({
   isSuccess: true,
   reviewId: "review-1",
+  status: "ready",
+  fileId: "file-1",
+  createdAt: "2026-12-01T09:00:00Z",
   expiresAt: "2026-12-01T10:00:00Z",
   fileName: "keys.json",
   format: "json",
@@ -52,6 +57,40 @@ export const exampleReview = (
   languages: { imported: ["de-DE", "en-US"], unknown: ["it-IT"] },
   warnings: [{ code: "unknownLanguages", count: 1, samples: [] }],
   errors: {},
+  ...overrides,
+});
+
+/** `UilmImportPreview`'s answer, and a review's status while the worker analyses it (#305 §7 Example 1). */
+export const analysingReview = (
+  overrides: Partial<ILanguageImportReviewState> = {},
+): ILanguageImportReviewState => ({
+  isSuccess: true,
+  reviewId: "review-1",
+  status: "analysing",
+  fileId: "file-1",
+  fileName: "keys.json",
+  createdAt: "2026-12-01T09:00:00Z",
+  ...overrides,
+});
+
+/**
+ * A review whose analysis refused the file (#305 §7 Example 2): `errorCode`, `problems` and, as a refused
+ * preview carries them, `errors.FileId` and `errors.Problems` (JSON).
+ */
+export const failedReview = (
+  errorCode: string,
+  problems: ILanguageImportReviewProblem[] = [],
+  overrides: Partial<ILanguageImportReviewState> = {},
+): ILanguageImportReviewState => ({
+  isSuccess: false,
+  reviewId: "review-1",
+  status: "failed",
+  fileId: "file-1",
+  fileName: "keys.json",
+  createdAt: "2026-12-01T09:00:00Z",
+  errorCode,
+  problems,
+  errors: { FileId: errorCode, Problems: JSON.stringify(problems) },
   ...overrides,
 });
 
@@ -158,6 +197,28 @@ export const importNotification = (
       description: "",
       FileId: "file-1",
       Result: result,
+    },
+  }),
+});
+
+/** The `language-import-export` notification the worker sends when it ends an analysis (#305 §6.4). */
+export const reviewNotification = (
+  reviewId: string,
+  isSuccess: boolean,
+  errorCode: string | null = null,
+) => ({
+  payload: { responseKey: reviewId, responseValue: String(isSuccess) },
+  denormalizedPayload: JSON.stringify({
+    Message: {
+      Kind: "review",
+      IsSuccess: isSuccess,
+      title: "Uilm Import Review",
+      description: isSuccess
+        ? "Your import file is ready to review"
+        : "Your import file could not be analysed",
+      ReviewId: reviewId,
+      FileId: "file-1",
+      ErrorCode: errorCode,
     },
   }),
 });

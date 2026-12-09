@@ -28,7 +28,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         public UilmImportAnalyzerTests() => TestBlocksContext.Set("tenant-analyzer");
 
         private Task<UilmImportAnalysis> Analyze(byte[] bytes, string fileName, IEnumerable<string>? languages = null) =>
-            UilmImportAnalyzer.AnalyzeAsync(UilmImportAnalyzer.Parse(bytes, fileName), languages ?? _languages, _modules.Select(Clone),
+            UilmImportAnalyzer.AnalyzeAsync(UilmImportFixtures.Parse(bytes, fileName), languages ?? _languages, _modules.Select(Clone),
                 pairs => Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(_keys.Where(k => pairs.Contains((k.ModuleId, k.KeyName))).ToList()));
 
         private static BlocksLanguageModule Clone(BlocksLanguageModule m) => new() { ItemId = m.ItemId, ModuleName = m.ModuleName };
@@ -36,7 +36,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);
 
         private static UilmImportException Refused(byte[] bytes, string fileName) =>
-            FluentActions.Invoking(() => UilmImportAnalyzer.Parse(bytes, fileName)).Should().Throw<UilmImportException>().Which;
+            FluentActions.Invoking(() => UilmImportFixtures.Parse(bytes, fileName)).Should().Throw<UilmImportException>().Which;
 
         private const string _example1 = "[{\"Module\":\"web\",\"KeyName\":\"btn.save\",\"Resources\":[{\"Culture\":\"de-DE\",\"Value\":\"Sichern\"},{\"Culture\":\"it-IT\",\"Value\":\"Salva\"}]}," +
                                         "{\"Module\":\"app\",\"KeyName\":\"title\",\"Resources\":[{\"Culture\":\"en-US\",\"Value\":\"Home\"}]}," +
@@ -282,7 +282,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             var file = Utf8("[{\"ModuleId\":\"m1\",\"Module\":\"web\",\"KeyName\":\"a\"},{\"ModuleId\":\"m2\",\"Module\":\"app\",\"KeyName\":\"b\"}," +
                             "{\"ModuleId\":\"m1\",\"Module\":\"web\",\"KeyName\":\"a\"},{\"Module\":\"fresh\",\"KeyName\":\"c\"}]");
 
-            await UilmImportAnalyzer.AnalyzeAsync(UilmImportAnalyzer.Parse(file, "k.json"), _languages, _modules.Select(Clone), pairs =>
+            await UilmImportAnalyzer.AnalyzeAsync(UilmImportFixtures.Parse(file, "k.json"), _languages, _modules.Select(Clone), pairs =>
             {
                 requested = pairs;
                 return Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(Array.Empty<BlocksLanguageKey>());
@@ -294,15 +294,18 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         // ---------------------------------------------------------------- limits (C4, C5) and structure (C6, C7)
 
         [Fact]
-        public void C4_a_file_over_10_MB_is_refused_with_413()
+        public void D3_a_file_over_the_size_limit_is_refused_with_413_while_it_is_read()
         {
-            var refused = Refused(new byte[UilmImportLimits.MaxFileBytes + 1], "big.json");
+            // Whitespace parses until the limit, so the size check (not a parse error) refuses it.
+            var bytes = new byte[UilmImportLimits.MaxFileBytes + 1];
+            Array.Fill(bytes, (byte)' ');
+            var refused = Refused(bytes, "big.json");
             refused.Code.Should().Be("FILE_TOO_LARGE");
             refused.StatusCode.Should().Be(413);
         }
 
         [Fact]
-        public void C4_more_than_20000_key_rows_are_refused_in_every_format_and_20000_are_accepted()
+        public void D3_more_rows_than_the_key_limit_are_refused_in_every_format_and_the_limit_is_accepted()
         {
             static List<FixtureRow> Rows(int count) => Enumerable.Range(0, count)
                 .Select(i => new FixtureRow(null, "m", "k" + i, new Dictionary<string, string?> { ["en-US"] = "v" })).ToList();
@@ -311,25 +314,25 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             Refused(UilmImportFixtures.Json(tooMany), "f.json").Code.Should().Be("TOO_MANY_KEYS");
             Refused(UilmImportFixtures.CsvFile(tooMany, _english), "f.csv").Code.Should().Be("TOO_MANY_KEYS");
             Refused(UilmImportFixtures.Xlsx(tooMany, _english), "f.xlsx").Code.Should().Be("TOO_MANY_KEYS");
-            UilmImportAnalyzer.Parse(UilmImportFixtures.Json(Rows(UilmImportLimits.MaxKeyRows)), "f20k.json").Rows.Should().HaveCount(20_000);
+            UilmImportFixtures.Parse(UilmImportFixtures.Json(Rows(UilmImportLimits.MaxKeyRows)), "limit.json").Rows.Should().HaveCount(UilmImportLimits.MaxKeyRows);
         }
 
         [Fact]
-        public void C5_an_xlsx_that_expands_beyond_100_MB_is_refused_before_it_is_loaded()
+        public void C5_an_xlsx_that_expands_beyond_its_limit_is_refused_before_it_is_loaded()
         {
             using var buffer = new MemoryStream();
             using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
             {
                 using var entry = zip.CreateEntry("xl/worksheets/sheet1.xml", CompressionLevel.SmallestSize).Open();
                 var zeros = new byte[1024 * 1024];
-                for (var i = 0; i < 101; i++) entry.Write(zeros);
+                for (var i = 0; i <= UilmImportLimits.MaxXlsxUncompressedBytes / zeros.Length; i++) entry.Write(zeros);
             }
 
             var bytes = buffer.ToArray();
             bytes.LongLength.Should().BeLessThan(UilmImportLimits.MaxFileBytes);
             var refused = Refused(bytes, "bomb.xlsx");
             refused.Code.Should().Be("INVALID_FILE");
-            refused.Problems.Single().Message.Should().Contain("100 MB");
+            refused.Problems.Single().Message.Should().Be(UilmImportStreamParser.WorkbookTooLargeMessage);
         }
 
         [Theory]
