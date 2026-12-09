@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui-kits/button/button";
 import { cn } from "@/lib/utils";
-import type { IEnvRepository } from "@seliseblocks/genesis-os/models";
-import type { IDomain } from "@/models/project.model";
+import type { IEnvRepository } from "@/models/project.model";
 import { formatFullDate } from "@seliseblocks/genesis-os/utils";
 import {
   createColumnHelper,
@@ -11,12 +10,13 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { Pencil } from "lucide-react";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { FilterControls } from "@/components/filter-toolbar";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { DASHBOARD_TABLE_PAGE_SIZE } from "../dashboard.constant";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-kits/tooltip/tooltip";
-import { SetCustomDomainDialog } from "../custom-domain/dialog";
+import { repoCustomDomains } from "../custom-domain/custom-domains";
+import { CustomDomainCell } from "./custom-domain-cell";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
 
 const I18N_MODULE = "os.dashboard";
@@ -36,18 +36,15 @@ const buildColumns = (onSet: (repo: IEnvRepository) => void) => [
     header: tStatic(I18N_MODULE, "REPO_TABLE.DEPLOYMENT_DOMAIN"),
     cell: (info) => <span className="text-sm text-medium-emphasis">{info.getValue()}</span>,
   }),
-  columnHelper.accessor("customDeploymentUrl", {
-    header: tStatic(I18N_MODULE, "REPO_TABLE.CUSTOM_DOMAIN"),
-    cell: ({ row }) => {
-      const repo = row.original;
-      return repo.customDeploymentUrl ? (
-        <span className="text-sm text-medium-emphasis">{repo.customDeploymentUrl}</span>
-      ) : (
-        <Button variant="outline" size="xxs" onClick={() => onSet(repo)}>
-          <span className="px-2">{tStatic(I18N_MODULE, "REPO_TABLE.SET")}</span>
-        </Button>
-      );
-    },
+  columnHelper.display({
+    id: "customDomains",
+    header: tStatic(I18N_MODULE, "REPO_TABLE.CUSTOM_DOMAINS"),
+    cell: ({ row }) => (
+      <CustomDomainCell
+        domains={repoCustomDomains(row.original)}
+        onSet={() => onSet(row.original)}
+      />
+    ),
   }),
   columnHelper.display({
     id: "lastDeploymentDate",
@@ -69,9 +66,9 @@ const buildColumns = (onSet: (repo: IEnvRepository) => void) => [
     header: tStatic(I18N_MODULE, "common:ACTIONS"),
     cell: ({ row }) => {
       const repo = row.original;
-      const hasCustomDomain = !!repo.customDeploymentUrl;
+      const hasCustomDomain = repoCustomDomains(repo).length > 0;
       const tooltipText = hasCustomDomain
-        ? tStatic(I18N_MODULE, "REPO_TABLE.EDIT_CUSTOM_DOMAIN")
+        ? tStatic(I18N_MODULE, "REPO_TABLE.EDIT_CUSTOM_DOMAINS")
         : tStatic(I18N_MODULE, "REPO_TABLE.SET_A_CUSTOM_DOMAIN_FIRST");
       return (
         <div className="flex items-center gap-1">
@@ -80,7 +77,7 @@ const buildColumns = (onSet: (repo: IEnvRepository) => void) => [
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={tStatic(I18N_MODULE, "REPO_TABLE.EDIT_CUSTOM_DOMAIN")}
+                aria-label={tStatic(I18N_MODULE, "REPO_TABLE.EDIT_CUSTOM_DOMAINS")}
                 disabled={!hasCustomDomain}
                 onClick={() => onSet(repo)}
                 className="disabled:opacity-50 disabled:cursor-not-allowed"
@@ -100,9 +97,9 @@ const buildColumns = (onSet: (repo: IEnvRepository) => void) => [
 
 interface ProjectRepoTableProps {
   data: IEnvRepository[];
-  domains: IDomain[];
-  projectKey: string;
-  projectEnv: string;
+  /** Opens the Custom domains dialog. The dialog lives in the parent (repo-list.tsx), so a
+   *  refused save survives the background refetch that unmounts this table. */
+  onEditCustomDomains: (repo: IEnvRepository) => void;
   /** Page index is owned by the parent: this table is unmounted and remounted on every
    *  background refetch (see repo-list.tsx), which would destroy state held here. */
   page: number;
@@ -113,26 +110,15 @@ interface ProjectRepoTableProps {
 
 export const ProjectRepoTable = ({
   data,
-  domains,
-  projectKey,
-  projectEnv,
+  onEditCustomDomains,
   page,
   onPageChange,
   search,
   onSearchChange,
 }: ProjectRepoTableProps) => {
   const { t } = useT(I18N_MODULE);
-  // ── Set custom domain dialog ────────────────────────────────────────────────
-  const [setTarget, setSetTarget] = useState<IEnvRepository | null>(null);
-  const [setDialogOpen, setSetDialogOpen] = useState(false);
-
-  const handleSet = (repo: IEnvRepository) => {
-    setSetTarget(repo);
-    setSetDialogOpen(true);
-  };
-
   // ── Table ──────────────────────────────────────────────────────────────────
-  const columns = buildColumns(handleSet);
+  const columns = buildColumns(onEditCustomDomains);
   const filteredData = useMemo(() => {
     const normalizedSearch = search.toLowerCase();
     return data.filter((repo) => repo.repoName.toLowerCase().includes(normalizedSearch));
@@ -166,19 +152,6 @@ export const ProjectRepoTable = ({
 
   return (
     <>
-      {/* Set custom domain dialog — one instance, target swaps per row */}
-      <SetCustomDomainDialog
-        open={setDialogOpen}
-        onOpenChange={(open) => {
-          setSetDialogOpen(open);
-          if (!open) setSetTarget(null);
-        }}
-        repo={setTarget}
-        domains={domains}
-        projectKey={projectKey}
-        projectEnv={projectEnv}
-      />
-
       {data.length > 0 && (
         <div className="mb-4 flex justify-start">
           <FilterControls.SearchInput
@@ -226,7 +199,7 @@ export const ProjectRepoTable = ({
               table.getRowModel().rows.map((row) => (
                 <tr key={row.id} className="border-b border-border last:border-0">
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="p-2 md:px-4 md:py-3">
+                    <td key={cell.id} className="p-2 align-top md:px-4 md:py-3">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   ))}

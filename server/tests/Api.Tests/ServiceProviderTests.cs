@@ -1,9 +1,11 @@
 using Blocks.DataAccess;
 using FluentAssertions;
+using Identifier.DomainService.Projects;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Moq;
 
 namespace Api.Tests;
 
@@ -44,6 +46,27 @@ public sealed class ServiceProviderTests(ApiFactory api)
     public void Release_driver_is_registered_once()
     {
         ((FakeReleaseDriverRegistration)Api.Composition.SharedRegistrations.ReleaseDriver).Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_domain_guard_asks_Release_through_its_adapter_from_the_root_provider()
+    {
+        // H13, C19: the project service is a singleton, so the adapter is resolved from the root and must reach the
+        // scoped driver only through a scope of its own; ValidateScopes would throw on a captive dependency.
+        api.ServiceDescriptors.Should().ContainSingle(d => d.ServiceType == typeof(IRepositoryDomainUsage))
+            .Which.ImplementationType.Should().Be(typeof(Api.Composition.Os.RepositoryDomainUsageAdapter));
+        FakeReleaseDriverRegistration.Driver
+            .Setup(d => d.GetCustomDomainUsageAsync("guard-tenant", "https://guard.example.online"))
+            .ReturnsAsync(new ReleaseDriver.BaseApiResponse
+            {
+                IsSuccess = true,
+                Data = new ReleaseDriver.CustomDomainUsage { InUse = true, RepoName = "org/guard" }
+            });
+
+        var usage = await api.Services.GetRequiredService<IRepositoryDomainUsage>()
+            .GetUsageAsync("guard-tenant", "https://guard.example.online");
+
+        usage.Should().Be(new RepositoryDomainUsageResult(Checked: true, InUse: true, RepoName: "org/guard"));
     }
 
     [Fact]

@@ -284,6 +284,106 @@ describe("DomainTable", () => {
     await waitFor(() => expect(showErrorToast).toHaveBeenCalled());
   });
 
+  describe("refused while a repository uses the domain (#330 G1, G2)", () => {
+    const inUse =
+      "https://verified.com is a custom domain of org/app. Deleting it removes its proxy site and certificate, so that app would go offline. Remove it from the repository first, then delete it here.";
+
+    const deleteFirstDomain = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getAllByTitle("Delete domain")[0]);
+      await user.click(await screen.findByRole("button", { name: "Delete" }));
+    };
+
+    it("H10: opens 'Can't delete this domain' with the server's message instead of a toast", async () => {
+      mutateAsync.mockResolvedValueOnce({
+        isSuccess: false,
+        errors: { domain_used_by_repository: inUse },
+      });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+
+      await deleteFirstDomain(user);
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(within(dialog).getByText("Can't delete this domain")).toBeTruthy();
+      expect(within(dialog).getByText(inUse)).toBeTruthy();
+      expect(dialog.getAttribute("aria-labelledby")).toBeTruthy();
+      expect(dialog.getAttribute("aria-describedby")).toBeTruthy();
+      expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
+      expect(within(dialog).getByRole("button", { name: "Go to Repositories" })).toBeTruthy();
+      // The delete confirmation closed as before, and no toast was shown.
+      expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+      expect(showErrorToast).not.toHaveBeenCalled();
+      expect(showSuccessToast).not.toHaveBeenCalled();
+    });
+
+    it("H12: 'Go to Repositories' closes the dialog and scrolls the Repositories section into view", async () => {
+      const section = document.createElement("section");
+      section.id = "repositories";
+      document.body.appendChild(section);
+      const scrollIntoView = vi.fn();
+      section.scrollIntoView = scrollIntoView;
+      mutateAsync.mockResolvedValueOnce({
+        isSuccess: false,
+        errors: { domain_used_by_repository: inUse },
+      });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+      await deleteFirstDomain(user);
+
+      await user.click(await screen.findByRole("button", { name: "Go to Repositories" }));
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() =>
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" }),
+      );
+      section.remove();
+    });
+
+    it("Close returns focus to the Domains table", async () => {
+      mutateAsync.mockResolvedValueOnce({
+        isSuccess: false,
+        errors: { domain_used_by_repository: inUse },
+      });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+      await deleteFirstDomain(user);
+
+      await user.click(await screen.findByRole("button", { name: "Close" }));
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => expect(document.activeElement?.querySelector("table")).toBeTruthy());
+    });
+
+    it("G2: a failed usage check keeps today's error toast and opens no dialog", async () => {
+      const errors = {
+        domain_usage_check_failed:
+          "Couldn't check whether a repository uses this domain. Try again.",
+      };
+      mutateAsync.mockResolvedValueOnce({ isSuccess: false, errors });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+
+      await deleteFirstDomain(user);
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith({ errors }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("C14: a domain of another project keeps today's error toast", async () => {
+      const errors = {
+        domain_in_use: "The domain verified.com is already used by another project",
+      };
+      mutateAsync.mockResolvedValueOnce({ isSuccess: false, errors });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+
+      await deleteFirstDomain(user);
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith({ errors }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+  });
+
   it("shows an error toast when deletion throws", async () => {
     mutateAsync.mockRejectedValueOnce(new Error("boom"));
     const user = userEvent.setup();

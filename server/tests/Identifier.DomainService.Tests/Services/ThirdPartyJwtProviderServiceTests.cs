@@ -74,7 +74,7 @@ namespace Identifier.DomainService.Tests.Services
         private ProjectManagementService Service() => new(
             _repo.Object, _blocksSecret.Object, _messageClient.Object, _configuration,
             _storage.Object, _tenants.Object, _certManager.Object, _encoding.Object, _cache.Object,
-            _crypto, _http, Blocks.TestSupport.TestTenantDbKeys.NoKey());
+            _crypto, _http, Blocks.TestSupport.TestTenantDbKeys.NoKey(), new NoRepositoryDomainUsage());
 
         /// <summary>A self-signed certificate, in the encoding the upload would have stored.</summary>
         private static (byte[] Bytes, string Subject, string Thumbprint, DateTime NotAfter) SampleCertificate(
