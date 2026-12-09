@@ -56,7 +56,7 @@ describe("useFileDraft", () => {
     service.current.getWorkspace.mockResolvedValue(
       workspaceFixture({ version: 6, files: [{ path: PATH, hash: "h2", size: 4, status: "modified" }] }),
     );
-    service.current.getFile.mockResolvedValue({ path: PATH, hash: "h2", content: "mine" });
+    service.current.getFile.mockClear();
     renders.length = 0;
     await act(async () => {
       await result.current.saveDraft();
@@ -65,6 +65,33 @@ describe("useFileDraft", () => {
 
     expect(renders.every((render) => !render.isLoading && render.draft === "mine")).toBe(true);
     expect(result.current.isDirty).toBe(false);
+    // The editor already has the text: no file request after the save.
+    expect(service.current.getFile).not.toHaveBeenCalled();
+  });
+
+  it("keys typed while a save is on its way stay in the draft", async () => {
+    let answer: (value: { version: number; hash: string; findings: [] }) => void = () => undefined;
+    service.current.saveFile.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { result } = renderHook(() => useFileDraft(PATH), { wrapper: makeHookWrapper() });
+    await waitFor(() => expect(result.current.savedText).toBe("old"));
+    act(() => result.current.setDraft("mine"));
+
+    let saving: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      saving = result.current.saveDraft();
+    });
+    act(() => result.current.setDraft("mine and more"));
+    service.current.getWorkspace.mockResolvedValue(
+      workspaceFixture({ version: 6, files: [{ path: PATH, hash: "h2", size: 4, status: "modified" }] }),
+    );
+    await act(async () => {
+      answer({ version: 6, hash: "h2", findings: [] });
+      await saving;
+    });
+
+    await waitFor(() => expect(result.current.savedText).toBe("mine"));
+    expect(result.current.draft).toBe("mine and more");
+    expect(result.current.isDirty).toBe(true);
   });
 
   it("a save with a stale version is stopped and keeps both texts as a conflict", async () => {

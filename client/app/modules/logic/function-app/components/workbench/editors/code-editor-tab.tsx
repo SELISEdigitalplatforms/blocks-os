@@ -16,7 +16,7 @@ import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { languageOf } from "@/modules/logic/function-app/utils/workspace";
 
 /** Typing pause (ms) before the draft is saved. */
-export const AUTO_SAVE_MS = 700;
+export const AUTO_SAVE_MS = 2000;
 
 /** VS Code's editor font and size. */
 const EDITOR_OPTIONS = {

@@ -38,14 +38,19 @@ export const useFileDraft = (path: string | null) => {
     [path],
   );
 
-  const forget = useCallback(() => {
-    if (!path) return;
-    setDrafts((current) => {
-      const next = { ...current };
-      delete next[path];
-      return next;
-    });
-  }, [path]);
+  /** Drops the draft; with `saved`, only when the draft is still that text (keys typed during the save stay). */
+  const forget = useCallback(
+    (saved?: string) => {
+      if (!path) return;
+      setDrafts((current) => {
+        if (!(path in current) || (saved !== undefined && current[path] !== saved)) return current;
+        const next = { ...current };
+        delete next[path];
+        return next;
+      });
+    },
+    [path],
+  );
 
   const loadConflict = async () => {
     if (!path) return;
@@ -63,7 +68,7 @@ export const useFileDraft = (path: string | null) => {
       const result = await save.mutateAsync({ path, content: draft, expectedVersion: expectedVersion ?? workspace.version });
       setFindings(result.findings ?? []);
       setConflict(null);
-      forget();
+      forget(draft);
       return true;
     } catch (error) {
       if (!isStaleVersion(error)) throw error;
@@ -91,7 +96,7 @@ export const useFileDraft = (path: string | null) => {
     const result = await save.mutateAsync({ path, content, expectedVersion: version });
     setFindings(result.findings ?? []);
     setConflict(null);
-    forget();
+    forget(content);
     return true;
   };
 
@@ -110,6 +115,6 @@ export const useFileDraft = (path: string | null) => {
     reloadTheirs,
     keepMine,
     findings,
-    discardDraft: forget,
+    discardDraft: () => forget(),
   };
 };

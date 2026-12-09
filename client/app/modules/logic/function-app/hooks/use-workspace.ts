@@ -31,7 +31,8 @@ export const useWorkspaceFile = (
     queryKey: [...FILE_QUERY_KEY, path, options?.commitId ?? "wc", options?.hash ?? ""],
     queryFn: () => functionAppService.getFile(path as string, options?.commitId),
     enabled: !!path && (options?.enabled ?? true),
-    staleTime: options?.commitId ? Infinity : 0,
+    // The hash is the SHA-256 of the content: a file under a known hash (or in a commit) never changes.
+    staleTime: options?.commitId || options?.hash ? Infinity : 0,
   });
 
 /** No ids: base commit vs working copy. With ids: `from` → `to` (both commits; immutable, so cached). */
@@ -63,7 +64,8 @@ export const refreshWorkspace = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: WORKSPACE_QUERY_KEY }),
     queryClient.invalidateQueries({ queryKey: [...DIFF_QUERY_KEY, "", ""] }),
-    queryClient.invalidateQueries({ queryKey: FILE_QUERY_KEY, predicate: (q) => q.queryKey[3] === "wc" }),
+    // Only files read without a hash: one with a hash in its key is fetched again when the workspace names a new hash.
+    queryClient.invalidateQueries({ queryKey: FILE_QUERY_KEY, predicate: (q) => q.queryKey[3] === "wc" && !q.queryKey[4] }),
   ]);
 
 /** Keeps the cached working copy's version in step after a change answered with the new one. */
@@ -77,11 +79,9 @@ export const useSaveFile = () => {
       functionAppService.saveFile(path, content, expectedVersion),
     onSuccess: async (result, { path, content }) => {
       setVersion(queryClient, result.version);
-      const refresh = refreshWorkspace(queryClient);
-      // The saved text under its new hash, set after the invalidation: the editor then never sees the file as loading
-      // (it would close and reopen) and it is not fetched again.
+      // The saved text under its new hash: the editor never sees the file as loading and it is not fetched again.
       queryClient.setQueryData([...FILE_QUERY_KEY, path, "wc", result.hash], { path, hash: result.hash, content });
-      await refresh;
+      await refreshWorkspace(queryClient);
     },
   });
 };
