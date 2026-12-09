@@ -184,15 +184,15 @@ public sealed class CrossSchemaAccessParityTests(ApiFactory api) : IAsyncLifetim
     }
 
     [Fact]
-    public async Task Rest_FilterOnHiddenColumn_RefusedSameAsBefore()
+    public async Task Rest_FilterOnHiddenColumn_ReturnsNoRows()
     {
+        // Spec #311 H13 (309-D2): Salary is hidden from u2, so it counts as null on every row and matches nothing.
         var rest = await RestAsync(HttpMethod.Post, "/api/data/gateway/Employee:query", Token("u2"), """
             { "where": { "Salary": { "gte": 100 } }, "select": ["ItemId"] }
             """);
 
-        rest.Status.Should().Be(HttpStatusCode.Forbidden, rest.Body.ToJsonString());
-        rest.Body["code"]!.GetValue<string>().Should().Be("FORBIDDEN");
-        rest.Body["detail"]!.GetValue<string>().Should().Be("Field 'Salary' cannot be used in 'where' or 'order': a column access rule protects it.");
+        rest.Status.Should().Be(HttpStatusCode.OK, rest.Body.ToJsonString());
+        rest.Body["items"]!.AsArray().Should().BeEmpty();
     }
 
     [Fact]

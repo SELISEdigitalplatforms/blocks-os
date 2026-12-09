@@ -80,7 +80,7 @@ public sealed class GatewayRestService : IGatewayRestService
             var options = Read(() => body is { } json
                 ? QueryBodyParser.Parse(json, model, _limits)
                 : QueryStringParser.Parse(http.Request.Query, model, _limits));
-            GuardColumns(model, options.Where, options.Order);
+            GuardColumns(model, options.Where, options.Order, PolicyOperation.READ);
 
             var response = await _engine.QueryAsync(model, new QueryCommand(
                 name, options.Where, options.Order, options.PageNo, options.PageSize, Projection(model, options.Select)));
@@ -139,7 +139,7 @@ public sealed class GatewayRestService : IGatewayRestService
                     throw new RestRequestException("The request body needs an 'input' with the fields to change.");
                 return (filter, JsonRecordReader.Read(input, model, WriteOperation.Update));
             });
-            GuardColumns(model, where, null);
+            GuardColumns(model, where, null, PolicyOperation.EDIT);
             GatewayOperationSteps.RequireWhere(where, "update");
 
             var response = await _engine.UpdateManyAsync(model, new UpdateManyCommand(name, where, Lazy(changes), BoundByReadRules: true));
@@ -179,7 +179,7 @@ public sealed class GatewayRestService : IGatewayRestService
                 var members = Members(body, "where");
                 return members.TryGetValue("where", out var whereJson) ? JsonWhereReader.Read(whereJson, model, _limits) : null;
             });
-            GuardColumns(model, where, null);
+            GuardColumns(model, where, null, PolicyOperation.DELETE);
             GatewayOperationSteps.RequireWhere(where, "delete");
 
             var response = await _engine.DeleteManyAsync(model, new DeleteManyCommand(name, where, hardDelete, BoundByReadRules: true));
@@ -242,8 +242,8 @@ public sealed class GatewayRestService : IGatewayRestService
         return members;
     }
 
-    private void GuardColumns(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order) =>
-        _steps.GuardColumns(entity, where, order);
+    private void GuardColumns(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order, PolicyOperation operation) =>
+        _steps.GuardColumns(entity, where, order, operation);
 
     private static Lazy<Dictionary<string, object?>> Lazy(Dictionary<string, object?> record) => GatewayOperationSteps.Lazy(record);
 
@@ -550,8 +550,13 @@ public sealed partial class GatewayOperationSteps
         return record;
     }
 
-    internal void GuardColumns(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order) =>
-        ColumnRuleGuard.Check(_resolver, _principals.Current, entity, where, order);
+    /// <summary>
+    /// The column-rule guard as a request step, before the engine call: refuses at the same point as before the
+    /// value-per-row rule (spec #311 §6.4). <paramref name="operation"/> is READ for a list, EDIT for an update and
+    /// DELETE for a delete.
+    /// </summary>
+    internal void GuardColumns(EntityModel entity, WhereNode? where, IReadOnlyList<OrderItem>? order, PolicyOperation operation) =>
+        ColumnRuleGuard.Check(_resolver, _principals.Current, entity, where, order, operation);
 
     internal static void RequireWhere(WhereNode? where, string action)
     {

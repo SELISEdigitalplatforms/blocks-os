@@ -88,9 +88,10 @@ public class QueryLockInTests
 
     /// <summary>
     /// Runs a document that must be refused: one FORBIDDEN error with <paramref name="message"/>, the root field null,
-    /// no data change and no event; then compares the golden file. Returns the response for further checks.
+    /// no data change and no event; then compares the golden file (none when <paramref name="caseName"/> is null).
+    /// Returns the response for further checks.
     /// </summary>
-    private async Task<JsonNode> RefusedAsync(string caseName, string document, LockInCaller caller, string message, LockInTenant? tenant = null)
+    private async Task<JsonNode> RefusedAsync(string? caseName, string document, LockInCaller caller, string message, LockInTenant? tenant = null)
     {
         await using var harness = await GatewayLockInHarness.CreateAsync(_fixture, tenant ?? LockInTenant.Standard);
         var seeded = (await harness.ExecuteAsync("{ __typename }", LockInCaller.Anonymous)).MongoAfterJson;
@@ -107,34 +108,69 @@ public class QueryLockInTests
         data.Single().Value.Should().BeNull();
         result.MongoAfterJson.Should().Be(seeded);
         JsonNode.Parse(result.EventsJson)!.AsArray().Should().BeEmpty();
-        GoldenFile.Match(caseName, result.ToGoldenJson());
+        if (caseName is not null)
+            GoldenFile.Match(caseName, result.ToGoldenJson());
         return response;
     }
 
-    /// <summary>G1 (H1).</summary>
-    [Fact]
-    public Task GetWhereOnMaskedField() => RefusedAsync("get-where-on-masked-field", """
-        { getProducts(where: { Secret: { eq: "s-one" } }) { items { ItemId Secret } } }
-        """, LockInCaller.User("u1"), SecretRefusal);
+    /// <summary>
+    /// Runs a document that must answer data, not a refusal (spec #311): no errors, no data change and no event; then
+    /// compares the golden file. Returns the <c>getProducts</c> result for further checks.
+    /// </summary>
+    private async Task<JsonNode> ListedAsync(string caseName, string document, LockInCaller caller, LockInTenant? tenant = null)
+    {
+        await using var harness = await GatewayLockInHarness.CreateAsync(_fixture, tenant ?? LockInTenant.Standard);
+        var seeded = (await harness.ExecuteAsync("{ __typename }", LockInCaller.Anonymous)).MongoAfterJson;
 
-    /// <summary>G2 (H2, C4): refused for the admin too, whom the column rule lets read Secret.</summary>
-    [Fact]
-    public Task GetOrderOnMaskedFieldAdmin() => RefusedAsync("get-order-on-masked-field-admin", """
-        { getProducts(where: { Price: { gte: 10 } }, order: [{ field: "Secret" }]) { items { ItemId } } }
-        """, LockInCaller.User("u1", "admin"), SecretRefusal);
+        var result = await harness.ExecuteAsync(document, caller);
 
-    /// <summary>G3 (C1, C3): no totalCount for a refused list.</summary>
+        var response = JsonNode.Parse(result.ResponseJson)!;
+        response["errors"].Should().BeNull("the gateway answered {0}", result.ResponseJson);
+        result.MongoAfterJson.Should().Be(seeded);
+        JsonNode.Parse(result.EventsJson)!.AsArray().Should().BeEmpty();
+        GoldenFile.Match(caseName, result.ToGoldenJson());
+        return response["data"]!["getProducts"]!;
+    }
+
+    private static List<string> ItemIds(JsonNode list) =>
+        list["items"]!.AsArray().Select(item => item!["ItemId"]!.GetValue<string>()).ToList();
+
+    /// <summary>G1 (spec #311 E1, H3): Secret is hidden from u1 on every row, so it counts as null and matches nothing.</summary>
+    [Fact]
+    public async Task GetWhereOnMaskedField()
+    {
+        var list = await ListedAsync("get-where-on-masked-field", """
+            { getProducts(where: { Secret: { eq: "s-one" } }) { items { ItemId Secret } totalCount } }
+            """, LockInCaller.User("u1"));
+
+        ItemIds(list).Should().BeEmpty();
+        list["totalCount"]!.GetValue<int>().Should().Be(0);
+    }
+
+    /// <summary>G2 (spec #311 E2, H2): the admin's token-only column rule is the fast path, so the plain sort applies.</summary>
+    [Fact]
+    public async Task GetOrderOnMaskedFieldAdmin()
+    {
+        var list = await ListedAsync("get-order-on-masked-field-admin", """
+            { getProducts(where: { Price: { gte: 10 } }, order: [{ field: "Secret" }]) { items { ItemId } } }
+            """, LockInCaller.User("u1", "admin"));
+
+        ItemIds(list).Should().Equal("p1", "p3", "p2");
+    }
+
+    /// <summary>G3 (spec #311 E1, C2): the count follows the filter on the value u1 sees (null).</summary>
     [Fact]
     public async Task GetStartsWithOnMaskedFieldWithTotal()
     {
-        var response = await RefusedAsync("get-startswith-masked-total", """
+        var list = await ListedAsync("get-startswith-masked-total", """
             { getProducts(where: { Secret: { startsWith: "s-" } }) { items { ItemId } totalCount totalPages hasNextPage } }
-            """, LockInCaller.User("u1"), SecretRefusal);
+            """, LockInCaller.User("u1"));
 
-        response.ToJsonString().Should().NotContain("totalCount");
+        ItemIds(list).Should().BeEmpty();
+        list["totalCount"]!.GetValue<int>().Should().Be(0);
     }
 
-    /// <summary>G4 (C2): a matching and a non-matching probe give the same response.</summary>
+    /// <summary>G4 (spec #311 C1): a matching and a non-matching probe give byte-identical answers, with no refusal.</summary>
     [Fact]
     public async Task GetProbeOnMaskedField_SameResponseWhateverTheValue()
     {
@@ -147,9 +183,21 @@ public class QueryLockInTests
             { getProducts(where: { ItemId: { eq: "p1" }, Secret: { startsWith: "zz" } }) { items { ItemId } totalCount } }
             """, LockInCaller.User("u1"));
 
-        matching.ResponseJson.Should().Contain("FORBIDDEN");
+        matching.ResponseJson.Should().NotContain("FORBIDDEN");
+        var list = JsonNode.Parse(matching.ResponseJson)!["data"]!["getProducts"]!;
+        ItemIds(list).Should().BeEmpty();
+        list["totalCount"]!.GetValue<int>().Should().Be(0);
         notMatching.ResponseJson.Should().Be(matching.ResponseJson);
     }
+
+    /// <summary>
+    /// Spec #311 E5, C4: Secret is readable on Live rows only, so an order on it is off the fast path and keeps today's
+    /// refusal (309-D9).
+    /// </summary>
+    [Fact]
+    public Task GetOrderOffFastPath_IsRefusedAsBefore() => RefusedAsync(null, """
+        { getProducts(order: [{ field: "Secret" }]) { items { ItemId } } }
+        """, LockInCaller.User("u1"), SecretRefusal, LockInTenant.WithLiveScopedSecret);
 
     /// <summary>Changed by spec #270 (rule 13, D8 (a)): Product protects Secret, so the legacy filter is refused for the admin.</summary>
     [Fact]
@@ -169,13 +217,19 @@ public class QueryLockInTests
         { getProducts(input: { filter: "{\"ItemId\":\"p1\"}" }) { items { ItemId Title } } }
         """, LockInCaller.User("u1"));
 
-    /// <summary>G7 (H3): a protected field inside a filterable DTO, named Dto.Field.</summary>
+    /// <summary>
+    /// G7 (spec #311 E8, H7, A14): a protected field inside a filterable DTO, named Dto.Field. The admin holds the
+    /// token-only column rule (fast path), so the plain filter applies.
+    /// </summary>
     [Fact]
-    public Task GetWhereInsideDtoOnProtectedField() => RefusedAsync("get-where-dto-protected-field", """
-        { getProducts(where: { Billing: { Zip: { eq: "3000" } } }) { items { ItemId } } }
-        """, LockInCaller.User("u1", "admin"),
-        "Field 'Billing.Zip' cannot be used in 'where' or 'order': a column access rule protects it.",
-        LockInTenant.WithProtectedDtoField);
+    public async Task GetWhereInsideDtoOnProtectedField()
+    {
+        var list = await ListedAsync("get-where-dto-protected-field", """
+            { getProducts(where: { Billing: { Zip: { eq: "3000" } } }) { items { ItemId } } }
+            """, LockInCaller.User("u1", "admin"), LockInTenant.WithProtectedDtoField);
+
+        ItemIds(list).Should().Equal("p1");
+    }
 
     /// <summary>H5: the unprotected sibling inside that DTO filters as before.</summary>
     [Fact]

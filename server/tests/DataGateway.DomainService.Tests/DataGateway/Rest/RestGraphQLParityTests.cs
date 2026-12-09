@@ -439,7 +439,7 @@ public partial class RestGraphQLParityTests
         ProductIds(rest.MongoAfter).Should().Equal("p2", "p3");
     }
 
-    // ---- column rules on where / order (spec #270): the same refusal on both transports ----
+    // ---- column rules on where / order (spec #311: value per row): the same rows, count and refusals on both ----
 
     private const string SecretRefusal = "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
 
@@ -453,53 +453,113 @@ public partial class RestGraphQLParityTests
         ShouldLeaveSameData(graphQl, rest);
     }
 
-    [Fact]
-    public async Task WhereOnMaskedField_RefusedOnBoth()
+    /// <summary>A bulk write that matched nothing: GraphQL's not-found answer, REST's 200 with nothing impacted, no data changed.</summary>
+    private static void ShouldMatchNothingAlike(LockInResult graphQl, RestOutcome rest, string field)
     {
-        // Filtering on the masked Secret would give its value away through the matching rows (R22, spec #270 H1, H11).
-        var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, """
-            { getProducts(where: { Secret: { eq: "s-one" } }) { items { ItemId Secret } } }
-            """, Owner,
-            service => service.GetAsync(Request("POST", "/api/gateway/Product:query", Owner), "Product",
-                Json("""{ "where": { "Secret": { "eq": "s-one" } }, "select": ["ItemId", "Secret"] }""")));
-
-        ShouldRefuseColumnRuleAlike(graphQl, rest, "getProducts");
+        JsonNode.Parse(graphQl.ResponseJson)!["errors"].Should().BeNull("GraphQL answered {0}", graphQl.ResponseJson);
+        Data(graphQl, field)!["acknowledged"]!.GetValue<bool>().Should().BeFalse();
+        Data(graphQl, field)!["totalImpactedData"]!.GetValue<long>().Should().Be(0);
+        rest.Result.StatusCode.Should().Be(200, "REST answered {0}", JsonSerializer.Serialize(rest.Result.Body));
+        Body(rest.Result)["acknowledged"]!.GetValue<bool>().Should().BeFalse();
+        Body(rest.Result)["totalImpactedData"]!.GetValue<long>().Should().Be(0);
+        ShouldLeaveSameData(graphQl, rest);
+        ProductIds(rest.MongoAfter).Should().Equal("p1", "p2", "p3");
     }
 
     [Fact]
-    public async Task OrderOnMaskedField_RefusedOnBoth()
+    public async Task WhereOnMaskedField_SameEmptyListOnBoth()
     {
+        // Spec #311 E1, H10: Secret is hidden from u1 on every row, so it counts as null and matches nothing.
         var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, """
-            { getProducts(order: [{ field: "Secret", direction: DESC }]) { items { ItemId } totalCount } }
+            { getProducts(where: { Secret: { eq: "s-one" } }) { items { ItemId Secret } pageNo pageSize totalCount } }
+            """, Owner,
+            service => service.GetAsync(Request("POST", "/api/gateway/Product:query", Owner), "Product",
+                Json("""{ "where": { "Secret": { "eq": "s-one" } }, "select": ["ItemId", "Secret"], "includeTotalCount": true }""")));
+
+        ShouldMatchList(graphQl, "getProducts", rest, expectedIds: []);
+    }
+
+    [Theory]
+    [InlineData("""{ "eq": "s-three" }""", "{ eq: \"s-three\" }", new[] { "p3" })]
+    [InlineData("""{ "eq": "s-one" }""", "{ eq: \"s-one\" }", new string[0])]
+    [InlineData("""{ "in": [null] }""", "{ in: [null] }", new[] { "p1" })]
+    [InlineData("""{ "neq": "s-three" }""", "{ neq: \"s-three\" }", new[] { "p1" })]
+    public async Task WhereOnLiveScopedSecret_SameRowsAndCountOnBoth(string restCondition, string graphQlCondition, string[] expectedIds)
+    {
+        // Spec #311 E3, H3, H10: u1 reads Secret on its Live row (p3) only; on p1 (Draft) it counts as null.
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.WithLiveScopedSecret, $$"""
+            { getProducts(where: { Secret: {{graphQlCondition}} }, order: [{ field: "Title" }]) { items { ItemId Secret } pageNo pageSize totalCount } }
+            """, Owner,
+            service => service.GetAsync(Request("POST", "/api/gateway/Product:query", Owner), "Product",
+                Json($$"""{ "where": { "Secret": {{restCondition}} }, "order": [{ "field": "Title", "direction": "ASC" }], "select": ["ItemId", "Secret"], "includeTotalCount": true }""")));
+
+        ShouldMatchList(graphQl, "getProducts", rest, expectedIds: expectedIds);
+        Body(rest.Result)["totalCount"]!.GetValue<long>().Should().Be(expectedIds.Length);
+    }
+
+    [Fact]
+    public async Task WhereOnOwnerScopedSecret_Admin_SameRowsOnBoth()
+    {
+        // Spec #311 E6, H5, H10: the admin reaches every row but reads Secret only on the rows they own.
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.WithOwnerScopedSecret, """
+            { getProducts(where: { Secret: { startsWith: "s-" } }, order: [{ field: "Title" }]) { items { ItemId Secret } pageNo pageSize totalCount } }
+            """, Admin,
+            service => service.GetAsync(Request("POST", "/api/gateway/Product:query", Admin), "Product",
+                Json("""{ "where": { "Secret": { "startsWith": "s-" } }, "order": [{ "field": "Title", "direction": "ASC" }], "select": ["ItemId", "Secret"], "includeTotalCount": true }""")));
+
+        ShouldMatchList(graphQl, "getProducts", rest, expectedIds: ["p1", "p3"]);
+    }
+
+    [Fact]
+    public async Task OrderOnMaskedField_FastPath_SameOrderOnBoth()
+    {
+        // Spec #311 E2, H2: the admin's token-only column rule is the fast path, so the plain sort applies.
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, """
+            { getProducts(order: [{ field: "Secret", direction: DESC }]) { items { ItemId } pageNo pageSize totalCount } }
             """, Admin,
             service => service.GetAsync(
                 Request("GET", "/api/gateway/Product", Admin, "?order=Secret:DESC&select=ItemId&includeTotalCount=true"), "Product", null));
 
+        ShouldMatchList(graphQl, "getProducts", rest, expectedIds: ["p2", "p3", "p1"]);
+    }
+
+    [Fact]
+    public async Task OrderOffTheFastPath_RefusedOnBoth()
+    {
+        // Spec #311 E5, C4: Secret is readable on Live rows only, so a sort on it keeps today's refusal (309-D9).
+        var (graphQl, rest) = await BothAsync(() => LockInTenant.WithLiveScopedSecret, """
+            { getProducts(order: [{ field: "Secret", direction: DESC }]) { items { ItemId } totalCount } }
+            """, Owner,
+            service => service.GetAsync(
+                Request("GET", "/api/gateway/Product", Owner, "?order=Secret:DESC&select=ItemId&includeTotalCount=true"), "Product", null));
+
         ShouldRefuseColumnRuleAlike(graphQl, rest, "getProducts");
     }
 
     [Fact]
-    public async Task UpdateManyWhereOnMaskedField_RefusedOnBoth()
+    public async Task UpdateManyWhereOnMaskedField_NothingMatchesOnBoth()
     {
+        // Spec #311 E9, H9, H10.
         var (graphQl, rest) = await BothAsync(() => LockInTenant.Standard, $$"""
             mutation { updateManyProduct(where: { Secret: { eq: "s-one" } }, input: { Stock: 1 }) { {{Single}} } }
             """, Owner,
             service => service.UpdateManyAsync(Request("POST", "/api/gateway/Product:updateMany", Owner), "Product",
                 Json("""{ "where": { "Secret": { "eq": "s-one" } }, "input": { "Stock": 1 } }""")));
 
-        ShouldRefuseColumnRuleAlike(graphQl, rest, "updateManyProduct");
+        ShouldMatchNothingAlike(graphQl, rest, "updateManyProduct");
     }
 
     [Fact]
-    public async Task DeleteManyWhereOnMaskedField_RefusedOnBoth()
+    public async Task DeleteManyWhereOnMaskedField_NothingMatchesOnBoth()
     {
+        // Spec #311 H9, H10: soft delete, so a row selected by its hidden value would also write an archive row.
         var (graphQl, rest) = await BothAsync(() => LockInTenant.WithAuditLog, $$"""
             mutation { deleteManyProduct(where: { Secret: { startsWith: "s-" } }, input: { isHardDelete: false }) { {{Single}} } }
             """, Owner,
             service => service.DeleteManyAsync(Request("POST", "/api/gateway/Product:deleteMany", Owner), "Product",
                 Json("""{ "where": { "Secret": { "startsWith": "s-" } } }"""), hardDelete: false));
 
-        ShouldRefuseColumnRuleAlike(graphQl, rest, "deleteManyProduct");
+        ShouldMatchNothingAlike(graphQl, rest, "deleteManyProduct");
     }
 
     [Fact]
