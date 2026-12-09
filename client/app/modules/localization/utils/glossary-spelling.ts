@@ -4,7 +4,9 @@
  * Blocks, "HTMLParser" is HTML | Parser). Between two parts a text may write nothing, one space
  * or one hyphen, so "Reg Doc Blocks", "RegDoc Blocks", "Reg-Doc-Blocks" and "regdocblocks" are
  * all "RegDocBlocks". Inside a part nothing may be inserted, so "Setup" never matches "set up".
- * Same rules as the server's GlossarySpelling (which also matches source texts this way).
+ * A run of capitals followed by lowercase letters is read both ways: the last capital starting the
+ * next word ("HTML Parser") or the whole run being a word ("DELTA group" for "DELTAgroup"), see
+ * `spellingLayout`. Same rules as the server's GlossarySpelling (which also matches source texts).
  */
 import { isNoSpaceCulture, isWordStart } from "@/modules/localization/utils/glossary-text";
 
@@ -19,6 +21,34 @@ const startsCapitalizedPart = (text: string, i: number) => {
   const previous = text[i - 1];
   if (LOWER.test(previous) || DIGIT.test(previous)) return true;
   return UPPER.test(previous) && i + 1 < text.length && LOWER.test(text[i + 1]);
+};
+
+/** A lowercase letter right after two or more capitals: "DELTAgroup" may be "DELTA group". */
+const endsCapitalRun = (text: string, i: number) =>
+  i >= 2 && LOWER.test(text[i]) && UPPER.test(text[i - 1]) && UPPER.test(text[i - 2]);
+
+/**
+ * The term written without separators, and the offsets in it where a text may put one separator:
+ * between two parts, and also after a run of two or more capitals that lowercase letters follow,
+ * so both "HTML Parser" and "HTMLP arser", or "DELT Agroup" and "DELTA group", are accepted.
+ */
+export const spellingLayout = (value: string): { compact: string; offsets: Set<number> } => {
+  const text = value ?? "";
+  let compact = "";
+  const offsets = new Set<number>();
+  let separated = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (PART_SEPARATOR.test(c)) {
+      separated = compact.length > 0;
+      continue;
+    }
+    if (compact && (separated || startsCapitalizedPart(text, i) || endsCapitalRun(text, i)))
+      offsets.add(compact.length);
+    separated = false;
+    compact += c;
+  }
+  return { compact, offsets };
 };
 
 /** The word parts of a term, in order; separators are dropped. */
@@ -66,9 +96,14 @@ export const findSpellingVariants = (
   form: string,
   targetCulture: string,
 ): SpellingOccurrence[] => {
-  const parts = spellingParts(form);
-  if (parts.length === 0 || !text) return [];
-  const pattern = new RegExp(parts.map(escapeRegExp).join("[ \\u00A0-]?"), "giu");
+  const { compact, offsets } = spellingLayout(form);
+  if (!compact || !text) return [];
+  let source = "";
+  for (let i = 0; i < compact.length; i++) {
+    if (offsets.has(i)) source += "[ \\u00A0-]?";
+    source += escapeRegExp(compact[i]);
+  }
+  const pattern = new RegExp(source, "giu");
   const substring = isNoSpaceCulture(targetCulture);
   const found: SpellingOccurrence[] = [];
   for (const match of text.matchAll(pattern)) {

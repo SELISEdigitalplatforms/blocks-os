@@ -8,7 +8,9 @@ namespace Localization.DomainService.Services
     /// and the capitalized parts of a joined name ("RegDocBlocks" is Reg | Doc | Blocks, "HTMLParser" is HTML | Parser).
     /// Between two parts a text may write nothing, one space or one hyphen, so "Reg Doc Blocks", "RegDoc Blocks",
     /// "Reg-Doc-Blocks" and "regdocblocks" are all "RegDocBlocks". Inside a part nothing may be inserted, so "Setup"
-    /// (one part) never matches "set up". Same rules as the client (utils/glossary-spelling.ts).
+    /// (one part) never matches "set up". A run of capitals followed by lowercase letters is read both ways, as the
+    /// last capital starting the next word ("HTML Parser") or as the whole run being a word ("DELTA group" for
+    /// "DELTAgroup"), see <see cref="Layout"/>. Same rules as the client (utils/glossary-spelling.ts).
     /// </summary>
     internal static class GlossarySpelling
     {
@@ -38,6 +40,33 @@ namespace Localization.DomainService.Services
             return parts;
         }
 
+        /// <summary>
+        /// The term written without separators, and the offsets in it where a text may put one separator: between two
+        /// <see cref="Parts"/>, and also after a run of two or more capitals that lowercase letters follow, so both
+        /// "HTML Parser" and "HTMLP arser", or "DELT Agroup" and "DELTA group", are accepted.
+        /// </summary>
+        public static (string Compact, SortedSet<int> Offsets) Layout(string? value)
+        {
+            var text = value ?? "";
+            var compact = new StringBuilder(text.Length);
+            var offsets = new SortedSet<int>();
+            var separated = false;
+            for (var i = 0; i < text.Length; i++)
+            {
+                var c = text[i];
+                if (IsPartSeparator(c) || JsText.IsWhiteSpace(c))
+                {
+                    separated = compact.Length > 0;
+                    continue;
+                }
+                if (compact.Length > 0 && (separated || StartsCapitalizedPart(text, i) || EndsCapitalRun(text, i)))
+                    offsets.Add(compact.Length);
+                separated = false;
+                compact.Append(c);
+            }
+            return (compact.ToString(), offsets);
+        }
+
         /// <summary>The parts written together: "Reg Doc Blocks" → "RegDocBlocks".</summary>
         public static string Compact(string? value) => string.Concat(Parts(value));
 
@@ -56,14 +85,19 @@ namespace Localization.DomainService.Services
         public static List<(int Start, int Length)> FindVariants(string text, string form, string? targetCulture)
         {
             var found = new List<(int Start, int Length)>();
-            var parts = Parts(form);
-            if (parts.Count == 0 || string.IsNullOrEmpty(text)) return found;
+            var (compact, offsets) = Layout(form);
+            if (compact.Length == 0 || string.IsNullOrEmpty(text)) return found;
 
-            var pattern = string.Join("[ \\u00A0-]?", parts.Select(Regex.Escape));
+            var pattern = new StringBuilder();
+            for (var i = 0; i < compact.Length; i++)
+            {
+                if (offsets.Contains(i)) pattern.Append("[ \\u00A0-]?");
+                pattern.Append(Regex.Escape(compact[i].ToString()));
+            }
             var substring = GlossaryMatcher.IsNoSpaceCulture(targetCulture);
             try
             {
-                var regex = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, _regexTimeout);
+                var regex = new Regex(pattern.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, _regexTimeout);
                 for (var match = regex.Match(text); match.Success; match = match.NextMatch())
                 {
                     if (string.Equals(match.Value, form, StringComparison.Ordinal)) continue;
@@ -85,6 +119,10 @@ namespace Localization.DomainService.Services
             if (char.IsLower(previous) || char.IsDigit(previous)) return true;
             return char.IsUpper(previous) && i + 1 < text.Length && char.IsLower(text[i + 1]);
         }
+
+        /// <summary>A lowercase letter right after two or more capitals: "DELTAgroup" may be "DELTA group".</summary>
+        private static bool EndsCapitalRun(string text, int i) =>
+            i >= 2 && char.IsLower(text[i]) && char.IsUpper(text[i - 1]) && char.IsUpper(text[i - 2]);
 
         private static void Flush(List<string> parts, StringBuilder current)
         {

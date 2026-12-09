@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   findSpellingVariants,
   isSameTerm,
+  spellingLayout,
   spellingParts,
 } from "@/modules/localization/utils/glossary-spelling";
 
@@ -20,6 +21,30 @@ describe("spellingParts", () => {
   ])("splits %s like the server", (value, parts) => {
     expect(spellingParts(value)).toEqual(parts);
   });
+});
+
+describe("spellingLayout", () => {
+  it.each([
+    ["DELTAgroup", "DELTAgroup", [4, 5]],
+    ["HTMLParser", "HTMLParser", [4, 5]],
+    ["RegDocBlocks", "RegDocBlocks", [3, 6]],
+    ["Reg Doc Blocks", "RegDocBlocks", [3, 6]],
+    ["SELISE", "SELISE", []],
+    ["Setup", "Setup", []],
+  ])("lays out %s like the server", (value, compact, offsets) => {
+    const layout = spellingLayout(value);
+    expect(layout.compact).toBe(compact);
+    expect([...layout.offsets].sort((a, b) => a - b)).toEqual(offsets);
+  });
+
+  it.each(["delta group", "DELTA-group", "Deltagroup"])(
+    "finds DELTAgroup written as %s",
+    (text) => {
+      expect(findSpellingVariants(text, "DELTAgroup", "de-DE")).toEqual([
+        { start: 0, length: text.length },
+      ]);
+    },
+  );
 });
 
 describe("isSameTerm", () => {
