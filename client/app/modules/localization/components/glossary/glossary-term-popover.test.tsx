@@ -9,6 +9,7 @@ import { GlossaryMatch } from "@/modules/localization/models/glossary-match";
 import { findGlossaryMatches } from "@/modules/localization/test-utils/helpers/glossary-matches";
 import { validateTranslation } from "@/modules/localization/utils/glossary-validation";
 import GlossaryTermPopover, {
+  getGlossaryMatchTermValue,
   getGlossaryTermValue,
   isGlossaryMatchUsed,
 } from "./glossary-term-popover";
@@ -91,6 +92,18 @@ describe("isGlossaryMatchUsed", () => {
     const match = matchOf(G2);
     expect(isGlossaryMatchUsed(match, "Willkommen bei selise", "de-DE")).toBe(false);
     expect(validateTranslation("Willkommen bei selise", [match], "de-DE")).toEqual([
+      expect.objectContaining({ kind: "missing-keep", expected: "SELISE" }),
+    ]);
+  });
+
+  it("expects a Keep term's stored spelling when the source writes it in another case", () => {
+    // Source "Selise", stored "SELISE": copying the source's "Selise" is not the Keep spelling.
+    const match = matchOf(G2, "Selise");
+    expect(match.surface).toBe("Selise");
+    expect(getGlossaryMatchTermValue(match, "de-DE")).toEqual({ kind: "keep", value: "SELISE" });
+    expect(isGlossaryMatchUsed(match, "Selise", "de-DE")).toBe(false);
+    expect(isGlossaryMatchUsed(match, "SELISE", "de-DE")).toBe(true);
+    expect(validateTranslation("Selise", [match], "de-DE")).toEqual([
       expect.objectContaining({ kind: "missing-keep", expected: "SELISE" }),
     ]);
   });
