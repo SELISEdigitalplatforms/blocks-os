@@ -87,6 +87,20 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
 
 
     /// <inheritdoc />
+    public async Task<List<BsonDocument>> GetItemsByPipelineAsync(string collectionName, IReadOnlyList<BsonDocument> pipeline, CancellationToken cancellationToken = default)
+    {
+        using var _ = GatewayOperationActivity.Measure(GatewayPhase.Database);
+        var (database, session) = await TargetAsync();
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        if (session is null)
+            return await MongoCollectionOperations.AggregateAsync(collection, null, pipeline, cancellationToken);
+        using var gate = await GatewayWriteScope.SessionGateAsync();
+        var items = await MongoCollectionOperations.AggregateAsync(collection, session, pipeline, cancellationToken);
+        gate.Succeeded();
+        return items;
+    }
+
+    /// <inheritdoc />
     public async Task<DocumentBatch> GetItemsBatchAsync(string collectionName,
         BsonDocument filter,
         BsonDocument sort,

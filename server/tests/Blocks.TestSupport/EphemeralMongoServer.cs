@@ -8,7 +8,8 @@ namespace Blocks.TestSupport;
 /// <summary>
 /// One EphemeralMongo mongod for a test fixture (<see cref="MongoIntegrationFixture"/> and the other Mongo fixtures). It
 /// keeps its data in its own folder under <c>$TMPDIR/ephemeral-mongo/data</c> and deletes that folder when disposed:
-/// WiredTiger's journal would otherwise leave about 200 MB per run behind. The cache is 0.25 GB, enough for tests.
+/// WiredTiger's journal would otherwise leave about 200 MB per run behind. The cache is 0.25 GB, enough for tests. The
+/// journal keeps its defaults: mongod 8.3 refuses <c>--wiredTigerEngineConfigString log=(...)</c> and exits with code 100.
 /// <para>
 /// A test host is often ended without running <c>ProcessExit</c>. So the owning process holds an exclusive OS lock on
 /// <see cref="LockFile"/> in its folder for the server's lifetime (the kernel releases it when the process ends), and
@@ -19,11 +20,7 @@ namespace Blocks.TestSupport;
 /// </summary>
 public sealed class EphemeralMongoServer : IDisposable
 {
-    /// <summary>
-    /// The mongod arguments that keep a test server small. No <c>--wiredTigerEngineConfigString</c>: mongod 8.3+ (what
-    /// EphemeralMongo's <c>V8</c> now downloads) refuses to start on <c>log=(prealloc=…,file_max=…)</c>, and the journal
-    /// files go away with the data folder on <see cref="Dispose"/> anyway.
-    /// </summary>
+    /// <summary>The mongod arguments that keep a test server small.</summary>
     public static readonly string[] SmallServerArguments =
     [
         "--wiredTigerCacheSizeGB", "0.25",

@@ -81,8 +81,6 @@ public class QueryLockInTests
 
     // ---- column rules on where / order and the legacy arguments (spec #270) ----
 
-    private const string SecretRefusal = "Field 'Secret' cannot be used in 'where' or 'order': a column access rule protects it.";
-
     private static string ArgumentRefusal(string argument) =>
         $"Argument '{argument}' cannot be used on this entity: a column access rule protects some of its fields. Use 'where' and 'order' instead.";
 
@@ -191,13 +189,40 @@ public class QueryLockInTests
     }
 
     /// <summary>
-    /// Spec #311 E5, C4: Secret is readable on Live rows only, so an order on it is off the fast path and keeps today's
-    /// refusal (309-D9).
+    /// Spec #312 S1, H1, H12 (spec #311 E5 refused it): Secret is readable on Live rows only, so the order is off the
+    /// fast path and sorts on the value u1 sees: p1 (Draft, hidden: null) first, then p3.
     /// </summary>
     [Fact]
-    public Task GetOrderOffFastPath_IsRefusedAsBefore() => RefusedAsync(null, """
-        { getProducts(order: [{ field: "Secret" }]) { items { ItemId } } }
-        """, LockInCaller.User("u1"), SecretRefusal, LockInTenant.WithLiveScopedSecret);
+    public async Task GetOrderOnScopedSecret()
+    {
+        var list = await ListedAsync("get-order-on-scoped-secret", """
+            { getProducts(order: [{ field: "Secret" }]) { items { ItemId Secret } } }
+            """, LockInCaller.User("u1"), LockInTenant.WithLiveScopedSecret);
+
+        ItemIds(list).Should().Equal("p1", "p3");
+    }
+
+    /// <summary>Spec #312 S4, H2: the admin reads Secret on the rows they own only; descending puts the hidden p2 last.</summary>
+    [Fact]
+    public async Task GetOrderOnScopedSecretAdminDesc()
+    {
+        var list = await ListedAsync("get-order-on-scoped-secret-admin-desc", """
+            { getProducts(order: [{ field: "Secret", direction: DESC }]) { items { ItemId Secret } } }
+            """, LockInCaller.User("u1", "admin"), LockInTenant.WithOwnerScopedSecret);
+
+        ItemIds(list).Should().Equal("p3", "p1", "p2");
+    }
+
+    /// <summary>Spec #312 S6, H4: Secret is hidden from u1 on every row, so every row sorts as null, by id.</summary>
+    [Fact]
+    public async Task GetOrderHiddenAll()
+    {
+        var list = await ListedAsync("get-order-hidden-all", """
+            { getProducts(order: [{ field: "Secret" }]) { items { ItemId Secret } } }
+            """, LockInCaller.User("u1"));
+
+        ItemIds(list).Should().Equal("p1", "p3");
+    }
 
     /// <summary>Changed by spec #270 (rule 13, D8 (a)): Product protects Secret, so the legacy filter is refused for the admin.</summary>
     [Fact]

@@ -523,11 +523,59 @@ public partial class RestGraphQLParityTests
         ShouldMatchList(graphQl, "getProducts", rest, expectedIds: ["p2", "p3", "p1"]);
     }
 
-    [Fact]
-    public async Task OrderOffTheFastPath_RefusedOnBoth()
+    private static LockInTenant SortTenant(string name) => name switch
     {
-        // Spec #311 E5, C4: Secret is readable on Live rows only, so a sort on it keeps today's refusal (309-D9).
-        var (graphQl, rest) = await BothAsync(() => LockInTenant.WithLiveScopedSecret, """
+        "live" => LockInTenant.WithLiveScopedSecret,
+        "owner" => LockInTenant.WithOwnerScopedSecret,
+        "deny" => LockInTenant.WithDraftDenySecret,
+        _ => LockInTenant.Standard,
+    };
+
+    /// <summary>
+    /// Spec #312 H11 (was spec #311 E5, C4: refused on both): an order off the fast path sorts on the value the caller
+    /// sees, the same ids in the same order on GraphQL, REST <c>GET</c> and REST <c>:query</c>, for S1-S7.
+    /// </summary>
+    [Theory]
+    [InlineData("live", false, """[{ field: "Secret" }]""", "Secret", """[{ "field": "Secret", "direction": "ASC" }]""", new[] { "p1", "p3" })]
+    [InlineData("live", false, """[{ field: "Secret", direction: DESC }]""", "Secret:DESC", """[{ "field": "Secret", "direction": "DESC" }]""", new[] { "p3", "p1" })]
+    [InlineData("owner", true, """[{ field: "Secret" }]""", "Secret", """[{ "field": "Secret", "direction": "ASC" }]""", new[] { "p2", "p1", "p3" })]
+    [InlineData("owner", true, """[{ field: "Secret", direction: DESC }]""", "Secret:DESC", """[{ "field": "Secret", "direction": "DESC" }]""", new[] { "p3", "p1", "p2" })]
+    [InlineData("deny", true, """[{ field: "Secret" }]""", "Secret", """[{ "field": "Secret", "direction": "ASC" }]""", new[] { "p1", "p2", "p3" })]
+    [InlineData("standard", false, """[{ field: "Secret" }]""", "Secret", """[{ "field": "Secret", "direction": "ASC" }]""", new[] { "p1", "p3" })]
+    [InlineData("owner", true, """[{ field: "Status" }, { field: "Secret", direction: DESC }]""", "Status,Secret:DESC",
+        """[{ "field": "Status", "direction": "ASC" }, { "field": "Secret", "direction": "DESC" }]""", new[] { "p1", "p2", "p3" })]
+    public async Task OrderOffTheFastPath_SameOrderOnBoth(string tenant, bool admin, string graphQlOrder, string restOrder, string queryOrder, string[] expectedIds)
+    {
+        var caller = admin ? Admin : Owner;
+        var (graphQl, rest) = await BothAsync(() => SortTenant(tenant), $$"""
+            { getProducts(order: {{graphQlOrder}}) { items { ItemId Secret } pageNo pageSize totalCount } }
+            """, caller,
+            service => service.GetAsync(
+                Request("GET", "/api/gateway/Product", caller, $"?order={restOrder}&select=ItemId,Secret&includeTotalCount=true"), "Product", null));
+        var (_, byQuery) = await BothAsync(() => SortTenant(tenant), "{ __typename }", caller,
+            service => service.GetAsync(Request("POST", "/api/gateway/Product:query", caller), "Product",
+                Json($$"""{ "order": {{queryOrder}}, "select": ["ItemId", "Secret"], "includeTotalCount": true }""")));
+
+        ShouldMatchList(graphQl, "getProducts", rest, expectedIds: expectedIds);
+        ShouldMatchList(graphQl, "getProducts", byQuery, expectedIds: expectedIds);
+    }
+
+    /// <summary>
+    /// Spec #312 C3, A7: a visibility filter the sort key cannot reproduce (a regex on a number) keeps today's refusal
+    /// on both transports, REST's precheck included, and nothing is read or changed.
+    /// </summary>
+    [Fact]
+    public async Task OrderOffTheFastPath_UntranslatableRule_RefusedOnBoth()
+    {
+        static LockInTenant Tenant()
+        {
+            var tenant = LockInTenant.Standard;
+            tenant.Policies.Single(p => p.PolicyName == "secret-read").RuleGroup = Group(PolicyLogicalOperator.AND,
+                Rule(ConditionSource.SCHEMA_FIELD, "Title", PolicyOperator.CONTAIN, staticValue: 100.0));
+            return tenant;
+        }
+
+        var (graphQl, rest) = await BothAsync(Tenant, """
             { getProducts(order: [{ field: "Secret", direction: DESC }]) { items { ItemId } totalCount } }
             """, Owner,
             service => service.GetAsync(

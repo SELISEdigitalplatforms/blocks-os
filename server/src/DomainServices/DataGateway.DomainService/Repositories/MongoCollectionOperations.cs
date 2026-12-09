@@ -22,6 +22,21 @@ internal static class MongoCollectionOperations
         return await query.Skip(skip).Limit(limit).ToListAsync();
     }
 
+    /// <summary>Runs <paramref name="pipeline"/> as one aggregation with <c>allowDiskUse</c> (spec #312 P3), in <paramref name="session"/> when given.</summary>
+    internal static async Task<List<BsonDocument>> AggregateAsync(
+        IMongoCollection<BsonDocument> collection,
+        IClientSessionHandle? session,
+        IReadOnlyList<BsonDocument> pipeline,
+        CancellationToken cancellationToken)
+    {
+        var definition = PipelineDefinition<BsonDocument, BsonDocument>.Create(pipeline);
+        var options = new AggregateOptions { AllowDiskUse = true };
+        using var cursor = session is null
+            ? await collection.AggregateAsync(definition, options, cancellationToken)
+            : await collection.AggregateAsync(session, definition, options, cancellationToken);
+        return await cursor.ToListAsync(cancellationToken);
+    }
+
     internal static async Task<(List<BsonDocument> items, long count)> GetItemsWithCountAsync(
         IMongoCollection<BsonDocument> collection,
         FilterDefinition<BsonDocument> filter,

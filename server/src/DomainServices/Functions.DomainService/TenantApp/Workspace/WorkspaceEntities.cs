@@ -61,6 +61,8 @@ namespace Functions.DomainService.TenantApp.Workspace
         public string? CommitId { get; set; }
         public long Version { get; set; }
         public DateTime UpdatedAt { get; set; }
+        /// <summary>Not stored: the commit the stored head named when it is no longer stored (<c>WorkspaceDrafts.HeadAsync</c>).</summary>
+        [BsonIgnore] public string? MissingCommitId { get; set; }
     }
 
     /// <summary>A user's working copy: changes not committed yet, on top of <see cref="BaseCommitId"/>.</summary>
@@ -82,5 +84,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         /// <summary>Grows with every save; a save names the version it was made on (optimistic concurrency).</summary>
         public long Version { get; set; }
         public DateTime UpdatedAt { get; set; }
+        /// <summary>Not stored: why the draft was started or moved because a commit was missing (<c>WorkspaceDrafts</c> codes), or null.</summary>
+        [BsonIgnore] public string? Notice { get; set; }
     }
 }
