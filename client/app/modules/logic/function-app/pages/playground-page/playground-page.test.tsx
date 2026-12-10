@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
@@ -175,5 +175,78 @@ describe("PlaygroundPage", () => {
     renderPage();
     expect(await screen.findByText("Nothing deployed yet")).toBeVisible();
     expect(screen.getByRole("link", { name: "Go to Deploy" })).toBeVisible();
+  });
+
+  describe("while the functions wake up (503 FN_WAKING)", () => {
+    const waking = (retryAfter?: string) => ({
+      ...answer(503),
+      status: 503,
+      statusText: "Service Unavailable",
+      body: '{"code":"FN_WAKING","message":"waking"}',
+      headers: retryAfter ? { "retry-after": retryAfter } : {},
+    });
+    const sendGet = async () => {
+      renderPage();
+      await openFunction(/get-order/, ORDER_PATH);
+      fireEvent.click(screen.getByRole("button", { name: SEND }));
+    };
+
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => vi.useRealTimers());
+
+    it("waits Retry-After and sends the same call again, then shows the final answer", async () => {
+      playground.send.mockResolvedValueOnce(waking("7")).mockResolvedValue(answer(200));
+      await sendGet();
+      expect(await screen.findByText(/Waking up your functions/)).toBeVisible();
+      expect(screen.getByText(/Your call is sent again when they are up/)).toBeVisible();
+      expect(playground.send).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(playground.send).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(playground.send).toHaveBeenCalledTimes(2);
+      expect(playground.send.mock.calls[1][0]).toEqual(playground.send.mock.calls[0][0]);
+      expect(await screen.findByText("200 OK")).toBeVisible();
+    });
+
+    it("Stop ends the waiting and sends nothing more", async () => {
+      playground.send.mockResolvedValue(waking());
+      await sendGet();
+      await screen.findByText(/Waking up your functions/);
+      fireEvent.click(screen.getAllByRole("button", { name: "Stop" })[0]);
+      expect(await screen.findByText("You stopped the call before the answer came.")).toBeVisible();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(playground.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives up after the wake budget with a clear failure and Try again", async () => {
+      playground.send.mockResolvedValue(waking("30"));
+      await sendGet();
+      await screen.findByText(/Waking up your functions/);
+      await vi.advanceTimersByTimeAsync(125_000);
+      expect(await screen.findByText("Your functions did not start in time.")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+      const sent = playground.send.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(playground.send).toHaveBeenCalledTimes(sent);
+    });
+
+    it("any other 503 is a normal result and is not sent again", async () => {
+      playground.send.mockResolvedValue({ ...waking("1"), body: '{"code":"FN_BUSY"}' });
+      await sendGet();
+      expect(await screen.findByText("503 Service Unavailable")).toBeVisible();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(playground.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("no call time limit: a very long wait is never turned into a time-out", async () => {
+      let answerCall: (value: ReturnType<typeof answer>) => void = () => undefined;
+      playground.send.mockReturnValue(new Promise((resolve) => (answerCall = resolve)));
+      await sendGet();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(screen.queryByText("Call failed")).not.toBeInTheDocument();
+      answerCall(answer(200));
+      expect(await screen.findByText("200 OK")).toBeVisible();
+    });
   });
 });

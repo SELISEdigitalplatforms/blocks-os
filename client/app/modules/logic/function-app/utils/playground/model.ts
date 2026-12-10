@@ -26,8 +26,8 @@ export const isSameFunctionHost = (publicHost: string, origin: string = globalTh
 export const defaultAuthMode = (sameHost: boolean): AuthMode => (sameHost ? "cookie" : "none");
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const;
 
-export const DEFAULT_TIMEOUT_MS = 30_000;
-export const TIMEOUT_CHOICES_MS = [5_000, 10_000, 30_000, 60_000, 120_000] as const;
+/** Kept only because saved requests store it: the Playground sets no call time limit (0), and a stored value is ignored. */
+export const DEFAULT_TIMEOUT_MS = 0;
 
 export interface IKeyValue {
   id: string;
