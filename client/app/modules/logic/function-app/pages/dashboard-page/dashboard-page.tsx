@@ -1,4 +1,5 @@
-import { Link } from "react-router";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { Loader2, Pause, Play } from "lucide-react";
 import { PageHeader } from "@/components/page-header/page-header";
@@ -13,14 +14,18 @@ import { LoadError } from "@/modules/logic/function-app/components/os-pages/load
 import { DeploysCard } from "@/modules/logic/function-app/pages/dashboard-page/deploys-card";
 import { PauseNotice } from "@/modules/logic/function-app/pages/dashboard-page/pause-notice";
 import { ProjectSwitchesCard } from "@/modules/logic/function-app/pages/dashboard-page/project-switches-card";
-import { DASH, PodsCard, RequestsChart, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
+import { PodCharts, TrafficCharts } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-charts";
+import { PodDetailSheet } from "@/modules/logic/function-app/pages/dashboard-page/pod-detail-sheet";
+import { RANGE_KEYS, RangePicker } from "@/modules/logic/function-app/pages/dashboard-page/range-picker";
+import { UptimeCard } from "@/modules/logic/function-app/pages/dashboard-page/uptime-card";
+import { DASH, PodsCard, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
-import { useAudit, useFunctionStats, usePodEvents, useRuns, useStats } from "@/modules/logic/function-app/hooks/use-monitor";
+import { useAudit, useFunctionStats, usePodEvents, usePodStats, useRuns, useStats, useUptime } from "@/modules/logic/function-app/hooks/use-monitor";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import type { ITenantPause, TenantState } from "@/modules/logic/function-app/types/function-app.types";
-import { functionLoad, podUsage, timeline } from "@/modules/logic/function-app/utils/dashboard";
+import { functionLoad, parseRange, podUsage, refreshMsFor, timeline, type RangeId } from "@/modules/logic/function-app/utils/dashboard";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { functionIds } from "@/modules/logic/function-app/utils/workspace";
 import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
@@ -66,7 +71,13 @@ export const DashboardPage = () => {
   const status = statusQuery.data;
   const { data: settings } = useFunctionAppSettings();
   const { data: workspace } = useWorkspace();
-  const stats = useStats(WINDOW_MINUTES, null, { refetchInterval: REFRESH_MS });
+  const [params, setParams] = useSearchParams();
+  const range = parseRange(params.get("range"));
+  const rangeRefresh = refreshMsFor(range.minutes);
+  const stats = useStats(range.minutes, null, { refetchInterval: rangeRefresh });
+  const podStats = usePodStats(range.minutes, { refetchInterval: rangeRefresh });
+  const uptime = useUptime(range.minutes, { refetchInterval: rangeRefresh });
+  const [selectedPod, setSelectedPod] = useState<string | null>(null);
   const ids = functionIds(workspace);
   const perFunction = useFunctionStats(ids, WINDOW_MINUTES, { refetchInterval: REFRESH_MS });
   const podEvents = usePodEvents(8, { refetchInterval: REFRESH_MS });
@@ -79,6 +90,17 @@ export const DashboardPage = () => {
   const planKey = status?.plan?.plan === "free" ? "DASHBOARD.PLAN_FREE" : "DASHBOARD.PLAN_SUBSCRIBED";
   const planLabel = status?.plan ? t(planKey) : "";
   const events = timeline(podEvents.data?.items ?? [], audit.data?.items ?? []);
+
+  const changeRange = (id: RangeId) =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (id === "1h") next.delete("range");
+        else next.set("range", id);
+        return next;
+      },
+      { replace: true },
+    );
 
   const toggle = async (pause: boolean) => {
     try {
@@ -118,12 +140,13 @@ export const DashboardPage = () => {
             </>
           }
           actions={
-            <>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <RangePicker value={range.id} onChange={changeRange} />
               <PauseResumeButton state={state} isPending={pauseResume.isPending} onToggle={toggle} />
               <Button variant="outline" asChild>
                 <Link to={scoped(FUNCTION_APP_ROUTES.LIST)}>{t("DETAIL.BACK")}</Link>
               </Button>
-            </>
+            </div>
           }
         />
 
@@ -131,9 +154,30 @@ export const DashboardPage = () => {
 
         <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} />
 
-        <RequestsChart points={stats.data ?? []} />
+        <UptimeCard
+          uptime={uptime.data}
+          isLoading={uptime.isLoading}
+          isError={uptime.isError}
+          onRetry={() => uptime.refetch()}
+          rangeLabel={t(RANGE_KEYS[range.id])}
+        />
 
-        <PodsCard pods={live?.pods ?? []} />
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <PodCharts
+            stats={podStats.data}
+            state={{ isLoading: podStats.isLoading, isError: podStats.isError, onRetry: () => podStats.refetch() }}
+            rangeMinutes={range.minutes}
+          />
+          <TrafficCharts
+            points={stats.data ?? []}
+            state={{ isLoading: stats.isLoading, isError: stats.isError, onRetry: () => stats.refetch() }}
+            rangeMinutes={range.minutes}
+            now={stats.dataUpdatedAt}
+          />
+        </div>
+
+        <PodsCard pods={live?.pods ?? []} onSelect={setSelectedPod} />
+        <PodDetailSheet name={selectedPod} onClose={() => setSelectedPod(null)} />
 
         <div className="grid items-start gap-4 xl:grid-cols-2">
           <ProjectSwitchesCard />

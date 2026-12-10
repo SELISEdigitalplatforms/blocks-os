@@ -1,12 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { tStatic, useT } from "@seliseblocks/genesis-os";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { useT } from "@seliseblocks/genesis-os";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/modules/data/components/ui-kits/chart/chart";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import type { ILivePod, IFunctionRun, IMinutePoint, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
-import { peakMinute, uptimeOf, type IPodUsage, type UptimeUnit } from "@/modules/logic/function-app/utils/dashboard";
+import type { ILivePod, IFunctionRun, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
+import { uptimeOf, type IPodUsage, type UptimeUnit } from "@/modules/logic/function-app/utils/dashboard";
 
 /** A run's result as an OS badge: HTTP status and succeeded / failed. */
 export const RunOutcome = ({ run }: Readonly<{ run: Pick<IFunctionRun, "status" | "httpStatus"> }>) => {
@@ -31,52 +29,6 @@ export const StatCard = ({ label, value, hint }: { label: string; value: ReactNo
 );
 
 const REQUESTS_KEY = "DASHBOARD.REQUESTS";
-
-const CHART_CONFIG = {
-  count: {
-    get label() {
-      return tStatic(FUNCTION_APP_MODULE, REQUESTS_KEY);
-    },
-    color: "hsl(var(--primary))",
-  },
-} satisfies ChartConfig;
-
-const timeLabel = (iso: string) => {
-  const date = new Date(iso);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-};
-
-/** Requests per minute over the last half hour, all functions together. */
-export const RequestsChart = ({ points }: { points: IMinutePoint[] }) => {
-  const { t } = useT(FUNCTION_APP_MODULE);
-  const data = points.map((point) => ({ label: timeLabel(point.minute), count: point.count }));
-  const peak = peakMinute(points);
-  return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="text-base font-semibold">{t("DASHBOARD.CHART_TITLE")}</span>
-          {peak && peak.count > 0 && (
-            <span className="text-xs text-medium-emphasis">{t("DASHBOARD.PEAK", { count: peak.count, time: timeLabel(peak.minute) })}</span>
-          )}
-        </div>
-        {data.length === 0 ? (
-          <p className="py-10 text-center text-sm text-medium-emphasis">{t("DASHBOARD.NO_TRAFFIC")}</p>
-        ) : (
-          <ChartContainer config={CHART_CONFIG} className="h-48 w-full" aria-label={t("DASHBOARD.CHART_TITLE")}>
-            <BarChart data={data} margin={{ left: 4, right: 12, top: 4 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
-              <YAxis tickLine={false} axisLine={false} width={48} allowDecimals={false} />
-              <ChartTooltip content={<ChartTooltipContent />} />
-              <Bar dataKey="count" name={t(REQUESTS_KEY)} fill="var(--color-count)" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ChartContainer>
-        )}
-      </CardContent>
-    </Card>
-  );
-};
 
 export const DASH = "—";
 
@@ -142,20 +94,29 @@ export const StatGrid = ({ state, live, usage, deployedCommit, planLabel }: Read
   );
 };
 
-/** The running pods: name, phase and the Node version each one runs (a dash when the service did not report it). */
-export const PodsCard = ({ pods }: Readonly<{ pods: ILivePod[] }>) => {
+/** The running pods: name, phase and the Node version each one runs. A row opens the pod's detail. */
+export const PodsCard = ({ pods, onSelect }: Readonly<{ pods: ILivePod[]; onSelect: (name: string) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   return (
     <Card>
       <CardContent className="flex flex-col gap-2 p-5">
         <span className="text-base font-semibold">{t("DASHBOARD.PODS")}</span>
         {pods.length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_PODS")}</p>}
-        <ul className="flex flex-col gap-1.5 text-sm">
+        <ul className="flex flex-col gap-1 text-sm">
           {pods.map((pod) => (
-            <li key={pod.name} className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs">{pod.name}</span>
-              <span className="text-xs text-medium-emphasis">{pod.phase}</span>
-              <span className="text-xs text-low-emphasis">{pod.nodeVersion ? t("DASHBOARD.NODE_VERSION", { version: pod.nodeVersion }) : DASH}</span>
+            <li key={pod.name}>
+              <button
+                type="button"
+                aria-label={t("DASHBOARD.POD_OPEN", { name: pod.name })}
+                onClick={() => onSelect(pod.name)}
+                className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={pod.name}>
+                  {pod.name}
+                </span>
+                <span className="shrink-0 text-xs text-medium-emphasis">{pod.phase}</span>
+                <span className="hidden shrink-0 text-xs text-low-emphasis sm:inline">{pod.nodeVersion ? t("DASHBOARD.NODE_VERSION", { version: pod.nodeVersion }) : DASH}</span>
+              </button>
             </li>
           ))}
         </ul>

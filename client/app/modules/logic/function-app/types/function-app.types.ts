@@ -360,6 +360,51 @@ export interface IMinutePoint {
   logsDropped: number;
 }
 
+/** One pod at one minute (or step) of the pod history. null = no metric for that minute. */
+export interface IPodStatPoint {
+  minute: string;
+  pod: string;
+  cpuMillis: number | null;
+  memoryMi: number | null;
+  /** 0..1: the share of the step the pod was ready. */
+  ready: number;
+  restarts: number;
+}
+
+export interface IPodStats {
+  stepMinutes: number;
+  points: IPodStatPoint[];
+  limits: { cpuMillis: number | null; memoryMi: number | null };
+}
+
+export interface IUptimeBucket {
+  minute: string;
+  /** null = sleeping or paused: not counted. */
+  upPercent: number | null;
+  state: string;
+}
+
+export interface IUptime {
+  stepMinutes: number;
+  uptimePercent: number | null;
+  upMinutes: number;
+  countedMinutes: number;
+  buckets: IUptimeBucket[];
+}
+
+export interface IPodDetail {
+  name: string;
+  phase: string;
+  ready: boolean;
+  restarts: number;
+  startedAt?: string;
+  nodeVersion?: string;
+  lastTermination?: { exitCode: number; reason: string; finishedAt: string };
+  events: { reason: string; message: string; type: string; at: string }[];
+  crashLog?: string[];
+  crashLogError?: "FORBIDDEN" | "UNAVAILABLE";
+}
+
 export interface IPodEvent {
   id: string;
   kind: string;

@@ -20,6 +20,9 @@ import type {
   IFnPodEvent,
   IFunctionAppSettings,
   IMinutePoint,
+  IPodDetail,
+  IPodStats,
+  IUptime,
   INpmPackageHit,
   INpmPackageVersions,
   IPage,
@@ -183,6 +186,15 @@ export class FunctionAppService {
     const answer = await fnRequest<{ items?: IMinutePoint[] } | null>(`/stats${query({ from, to, functionId })}`);
     return answer?.items ?? [];
   };
+
+  /** CPU, memory and readiness per pod for the last `minutes` (1..10080), with the plan limits. */
+  getPodStats = (minutes: number): Promise<IPodStats | null> => fnRequest(`/pod-stats${query({ minutes })}`);
+
+  /** Share of time the app was up over the last `minutes`; sleeping and paused time is not counted. */
+  getUptime = (minutes: number): Promise<IUptime | null> => fnRequest(`/uptime${query({ minutes })}`);
+
+  /** One pod: status, last exit, events and (when allowed) the crash log. */
+  getPod = (name: string): Promise<IPodDetail | null> => fnRequest(`/pods/${encodeURIComponent(name)}`);
 
   /** Pod events (restarts, OOM kills, scaling) from the Function BE, newest first. */
   getPodEvents = async (page: number, size: number): Promise<IPage<IPodEvent>> => {

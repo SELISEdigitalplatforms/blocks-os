@@ -43,6 +43,33 @@ export const useStats = (minutes: number, functionId?: string | null, options?: 
   });
 };
 
+/** CPU, memory and readiness per pod over the range. */
+export const usePodStats = (minutes: number, options?: { refetchInterval?: number | false }) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "pod-stats", minutes],
+    queryFn: () => functionAppService.getPodStats(minutes),
+    refetchInterval: options?.refetchInterval ?? false,
+    staleTime: 30_000,
+  });
+
+/** Uptime share and the up/down buckets over the range. */
+export const useUptime = (minutes: number, options?: { refetchInterval?: number | false }) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "uptime", minutes],
+    queryFn: () => functionAppService.getUptime(minutes),
+    refetchInterval: options?.refetchInterval ?? false,
+    staleTime: 30_000,
+  });
+
+/** One pod's detail; read only while its side sheet is open. */
+export const usePodDetail = (name: string | null) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "pod", name],
+    queryFn: () => functionAppService.getPod(name as string),
+    enabled: !!name,
+    retry: false,
+  });
+
 export const usePodEvents = (size = 10, options?: { refetchInterval?: number | false }) =>
   useQuery({
     queryKey: [...MONITOR_KEY, "pod-events", size],
