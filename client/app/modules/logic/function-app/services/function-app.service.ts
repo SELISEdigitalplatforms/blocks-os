@@ -285,6 +285,7 @@ const podEventOf = (event: IFnPodEvent): IPodEvent => ({
   message: event.message,
   count: event.count,
   at: event.at,
+  ...(event.normal ? { normal: true } : {}),
 });
 
 /** An audit entry of the service as the console shows it (detail values as text). */

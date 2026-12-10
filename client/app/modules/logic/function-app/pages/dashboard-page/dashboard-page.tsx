@@ -62,6 +62,11 @@ const PauseResumeButton = ({ state, isPending, onToggle }: Readonly<{ state: Ten
   );
 };
 
+const eventTone = (event: { warn: boolean; muted?: boolean }): string => {
+  if (event.muted) return "text-low-emphasis";
+  return event.warn ? "text-warning-800" : "";
+};
+
 /** How the deployed functions are doing right now: state, pods, traffic, per function, events, recent runs. */
 export const DashboardPage = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -227,7 +232,7 @@ export const DashboardPage = () => {
                   {events.map((event) => (
                     <li key={event.id} className="flex gap-3">
                       <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(event.at).slice(0, 5)}</span>
-                      <span className={event.warn ? "text-warning-800" : ""}>{event.text}</span>
+                      <span className={eventTone(event)}>{event.text}</span>
                     </li>
                   ))}
                 </ul>

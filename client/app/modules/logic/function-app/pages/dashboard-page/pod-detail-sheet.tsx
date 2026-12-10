@@ -62,6 +62,11 @@ const Fact = ({ label, value }: Readonly<{ label: string; value: string }>) => (
   </div>
 );
 
+const podEventTone = (event: { type: string; normal?: boolean }): string => {
+  if (event.normal) return "text-low-emphasis";
+  return event.type.toLowerCase() === "warning" ? "text-warning-800" : "";
+};
+
 const PodBody = ({ pod }: Readonly<{ pod: IPodDetail }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const exit = pod.lastTermination;
@@ -86,7 +91,7 @@ const PodBody = ({ pod }: Readonly<{ pod: IPodDetail }>) => {
           {pod.events.map((event) => (
             <li key={`${event.at}-${event.reason}-${event.message}`} className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
               <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatAbsoluteTime(event.at)}</span>
-              <span className={`min-w-0 break-words ${event.type.toLowerCase() === "warning" ? "text-warning-800" : ""}`}>{[event.reason, event.message].filter(Boolean).join(": ")}</span>
+              <span className={`min-w-0 break-words ${podEventTone(event)}`}>{[event.reason, event.message].filter(Boolean).join(": ")}</span>
             </li>
           ))}
         </ul>
