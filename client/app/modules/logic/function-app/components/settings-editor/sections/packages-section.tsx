@@ -4,7 +4,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { OLD_SDK_PACKAGE, SDK_PACKAGE } from "@/modules/logic/function-app/constants/sdk-types";
 import { isBlockedModule, useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useAddLatestPackage } from "@/modules/logic/function-app/components/detail/packages-panel";
+import { useAddLatestPackage } from "@/modules/logic/function-app/hooks/use-add-latest-package";
 import { VersionPicker } from "@/modules/logic/function-app/components/packages/version-picker";
 import { PackageRiskDot, PackageRiskNote } from "@/modules/logic/function-app/components/packages/package-risk-note";
 import { packageUsage, usePackageSearch } from "@/modules/logic/function-app/hooks/use-packages";

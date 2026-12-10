@@ -1,7 +1,4 @@
-import { useProjectStore } from "@seliseblocks/genesis-os";
 import { cn } from "@/lib/utils";
-import { getProxyPublicHost } from "@/modules/logic/proxy/constants/proxy.constant";
-import { FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
 
 /** Segmented choice (the OS settings pill style). */
 export const Segmented = <T extends string>({
@@ -32,9 +29,3 @@ export const Segmented = <T extends string>({
     ))}
   </fieldset>
 );
-
-/** The address callers use: the public API host, `/api/fn` and the route (or the function id). */
-export const useCallAddress = (path: string) => {
-  const project = useProjectStore().selectedProject;
-  return `${getProxyPublicHost(project)}${FUNCTION_CALL_PREFIX}${path}`;
-};

@@ -1,14 +1,11 @@
 import { Code2, Play, RotateCcw } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { showErrorToast, showInfoToast } from "@/hooks/use-toast";
 import { RunLogLines, StatusPill } from "@/modules/logic/function-app/components/runs-panel/run-parts";
 import { droppedOf, errorsOf, linesOf, locationSource, plainSentence, triggerName, type IRunRow } from "@/modules/logic/function-app/components/runs-panel/run-model";
-import { playgroundCallOf } from "@/modules/logic/function-app/components/runs-panel/playground-replays";
 import { revealInFile } from "@/modules/logic/function-app/components/problems/reveal";
-import { FUNCTION_APP_MODULE, FUNCTION_APP_QUERY_KEY, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useFunctionCall } from "@/modules/logic/function-app/hooks/use-function-call";
+import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
+import { useRunAgain } from "@/modules/logic/function-app/hooks/use-run-again";
 import { useRun } from "@/modules/logic/function-app/hooks/use-monitor";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { parseErrorLocation } from "@/modules/logic/function-app/utils/code-scan";
@@ -17,25 +14,6 @@ import { functionPathIn, presentFiles } from "@/modules/logic/function-app/utils
 import { formatAbsoluteTime, formatDuration, formatRelativeTime } from "@/modules/logic/lib/format";
 
 const TITLE_KEY = { succeeded: "RUNS_PANEL.TITLE_OK", failed: "RUNS_PANEL.TITLE_FAILED" } as const;
-
-/** "Run again": sends the Playground call of this run once more from the browser. */
-const useRunAgain = (row: IRunRow) => {
-  const { t } = useT(FUNCTION_APP_MODULE);
-  const queryClient = useQueryClient();
-  const call = useFunctionCall();
-  const saved = playgroundCallOf(row.requestId);
-  const run = () => {
-    if (!saved) return;
-    call.mutate(saved.input, {
-      onSuccess: (result) => {
-        showInfoToast({ description: t("RUNS_PANEL.RERUN_DONE", { status: result.status }) });
-        queryClient.invalidateQueries({ queryKey: [FUNCTION_APP_QUERY_KEY, "monitor"] }).catch(() => undefined);
-      },
-      onError: (error) => showErrorToast({ errors: errorInfo(error).message ?? t("RUNS_PANEL.RERUN_FAILED") }),
-    });
-  };
-  return { available: saved !== null, run, isPending: call.isPending };
-};
 
 type StoredState = "loading" | "gone" | "failed" | "ready";
 

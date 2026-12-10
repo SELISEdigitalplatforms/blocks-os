@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
@@ -11,19 +10,9 @@ import { useVersionInfo } from "@/modules/logic/function-app/components/deploy-d
 import { authorName } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { showVersions } from "@/modules/logic/function-app/components/scm/scm-open";
 import { deploySteps, type DeployOutcome, type IDeployStep } from "@/modules/logic/function-app/utils/deploy-steps";
+import { useElapsed } from "@/modules/logic/function-app/hooks/use-elapsed";
 import { formatDuration } from "@/modules/logic/lib/format";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
-
-/** Milliseconds since the deploy started, ticking while it runs. */
-export const useElapsed = (startedAt: string | undefined, running: boolean) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return startedAt ? Math.max(0, now - Date.parse(startedAt)) : 0;
-};
 
 /** How far the deploy got: steps done (or the step it stopped at) out of all steps. */
 export const progressOf = (steps: readonly IDeployStep[]) => {

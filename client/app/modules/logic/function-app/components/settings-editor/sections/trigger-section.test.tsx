@@ -10,7 +10,7 @@ const actions = vi.hoisted(() => ({
 }));
 
 vi.mock("@/modules/logic/actions/hooks/use-actions", () => ({ useGetFunctionActions: () => actions.current }));
-vi.mock("@/modules/logic/function-app/components/detail/trigger-cards", () => ({ useCallAddress: (path: string) => `https://host/api/fn${path}` }));
+vi.mock("@/modules/logic/function-app/hooks/use-call-address", () => ({ useCallAddress: (path: string) => `https://host/api/fn${path}` }));
 vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()),
   useScopedPath: () => (path: string) => `/p/${path}`,

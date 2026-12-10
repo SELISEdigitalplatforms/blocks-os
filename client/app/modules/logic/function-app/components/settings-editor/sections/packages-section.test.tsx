@@ -18,7 +18,7 @@ const list = vi.hoisted(() => ({
     replaceSdk: vi.fn(),
   },
 }));
-vi.mock("@/modules/logic/function-app/components/detail/packages-panel", () => ({ useAddLatestPackage: () => list.state }));
+vi.mock("@/modules/logic/function-app/hooks/use-add-latest-package", () => ({ useAddLatestPackage: () => list.state }));
 vi.mock("@/modules/logic/function-app/hooks/use-package-scan", () => ({ usePackageScan: () => ({ warningOf: () => null }) }));
 vi.mock("@/modules/logic/function-app/hooks/use-packages", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/logic/function-app/hooks/use-packages")>()),

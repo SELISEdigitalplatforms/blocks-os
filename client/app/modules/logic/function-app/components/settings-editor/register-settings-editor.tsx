@@ -1,12 +1,9 @@
-import { useEffect } from "react";
 import { tStatic, useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE, SETTINGS_TAB_TARGET } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FunctionSettings } from "@/modules/logic/function-app/components/settings-editor/function-settings";
-import { OPEN_CONFIG_COMMAND } from "@/modules/logic/function-app/components/deploy-dialog/deploy-review";
-import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import { MiddlewareFileSettings } from "@/modules/logic/function-app/components/settings-editor/middleware-file-settings";
 import { ProjectSettings } from "@/modules/logic/function-app/components/settings-editor/settings-app";
-import { functionPage, HOME_PAGE, useSettingsNav } from "@/modules/logic/function-app/components/settings-editor/settings-nav-store";
+import { functionPage, useSettingsNav } from "@/modules/logic/function-app/components/settings-editor/settings-nav-store";
 import {
   openSettingsTab,
   registerCommand,
@@ -86,18 +83,3 @@ export const registerSettingsEditor = () => {
   return () => removers.forEach((remove) => remove());
 };
 
-/**
- * Registers `functions.openConfig` (the deploy review's "Fix"): closes the deploy dialog and opens Settings on
- * Project · Config & secrets, where every value that is not set can be added.
- */
-export const useOpenConfigCommand = () => {
-  useEffect(
-    () =>
-      registerCommand(OPEN_CONFIG_COMMAND, () => {
-        useDeployDialog.getState().close();
-        useSettingsNav.getState().go(HOME_PAGE);
-        openSettingsTab(SETTINGS_TAB_TARGET);
-      }),
-    [],
-  );
-};

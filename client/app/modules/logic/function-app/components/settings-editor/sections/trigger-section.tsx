@@ -5,7 +5,7 @@ import {
   FUNCTION_APP_MODULE,
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
+import { useCallAddress } from "@/modules/logic/function-app/hooks/use-call-address";
 import {
   routeMethodsOf,
   routePathOf,

@@ -3,7 +3,7 @@ import { Braces, Loader2, Save, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
+import { useCallAddress } from "@/modules/logic/function-app/hooks/use-call-address";
 import { HTTP_METHODS, addressOf, splitAddress, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 
 interface IRequestBarProps {
