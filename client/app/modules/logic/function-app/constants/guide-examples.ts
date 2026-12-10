@@ -238,7 +238,9 @@ export default requireSignIn;
     category: "web",
     notes: ["ctx.blocks is a ready Blocks client: iam, data, mail, notifier, logic and more.", "It calls as the caller, with their token, so the caller must be signed in."],
     code: `const whoAmI: FnHandler = async (_input, ctx) => {
-  ctx.auth.requirePermission("profile::read");
+  if (!ctx.auth.permissions.includes("profile::read")) {
+    ctx.throwError(403, "PROFILE_FORBIDDEN", "You may not read profiles.", "Ask an admin for the profile::read permission.");
+  }
   try {
     const me = await ctx.blocks.iam.me();
     return { greeting: \`Hello \${me.data?.firstName ?? "there"}\` };

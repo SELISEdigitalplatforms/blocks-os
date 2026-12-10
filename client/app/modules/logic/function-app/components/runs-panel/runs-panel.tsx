@@ -10,7 +10,7 @@ import { Sash } from "@/modules/logic/function-app/components/workbench/parts/sa
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
 import { RUNS_KEY, useRunPages } from "@/modules/logic/function-app/hooks/use-monitor";
-import { formatDuration, formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatDuration, formatRelativeTime } from "@/modules/logic/lib/format";
 
 const PAGE_SIZE = 50;
 const LIST_WIDTH = { DEFAULT: 360, MIN: 240, DETAIL_MIN: 260 } as const;

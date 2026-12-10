@@ -5,7 +5,7 @@ import { useEditorStore } from "@/modules/logic/function-app/components/workbenc
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 import { markOf } from "@/modules/logic/function-app/utils/workspace";
 import { authorName, decodeDiffTarget, versionBadge, versionNumbers } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { openDiff } from "@/modules/logic/function-app/components/scm/scm-open";

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
+import { useAppLogRequest } from "@/modules/logic/function-app/components/app-log/app-log-request";
 import { AppLogRow } from "@/modules/logic/function-app/components/app-log/app-log-row";
 import "@/modules/logic/function-app/components/app-log/app-log.css";
 import "@/modules/logic/function-app/components/runs-panel/features.css";
@@ -106,8 +107,20 @@ const useEmptyKey = (filtered: boolean) => {
  */
 export const AppLogPanel = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const request = useAppLogRequest((state) => state.request);
   const [selects, setSelects] = useState<IAppLogFilter>(NO_FILTER);
   const [text, setText] = useState("");
+  // A request from another screen ("Live logs", "Show <name> logs") replaces the filter: that function, or all. It is used
+  // once: applied while rendering (so the first paint already has it), then cleared from the store.
+  const [applied, setApplied] = useState<number | null>(null);
+  if (request && request.seq !== applied) {
+    setApplied(request.seq);
+    setSelects({ ...NO_FILTER, functionId: request.functionId });
+    setText("");
+  }
+  useEffect(() => {
+    if (request) useAppLogRequest.getState().clear();
+  }, [request]);
   const q = useDebounced(text.trim());
   const filter = useMemo(() => ({ ...selects, q }), [selects, q]);
   const log = useAppLog(filter);

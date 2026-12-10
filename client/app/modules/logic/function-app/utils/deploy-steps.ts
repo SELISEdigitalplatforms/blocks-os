@@ -109,3 +109,40 @@ export const deployProblems = (record: IDeployRecord | null | undefined): IBuild
 
 /** A problem the Packages page fixes (a blocked or vulnerable package). */
 export const isPackageProblem = (code: string) => code.startsWith("FN_PKG_") || code.startsWith("FN_SCA_VULN") || code === "FN_SCA_LICENSE";
+
+export type DeployGroupKey = "checks" | "bundle" | "startCheck" | "buildImage" | "switchTraffic";
+
+/** The five groups the small steps panel shows, and the steps each one holds. */
+export const DEPLOY_GROUPS: readonly { key: DeployGroupKey; steps: readonly DeployStepKey[] }[] = [
+  { key: "checks", steps: ["codeCheck", "install", "typeCheck", "lintCheck"] },
+  { key: "bundle", steps: ["bundle", "packageCheck"] },
+  { key: "startCheck", steps: ["startCheck"] },
+  { key: "buildImage", steps: ["buildImage"] },
+  { key: "switchTraffic", steps: ["switchTraffic"] },
+];
+
+export interface IDeployGroup {
+  key: DeployGroupKey;
+  state: StepState;
+  durationMs: number | null;
+  problems: number;
+}
+
+const groupState = (states: readonly StepState[]): StepState => {
+  for (const state of ["failed", "running"] as const) if (states.includes(state)) return state;
+  for (const state of ["done", "skipped"] as const) if (states.every((item) => item === state)) return state;
+  return states.includes("done") ? "running" : "waiting";
+};
+
+/** The steps folded into the five groups: a group fails or runs when one of its steps does, and sums its times. */
+export const groupSteps = (steps: readonly IDeployStep[]): IDeployGroup[] =>
+  DEPLOY_GROUPS.map((group) => {
+    const own = steps.filter((step) => (group.steps as readonly string[]).includes(step.key));
+    const times = own.map((step) => step.durationMs).filter((value): value is number => value !== null);
+    return {
+      key: group.key,
+      state: groupState(own.map((step) => step.state)),
+      durationMs: times.length ? times.reduce((sum, value) => sum + value, 0) : null,
+      problems: own.reduce((sum, step) => sum + step.problems, 0),
+    };
+  });

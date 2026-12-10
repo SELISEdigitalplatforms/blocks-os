@@ -11,20 +11,36 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
     return service.current;
   },
 }));
+// The Function BE and gateway call services: the same mock answers them.
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({
+  get functionBeService() {
+    return service.current;
+  },
+}));
+vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
+  get functionCallService() {
+    return service.current;
+  },
+}));
 const logs = vi.hoisted(() => ({ getLogs: vi.fn(), openLogStream: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/app-log.service", () => ({ appLogService: logs }));
 const command = vi.hoisted(() => vi.fn());
+const SHOW_PANEL_TAB = vi.hoisted(() => "show-panel-tab");
 vi.mock("@/modules/logic/function-app/components/workbench/extensions", () => ({
   runCommand: command,
-  WORKBENCH_COMMANDS: { SHOW_PANEL_TAB: "show-panel-tab" },
+  WORKBENCH_COMMANDS: { SHOW_PANEL_TAB },
 }));
 
 import { AppLogPanel } from "@/modules/logic/function-app/components/app-log/app-log-panel";
+import { showLogs, useAppLogRequest } from "@/modules/logic/function-app/components/app-log/app-log-request";
 import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/runs-store";
+
+/** One time for the fixture lines: the order of lines with the same time is by id, never by when the file loaded. */
+const NOW = new Date().toISOString();
 
 const line = (over: Partial<IAppLogLine>): IAppLogLine => ({
   id: "x",
-  at: new Date().toISOString(),
+  at: NOW,
   kind: "log",
   level: "info",
   functionId: "orders",
@@ -67,6 +83,20 @@ describe("AppLogPanel", () => {
     expect(new Date(first.to).getTime() - new Date(first.from).getTime()).toBe(3_600_000);
     const text = document.querySelector(".wal-list")?.textContent ?? "";
     expect(text.indexOf(ORDER)).toBeLessThan(text.indexOf("pod started"));
+  });
+
+  it("ServiceEvents_ShowAsAppLines_InTheSameRange", async () => {
+    service.current.getPodEvents.mockResolvedValue({
+      items: [{ id: "e1", kind: "scale-up", pod: null, reason: "ScaledUp", message: "replicas 0 -> 1", count: 1, at: NOW }],
+      totalCount: 1,
+    });
+    service.current.getAudit.mockResolvedValue({
+      items: [{ id: "a1", type: "tenant.resumed", at: NOW, actor: "u1", deployId: null, source: "service", details: {} }],
+      totalCount: 1,
+    });
+    renderPanel();
+    expect(await screen.findByText("ScaledUp: replicas 0 -> 1")).toBeTruthy();
+    expect(await screen.findByText("tenant resumed (u1)")).toBeTruthy();
   });
 
   it("AppendsLiveLines_AndSkipsALineItAlreadyHas", async () => {
@@ -121,11 +151,33 @@ describe("AppLogPanel", () => {
     await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ q: "boom" })), { timeout: 2000 });
   });
 
+  it("ShowLogs_FiltersToThatFunction_OpensThePanelTab_AndAllFunctionsClearsTheFilter", async () => {
+    renderPanel();
+    await screen.findByText(ORDER);
+
+    act(() => showLogs("orders"));
+    await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ functionId: "orders" })));
+    expect(command).toHaveBeenCalledWith(SHOW_PANEL_TAB, "logs");
+    expect(useAppLogRequest.getState().request).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Level"), { target: { value: "error" } });
+    act(() => showLogs(""));
+    await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ functionId: "", level: "" })));
+  });
+
+  it("ARequestMadeBeforeThePanelOpened_IsUsedOnce", async () => {
+    showLogs("orders");
+    renderPanel();
+
+    await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ functionId: "orders" })));
+    expect(useAppLogRequest.getState().request).toBeNull();
+  });
+
   it("ClickOnACallLine_OpensItsRun", async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "GET /api/fn/orders 401 3 ms" }));
     expect(useRunsUi.getState().selectedRequestId).toBe("r-401");
-    expect(command).toHaveBeenCalledWith("show-panel-tab", "runs");
+    expect(command).toHaveBeenCalledWith(SHOW_PANEL_TAB, "runs");
     expect(screen.getByText("(cold start)")).toBeTruthy();
   });
 

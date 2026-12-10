@@ -29,7 +29,7 @@ import type { ITenantPause, TenantState } from "@/modules/logic/function-app/typ
 import { functionLoad, parseRange, podUsage, refreshMsFor, timeline, type RangeId } from "@/modules/logic/function-app/utils/dashboard";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { functionIds } from "@/modules/logic/function-app/utils/workspace";
-import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
+import { formatTimeOfDay } from "@/modules/logic/lib/format";
 
 const WINDOW_MINUTES = 30;
 const REFRESH_MS = 30_000;
@@ -158,7 +158,7 @@ export const DashboardPage = () => {
 
         <StateBanner state={state} pause={live?.pause ?? status?.pause} />
 
-        <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} />
+        <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} blocksApi={status?.blocksApi} />
 
         <UptimeCard
           uptime={uptime.data}

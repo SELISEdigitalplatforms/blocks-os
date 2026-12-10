@@ -1,17 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
+import { CONFIG_STATUS_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { SETTINGS_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 
-const STATUS_KEY = [FUNCTION_APP_QUERY_KEY, "config-status"];
+const sorted = (list: readonly string[]) => [...list].sort((a, b) => a.localeCompare(b)).join(",");
 
-/** Set / not set of the config names and secrets a function reads (never their values). */
-export const useConfigStatus = (names: readonly string[], secrets: readonly string[]) =>
+/** Set / not set of the config names and secrets a function or a version reads (never their values). */
+export const useConfigStatus = (names: readonly string[], secrets: readonly string[], options?: { enabled?: boolean }) =>
   useQuery({
-    queryKey: [...STATUS_KEY, names.join(","), secrets.join(",")],
+    queryKey: [...CONFIG_STATUS_QUERY_KEY, sorted(names), sorted(secrets)],
     queryFn: () => functionAppService.getConfigStatus(names, secrets),
-    enabled: names.length + secrets.length > 0,
+    enabled: (options?.enabled ?? true) && names.length + secrets.length > 0,
     staleTime: 10_000,
+    retry: false,
   });
 
 /** Saves one config value (same for all functions), then reads the status again. */
@@ -20,7 +21,17 @@ export const useSetConfigValue = () => {
   return useMutation({
     mutationFn: ({ key, value }: { key: string; value: string }) => functionAppService.setConfigValue(key, value),
     onSuccess: (settings) => queryClient.setQueryData(SETTINGS_QUERY_KEY, settings),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: STATUS_KEY }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: CONFIG_STATUS_QUERY_KEY }),
+  });
+};
+
+/** Removes one config value, then reads the status again. */
+export const useRemoveConfigValue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => functionAppService.removeConfigValue(key),
+    onSuccess: (settings) => queryClient.setQueryData(SETTINGS_QUERY_KEY, settings),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: CONFIG_STATUS_QUERY_KEY }),
   });
 };
 
@@ -37,6 +48,6 @@ export const useAllowSecret = () => {
       return functionAppService.updateSettings({ secretNames: [...current.secretNames, name] });
     },
     onSuccess: (settings) => queryClient.setQueryData(SETTINGS_QUERY_KEY, settings),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: STATUS_KEY }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: CONFIG_STATUS_QUERY_KEY }),
   });
 };

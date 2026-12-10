@@ -6,7 +6,7 @@ import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-f
 import { useLastLiveDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 
 /** "● Live › · 2 h ago by Nadia R. · 3 changes not deployed", or "Nothing deployed yet". */
 export const FunctionsStatusLine = () => {

@@ -14,10 +14,20 @@ const scm = vi.hoisted(() => ({
   getDiffSummary: vi.fn(),
   getDiff: vi.fn(),
   getConflict: vi.fn(),
-  getConfigStatus: vi.fn(),
 }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
   get functionAppService() {
+    return service.current;
+  },
+}));
+// The Function BE and gateway call services: the same mock answers them.
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({
+  get functionBeService() {
+    return service.current;
+  },
+}));
+vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
+  get functionCallService() {
     return service.current;
   },
 }));

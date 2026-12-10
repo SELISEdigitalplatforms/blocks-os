@@ -126,10 +126,7 @@ public static class LogicArea
                 descriptor.ServiceType, sp => ActivatorUtilities.CreateInstance(sp, implementation, view), descriptor.Lifetime);
         }
 
-        services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp =>
-            string.Equals(view["Functions:SecretResolver"], "nuget", StringComparison.OrdinalIgnoreCase)
-                ? ActivatorUtilities.CreateInstance<NugetSecretResolver>(sp)
-                : ActivatorUtilities.CreateInstance<BlocksOsHttpSecretResolver>(sp, view)));
+        services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp => FunctionSecretResolverChoice.Create(sp, view)));
     }
 
     /// <summary>

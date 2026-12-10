@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { appLogService } from "@/modules/logic/function-app/services/app-log.service";
 import type { IAppLogFilter, IAppLogLine, IAppLogQuery } from "@/modules/logic/function-app/types/app-log.types";
-import { DAY_MS, HOUR_MS, matchesFilter, mergeLines, parseLiveLine, MAX_APP_LOG_ROWS } from "@/modules/logic/function-app/utils/app-log";
+import { DAY_MS, HOUR_MS, matchesFilter, mergeLines, parseLiveLine, serviceLinesOf, MAX_APP_LOG_ROWS } from "@/modules/logic/function-app/utils/app-log";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { FINAL_STREAM_STATUSES, RECONNECT_MAX_MS, RECONNECT_MIN_MS } from "@/modules/logic/function-app/hooks/use-live-logs";
-import { readSse } from "@/modules/logic/functions/utils/sse";
+import { readSse } from "@/modules/logic/lib/sse";
 
 export type AppLogStatus = "off" | "connecting" | "live" | "reconnecting" | "stopped";
 
 /** Lines read from the history in one request. */
 export const HISTORY_PAGE = 500;
+
+/** How often the service's own events (pod events, deploys, pause) are read while the view is open. */
+export const SERVICE_EVENTS_POLL_MS = 10_000;
+const SERVICE_EVENTS_PAGE = 50;
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -147,6 +152,28 @@ export const useAppLog = (filter: IAppLogFilter, enabled = true) => {
       setLoadingOlder(false);
     }
   }, []);
+
+  // Service events: pod events and the service audit, read again every 10 s, shown as app lines in the same range.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let current = true;
+    const read = () => {
+      Promise.allSettled([functionBeService.getPodEvents(0, SERVICE_EVENTS_PAGE), functionBeService.getAudit(0, SERVICE_EVENTS_PAGE)])
+        .then(([pods, audit]) => {
+          if (!current) return;
+          const since = iso(windowRef.current?.from ?? Date.now() - HOUR_MS);
+          const lines = serviceLinesOf(pods.status === "fulfilled" ? pods.value.items : [], audit.status === "fulfilled" ? audit.value.items : [], since);
+          apply(lines.filter((line) => matchesFilter(line, filterRef.current)));
+        })
+        .catch(() => undefined);
+    };
+    read();
+    const timer = setInterval(read, SERVICE_EVENTS_POLL_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [enabled, functionId, level, kind, q, attempt, apply]);
 
   // Live: the stream of the whole app, kept open while enabled.
   useEffect(() => {

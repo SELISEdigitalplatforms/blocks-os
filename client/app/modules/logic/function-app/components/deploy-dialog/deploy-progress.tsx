@@ -11,11 +11,11 @@ import { useVersionInfo } from "@/modules/logic/function-app/components/deploy-d
 import { authorName } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { showVersions } from "@/modules/logic/function-app/components/scm/scm-open";
 import { deploySteps, type DeployOutcome, type IDeployStep } from "@/modules/logic/function-app/utils/deploy-steps";
-import { formatDuration } from "@/modules/logic/functions/utils/format";
+import { formatDuration } from "@/modules/logic/lib/format";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
 
 /** Milliseconds since the deploy started, ticking while it runs. */
-const useElapsed = (startedAt: string | undefined, running: boolean) => {
+export const useElapsed = (startedAt: string | undefined, running: boolean) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return undefined;

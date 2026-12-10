@@ -14,7 +14,7 @@ import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { parseErrorLocation } from "@/modules/logic/function-app/utils/code-scan";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { functionPathIn, presentFiles } from "@/modules/logic/function-app/utils/workspace";
-import { formatAbsoluteTime, formatDuration, formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime, formatDuration, formatRelativeTime } from "@/modules/logic/lib/format";
 
 const TITLE_KEY = { succeeded: "RUNS_PANEL.TITLE_OK", failed: "RUNS_PANEL.TITLE_FAILED" } as const;
 

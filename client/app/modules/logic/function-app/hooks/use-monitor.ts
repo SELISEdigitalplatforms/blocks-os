@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
-import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import { nextCursor } from "@/modules/logic/function-app/components/runs-panel/run-model";
 import type { IFunctionRunFilters } from "@/modules/logic/function-app/types/function-app.types";
 
@@ -16,7 +16,7 @@ export const RUNS_KEY = [...MONITOR_KEY, "runs"];
 export const useRuns = (filters: Pick<IFunctionRunFilters, "functionId" | "status">, limit: number, options?: { autoRefresh?: boolean }) =>
   useQuery({
     queryKey: [...RUNS_KEY, "list", filters.functionId ?? "", filters.status ?? "", limit],
-    queryFn: () => functionAppService.getRuns({ ...filters, limit }),
+    queryFn: () => functionBeService.getRuns({ ...filters, limit }),
     refetchInterval: options?.autoRefresh ? 5_000 : false,
   });
 
@@ -24,7 +24,7 @@ export const useRuns = (filters: Pick<IFunctionRunFilters, "functionId" | "statu
 export const useRun = (requestId: string | null | undefined) =>
   useQuery({
     queryKey: [...RUNS_KEY, "one", requestId],
-    queryFn: () => functionAppService.getRun(requestId as string),
+    queryFn: () => functionBeService.getRun(requestId as string),
     enabled: !!requestId,
     retry: false,
   });
@@ -35,7 +35,7 @@ export const useStats = (minutes: number, functionId?: string | null, options?: 
     // The window is taken when the request starts, so the key stays stable between renders.
     queryFn: () => {
       const now = Date.now();
-      return functionAppService.getStats(minuteFloor(now - minutes * 60_000), minuteFloor(now + 60_000), functionId);
+      return functionBeService.getStats(minuteFloor(now - minutes * 60_000), minuteFloor(now + 60_000), functionId);
     },
     refetchInterval: options?.refetchInterval ?? false,
     enabled: options?.enabled ?? true,
@@ -47,7 +47,7 @@ export const useStats = (minutes: number, functionId?: string | null, options?: 
 export const usePodStats = (minutes: number, options?: { refetchInterval?: number | false }) =>
   useQuery({
     queryKey: [...MONITOR_KEY, "pod-stats", minutes],
-    queryFn: () => functionAppService.getPodStats(minutes),
+    queryFn: () => functionBeService.getPodStats(minutes),
     refetchInterval: options?.refetchInterval ?? false,
     staleTime: 30_000,
   });
@@ -56,7 +56,7 @@ export const usePodStats = (minutes: number, options?: { refetchInterval?: numbe
 export const useUptime = (minutes: number, options?: { refetchInterval?: number | false }) =>
   useQuery({
     queryKey: [...MONITOR_KEY, "uptime", minutes],
-    queryFn: () => functionAppService.getUptime(minutes),
+    queryFn: () => functionBeService.getUptime(minutes),
     refetchInterval: options?.refetchInterval ?? false,
     staleTime: 30_000,
   });
@@ -65,7 +65,7 @@ export const useUptime = (minutes: number, options?: { refetchInterval?: number 
 export const usePodDetail = (name: string | null) =>
   useQuery({
     queryKey: [...MONITOR_KEY, "pod", name],
-    queryFn: () => functionAppService.getPod(name as string),
+    queryFn: () => functionBeService.getPod(name as string),
     enabled: !!name,
     retry: false,
   });
@@ -73,14 +73,14 @@ export const usePodDetail = (name: string | null) =>
 export const usePodEvents = (size = 10, options?: { refetchInterval?: number | false }) =>
   useQuery({
     queryKey: [...MONITOR_KEY, "pod-events", size],
-    queryFn: () => functionAppService.getPodEvents(0, size),
+    queryFn: () => functionBeService.getPodEvents(0, size),
     refetchInterval: options?.refetchInterval ?? false,
   });
 
 export const useAudit = (size = 10, options?: { refetchInterval?: number | false }) =>
   useQuery({
     queryKey: [...MONITOR_KEY, "audit", size],
-    queryFn: () => functionAppService.getAudit(0, size),
+    queryFn: () => functionBeService.getAudit(0, size),
     refetchInterval: options?.refetchInterval ?? false,
   });
 
@@ -94,7 +94,7 @@ export const useFunctionStats = (functionIds: string[], minutes: number, options
       queryKey: [...MONITOR_KEY, "stats", minutes, functionId],
       queryFn: () => {
         const now = Date.now();
-        return functionAppService.getStats(minuteFloor(now - minutes * 60_000), minuteFloor(now + 60_000), functionId);
+        return functionBeService.getStats(minuteFloor(now - minutes * 60_000), minuteFloor(now + 60_000), functionId);
       },
       refetchInterval: options?.refetchInterval ?? false,
       staleTime: 30_000,
@@ -109,7 +109,7 @@ export const useRunPages = (status: "ok" | "error" | undefined, pageSize: number
   useInfiniteQuery({
     queryKey: [...RUNS_KEY, "pages", status ?? "", pageSize],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => functionAppService.getRuns({ status, limit: pageSize, before: pageParam }),
+    queryFn: ({ pageParam }) => functionBeService.getRuns({ status, limit: pageSize, before: pageParam }),
     getNextPageParam: (last) => nextCursor(last.runs, pageSize),
     refetchInterval: options?.live ? LIVE_REFRESH_MS : false,
   });
@@ -119,7 +119,7 @@ export const useFailedRunDetails = (requestIds: string[]) =>
   useQueries({
     queries: requestIds.map((requestId) => ({
       queryKey: [...RUNS_KEY, "one", requestId],
-      queryFn: () => functionAppService.getRun(requestId),
+      queryFn: () => functionBeService.getRun(requestId),
       retry: false,
       staleTime: 30_000,
     })),

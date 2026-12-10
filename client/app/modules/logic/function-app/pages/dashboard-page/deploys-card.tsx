@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
-import { Loader2, Undo2 } from "lucide-react";
+import { ListChecks, Loader2, Undo2 } from "lucide-react";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { Badge, type BadgeProps } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
+import { DeployDialogHost } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
+import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
@@ -13,7 +15,7 @@ import { useFollowDeploy, useLiveCatchUp } from "@/modules/logic/function-app/ho
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import type { IDeployEntry } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
-import { formatAbsoluteTime, formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime, formatRelativeTime } from "@/modules/logic/lib/format";
 
 const ROWS = 8;
 
@@ -29,6 +31,7 @@ const isRunning = (deploy: IDeployEntry) => deploy.status === "queued" || deploy
 
 const DeployRow = ({ deploy }: Readonly<{ deploy: IDeployEntry }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const openDeploy = useDeployDialog((state) => state.open);
   const kind = deploy.kind === "rollback" ? t("DASHBOARD.DEPLOY_KIND_ROLLBACK") : t("DASHBOARD.DEPLOY_KIND_DEPLOY");
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -43,6 +46,15 @@ const DeployRow = ({ deploy }: Readonly<{ deploy: IDeployEntry }>) => {
       <span className="ml-auto text-xs text-medium-emphasis" title={formatAbsoluteTime(deploy.requestedAt)}>
         {formatRelativeTime(deploy.requestedAt)}
       </span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-7 gap-1 px-2 text-xs"
+        onClick={() => openDeploy({ deployId: deploy.deployId, commitId: deploy.commitId, readOnly: !isRunning(deploy) })}
+      >
+        <ListChecks className="h-3.5 w-3.5" />
+        <span>{t("DEPLOY.VIEW_STEPS")}</span>
+      </Button>
     </li>
   );
 };
@@ -118,6 +130,7 @@ export const DeploysCard = () => {
           ))}
         </ul>
       </CardContent>
+      <DeployDialogHost />
     </Card>
   );
 };

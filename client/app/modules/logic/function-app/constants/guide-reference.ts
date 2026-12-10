@@ -107,7 +107,8 @@ export default hello;`,
     ],
     members: ["method", "path", "params", "query", "headers", "headerLines", "rawQuery", "ip", "json", "text", "arrayBuffer", "formData"],
     limits: [{ label: "Request size", value: "set per function (body limit); bigger requests are refused with 413" }],
-    example: `const { orderId } = ctx.request.params;
+    example: `const { orderId } = ctx.request.params; // route /orders/:orderId
+const { id } = ctx.request.params; // route /start/:id? -- the key is missing when the caller left it out
 const page = Number(ctx.request.query.page ?? "1");
 const body = await ctx.request.json<{ qty: number }>();`,
     errors: ["FN_BODY_TOO_LARGE", "FN_ROUTE_NOT_FOUND"],
@@ -186,23 +187,33 @@ const rawClaim = user?.claims["custom_claim"];`,
     errors: ["FN_NO_TOKEN"],
   },
   {
-    id: "ctx.auth.requirePermission",
+    id: "ctx.auth.roles",
     covers: ["auth"],
     sdkTypes: ["FnAuth"],
-    name: "ctx.auth.requirePermission",
+    name: "ctx.auth.roles",
     group: G.caller,
     tag: "Caller",
-    meaning: "Stops the run unless the caller's token has the permission or role. Answers 403 when it lacks it, and 401 when there is no token. For one rule for the whole function, set roles and permissions in Settings → Trigger → Web address instead.",
+    meaning: "The roles in the caller's token, as a list. It is empty when there is no token. To stop a caller, check the list and call ctx.throwError. For one rule for the whole function, set roles and permissions in Settings → Trigger → Web address instead.",
     signature: [
-      "ctx.auth.requirePermission(permission: string): void",
+      "ctx.auth.roles: readonly string[]",
+      "ctx.auth.permissions: readonly string[]",
       "ctx.auth.hasRole(role: string): boolean",
       "ctx.auth.hasPermission(permission: string): boolean",
-      "ctx.auth.requireRole(role: string): void",
     ],
-    members: ["requirePermission", "hasRole", "hasPermission", "requireRole"],
-    example: `ctx.auth.requirePermission("orders::write");
+    members: ["roles", "permissions", "hasRole", "hasPermission"],
+    example: `if (!ctx.auth.roles.includes("admin")) ctx.throwError(403, "ORDER_FORBIDDEN", "Only admins can do this.", "Sign in as an admin.");
+// code below runs only for admins`,
+  },
+  {
+    id: "ctx.auth.permissions",
+    name: "ctx.auth.permissions",
+    group: G.caller,
+    tag: "Caller",
+    meaning: "The permissions in the caller's token, as a list. It is empty when there is no token. A role is not a permission: check each list on its own.",
+    signature: ["ctx.auth.permissions: readonly string[]"],
+    members: ["permissions"],
+    example: `if (!ctx.auth.permissions.includes("orders.write")) ctx.throwError(403, "ORDER_FORBIDDEN", "You may not change orders.", "Ask an admin for the orders.write permission.");
 // code below runs only for callers who may write orders`,
-    errors: ["FN_FORBIDDEN", "FN_NO_TOKEN"],
   },
   {
     id: "ctx.auth.hasRole",
@@ -226,18 +237,6 @@ return { orders: isAdmin ? all : mine };`,
     example: `if (ctx.auth.hasPermission("orders::write")) {
   // show the edit controls
 }`,
-  },
-  {
-    id: "ctx.auth.requireRole",
-    name: "ctx.auth.requireRole",
-    group: G.caller,
-    tag: "Caller",
-    meaning: "Stops the run unless the caller's token has the role. Answers 403 when it lacks it, and 401 when there is no token.",
-    signature: ["ctx.auth.requireRole(role: string): void"],
-    members: ["requireRole"],
-    example: `ctx.auth.requireRole("admin");
-// code below runs only for admins`,
-    errors: ["FN_FORBIDDEN", "FN_NO_TOKEN"],
   },
   {
     id: "ctx.requestId",

@@ -30,6 +30,9 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         /// <summary>The newest <paramref name="limit"/> commits, each with only the entry of <paramref name="path"/> in Files (empty when absent).</summary>
         Task<IReadOnlyList<WorkspaceCommitEntity>> GetWithPathAsync(string tenantId, string path, int limit, CancellationToken cancellationToken = default);
+
+        /// <summary>How many commits were made up to <paramref name="createdAt"/> (inclusive): the version number the console shows.</summary>
+        Task<long> CountUpToAsync(string tenantId, DateTime createdAt, CancellationToken cancellationToken = default);
     }
 
     /// <summary>Working copies (tenant database).</summary>
@@ -151,6 +154,9 @@ namespace Functions.DomainService.TenantApp.Workspace
                     .Include(c => c.TenantId).Include(c => c.ParentId).Include(c => c.MergeBaseId).Include(c => c.AuthorId)
                     .Include(c => c.AuthorEmail).Include(c => c.Message).Include(c => c.CreatedAt))
                 .SortByDescending(c => c.CreatedAt).Limit(limit).ToListAsync(cancellationToken);
+
+        public Task<long> CountUpToAsync(string tenantId, DateTime createdAt, CancellationToken cancellationToken = default)
+            => Commits(tenantId).CountDocumentsAsync(c => c.TenantId == tenantId && c.CreatedAt <= createdAt, cancellationToken: cancellationToken);
     }
 
     /// <inheritdoc cref="IWorkingCopyRepository"/>

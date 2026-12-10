@@ -1,0 +1,104 @@
+import type { ReactNode } from "react";
+import { KeyRound, List, Package, Palette, ScrollText } from "lucide-react";
+import { useT } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { AllFunctionsSection } from "@/modules/logic/function-app/components/settings-editor/sections/all-functions-section";
+import { ConfigSection } from "@/modules/logic/function-app/components/settings-editor/sections/config-section";
+import { LiveLogsSection } from "@/modules/logic/function-app/components/settings-editor/sections/live-logs-section";
+import { PackagesSection } from "@/modules/logic/function-app/components/settings-editor/sections/packages-section";
+import { ThemeSection } from "@/modules/logic/function-app/components/settings-editor/sections/theme-section";
+import { SettingsLayout, type ISettingsMenuGroup } from "@/modules/logic/function-app/components/settings-editor/settings-layout";
+import { useSettingsNav, type ProjectPage, type SettingsPage } from "@/modules/logic/function-app/components/settings-editor/settings-nav-store";
+import { useWorkbenchTheme } from "@/modules/logic/function-app/components/workbench/state/use-workbench-theme";
+import { useAppModel } from "@/modules/logic/function-app/hooks/use-app-model";
+import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
+import { packageUsage } from "@/modules/logic/function-app/hooks/use-packages";
+import { useProjectConfig } from "@/modules/logic/function-app/hooks/use-project-config";
+
+type ProjectId = ProjectPage | "functions" | "theme";
+
+const idOf = (page: SettingsPage): ProjectId => {
+  if (page.kind === "project") return page.page;
+  return page.kind === "function" ? "functions" : page.kind;
+};
+
+const pageOf = (id: string): SettingsPage => {
+  if (id === "functions" || id === "theme") return { kind: id };
+  return { kind: "project", page: id as ProjectPage };
+};
+
+const BODY: Record<ProjectId, () => ReactNode> = {
+  config: () => <ConfigSection />,
+  packages: () => <PackagesSection />,
+  logs: () => <LiveLogsSection />,
+  functions: () => <AllFunctionsSection />,
+  theme: () => <ThemeSection />,
+};
+
+/**
+ * The Settings tab outside one function: PROJECT (Config & secrets, Packages, Live logs), FUNCTIONS (All functions) and
+ * YOU (Theme), each group saying whom it is for.
+ */
+export const ProjectSettings = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const page = useSettingsNav((state) => state.page);
+  const go = useSettingsNav((state) => state.go);
+  const { functions } = useAppModel();
+  const project = useProjectConfig();
+  const { packages, snapshot } = usePackageList();
+  const { theme } = useWorkbenchTheme();
+  const projectLabel = t("SETTINGS_TAB.GROUP_PROJECT");
+  const notSet = project.missingConfig.length + project.missingSecrets.length;
+  const notAdded = [...packageUsage(snapshot).keys()].filter((name) => !Object.hasOwn(packages, name)).length;
+
+  const groups: ISettingsMenuGroup[] = [
+    {
+      id: "project",
+      label: projectLabel,
+      note: t("SETTINGS_TAB.GROUP_PROJECT_NOTE"),
+      items: [
+        {
+          id: "config",
+          label: t("SETTINGS_TAB.CONFIG"),
+          icon: KeyRound,
+          status: notSet > 0 ? { text: t("SETTINGS_TAB.N_NOT_SET", { count: notSet }), tone: "warn" } : undefined,
+          keywords: ["secret", "config", "env", "value", "variable"],
+        },
+        {
+          id: "packages",
+          label: t("SETTINGS_TAB.PACKAGES"),
+          icon: Package,
+          status: notAdded > 0 ? { text: t("SETTINGS_TAB.N_MISSING", { count: notAdded }), tone: "error" } : undefined,
+          keywords: ["npm", "import", "version", "package.json"],
+        },
+        { id: "logs", label: t("LIVE_LOGS.TITLE"), icon: ScrollText, status: { text: `● ${t("SETTINGS_TAB.LOGS_ALL")}`, tone: "ok" }, keywords: ["logs", "live", "stream", "console", "output"] },
+      ],
+    },
+    {
+      id: "functions",
+      label: t("SETTINGS_TAB.GROUP_FUNCTIONS"),
+      items: [{ id: "functions", label: t("SETTINGS_TAB.ALL_FUNCTIONS"), icon: List, status: { text: String(functions.length), tone: "plain" }, keywords: ["function", "trigger", "access", "who can call", "route", "schedule"] }],
+    },
+    {
+      id: "you",
+      label: t("SETTINGS_TAB.GROUP_YOU"),
+      note: t("SETTINGS_TAB.GROUP_YOU_NOTE"),
+      items: [{ id: "theme", label: t("SETTINGS_TAB.THEME"), icon: Palette, status: { text: theme.label, tone: "plain" }, keywords: ["color", "dark", "light", "editor"] }],
+    },
+  ];
+
+  const active = idOf(page);
+  const crumb: Record<ProjectId, string[]> = {
+    config: [projectLabel, t("SETTINGS_TAB.CONFIG")],
+    packages: [projectLabel, t("SETTINGS_TAB.PACKAGES")],
+    logs: [projectLabel, t("LIVE_LOGS.TITLE")],
+    functions: [t("SETTINGS_TAB.GROUP_FUNCTIONS")],
+    theme: [t("SETTINGS_TAB.GROUP_YOU"), t("SETTINGS_TAB.THEME")],
+  };
+
+  return (
+    <SettingsLayout crumbs={[t("SETTINGS_TAB.SETTINGS"), ...crumb[active]]} groups={groups} active={active} onSelect={(id) => go(pageOf(id))}>
+      {BODY[active]()}
+    </SettingsLayout>
+  );
+};

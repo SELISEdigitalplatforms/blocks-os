@@ -22,6 +22,23 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
     return service.current;
   },
 }));
+// The Function BE and gateway call services: the same mock answers them.
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({
+  get functionBeService() {
+    return service.current;
+  },
+}));
+vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
+  get functionCallService() {
+    return service.current;
+  },
+}));
+// Workspace diffs come from the source control service; the same mock answers them.
+vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({
+  get scmService() {
+    return service.current;
+  },
+}));
 vi.mock("@/modules/logic/function-app/services/playground.service", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/modules/logic/function-app/services/playground.service")>();
   return { ...actual, playgroundService: playground };
@@ -79,7 +96,7 @@ describe("PlaygroundPage", () => {
     playground.getSaved.mockResolvedValue({ folders: [], requests: [] });
     service.current = createServiceMock();
     service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: "a41f9c2bbb" }));
-    service.current.getDiff.mockImplementation((_from?: string | null, to?: string | null) =>
+    service.current.getDiff.mockImplementation(({ to }: { to?: string | null }) =>
       Promise.resolve(to ? files.map((file) => ({ path: file.path, status: "added", oldContent: null, newContent: file.content })) : []),
     );
     service.current.getRunTail.mockResolvedValue({ requestId: "r1", run: null, lines: [], next: 0 });

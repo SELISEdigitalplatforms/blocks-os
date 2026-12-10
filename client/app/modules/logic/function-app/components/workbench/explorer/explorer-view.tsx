@@ -4,7 +4,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { useProjectStore } from "@seliseblocks/genesis-os/store";
 import { ConfirmDialog } from "@/components/confirm-dialog/confirm-dialog";
 import { FUNCTION_APP_MODULE, WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
-import { openFile, openSettingsTab } from "@/modules/logic/function-app/components/workbench/extensions";
+import { openFile, runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { renameTarget, settingsFileOf } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import {
   ancestorsOf,
@@ -21,7 +21,7 @@ import { FileIcon } from "@/modules/logic/function-app/components/workbench/part
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { newFilePath } from "@/modules/logic/function-app/utils/new-file";
-import { isActionsFile, MAX_FOLDER_DEPTH, presentFiles } from "@/modules/logic/function-app/utils/workspace";
+import { functionIdOf, isActionsFile, MAX_FOLDER_DEPTH, presentFiles } from "@/modules/logic/function-app/utils/workspace";
 
 /** Tree indent per level (px) and the left padding of level 0, as in VS Code. */
 const INDENT = 12;
@@ -66,8 +66,9 @@ const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProp
         action(t(NEW_FOLDER_KEY), <FolderPlus className={ICON} />, () => onAdd({ folder: node.path, mode: "folder" }))}
       {!isFolder &&
         !node.deleted &&
+        !functionIdOf(node.path) &&
         settingsFileOf(node.path) &&
-        action(t("WORKBENCH.OPEN_SETTINGS"), <Settings className={ICON} />, () => openSettingsTab(node.path))}
+        action(t("WORKBENCH.OPEN_SETTINGS"), <Settings className={ICON} />, () => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, node.path))}
       {!fixed && !isRootFile && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.RENAME"), <Pencil className={ICON} />, onRename)}
       {!fixed && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.DELETE"), <Trash2 className={ICON} />, onDelete)}
     </span>
@@ -214,6 +215,17 @@ export const ExplorerView = () => {
             <span className={labelClass}>{node.name}</span>
             {node.mark && <span className={`wb-mark wb-mark-${node.mark}`}>{isFolder ? "●" : node.mark}</span>}
           </button>
+          {!isFolder && !deleted && functionIdOf(node.path) && (
+            <button
+              type="button"
+              className="wb-icon-btn wb-row-gear"
+              title={t("WORKBENCH.OPEN_FUNCTION_SETTINGS", { name: node.name.replace(/\.ts$/, "") })}
+              aria-label={t("WORKBENCH.OPEN_FUNCTION_SETTINGS", { name: node.name.replace(/\.ts$/, "") })}
+              onClick={() => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, node.path)}
+            >
+              <Settings className={ICON} />
+            </button>
+          )}
           <RowActions row={row} onAdd={startAdding} onRename={() => setRenaming(node.path)} onDelete={() => setPendingDelete(node.path)} />
         </div>
         {isFolder && row.expanded && addInput(node.path, depth + 1)}

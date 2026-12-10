@@ -109,17 +109,45 @@ export const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
 export const changesData = (draft: Pick<IRequestDraft, "kind" | "method">) =>
   draft.kind === "action" || draft.kind === "schedule" || (draft.kind === "http" && hasBody(draft.method));
 
-const PARAM = /:([A-Za-z_]\w*)/g;
+/** `:name`, or `:name?` (optional) when the `?` ends the path or is followed by `/` or another `?` (else it starts the query). */
+const PARAM = /(\/?):([A-Za-z_]\w*)(\?(?=$|[/?]))?/g;
 
-/** The `:name` params of a path, in order, each once (`/orders/:id` → `["id"]`). */
-export const routeParams = (path: string): string[] => {
-  const names = [...path.split("?")[0].matchAll(PARAM)].map((match) => match[1]);
-  return [...new Set(names)];
+/** Where the query of a typed address starts: the first `?` that is not the mark of an optional `:name?`. -1 when none. */
+const queryStart = (address: string) => {
+  const marks = new Set([...address.matchAll(PARAM)].filter((match) => match[3]).map((match) => match.index + match[0].length - 1));
+  for (let at = address.indexOf("?"); at >= 0; at = address.indexOf("?", at + 1)) {
+    if (!marks.has(at)) return at;
+  }
+  return -1;
 };
 
-/** The path with each `:name` replaced by its value (URL-encoded); a param without value stays as written. */
-export const fillPath = (path: string, values: Readonly<Record<string, string>>) =>
-  path.replaceAll(PARAM, (whole, name: string) => (values[name] ? encodeURIComponent(values[name]) : whole));
+/** The `:name` params of a path, in order, each once, with whether it is optional (`/orders/:id?`). */
+export const routeParamList = (path: string): { name: string; optional: boolean }[] => {
+  const list = new Map<string, boolean>();
+  const at = queryStart(path);
+  for (const match of (at < 0 ? path : path.slice(0, at)).matchAll(PARAM)) {
+    if (!list.has(match[2])) list.set(match[2], !!match[3]);
+  }
+  return [...list].map(([name, optional]) => ({ name, optional }));
+};
+
+/** The `:name` params of a path, in order, each once (`/orders/:id` → `["id"]`). */
+export const routeParams = (path: string): string[] => routeParamList(path).map((param) => param.name);
+
+/**
+ * The path with each `:name` replaced by its value (URL-encoded); a param without value stays as written.
+ * An optional `:name?` without value is dropped with its `/` (and so are the optional params after it).
+ */
+export const fillPath = (path: string, values: Readonly<Record<string, string>>) => {
+  let dropped = false;
+  return path.replaceAll(PARAM, (whole, slash: string, name: string, optional?: string) => {
+    if (optional && (dropped || !values[name])) {
+      dropped = true;
+      return "";
+    }
+    return values[name] ? `${slash}${encodeURIComponent(values[name])}` : whole;
+  });
+};
 
 /** The enabled rows that have a name. */
 export const activeRows = (rows: readonly IKeyValue[]) => rows.filter((row) => row.enabled && row.name.trim() !== "");
@@ -151,7 +179,7 @@ export const queryToRows = (query: string): IKeyValue[] =>
 
 /** Splits a typed address into the path and its query rows. */
 export const splitAddress = (address: string): { path: string; params: IKeyValue[] | null } => {
-  const at = address.indexOf("?");
+  const at = queryStart(address);
   if (at < 0) return { path: address, params: null };
   return { path: address.slice(0, at), params: queryToRows(address.slice(at + 1)) };
 };

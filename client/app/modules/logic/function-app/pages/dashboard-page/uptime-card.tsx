@@ -4,7 +4,7 @@ import { Button } from "@/components/ui-kits/button/button";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { IUptime } from "@/modules/logic/function-app/types/function-app.types";
 import { uptimeCells, type IUptimeCell, type UptimeCellState } from "@/modules/logic/function-app/utils/dashboard";
-import { formatAbsoluteTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime } from "@/modules/logic/lib/format";
 
 const CELL_CLASS: Record<UptimeCellState, string> = {
   up: "bg-green-500",

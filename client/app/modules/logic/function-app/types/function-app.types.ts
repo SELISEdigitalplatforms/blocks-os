@@ -197,6 +197,8 @@ export interface ITenantStatus {
   pause?: ITenantPause;
   plan: ITenantPlan;
   lastDeploy?: { deployId: string; status: DeployStatusValue };
+  /** Whether the platform has a Blocks API for ctx.blocks (absent from an older service). */
+  blocksApi?: boolean;
 }
 
 export interface ILivePod {
@@ -477,4 +479,13 @@ export interface INpmPackageVersions {
 export interface IFunctionAppError {
   code?: string;
   message?: string;
+}
+
+/** Why a secret is or is not readable by functions: no vault secret, not on the tenant allow list, or two with one name. */
+export type SecretReason = "ok" | "missing" | "notAllowed" | "duplicate";
+
+/** `GET config-status`: name → whether it has a value (never the value; secrets also say why not). */
+export interface IConfigStatus {
+  config: Record<string, { set: boolean }>;
+  secrets: Record<string, { set: boolean; reason?: SecretReason | null }>;
 }

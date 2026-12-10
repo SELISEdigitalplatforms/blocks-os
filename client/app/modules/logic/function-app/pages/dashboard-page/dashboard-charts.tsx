@@ -18,7 +18,7 @@ import {
   trafficRows,
   type PodMetric,
 } from "@/modules/logic/function-app/utils/dashboard";
-import { formatAbsoluteTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime } from "@/modules/logic/lib/format";
 
 /** What one panel reads from: its query state. */
 export interface IPanelState {
@@ -47,7 +47,7 @@ const Legend = ({ series }: Readonly<{ series: ISeries[] }>) => (
   <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-medium-emphasis">
     {series.map((item) => (
       <li key={item.key} className="flex min-w-0 items-center gap-1.5">
-        <span className="h-0.5 w-4 shrink-0 rounded" style={{ background: item.color }} aria-hidden />
+        <span className="h-0.5 w-4 shrink-0 rounded-sm" style={{ background: item.color }} aria-hidden />
         <span className="max-w-48 truncate font-mono" title={item.label}>
           {item.label}
         </span>

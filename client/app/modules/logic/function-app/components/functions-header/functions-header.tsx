@@ -1,14 +1,15 @@
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { History, LayoutDashboard, Loader2, Rocket, Send } from "lucide-react";
+import { ChevronDown, LayoutDashboard, Loader2, Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/page-header/page-header";
+import { MoreMenu } from "@/modules/logic/function-app/components/functions-header/more-menu";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FunctionsStatusLine } from "@/modules/logic/function-app/components/functions-header/functions-status-line";
-import { SCM_IDS } from "@/modules/logic/function-app/components/scm/scm-open";
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
-import { useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
+import { DeployStepsPopover } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-panel";
+import { useDeployStatus, type IDeployStatus } from "@/modules/logic/function-app/hooks/use-deploy-status";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
@@ -19,19 +20,73 @@ import { changeCount } from "@/modules/logic/function-app/utils/workspace";
 const useHeaderActions = () => {
   const { data: workspace } = useWorkspace();
   const { data: settings } = useFunctionAppSettings();
-  const { data: deploys } = useDeploys(1);
-  const running = deploys?.items.some((item) => item.status === "queued" || item.status === "running") ?? false;
   const head = workspace?.headCommitId ?? null;
   const canDeploy = changeCount(workspace) > 0 || (!!head && head !== (settings?.deployedCommitId ?? null));
 
-  return { canDeploy, isRunning: running, isLive: !!settings?.deployedCommitId };
+  return { canDeploy, isLive: !!settings?.deployedCommitId };
 };
 
-/** The Functions page header (OS style): title, live status line, and Dashboard · Playground · History · Deploy. */
+/** The result of a deploy that ended less than two minutes ago: a small badge ("v9 live" / "v9 failed") that opens its steps. */
+const ResultBadge = ({ status }: Readonly<{ status: IDeployStatus }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const { justEnded } = status;
+  if (!justEnded) return null;
+  const name = status.versionName(justEnded.commitId);
+  const ok = justEnded.status === "succeeded";
+  const label = t(ok ? "HEADER.RESULT_LIVE" : "HEADER.RESULT_FAILED", { name });
+  let tip = t("HEADER.RESULT_LIVE_TIP", { name });
+  if (!ok) tip = status.failedStepName ? t("HEADER.RESULT_FAILED_TIP_AT", { name, step: status.failedStepName }) : t("HEADER.RESULT_FAILED_TIP", { name });
+  return (
+    <DeployStepsPopover deploy={{ deployId: justEnded.deployId, commitId: justEnded.commitId }}>
+      <Button variant="outline" size="sm" className="gap-1.5" title={tip} aria-label={tip}>
+        <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", ok ? "bg-success" : "bg-error")} />
+        <span>{label}</span>
+        <ChevronDown className="h-3.5 w-3.5" />
+      </Button>
+    </DeployStepsPopover>
+  );
+};
+
+/**
+ * The Deploy button. While a deploy runs: "Deploying v9 · 7/9 ▾" with a thin progress bar, opening the steps panel.
+ * Otherwise it is always the working "Deploy" button; the last result sits beside it as a badge for two minutes.
+ */
+const DeployButton = ({ canDeploy }: Readonly<{ canDeploy: boolean }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const status = useDeployStatus();
+  const { running } = status;
+  if (!running) {
+    return (
+      <>
+        <ResultBadge status={status} />
+        <Button className="gap-1.5" disabled={!canDeploy} onClick={() => runCommand(WORKBENCH_COMMANDS.DEPLOY)}>
+          <Rocket className="h-4 w-4" />
+          <span>{t("HEADER.DEPLOY")}</span>
+        </Button>
+      </>
+    );
+  }
+  const label = t("HEADER.DEPLOYING_STEP", { name: status.versionName(running.commitId), index: status.index, total: status.total });
+  const tip = t("HEADER.DEPLOYING_TIP", { step: status.stepName });
+  return (
+    <DeployStepsPopover deploy={{ deployId: running.deployId, commitId: running.commitId }}>
+      <Button className="relative gap-1.5 overflow-hidden" title={tip} aria-label={`${label}. ${tip}`}>
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{label}</span>
+        <ChevronDown className="h-3.5 w-3.5" />
+        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-primary-foreground/30">
+          <span className="block h-full bg-primary-foreground transition-all" style={{ width: `${status.percent}%` }} />
+        </span>
+      </Button>
+    </DeployStepsPopover>
+  );
+};
+
+/** The Functions page header (OS style): title, live status line, and Dashboard, More and Deploy. */
 export const FunctionsHeader = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
-  const { canDeploy, isRunning, isLive } = useHeaderActions();
+  const { canDeploy, isLive } = useHeaderActions();
 
   return (
     <PageHeader
@@ -50,20 +105,8 @@ export const FunctionsHeader = () => {
               />
             </Link>
           </Button>
-          <Button variant="outline" className="gap-1.5" asChild>
-            <Link to={scoped(FUNCTION_APP_ROUTES.PLAYGROUND)}>
-              <Send className="h-4 w-4" />
-              <span>{t("WORKBENCH.PLAYGROUND")}</span>
-            </Link>
-          </Button>
-          <Button variant="outline" className="gap-1.5" onClick={() => runCommand(WORKBENCH_COMMANDS.SHOW_VIEW, SCM_IDS.VIEW)}>
-            <History className="h-4 w-4" />
-            <span>{t("HEADER.HISTORY")}</span>
-          </Button>
-          <Button className="gap-1.5" disabled={!canDeploy && !isRunning} onClick={() => runCommand(WORKBENCH_COMMANDS.DEPLOY)}>
-            {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
-            <span>{isRunning ? t("HEADER.DEPLOYING") : t("HEADER.DEPLOY")}</span>
-          </Button>
+          <MoreMenu />
+          <DeployButton canDeploy={canDeploy} />
         </div>
       }
     />

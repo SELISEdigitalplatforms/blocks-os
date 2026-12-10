@@ -1,25 +1,14 @@
 import { api } from "@/lib/http-client";
 import { FUNCTION_APP_ENDPOINTS as E } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { IWorkspaceDiffEntry } from "@/modules/logic/function-app/types/function-app.types";
+import { query } from "@/modules/logic/function-app/utils/query";
 import type {
-  IConfigStatus,
   IConflictView,
   IDiffQuery,
   IDiffSummaryEntry,
   ISaveVersionResult,
   IWorkspaceUpdateResult,
 } from "@/modules/logic/function-app/components/scm/scm.types";
-
-const query = (params: Record<string, string | number | null | undefined>) => {
-  const search = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== null && value !== undefined && value !== "") search.set(key, String(value));
-  });
-  const text = search.toString();
-  return text ? `?${text}` : "";
-};
-
-const CONFIG_STATUS = E.SETTINGS.replace(/\/settings$/, "/config-status");
 
 /** Source control calls of the workspace: compare, save a version, discard, restore, get latest, conflicts. */
 export class ScmService {
@@ -48,9 +37,6 @@ export class ScmService {
     this.http.post(`${E.WORKSPACE}/update`, { expectedVersion });
 
   getConflict = (path: string): Promise<IConflictView> => this.http.get(`${E.WORKSPACE}/conflicts${query({ path })}`);
-
-  getConfigStatus = (names: readonly string[], secrets: readonly string[]): Promise<IConfigStatus> =>
-    this.http.get(`${CONFIG_STATUS}${query({ names: names.join(","), secrets: secrets.join(",") })}`);
 }
 
 export const scmService = new ScmService();

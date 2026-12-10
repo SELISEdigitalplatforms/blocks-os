@@ -11,6 +11,17 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
     return service.current;
   },
 }));
+// The Function BE and gateway call services: the same mock answers them.
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({
+  get functionBeService() {
+    return service.current;
+  },
+}));
+vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
+  get functionCallService() {
+    return service.current;
+  },
+}));
 vi.mock("@monaco-editor/react", () => ({
   default: () => <div data-testid="monaco" />,
   DiffEditor: () => null,

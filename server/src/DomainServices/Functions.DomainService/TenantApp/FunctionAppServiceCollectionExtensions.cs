@@ -6,6 +6,7 @@ using Functions.DomainService.TenantApp.Packages;
 using Functions.DomainService.TenantApp.Playground;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
+using Functions.DomainService.TenantApp.Transfer;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +55,15 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IWorkspaceCommitService, WorkspaceCommitService>();
             services.AddSingleton<IWorkspaceBatchService, WorkspaceBatchService>();
             services.AddSingleton<IWorkspaceSyncService, WorkspaceSyncService>();
+
+            // Export and import of the whole project (zip or another project the caller can open).
+            services.AddSingleton<IWorkspaceImportWriter, WorkspaceImportWriter>();
+            services.AddSingleton<ITransferReader, TransferReader>();
+            services.AddSingleton<IProjectDirectoryRepository, ProjectDirectoryRepository>();
+            services.AddSingleton<IImportPreviewRepository, ImportPreviewRepository>();
+            services.AddSingleton<IFunctionExportService, FunctionExportService>();
+            services.AddSingleton<IFunctionImportService, FunctionImportService>();
+            services.AddSingleton<IFunctionImportApplyService, FunctionImportApplyService>();
 
             // npm search.
             services.AddSingleton<INpmRegistryClient, NpmRegistryClient>();

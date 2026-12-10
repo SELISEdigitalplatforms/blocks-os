@@ -41,12 +41,6 @@ export interface ISaveVersionResult {
   version: number;
 }
 
-/** `GET config-status`: which config values and secrets have a value (never the value). */
-export interface IConfigStatus {
-  config: Record<string, { set: boolean }>;
-  secrets: Record<string, { set: boolean }>;
-}
-
 /** A config value or secret the code reads that has no value. */
 export interface IMissingValue {
   name: string;

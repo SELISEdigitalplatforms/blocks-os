@@ -1,7 +1,7 @@
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { ITenantPause, PauseReason } from "@/modules/logic/function-app/types/function-app.types";
-import { formatAbsoluteTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime } from "@/modules/logic/lib/format";
 
 const REASON_KEYS: Record<PauseReason, string> = {
   ipc_violation: "DASHBOARD.PAUSE_REASON_IPC_VIOLATION",
