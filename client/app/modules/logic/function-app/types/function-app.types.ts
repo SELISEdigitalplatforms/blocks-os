@@ -60,14 +60,6 @@ export interface IWorkspaceCommit {
   fileCount: number;
 }
 
-/** `committed` false = merge conflicts: the working copy now holds the merge result with markers. */
-export interface ICommitResult {
-  committed: boolean;
-  commit: IWorkspaceCommit | null;
-  conflicts: string[];
-  version: number;
-}
-
 export interface IPage<T> {
   items: T[];
   totalCount: number;
