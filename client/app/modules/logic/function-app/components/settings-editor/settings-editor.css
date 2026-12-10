@@ -175,11 +175,6 @@
   padding: 0 16px 8px;
 }
 
-.se-menu-danger {
-  margin-top: auto;
-  color: var(--vs-err);
-}
-
 .se-content {
   flex: 1;
   min-width: 0;
@@ -275,11 +270,6 @@
 .se-btn[data-variant="secondary"] {
   background: var(--vs-ui2);
   color: var(--vs-fg);
-}
-
-.se-btn[data-variant="danger"] {
-  background: var(--vs-err);
-  color: #fff;
 }
 
 .se-link {
@@ -601,16 +591,6 @@
 
 .se-results button:hover {
   background: var(--vs-hover);
-}
-
-.se-danger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--vs-err);
-  border-radius: 4px;
 }
 
 .se-peek {

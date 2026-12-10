@@ -14,8 +14,6 @@ export interface ISettingsMenuItem {
   status?: { text: string; tone: StatusTone };
   /** Words the search box finds this section by (besides its label). */
   keywords: string[];
-  /** Shown at the bottom of the menu, in red. */
-  danger?: boolean;
 }
 
 /** A titled group of menu items ("PROJECT · all functions"). */
@@ -50,7 +48,7 @@ const matches = (item: ISettingsMenuItem, text: string) =>
 const MenuButton = ({ item, active, onSelect }: Readonly<{ item: ISettingsMenuItem; active: boolean; onSelect: () => void }>) => {
   const Icon = item.icon;
   return (
-    <button type="button" className={`se-menu-item ${item.danger ? "se-menu-danger" : ""}`} aria-current={active} onClick={onSelect}>
+    <button type="button" className="se-menu-item" aria-current={active} onClick={onSelect}>
       <Icon size={14} aria-hidden />
       <span className="se-menu-label">{item.label}</span>
       {item.status && (
@@ -64,7 +62,7 @@ const MenuButton = ({ item, active, onSelect }: Readonly<{ item: ISettingsMenuIt
 
 const ItemList = ({ items, active, onSelect }: Readonly<{ items: ISettingsMenuItem[]; active: string; onSelect: (id: string) => void }>) => (
   <>
-    {[...items.filter((item) => !item.danger), ...items.filter((item) => item.danger)].map((item) => (
+    {items.map((item) => (
       <MenuButton key={item.id} item={item} active={item.id === active} onSelect={() => onSelect(item.id)} />
     ))}
   </>

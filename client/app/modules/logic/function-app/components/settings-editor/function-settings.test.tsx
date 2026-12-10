@@ -3,7 +3,6 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 
 const IDS = vi.hoisted(() => ({ mail: "send-mail", order: "create-order" }));
-const CODE_PATH = "functions/send-mail/index.ts";
 const SEND_MAIL = IDS.mail;
 const SETTINGS_NAV = "Settings";
 
@@ -41,31 +40,31 @@ describe("FunctionSettings", () => {
     useSettingsNav.setState({ page: { kind: "function", functionId: SEND_MAIL, section: "trigger" } });
   });
 
-  it("MenuHasTriggerMiddlewareUsesLimitsPauseDanger_AndNoProjectSections", () => {
-    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} codePath={CODE_PATH} />);
+  it("MenuHasTriggerMiddlewareUsesLimitsPause_AndNoProjectSections", () => {
+    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} />);
     const menu = screen.getByRole("navigation", { name: SETTINGS_NAV });
 
-    ["Trigger", "Middleware", "Uses", "Limits", "Pause", "Danger zone"].forEach((label) => expect(within(menu).getByRole("button", { name: new RegExp(label) })).toBeInTheDocument());
+    ["Trigger", "Middleware", "Uses", "Limits", "Pause"].forEach((label) => expect(within(menu).getByRole("button", { name: new RegExp(label) })).toBeInTheDocument());
     ["Config & secrets", "Packages", "Live logs"].forEach((label) => expect(within(menu).queryByRole("button", { name: new RegExp(label) })).not.toBeInTheDocument());
     expect(screen.getByText("trigger section")).toBeInTheDocument();
   });
 
   // `notSet` once read `config` before its declaration, which threw on every render.
   it("CountsTheValuesNotSetOnTheUsesItem", () => {
-    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} codePath={CODE_PATH} />);
+    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} />);
 
     expect(screen.getByText("1 not set")).toBeInTheDocument();
   });
 
   it("BreadcrumbReadsSettingsFunctionsNameSection", () => {
-    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} codePath={CODE_PATH} />);
+    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} />);
 
     const crumbs = screen.getByRole("navigation", { name: "File path" });
     expect(crumbs).toHaveTextContent("SettingsFunctionssend-mailTrigger");
   });
 
   it("BackLink_GoesToAllFunctions_AndTheSwitcherListsEveryFunction", () => {
-    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} codePath={CODE_PATH} />);
+    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} />);
     const switcher = screen.getByRole("combobox", { name: "Switch function" });
 
     expect(within(switcher).getAllByRole("option").map((option) => option.textContent)).toEqual([SEND_MAIL, IDS.order]);
@@ -77,7 +76,7 @@ describe("FunctionSettings", () => {
   });
 
   it("SelectingUses_ShowsWhatTheFunctionReads", () => {
-    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} codePath={CODE_PATH} />);
+    renderWithProviders(<FunctionSettings functionId={SEND_MAIL} />);
 
     fireEvent.click(within(screen.getByRole("navigation", { name: SETTINGS_NAV })).getByRole("button", { name: /Uses/ }));
 

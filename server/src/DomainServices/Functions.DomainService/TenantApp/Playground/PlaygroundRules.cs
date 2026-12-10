@@ -150,7 +150,9 @@ namespace Functions.DomainService.TenantApp.Playground
         private static void CleanSettings(SavedRequestInput input)
         {
             input.Settings ??= new PlaygroundSettings();
-            if (input.Settings.TimeoutMs is < PlaygroundLimits.MinTimeoutMs or > PlaygroundLimits.MaxTimeoutMs)
+            // 0 = no call time limit; any other value must be inside the range.
+            var timeout = input.Settings.TimeoutMs;
+            if (timeout != 0 && timeout is < PlaygroundLimits.MinTimeoutMs or > PlaygroundLimits.MaxTimeoutMs)
                 throw FunctionAppException.BadRequest($"timeoutMs must be between {PlaygroundLimits.MinTimeoutMs} and {PlaygroundLimits.MaxTimeoutMs}.");
         }
     }

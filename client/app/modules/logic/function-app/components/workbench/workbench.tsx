@@ -109,7 +109,7 @@ export const Workbench = ({ initialFile = null, className }: Readonly<IWorkbench
   const style = { ...themeCssVars(theme), colorScheme: theme.group === "dark" || theme.id === "hcd" ? "dark" : "light" } as CSSProperties;
 
   return (
-    <section ref={root} className={`wb ${className ?? ""}`} style={style} data-theme={theme.id} aria-label={t("WORKBENCH.LABEL")}>
+    <section ref={root} tabIndex={-1} className={`wb ${className ?? ""}`} style={style} data-theme={theme.id} aria-label={t("WORKBENCH.LABEL")}>
       <div ref={body} className="wb-body">
         <ActivityBar />
         {!prefs.sideCollapsed && (

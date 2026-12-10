@@ -42,7 +42,9 @@ export const Panel = ({ style }: Readonly<{ style?: CSSProperties }>) => {
             className="wb-icon-btn"
             title={t("WORKBENCH.PANEL_CLOSE")}
             aria-label={t("WORKBENCH.PANEL_CLOSE")}
-            onClick={() => {
+            onClick={(event) => {
+              // Keep focus inside the workbench, or Ctrl+J cannot bring the panel back.
+              event.currentTarget.closest<HTMLElement>(".wb")?.focus();
               setPanelMaximized(false);
               update({ panelHidden: true });
             }}

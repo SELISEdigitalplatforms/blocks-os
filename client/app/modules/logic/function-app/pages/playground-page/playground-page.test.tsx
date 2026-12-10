@@ -49,6 +49,13 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => {
   return { ...actual, useProjectStore: () => ({ selectedProject: { tenantId: "TENANT1", environment: "dev" } }) };
 });
 
+// The page mounts once the project and the user are known.
+vi.mock("@seliseblocks/genesis-os/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@seliseblocks/genesis-os/store")>();
+  const user = { sub: "user-1" };
+  return { ...actual, useAuthStore: (select: (state: { user: typeof user }) => unknown) => select({ user }) };
+});
+
 import { PlaygroundPage } from "@/modules/logic/function-app/pages/playground-page/playground-page";
 
 const SECRET = "secret-token-xyz";

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { codeReads, functionReads, importersOf, packagesOf } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
 import {
-  deleteFunctionOps,
   removeSchedule,
   routeProblemOf,
   setMiddlewareUse,
@@ -99,15 +98,6 @@ describe("function settings", () => {
     expect(removeSchedule({ triggers: ["http", "schedule"], schedules: [{ cron: "0 2 * * *" }] }, 0)).toEqual({ schedules: [], triggers: ["http"] });
   });
 
-  it("DeleteFunction_DeletesCodeAndSettings_InOneBatch_OnlyWhatExists", () => {
-    const code = CREATE_ORDER;
-    const settings = ".blocks/functions/create-order.json";
-    expect(deleteFunctionOps(code, settings, new Set([code, settings]))).toEqual([
-      { op: "delete", path: code },
-      { op: "delete", path: settings },
-    ]);
-    expect(deleteFunctionOps(code, settings, new Set([code]))).toEqual([{ op: "delete", path: code }]);
-  });
 });
 
 describe("code reads", () => {

@@ -1,10 +1,9 @@
 import { type ReactNode } from "react";
-import { ArrowLeft, Gauge, Layers, Pause, Replace, Trash2, Zap } from "lucide-react";
+import { ArrowLeft, Gauge, Layers, Pause, Replace, Zap } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useAutoSavedSettings } from "@/modules/logic/function-app/components/settings-editor/hooks/use-auto-saved-settings";
 import { triggersOf } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
-import { DangerSection } from "@/modules/logic/function-app/components/settings-editor/sections/danger-section";
 import { LimitsSection } from "@/modules/logic/function-app/components/settings-editor/sections/limits-section";
 import { MiddlewareSection, shownFor } from "@/modules/logic/function-app/components/settings-editor/sections/middleware-section";
 import { PauseSection } from "@/modules/logic/function-app/components/settings-editor/sections/pause-section";
@@ -57,10 +56,10 @@ const FunctionMenuHead = ({ functionId, section }: Readonly<{ functionId: string
 };
 
 /**
- * One function's settings (Settings › Functions › name): Trigger, Middleware, Uses, Limits, Pause, Danger zone. Project
+ * One function's settings (Settings › Functions › name): Trigger, Middleware, Uses, Limits, Pause. Project
  * things (config, secrets, packages, live logs) are not here: Uses shows what the function reads and links to them.
  */
-export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId: string; codePath: string }>) => {
+export const FunctionSettings = ({ functionId }: Readonly<{ functionId: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const page = useSettingsNav((state) => state.page);
   const go = useSettingsNav((state) => state.go);
@@ -92,7 +91,6 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
       status: paused ? { text: t("SETTINGS_TAB.PAUSED_SHORT"), tone: "warn" } : undefined,
       keywords: ["pause", "resume", "stop", "503"],
     },
-    { id: "danger", label: t("SETTINGS_TAB.DANGER"), icon: Trash2, danger: true, keywords: ["delete", "remove"] },
   ];
 
   const sectionProps = { functionId, settings: draft.value, onChange: draft.patch };
@@ -102,7 +100,6 @@ export const FunctionSettings = ({ functionId, codePath }: Readonly<{ functionId
     uses: () => <UsesSection functionId={functionId} />,
     limits: () => <LimitsSection key={functionId} settings={draft.value} onChange={draft.patch} />,
     pause: () => <PauseSection functionId={functionId} />,
-    danger: () => <DangerSection functionId={functionId} codePath={codePath} settingsPath={settingsPath} workspace={workspace} />,
   };
   const current = items.find((item) => item.id === section);
 

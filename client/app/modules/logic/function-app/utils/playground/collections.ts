@@ -28,9 +28,16 @@ export interface IDeployedFunction {
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
+/** A route from a settings file may miss its path or method (the file is user-edited): path falls back to "/", method to GET. */
+const routePath = (route: { path?: unknown } | null | undefined) => (typeof route?.path === "string" && route.path !== "" ? route.path : "/");
+const routeMethod = (route: { method?: unknown } | null | undefined) => (typeof route?.method === "string" && route.method.trim() !== "" ? route.method.trim() : "GET");
+
 const httpEntries = (id: string, routes: { method: string; path: string }[]): ICollectionEntry[] => {
   if (routes.length === 0) return [{ key: `${id}:http`, kind: "http", label: "POST", method: "POST", path: `/${id}`, actionName: null, scheduleIndex: null }];
-  return routes.map((route, index) => ({ key: `${id}:http:${index}`, kind: "http", label: route.method, method: route.method, path: route.path, actionName: null, scheduleIndex: null }));
+  return routes.map((route, index) => {
+    const method = routeMethod(route);
+    return { key: `${id}:http:${index}`, kind: "http", label: method, method, path: routePath(route), actionName: null, scheduleIndex: null };
+  });
 };
 
 const entriesOf = (id: string, content: string | undefined): Omit<IDeployedFunction, "id"> => {
@@ -50,7 +57,7 @@ const entriesOf = (id: string, content: string | undefined): Omit<IDeployedFunct
     );
   }
   if (fn.triggers.includes("websocket")) {
-    const path = fn.routes[0]?.path ?? `/${id}`;
+    const path = typeof fn.routes[0]?.path === "string" && fn.routes[0].path !== "" ? fn.routes[0].path : `/${id}`;
     entries.push({ key: `${id}:ws`, kind: "websocket", label: path, method: "GET", path, actionName: null, scheduleIndex: null });
   }
   return { name: fn.name, visibility: fn.visibility, entries, schema: settings.schema };
