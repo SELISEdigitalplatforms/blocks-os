@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Threading.Channels;
 using Blocks.Genesis;
@@ -15,6 +16,7 @@ namespace Api.Controllers.Os
 {
  [ApiController]
  [Route("[controller]/[action]")]
+ [SuppressMessage("Major Code Smell", "S6960:Controllers should not have mixed responsibilities", Justification = "#340 adds Certificates and RecheckCertificates under api/Domain by contract; splitting would change routes, Swagger grouping and operation ids.")]
  public class DomainController : ControllerBase
  {
   // Keeps idle proxies and load balancers from closing the stream while certbot runs
