@@ -197,6 +197,8 @@ export interface ITenantStatus {
   pause?: ITenantPause;
   plan: ITenantPlan;
   lastDeploy?: { deployId: string; status: DeployStatusValue };
+  /** Whether the platform has a Blocks API for ctx.blocks (absent from an older service). */
+  blocksApi?: boolean;
 }
 
 export interface ILivePod {

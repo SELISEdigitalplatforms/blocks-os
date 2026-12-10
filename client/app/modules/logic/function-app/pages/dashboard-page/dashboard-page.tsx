@@ -158,7 +158,7 @@ export const DashboardPage = () => {
 
         <StateBanner state={state} pause={live?.pause ?? status?.pause} />
 
-        <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} />
+        <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} blocksApi={status?.blocksApi} />
 
         <UptimeCard
           uptime={uptime.data}

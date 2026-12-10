@@ -102,6 +102,8 @@
   "DASHBOARD.PER_FUNCTION": "Per function · last 30 min",
   "DASHBOARD.PER_MIN": "Req/min",
   "DASHBOARD.PODS": "Pods",
+  "DASHBOARD.BLOCKS_API_SET": "Blocks API: set",
+  "DASHBOARD.BLOCKS_API_NOT_SET": "Blocks API: not set",
   "DASHBOARD.PLAN_FREE": "Free plan",
   "DASHBOARD.PLAN_SUBSCRIBED": "Subscribed plan",
   "DASHBOARD.RECENT_RUNS": "Recent runs",

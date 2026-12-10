@@ -79,6 +79,16 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("button", { name: "Pause" })).toBeVisible();
   });
 
+  it("says whether the platform has a Blocks API for ctx.blocks", async () => {
+    service.current.getStatus.mockResolvedValue({ tenantId: "t1", state: "running", pods: { desired: 1, ready: 1 }, plan, blocksApi: false });
+    const first = renderPage();
+    expect(await screen.findByText(/Blocks API: not set/)).toBeVisible();
+    first.unmount();
+    service.current.getStatus.mockResolvedValue({ tenantId: "t1", state: "running", pods: { desired: 1, ready: 1 }, plan, blocksApi: true });
+    renderPage();
+    expect(await screen.findByText(/Blocks API: set/)).toBeVisible();
+  });
+
   it("shows Uptime where the instances card was", async () => {
     service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
     renderPage();
