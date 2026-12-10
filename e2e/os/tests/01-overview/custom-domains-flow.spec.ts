@@ -75,7 +75,11 @@ async function tickTwoThenOneAndSave(page: Page, stubs: CustomDomainStubs, viewp
   await customDomainsDialog(page).getByRole("button", { name: "Save" }).click();
 
   // H7: the success toast, and the dialog closes.
-  await expect(page.getByText("Custom domains saved")).toBeVisible({ timeout: 15000 });
+  // exact: the toast library also announces "Notification Success…" in a live region for part of
+  // the toast's lifetime, so a substring match can resolve to two elements.
+  await expect(page.getByText("Custom domains saved", { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
   await expect(customDomainsDialog(page)).toBeHidden();
   // H6: one request carrying the ticked list, in order, and never the single field.
   expect(stubs.repoUpdates).toHaveLength(sentBefore + 1);
