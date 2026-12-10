@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/http-client", () => ({ api: { logic: {} }, getRuntimeEnv: () => "" }));
 vi.mock("@seliseblocks/genesis-os", () => ({ tStatic: (_module: string, key: string) => key, useProjectStore: { getState: () => ({}) } }));
 
-import { mergeAudit } from "@/modules/logic/function-app/services/function-app.service";
+import { mergeAudit } from "@/modules/logic/function-app/services/function-be.service";
 import type { IAuditEvent } from "@/modules/logic/function-app/types/function-app.types";
 
 const osEntry = (id: string, at: string): IAuditEvent => ({ id, type: "settings.changed", at, actor: "u1", deployId: null, source: "os", details: {} });

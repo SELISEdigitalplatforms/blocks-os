@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import type { ITenantLive } from "@/modules/logic/function-app/types/function-app.types";
 import { readSse } from "@/modules/logic/functions/utils/sse";
 
@@ -33,7 +33,7 @@ export const useLive = () => {
     const poll = async () => {
       if (abort.signal.aborted) return;
       try {
-        const value = await functionAppService.getLive();
+        const value = await functionBeService.getLive();
         // An empty answer (the service has no view yet) keeps the last one on screen.
         if (value) setLive(value);
         setFailed(false);
@@ -45,7 +45,7 @@ export const useLive = () => {
 
     const stream = async () => {
       try {
-        const body = await functionAppService.openStream(functionAppService.liveStreamPath(), abort.signal);
+        const body = await functionBeService.openStream(functionBeService.liveStreamPath(), abort.signal);
         setMode("streaming");
         for await (const event of readSse(body)) {
           const value = event.event === "live" ? parseLive(event.data) : null;
