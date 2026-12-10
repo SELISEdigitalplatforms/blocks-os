@@ -7,6 +7,8 @@ import type {
 import { readImportKeysError } from "./import-keys-errors";
 
 export const REVIEW_PAGE_SIZE = 50;
+/** As under the glossary tables; the server allows up to 100. */
+export const REVIEW_PAGE_SIZE_OPTIONS = [10, 20, 50];
 export const REVIEW_SEARCH_MAX_LENGTH = 200;
 export const REVIEW_SEARCH_DEBOUNCE_MS = 300;
 
@@ -37,6 +39,7 @@ export const useImportKeysReview = (
   const [search, setSearch] = useState("");
   // 0-based, as the Localization Pagination counts.
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(REVIEW_PAGE_SIZE);
   const [filtersFor, setFiltersFor] = useState<string | null>(null);
 
   // A new review (first load, or a re-review after a 409) starts on its default filter and page 1.
@@ -65,7 +68,7 @@ export const useImportKeysReview = (
     {
       reviewId: reviewId ?? "",
       page: page + 1,
-      pageSize: REVIEW_PAGE_SIZE,
+      pageSize,
       status: statusFilter === "all" ? null : statusFilter,
       moduleName: moduleFilter,
       search: search || null,
@@ -88,6 +91,10 @@ export const useImportKeysReview = (
     setModuleFilter(value);
     setPage(0);
   };
+  const changePageSize = (value: number) => {
+    setPageSize(value);
+    setPage(0);
+  };
 
   return {
     statusFilter,
@@ -99,7 +106,8 @@ export const useImportKeysReview = (
     searchTooLong,
     page,
     setPage,
-    pageSize: REVIEW_PAGE_SIZE,
+    pageSize,
+    setPageSize: changePageSize,
     keys: query.data?.keys ?? [],
     totalCount: query.data?.totalCount ?? 0,
     isLoading: query.isPending && query.fetchStatus !== "idle",
