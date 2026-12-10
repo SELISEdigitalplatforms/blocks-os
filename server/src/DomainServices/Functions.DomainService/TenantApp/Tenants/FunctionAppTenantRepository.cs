@@ -43,6 +43,8 @@ namespace Functions.DomainService.TenantApp.Tenants
     public sealed class FunctionAppTenantRepository : IFunctionAppTenantRepository
     {
         private const int DuplicateKey = 11000;
+        /// <summary>Mongo error when a field is set inside a value that is not a document (here: <c>Plan: null</c>).</summary>
+        private const int PathNotViable = 28;
         private const int MaxLiveTries = 3;
         private const int MaxLiveDeployIds = 20;
         private readonly IDbContextProvider _db;
@@ -102,8 +104,33 @@ namespace Functions.DomainService.TenantApp.Tenants
             }
         }
 
-        public Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default)
-            => UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.Plan, plan).Set(t => t.UpdatedBy, actor), cancellationToken);
+        public async Task<FunctionAppTenantEntity> SetPlanAsync(string tenantId, FunctionAppPlan plan, string? actor, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(plan);
+            try
+            {
+                return await UpsertAsync(tenantId, PlanUpdate(plan, actor), cancellationToken);
+            }
+            catch (MongoCommandException ex) when (ex.Code == PathNotViable)
+            {
+                // A record whose Plan is null has no hand-set fields to keep: store the whole plan.
+                return await UpsertAsync(tenantId, Builders<FunctionAppTenantEntity>.Update.Set(t => t.Plan, plan).Set(t => t.UpdatedBy, actor), cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// The plan fields OS owns, set one by one: <c>Plan.Plan</c>, <c>Plan.MaxPods</c> and <c>Plan.Size</c> when given.
+        /// Fields set by hand in the database (<c>Plan.Size</c> when none is given, <c>Plan.GraceSeconds</c>,
+        /// <c>Plan.Scale</c>) are never touched.
+        /// </summary>
+        internal static UpdateDefinition<FunctionAppTenantEntity> PlanUpdate(FunctionAppPlan plan, string? actor)
+        {
+            var update = Builders<FunctionAppTenantEntity>.Update
+                .Set(t => t.Plan!.Plan, plan.Plan)
+                .Set(t => t.Plan!.MaxPods, plan.MaxPods)
+                .Set(t => t.UpdatedBy, actor);
+            return plan.Size is null ? update : update.Set(t => t.Plan!.Size, plan.Size);
+        }
 
         public async Task<LiveCommitChange> RecordLiveAsync(string tenantId, string deployId, string commitId, string? actor, CancellationToken cancellationToken = default)
         {

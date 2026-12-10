@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Functions.DomainService.TenantApp.Audit;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace Functions.DomainService.TenantApp.Tenants
@@ -30,6 +31,19 @@ namespace Functions.DomainService.TenantApp.Tenants
 
         /// <summary>Null = the service default size.</summary>
         [JsonPropertyName("size"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public FunctionAppPlanSize? Size { get; set; }
+
+        /// <summary>
+        /// Pod grace period in seconds (<c>Plan.GraceSeconds</c>), set by hand in the database only (no API or UI). Kept
+        /// exactly as stored (any BSON value: a wrong hand-set type never breaks reading the record); the Function BE
+        /// checks it. Null = not set.
+        /// </summary>
+        [JsonIgnore, BsonIgnoreIfNull] public BsonValue? GraceSeconds { get; set; }
+
+        /// <summary>
+        /// Scaling of a subscribed plan (<c>Plan.Scale</c>: MinPods, MaxPods, CpuPercent, ScaleUpPods, ScaleUpSeconds,
+        /// ScaleDownPods, ScaleDownSeconds, CalmSeconds), set by hand in the database only. Kept exactly as stored.
+        /// </summary>
+        [JsonIgnore, BsonIgnoreIfNull] public BsonValue? Scale { get; set; }
     }
 
     /// <summary>Reads and changes the tenant's plan (who may: <c>blocks-logic::function::manage</c>, as before).</summary>
