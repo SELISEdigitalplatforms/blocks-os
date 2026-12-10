@@ -33,8 +33,10 @@ const FunctionNode = ({ fn, selectedKey, onOpenEntry, onRunSchedule, startOpen }
   const [open, setOpen] = useState(startOpen);
   return (
     <li>
-      <Toggle open={open || startOpen} label={fn.id} onClick={() => setOpen((value) => !value)}>
-        <code className="truncate font-mono">{fn.id}</code>
+      <Toggle open={open || startOpen} label={fn.name || fn.id} onClick={() => setOpen((value) => !value)}>
+        <code className="truncate font-mono" title={fn.id}>
+          {fn.name || fn.id}
+        </code>
       </Toggle>
       {(open || startOpen) && (
         <ul className="ml-4">
@@ -68,7 +70,7 @@ const FunctionNode = ({ fn, selectedKey, onOpenEntry, onRunSchedule, startOpen }
 };
 
 const matches = (fn: IDeployedFunction, text: string) =>
-  !text || fn.id.toLowerCase().includes(text) || fn.entries.some((entry) => `${entry.label} ${entry.path}`.toLowerCase().includes(text));
+  !text || fn.id.toLowerCase().includes(text) || fn.name.toLowerCase().includes(text) || fn.entries.some((entry) => `${entry.label} ${entry.path}`.toLowerCase().includes(text));
 
 /** "From your functions": the live version's functions and what each can be started with. */
 export const FunctionsGroup = ({ functions, search, selectedKey, onOpenEntry, onRunSchedule }: Readonly<IFunctionsGroupProps>) => {

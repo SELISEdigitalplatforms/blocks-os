@@ -1,6 +1,7 @@
 import { useT } from "@seliseblocks/genesis-os";
 import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CELL } from "@/modules/logic/function-app/pages/playground-page/parts/cell";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { localId } from "@/modules/logic/function-app/utils/playground/model";
 import { VARIABLE_NAME, type IPlaygroundVariable } from "@/modules/logic/function-app/utils/playground/variables";
@@ -11,8 +12,6 @@ interface IVariablesTabProps {
   /** `{{names}}` used by this request that have no value. */
   missing: string[];
 }
-
-const CELL = "h-8 w-full rounded-sm border border-transparent bg-transparent px-2 font-mono text-xs outline-hidden hover:border-border focus:border-primary";
 
 /** My variables (`{{name}}`): a starting value and the value in use. They stay in this browser, for me only. */
 export const VariablesTab = ({ variables, onChange, missing }: Readonly<IVariablesTabProps>) => {
@@ -43,10 +42,10 @@ export const VariablesTab = ({ variables, onChange, missing }: Readonly<IVariabl
                 />
               </td>
               <td className="py-1 pr-2">
-                <input aria-label={t("PG.STARTING_VALUE")} className={CELL} value={item.initial} onChange={(event) => change(item.id, { initial: event.target.value })} />
+                <input aria-label={t("PG.STARTING_VALUE")} className={CELL} placeholder={t("PG.STARTING_VALUE_PLACEHOLDER")} value={item.initial} onChange={(event) => change(item.id, { initial: event.target.value })} />
               </td>
               <td className="py-1 pr-2">
-                <input aria-label={t("PG.CURRENT_VALUE")} className={CELL} value={item.current} placeholder={item.initial} onChange={(event) => change(item.id, { current: event.target.value })} />
+                <input aria-label={t("PG.CURRENT_VALUE")} className={CELL} value={item.current} placeholder={item.initial || t("PG.CURRENT_VALUE_PLACEHOLDER")} onChange={(event) => change(item.id, { current: event.target.value })} />
               </td>
               <td className="py-1">
                 <button type="button" className="rounded-sm p-1 text-medium-emphasis hover:text-error" aria-label={t("PG.REMOVE_ROW", { name: item.name })} onClick={() => onChange(variables.filter((row) => row.id !== item.id))}>

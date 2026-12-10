@@ -217,6 +217,30 @@ namespace Functions.DomainService.Tests.TenantApp
             (await StatusOf(() => _saved.CreateRequestAsync(Tenant, User, timeout))).Should().Be(400);
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1000)]
+        [InlineData(120_000)]
+        public async Task TimeoutZeroOrInRange_IsSaved(int timeoutMs)
+        {
+            var input = Input();
+            input.Settings.TimeoutMs = timeoutMs;
+
+            await _saved.CreateRequestAsync(Tenant, User, input);
+        }
+
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(999)]
+        [InlineData(120_001)]
+        public async Task TimeoutOutOfRange_Answers400(int timeoutMs)
+        {
+            var input = Input();
+            input.Settings.TimeoutMs = timeoutMs;
+
+            (await StatusOf(() => _saved.CreateRequestAsync(Tenant, User, input))).Should().Be(400);
+        }
+
         // ---------------------------------------------------------------- run one function
 
         private PlaygroundRunService Runs(out Mock<ITenantInboxWriter> inbox, string? deployedCommitId = "c1")

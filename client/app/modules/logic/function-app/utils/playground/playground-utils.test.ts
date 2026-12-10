@@ -181,6 +181,10 @@ describe("history and saved requests keep no sign-in data", () => {
     expect(input.authMode).toBe("bearer");
     expect(JSON.stringify(input)).not.toContain(SECRET);
   });
+
+  it("a saved request sends timeoutMs 0 (no call time limit)", () => {
+    expect(toSavedInput(newDraft(), "Order", null).settings.timeoutMs).toBe(0);
+  });
 });
 
 describe("collections", () => {
