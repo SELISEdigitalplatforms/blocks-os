@@ -60,7 +60,7 @@ export const useAppLog = (filter: IAppLogFilter, enabled = true) => {
   const [status, setStatus] = useState<AppLogStatus>("off");
   const [stoppedBy, setStoppedBy] = useState<number | null>(null);
   const [dropped, setDropped] = useState(0);
-  const [paused, setPausedState] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [held, setHeld] = useState(0);
   const pausedRef = useRef(false);
@@ -71,7 +71,11 @@ export const useAppLog = (filter: IAppLogFilter, enabled = true) => {
   const lastAt = useRef(0);
 
   const { functionId, level, kind, q } = filter;
-  filterRef.current = filter;
+
+  // Read by the effects and the stream handler without making them run again.
+  useEffect(() => {
+    filterRef.current = filter;
+  });
 
   const apply = useCallback((incoming: readonly IAppLogLine[]) => {
     const fresh = incoming.filter((line) => line.at > clearedAt.current);
@@ -91,12 +95,14 @@ export const useAppLog = (filter: IAppLogFilter, enabled = true) => {
     const from = to - HOUR_MS;
     windowRef.current = null;
     waiting.current = [];
-    setHeld(0);
     lastAt.current = 0;
+    /* eslint-disable react-hooks/set-state-in-effect -- a new filter starts a new read: the view is emptied first */
+    setHeld(0);
     setLines([]);
     setCanLoadOlder(false);
     setHistoryError(false);
     setLoading(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
     const wanted: IAppLogQuery = { ...filterRef.current, from: iso(from), to: iso(to), limit: HISTORY_PAGE };
     appLogService
       .getLogs(wanted)
@@ -200,9 +206,9 @@ export const useAppLog = (filter: IAppLogFilter, enabled = true) => {
     return () => abort.abort();
   }, [enabled, functionId, level, apply]);
 
-  const setPaused = useCallback((value: boolean) => {
+  const pauseTo = useCallback((value: boolean) => {
     pausedRef.current = value;
-    setPausedState(value);
+    setPaused(value);
     if (!value && waiting.current.length > 0) {
       const queued = waiting.current;
       waiting.current = [];
@@ -230,7 +236,7 @@ export const useAppLog = (filter: IAppLogFilter, enabled = true) => {
     stoppedBy,
     dropped,
     paused,
-    setPaused,
+    pauseTo,
     clear,
     loadOlder,
     canLoadOlder,

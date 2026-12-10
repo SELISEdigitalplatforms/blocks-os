@@ -11,6 +11,7 @@ import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
+import { LiveLogsCard } from "@/modules/logic/function-app/pages/dashboard-page/live-logs-card";
 import { DeploysCard } from "@/modules/logic/function-app/pages/dashboard-page/deploys-card";
 import { PauseNotice } from "@/modules/logic/function-app/pages/dashboard-page/pause-notice";
 import { ProjectSwitchesCard } from "@/modules/logic/function-app/pages/dashboard-page/project-switches-card";
@@ -180,6 +181,8 @@ export const DashboardPage = () => {
             now={stats.dataUpdatedAt}
           />
         </div>
+
+        <LiveLogsCard />
 
         <PodsCard pods={live?.pods ?? []} onSelect={setSelectedPod} />
         <PodDetailSheet name={selectedPod} onClose={() => setSelectedPod(null)} />

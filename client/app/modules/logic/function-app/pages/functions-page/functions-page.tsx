@@ -29,6 +29,7 @@ export const FunctionsPage = () => {
   const { data: workspace, isError, refetch } = useWorkspace();
   const [fileParam] = useQueryState("file", parseAsString);
   const [runParam] = useQueryState("runId", parseAsString);
+  const [panelParam] = useQueryState("panel", parseAsString);
   const [created, setCreated] = useState<string | null>(null);
   const [isNewOpen, setIsNewOpen] = useState(false);
   useEffect(() => registerCommand(WORKBENCH_COMMANDS.NEW_FUNCTION, () => setIsNewOpen(true)), []);
@@ -43,6 +44,11 @@ export const FunctionsPage = () => {
     useRunsUi.getState().select(runParam);
     runCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, RUNS_PANEL_TAB);
   }, [runParam, showsWorkbench]);
+
+  // `?panel=logs` (the dashboard's "Open logs") opens the LOGS panel.
+  useEffect(() => {
+    if (panelParam === "logs" && showsWorkbench) runCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, "logs");
+  }, [panelParam, showsWorkbench]);
 
   const body = () => {
     if (isError) return <LoadError className="flex-1" title={t("LIST.ERROR_TITLE")} description={t("LIST.ERROR_TEXT")} onRetry={() => refetch()} />;
