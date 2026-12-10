@@ -31,7 +31,7 @@ const copyName = async (text: string, done: string, failed: string) => {
 const CreateAction = ({ label, props }: Readonly<{ label: string; props: IPermissionStatusProps }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   if (props.readOnly || props.failure === "forbidden")
-    return <span className="se-hint se-warn" data-testid="permission-read-only">{t("WHO_CAN_CALL.CREATE_READ_ONLY")}</span>;
+    return <span className="se-hint se-warn" data-testid="permission-read-only">{t("WHO_CAN_CALL.NO_RIGHTS")}</span>;
   return (
     <button type="button" className="se-btn" disabled={props.isCreating} onClick={props.onRetry}>
       {props.isCreating ? t("WHO_CAN_CALL.CREATING") : label}
@@ -68,7 +68,7 @@ const ResourceState = (props: Readonly<IPermissionStatusProps>) => {
         <span>{t("WHO_CAN_CALL.STATUS_LOADING")}</span>
       </div>
     );
-  if (props.found === null) return <Missing props={props} label={t("WHO_CAN_CALL.RETRY")} />;
+  if (props.found === null) return <Missing props={props} label={props.failure ? t("WHO_CAN_CALL.RETRY") : t("WHO_CAN_CALL.CREATE")} />;
   return (
     <>
       {props.found.description && <span className="se-hint">{props.found.description}</span>}

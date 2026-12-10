@@ -24,7 +24,8 @@ vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
   },
 }));
 vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({ scmService: scm }));
-const iam = vi.hoisted(() => ({ has: new Set<string>() }));
+const iam = vi.hoisted(() => ({ has: new Set<string>(), systemOnly: undefined as string | undefined }));
+vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => ({ useSystemOnlyReason: () => iam.systemOnly }));
 vi.mock("@blocks-idp/iam/services/permission.service", () => ({
   permissionService: {
     getPermissions: async ({ filter }: { filter: { resources: string[] } }) => ({
@@ -37,6 +38,7 @@ import { DeployDialog } from "@/modules/logic/function-app/components/deploy-dia
 
 const C13 = "c13aaaaaaa";
 const C12 = "c12aaaaaaa";
+const PERMISSION_MISSING = "permission-missing";
 const DEPLOY_V13 = "Deploy v13";
 
 const version = (id: string, message: string, parentId: string | null): IWorkspaceCommit => ({
@@ -226,6 +228,7 @@ describe("DeployDialog", () => {
 
     beforeEach(() => {
       iam.has = new Set();
+      iam.systemOnly = undefined;
       scm.getDiff.mockImplementation(async ({ to }: { to: string }) =>
         to === C13
           ? [settingsFile("orders", { visibility: "private", access: { resource: ORDERS } }), settingsFile("search", { visibility: "public" })]
@@ -236,9 +239,23 @@ describe("DeployDialog", () => {
     it("PrivateFunctionWithoutItsPermissionInIam_BlocksTheDeploy_WithALinkToItsTrigger", async () => {
       renderDialog();
 
-      expect(await screen.findByTestId("permission-missing")).toHaveTextContent("orders: permission not in IAM. Open Trigger › Retry.");
+      expect(await screen.findByTestId(PERMISSION_MISSING)).toHaveTextContent("orders: permission not in IAM. Open Trigger › Retry.");
       expect(screen.getByRole("button", { name: "Open Trigger" })).toBeVisible();
       expect(screen.getByRole("button", { name: DEPLOY_V13 })).toBeDisabled();
+    });
+
+    it("MissingPermission_WithoutIamRights_SaysSoPlainly", async () => {
+      iam.systemOnly = "System only";
+      renderDialog();
+
+      expect(await screen.findByTestId("permission-no-rights")).toHaveTextContent("You are not allowed to create permissions in IAM.");
+    });
+
+    it("MissingPermission_WithIamRights_HasNoNoRightsText", async () => {
+      renderDialog();
+
+      await screen.findByTestId(PERMISSION_MISSING);
+      expect(screen.queryByTestId("permission-no-rights")).toBeNull();
     });
 
     it("PermissionInIam_Deploys_AndRemovedFunctionsSayTheirPermissionStays", async () => {
@@ -247,7 +264,7 @@ describe("DeployDialog", () => {
 
       expect(await screen.findByTestId("permission-removed")).toHaveTextContent("refund removed. Its permission stays in IAM");
       await waitFor(() => expect(screen.getByRole("button", { name: DEPLOY_V13 })).toBeEnabled());
-      expect(screen.queryByTestId("permission-missing")).toBeNull();
+      expect(screen.queryByTestId(PERMISSION_MISSING)).toBeNull();
     });
 
     it("FnServiceRefusal_FnPermissionMissing_IsShownPlainly", async () => {

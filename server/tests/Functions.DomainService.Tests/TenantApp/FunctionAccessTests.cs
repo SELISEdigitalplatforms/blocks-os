@@ -79,9 +79,19 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public void AccessResource_OnAPublicFunction_IsRefused()
-            => WorkspaceSettings.Problem(".blocks/functions/orders.json", """{ "visibility": "public", "access": { "resource": "fn::a::b" } }""")
-                .Should().Be(WorkspaceAccessRules.PublicProblem);
+        public void AccessResource_OnAPublicFunction_IsAccepted_AndPassedToTheBuild()
+        {
+            const string settings = """{ "visibility": "public", "access": { "resource": "fn::a::b" } }""";
+            WorkspaceSettings.Problem(".blocks/functions/orders.json", settings).Should().BeNull();
+            WorkspaceSettings.FunctionEntry(Orders, "functions/orders.ts", settings)["access"]!["resource"]!.GetValue<string>().Should().Be("fn::a::b");
+        }
+
+        [Theory]
+        [InlineData("""{ "resource": "fn::a::b", "roles": ["admin"] }""")]
+        [InlineData("""{ "roles": ["admin"] }""")]
+        public void AccessOnAPublicFunction_BeyondTheResource_IsRefused(string access)
+            => WorkspaceSettings.Problem(".blocks/functions/orders.json", $$"""{ "visibility": "public", "access": {{access}} }""")
+                .Should().NotBeNull();
 
         [Theory]
         [InlineData("""{ "resource": "fn::a::b", "roles": ["admin"] }""")]

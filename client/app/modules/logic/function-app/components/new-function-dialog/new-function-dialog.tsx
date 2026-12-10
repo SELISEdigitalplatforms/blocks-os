@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui-kits/input/input";
 import { Label } from "@/components/ui-kits/label/label";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
-import { showErrorToast } from "@/hooks/use-toast";
+import { showErrorToast, showInfoToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, FUNCTION_ID_PATTERN } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FUNCTION_TEMPLATES, type FunctionTemplateId } from "@/modules/logic/function-app/constants/templates";
 import { ChoiceCards } from "@/modules/logic/function-app/components/choice-cards/choice-cards";
@@ -69,7 +69,7 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
     setTouched(true);
     if (problem || !workspace) return;
     try {
-      const settings = await newFunctionSettings(id, canCreatePermission);
+      const { settings, noRights } = await newFunctionSettings(id, canCreatePermission);
       await saveFiles.mutateAsync({
         expectedVersion: workspace.version,
         files: [
@@ -77,6 +77,7 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
           { path: functionSettingsFile(id), content: serializeSettings(settings) },
         ],
       });
+      if (noRights) showInfoToast({ description: t("WHO_CAN_CALL.NO_RIGHTS") });
       close(false);
       onCreated(id);
     } catch (error) {
@@ -144,6 +145,12 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
             <ChangeMark mark="A" />
             <span>{t("NEW_FUNCTION.UNTIL_COMMIT")}</span>
           </p>
+
+          {!canCreatePermission && (
+            <p className="text-xs text-warning-800" data-testid="new-function-no-rights">
+              {t("WHO_CAN_CALL.NO_RIGHTS")}
+            </p>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => close(false)} disabled={saveFiles.isPending}>

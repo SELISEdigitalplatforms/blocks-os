@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 interface ISegmentsProps<T extends string> {
   label: string;
   value: T;
-  options: { value: T; label: string; count?: number }[];
+  options: { value: T; label: string; count?: number; disabled?: boolean; hint?: string }[];
   onChange: (value: T) => void;
 }
 
@@ -12,7 +12,15 @@ interface ISegmentsProps<T extends string> {
 export const Segments = <T extends string>({ label, value, options, onChange }: Readonly<ISegmentsProps<T>>) => (
   <fieldset className="se-segments m-0 min-w-0 p-0" aria-label={label}>
     {options.map((option) => (
-      <button key={option.value} type="button" className="se-segment" aria-pressed={option.value === value} onClick={() => onChange(option.value)}>
+      <button
+        key={option.value}
+        type="button"
+        className="se-segment"
+        aria-pressed={option.value === value}
+        disabled={option.disabled}
+        title={option.disabled ? option.hint : undefined}
+        onClick={() => onChange(option.value)}
+      >
         <span>{option.label}</span>
         {option.count !== undefined && <span className="se-count">{option.count}</span>}
       </button>

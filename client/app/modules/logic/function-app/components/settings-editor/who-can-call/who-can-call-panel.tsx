@@ -82,12 +82,27 @@ export const WhoCanCall = ({ functionId, settings, onChange }: Readonly<IWhoCanC
             value={access.mode}
             options={[
               { value: "public", label: t("WHO_CAN_CALL.MODE_PUBLIC") },
-              { value: "private", label: t("WHO_CAN_CALL.MODE_PRIVATE") },
+              {
+                value: "private",
+                label: t("WHO_CAN_CALL.MODE_PRIVATE"),
+                disabled: access.blocked,
+                hint: t("WHO_CAN_CALL.NO_RIGHTS"),
+              },
             ]}
             onChange={access.choose}
           />
         </div>
         <span className="se-hint">{t(access.mode === "public" ? "WHO_CAN_CALL.PUBLIC_NOTE" : "WHO_CAN_CALL.PRIVATE_NOTE")}</span>
+        {access.blocked && (
+          <span className="se-hint se-warn" data-testid="private-blocked">
+            {t("WHO_CAN_CALL.NO_RIGHTS")}
+          </span>
+        )}
+        {access.mode === "public" && resource && (
+          <span className="se-hint" data-testid="public-keeps-permission">
+            {t("WHO_CAN_CALL.PUBLIC_KEEPS", { name: resource })}
+          </span>
+        )}
       </div>
       {access.mode === "private" && (
         <section className="se-card" aria-label={t("WHO_CAN_CALL.TITLE")}>

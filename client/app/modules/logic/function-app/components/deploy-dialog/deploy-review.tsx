@@ -1,5 +1,6 @@
 import { AlertTriangle, Info, Loader2, Rocket } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
+import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { Button } from "@/components/ui-kits/button/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
@@ -46,6 +47,7 @@ const MissingValues = ({ missing }: Readonly<{ missing: IMissingValue[] }>) => {
 /** Private functions whose permission IAM lacks (deploy blocked, link to their Trigger), and removed functions. */
 const AccessCheck = ({ check, onClose }: Readonly<{ check: IDeployAccessCheck; onClose: () => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const noRights = useSystemOnlyReason() !== undefined;
   const openTrigger = (functionId: string) => {
     onClose();
     runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, { functionId });
@@ -62,6 +64,7 @@ const AccessCheck = ({ check, onClose }: Readonly<{ check: IDeployAccessCheck; o
               </button>
             </p>
           ))}
+          {noRights && <p data-testid="permission-no-rights">{t("WHO_CAN_CALL.NO_RIGHTS")}</p>}
         </div>
       )}
       {check.checkFailed && <p className="text-sm text-warning-800">{t("DEPLOY.PERMISSION_CHECK_FAILED")}</p>}

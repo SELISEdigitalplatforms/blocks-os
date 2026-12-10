@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useT } from "@seliseblocks/genesis-os";
-import { showErrorToast } from "@/hooks/use-toast";
+import { showErrorToast, showInfoToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { openFile } from "@/modules/logic/function-app/components/workbench/extensions";
 import { moveFiles, planDelete, planMove, type IMove } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
@@ -52,11 +52,13 @@ export const useExplorerActions = () => {
   const create = async (path: string) => {
     if (!latestCopy()) return false;
     const functionId = functionIdOf(path);
-    const settings = functionId ? await newFunctionSettings(functionId, canCreatePermission) : undefined;
+    const made = functionId ? await newFunctionSettings(functionId, canCreatePermission) : undefined;
+    const settings = made?.settings;
     const copy = latestCopy();
     if (!copy) return false;
     try {
       await saveFiles.mutateAsync({ files: newFileContents(path, middlewareOrders(), settings), expectedVersion: copy.version });
+      if (made?.noRights) showInfoToast({ description: t("WHO_CAN_CALL.NO_RIGHTS") });
       openFile(path);
       return true;
     } catch (error) {

@@ -72,6 +72,16 @@ export class PermissionCreateError extends Error {
   }
 }
 
+/**
+ * IAM refuses `permissions/create` for a caller without `blocks-iam::iam::mutate-permissions` (`[ProtectedEndPoint]`):
+ * HTTP 403 with an empty or `errors` body, or 401 when the session has ended. Both mean "this user may not", not
+ * "try again" (network and 5xx are the retryable ones).
+ */
+export const isNoRightsError = (error: unknown) => {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 401 || status === 403;
+};
+
 const statusOf = (error: unknown) => {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : null;

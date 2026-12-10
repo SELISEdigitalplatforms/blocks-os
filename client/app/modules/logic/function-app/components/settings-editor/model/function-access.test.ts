@@ -27,8 +27,19 @@ describe("function access: Public / Private", () => {
     expect(resourceOf({ access: { roles: ["admin"] } })).toBeUndefined();
   });
 
-  it("Public_DropsTheAccessKey_TheSaveCheckRefusesItThere", () => {
-    expect(fileOf({ visibility: "private", access: { resource: NAME } }, setPublic())).toEqual({ visibility: "public" });
+  it("Public_KeepsOnlyThePermissionName_SoPrivateCanReuseIt", () => {
+    const priv: IFunctionSettings = { visibility: "private", access: { resource: NAME } };
+    const file = fileOf(priv, setPublic(priv));
+    expect(file).toEqual({ visibility: "public", access: { resource: NAME } });
+    expect(callerModeOf(file)).toBe("public");
+    expect(resourceOf(file)).toBe(NAME);
+    expect(fileOf(file, setPrivateResource(resourceOf(file) as string))).toEqual({ visibility: "private", access: { resource: NAME } });
+  });
+
+  it("Public_DropsOldRules_TheSaveCheckRefusesThemThere", () => {
+    const rules: IFunctionSettings = { access: { roles: ["admin"] } };
+    expect(fileOf(rules, setPublic(rules))).toEqual({ visibility: "public" });
+    expect(fileOf({}, setPublic({}))).toEqual({ visibility: "public" });
   });
 
   it("PrivateResource_ReplacesOldRules_TheBuildRefusesBoth", () => {

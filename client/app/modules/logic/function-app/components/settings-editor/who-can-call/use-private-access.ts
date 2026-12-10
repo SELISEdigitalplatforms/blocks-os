@@ -13,11 +13,10 @@ import {
   rememberedResource,
   useCreateFunctionPermission,
 } from "@/modules/logic/function-app/hooks/use-function-permission";
+import { isNoRightsError } from "@/modules/logic/function-app/services/function-permission.service";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 
-const FORBIDDEN = 403;
-
-/** Why the last create failed: no IAM rights (403) or anything else (network, IAM refused). */
+/** Why the last create failed: no IAM rights (401/403, no Retry) or anything else (network, 5xx, IAM refused: Retry). */
 export type CreateFailure = "forbidden" | "failed";
 
 interface IPrivateAccessInput {
@@ -26,13 +25,13 @@ interface IPrivateAccessInput {
   onChange: (patch: Partial<IFunctionSettings>) => void;
 }
 
-const failureOf = (error: unknown): CreateFailure =>
-  (error as { status?: unknown } | null)?.status === FORBIDDEN ? "forbidden" : "failed";
+const failureOf = (error: unknown): CreateFailure => (isNoRightsError(error) ? "forbidden" : "failed");
 
 /**
  * Public / Private and the function's IAM permission. Writes only on a click: switching to Private creates the
- * permission (or reuses the one this session saw) and saves `access.resource` in the draft; Retry / Create try again.
- * A create that ends after the user went back to Public is remembered, not saved.
+ * permission (or reuses the name the settings keep) and saves `access.resource` in the draft; Retry / Create try
+ * again. A create that ends after the user went back to Public keeps the name in the Public settings.
+ * Without IAM permission rights, Private cannot be chosen when there is no name to reuse (`blocked`).
  */
 export const usePrivateAccess = ({ functionId, settings, onChange }: IPrivateAccessInput) => {
   const create = useCreateFunctionPermission();
@@ -47,7 +46,7 @@ export const usePrivateAccess = ({ functionId, settings, onChange }: IPrivateAcc
     setFailure(null);
     try {
       const resource = await create.mutateAsync({ functionId, existing });
-      if (callerModeOf(latest.current) === "private") onChange(setPrivateResource(resource));
+      onChange(callerModeOf(latest.current) === "private" ? setPrivateResource(resource) : { access: { resource } });
     } catch (error) {
       setFailure(failureOf(error));
     }
@@ -58,10 +57,10 @@ export const usePrivateAccess = ({ functionId, settings, onChange }: IPrivateAcc
     if (mode === "public") {
       const resource = resourceOf(settings);
       if (resource) rememberResource(functionId, resource);
-      onChange(setPublic());
+      onChange(setPublic(settings));
       return;
     }
-    const known = rememberedResource(functionId);
+    const known = resourceOf(settings) ?? rememberedResource(functionId);
     if (known) {
       onChange(setPrivateResource(known));
       return;
@@ -72,9 +71,11 @@ export const usePrivateAccess = ({ functionId, settings, onChange }: IPrivateAcc
 
   /** Retry (a saved resource IAM lacks, or a failed create) or Create (no permission yet, old rules). */
   const retry = () => {
-    const existing = privateKindOf(settings) === "resource" ? resourceOf(settings) : rememberedResource(functionId);
+    const existing = resourceOf(settings) ?? (privateKindOf(settings) === "none" ? rememberedResource(functionId) : undefined);
     ensure(existing).catch(() => undefined);
   };
 
-  return { mode: callerModeOf(settings), choose, retry, isCreating: create.isPending, failure, readOnly };
+  const blocked = readOnly && callerModeOf(settings) === "public" && !resourceOf(settings) && !rememberedResource(functionId);
+
+  return { mode: callerModeOf(settings), choose, retry, isCreating: create.isPending, failure, readOnly, blocked };
 };

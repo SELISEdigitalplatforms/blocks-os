@@ -44,6 +44,10 @@ import { forgetResources } from "@/modules/logic/function-app/hooks/use-function
 const RESOURCE = "fn::orders::k3f9x2ab";
 const OLD_NAME = "fn::orders::call";
 const NEW_NAME = /^fn::orders::[a-z0-9]{8}$/;
+const CREATE_FAILED = "IAM did not create the permission. Try again.";
+const NO_RIGHTS_TEXT = "You are not allowed to create permissions in IAM.";
+const SYSTEM_ONLY = "System only";
+const PRIVATE = "Private";
 const STATUS = "access-status";
 const ROLES_COUNT = "roles-count";
 const REMOVE_ADMIN = "Remove Admin";
@@ -107,7 +111,7 @@ describe("Who can call: Public / Private", () => {
 
   it("creates the permission when the user switches to Private and saves its name", async () => {
     renderWith({ visibility: "public" });
-    fireEvent.click(screen.getByRole("button", { name: "Private" }));
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
     await waitFor(() => expect(saved.access?.resource).toMatch(NEW_NAME));
     expect(saved.visibility).toBe("private");
     expect(h.addPermission).toHaveBeenCalledWith({
@@ -126,7 +130,7 @@ describe("Who can call: Public / Private", () => {
   it("picks a new name when IAM already has one, and stops after 3 tries", async () => {
     h.addPermission.mockResolvedValueOnce(DUPLICATE).mockRejectedValueOnce({ status: 400, errors: DUPLICATE.errors });
     renderWith({ visibility: "public" });
-    fireEvent.click(screen.getByRole("button", { name: "Private" }));
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
     await waitFor(() => expect(saved.access?.resource).toBeDefined());
     const names = createdNames();
     expect(names).toHaveLength(3);
@@ -137,10 +141,11 @@ describe("Who can call: Public / Private", () => {
   it("shows Retry when the create fails, keeps Private without a name, and Retry saves it", async () => {
     h.addPermission.mockRejectedValueOnce(new Error("network"));
     renderWith({ visibility: "public" });
-    fireEvent.click(screen.getByRole("button", { name: "Private" }));
-    expect(await screen.findByText("IAM did not create the permission. Try again.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
+    expect(await screen.findByText(CREATE_FAILED)).toBeVisible();
     expect(screen.getByTestId(STATUS)).toHaveTextContent(NOT_IN_IAM);
     expect(saved).toEqual({ visibility: "private", access: undefined });
+    expect(screen.queryByTestId("private-blocked")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(saved.access?.resource).toMatch(NEW_NAME));
   });
@@ -156,8 +161,9 @@ describe("Who can call: Public / Private", () => {
   it("goes back to Private with the same permission after Public in the same session", async () => {
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
     fireEvent.click(screen.getByRole("button", { name: "Public" }));
-    expect(saved).toEqual({ visibility: "public", access: undefined });
-    fireEvent.click(screen.getByRole("button", { name: "Private" }));
+    expect(saved).toEqual({ visibility: "public", access: { resource: RESOURCE } });
+    expect(screen.getByTestId("public-keeps-permission")).toHaveTextContent(RESOURCE);
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
     expect(saved.access).toEqual({ resource: RESOURCE });
     expect(h.addPermission).not.toHaveBeenCalled();
   });
@@ -175,15 +181,67 @@ describe("Who can call: Public / Private", () => {
     h.inIam = new Set();
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
     await waitFor(() => expect(screen.getByTestId(STATUS)).toHaveTextContent(NOT_IN_IAM));
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(createdNames()).toEqual([RESOURCE]));
   });
 
-  it("is read-only without IAM permission rights: no create call on Private", async () => {
-    h.systemOnly = "System only";
+  it("keeps the name when a public function is saved, and Private reuses it without a create call", async () => {
+    renderWith({ visibility: "public", access: { resource: RESOURCE } });
+    expect(screen.getByTestId("public-keeps-permission")).toHaveTextContent(RESOURCE);
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
+    expect(saved).toEqual({ visibility: "private", access: { resource: RESOURCE } });
+    await waitFor(() => expect(screen.getByTestId(STATUS)).toHaveTextContent("In IAM"));
+    expect(h.addPermission).not.toHaveBeenCalled();
+  });
+
+  it("offers Create for the kept name when IAM no longer has it after Public to Private", async () => {
+    h.inIam = new Set();
+    renderWith({ visibility: "public", access: { resource: RESOURCE } });
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
+    await waitFor(() => expect(screen.getByTestId(STATUS)).toHaveTextContent(NOT_IN_IAM));
+    expect(h.addPermission).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(createdNames()).toEqual([RESOURCE]));
+  });
+
+  it.each([401, 403])("shows the no-rights text, no Retry, when IAM refuses the create with %i", async (status) => {
+    h.addPermission.mockRejectedValue({ status, errors: {} });
     renderWith({ visibility: "public" });
-    fireEvent.click(screen.getByRole("button", { name: "Private" }));
-    expect(await screen.findByTestId("permission-read-only")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
+    expect(await screen.findByTestId("permission-read-only")).toHaveTextContent(NO_RIGHTS_TEXT);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByText(CREATE_FAILED)).toBeNull();
+  });
+
+  it("keeps Retry for a server error (5xx) on the create", async () => {
+    h.addPermission.mockRejectedValueOnce({ status: 503, errors: {} });
+    renderWith({ visibility: "public" });
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
+    expect(await screen.findByText(CREATE_FAILED)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  });
+
+  it("disables Private up front, with the reason, when the user lacks IAM rights and no name is kept", async () => {
+    h.systemOnly = SYSTEM_ONLY;
+    renderWith({ visibility: "public" });
+    const privateButton = screen.getByRole("button", { name: PRIVATE });
+    expect(privateButton).toBeDisabled();
+    expect(privateButton).toHaveAttribute("title", expect.stringContaining(NO_RIGHTS_TEXT));
+    expect(screen.getByTestId("private-blocked")).toBeVisible();
+  });
+
+  it("lets a user without IAM rights go back to Private when the name is kept", async () => {
+    h.systemOnly = SYSTEM_ONLY;
+    renderWith({ visibility: "public", access: { resource: RESOURCE } });
+    expect(screen.getByRole("button", { name: PRIVATE })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
+    expect(saved).toEqual({ visibility: "private", access: { resource: RESOURCE } });
+  });
+
+  it("shows the no-rights text for a Private function without a permission when the user lacks IAM rights", async () => {
+    h.systemOnly = SYSTEM_ONLY;
+    renderWith({ visibility: "private" });
+    expect(await screen.findByTestId("permission-read-only")).toHaveTextContent(NO_RIGHTS_TEXT);
     expect(h.addPermission).not.toHaveBeenCalled();
   });
 

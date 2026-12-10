@@ -7,7 +7,7 @@ namespace Functions.DomainService.TenantApp.Workspace
     /// The <c>access</c> field of a function settings file: roles and permissions a signed-in caller's token must carry
     /// (blocks-functions build contract <c>functionAccessSchema</c>). <c>{ resource?, roles?, permissions?, roleMatch?: any|all,
     /// permissionMatch?: any|all, combine?: or|and }</c>; each list at most 50 names of at most 128 characters. Only for
-    /// visibility private. <c>resource</c> (1 to 256 characters, not blank) is the Blocks protected-endpoint check (an IAM
+    /// visibility private, except <c>{ resource }</c> alone, which a public function keeps. <c>resource</c> (1 to 256 characters, not blank) is the Blocks protected-endpoint check (an IAM
     /// permission) and cannot be combined with the other parts.
     /// </summary>
     public static class WorkspaceAccessRules
@@ -36,7 +36,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             "access.resource cannot be combined with roles, permissions, roleMatch, permissionMatch or combine. Fix: keep only access.resource, or remove it and keep the role / permission lists.";
 
         public const string PublicProblem =
-            "access (roles and permissions) applies only to signed-in callers. Fix: set visibility to private, or remove access.";
+            "access (roles and permissions) applies only to signed-in callers. Fix: set visibility to private, or keep only access.resource (the function's IAM permission name, ignored while public).";
 
         private static readonly Dictionary<string, Func<JsonNode?, bool>> Parts = new(StringComparer.Ordinal)
         {
@@ -83,14 +83,18 @@ namespace Functions.DomainService.TenantApp.Workspace
             return IsResource(resource) ? resource!.GetValue<string>() : null;
         }
 
-        /// <summary>access with visibility public (missing visibility is private): refused with the fix.</summary>
+        /// <summary>
+        /// access with visibility public (missing visibility is private): only <c>{ resource }</c> is allowed (the permission
+        /// name kept while public, ignored at run time); roles, permissions and the rest are refused with the fix.
+        /// </summary>
         public static string? VisibilityProblem(JsonObject settings)
         {
             ArgumentNullException.ThrowIfNull(settings);
             if (!settings.ContainsKey(AccessField)) return null;
             var visibility = settings["visibility"];
             var isPublic = visibility is JsonValue value && value.GetValueKind() == JsonValueKind.String && value.GetValue<string>() == "public";
-            return isPublic ? PublicProblem : null;
+            var onlyResource = settings[AccessField] is JsonObject access && access.Count == 1 && access.ContainsKey(ResourceField);
+            return isPublic && !onlyResource ? PublicProblem : null;
         }
 
         private static string PartProblem(string key) => key switch

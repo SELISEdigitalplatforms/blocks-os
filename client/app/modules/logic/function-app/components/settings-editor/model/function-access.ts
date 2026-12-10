@@ -23,8 +23,14 @@ export const privateKindOf = (settings: IFunctionSettings): PrivateKind => {
 export const resourceOf = (settings: IFunctionSettings): string | undefined =>
   privateKindOf(settings) === "resource" ? settings.access?.resource : undefined;
 
-/** Public: the access key goes (the save check refuses it on a public function). */
-export const setPublic = (): Partial<IFunctionSettings> => ({ visibility: "public", access: undefined });
+/**
+ * Public keeps the permission name (`access: { resource }`) so Private can reuse it; the runtime ignores it while
+ * public. Old role / permission rules go: the save check refuses them on a public function.
+ */
+export const setPublic = (settings: IFunctionSettings): Partial<IFunctionSettings> => {
+  const resource = resourceOf(settings);
+  return { visibility: "public", access: resource ? { resource } : undefined };
+};
 
 /** Private with its permission (replaces any old rules: the build refuses both together). */
 export const setPrivateResource = (resource: string): Partial<IFunctionSettings> => ({ visibility: "private", access: { resource } });
