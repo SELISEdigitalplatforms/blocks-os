@@ -199,13 +199,13 @@ export const CertificatePopoverBody = ({
           </span>
           <span aria-hidden>·</span>
           {isChecking ? (
-            <span role="status" className="inline-flex items-center gap-1">
+            <output className="inline-flex items-center gap-1">
               <LoaderCircle
                 aria-hidden
                 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
               />
               {t("DOMAIN_CERTIFICATES.CHECKING")}
-            </span>
+            </output>
           ) : (
             <Button
               type="button"
