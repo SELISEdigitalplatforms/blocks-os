@@ -14,6 +14,7 @@ using Identifier.DomainService.People;
 using Identifier.DomainService.Preference;
 using Identifier.DomainService.Preference.Services;
 using Identifier.DomainService.Projects;
+using Identifier.DomainService.Shared.Certificates;
 using Identifier.DomainService.Shared.Services;
 using Identifier.DomainService.Shared.Utilities;
 using Identifier.DomainService.Subscription.Services;
@@ -50,6 +51,7 @@ namespace Identifier.DomainService.Shared
             services.AddSingleton<IProjectRepository, ProjectRepository>();
 
             services.AddSingleton<IDomainManagementService, DomainManagementService>();
+            services.AddSingleton<ICustomDomainCertificateService, CustomDomainCertificateService>();
             services.AddSingleton<ICertificateManager, CertificateManager>();
             services.AddSingleton<ICertificateStorageFactory, CertificateStorageFactory>();
             services.AddSingleton<IEncodingService, EncodingService>();
