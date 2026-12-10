@@ -350,7 +350,8 @@ namespace Localization.DomainService.Services
         {
             var messages = TranslationBatchPromptBuilder.Messages(TranslationBatchPromptBuilder.BuildUserMessage(items[0].Query, items));
             var schema = TranslationBatchPromptBuilder.JsonSchema();
-            for (var retries = 0; ; retries++)
+            var retries = 0;
+            while (true)
             {
                 var call = await GatedCallAsync(budget, token => _modelClient.CompleteAsync(messages, budget.Temperature, schema, token));
                 if (call.Outcome == GatedCallOutcome.Ended)
@@ -364,6 +365,7 @@ namespace Localization.DomainService.Services
                 var stop = await RetryOrStopAsync(retries, completion?.RetryAfter, budget);
                 if (stop != null)
                     return Failure(stop);
+                retries++;
             }
         }
 
