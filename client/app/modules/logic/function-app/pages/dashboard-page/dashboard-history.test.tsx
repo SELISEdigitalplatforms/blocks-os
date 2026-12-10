@@ -28,18 +28,20 @@ import { DashboardPage } from "@/modules/logic/function-app/pages/dashboard-page
 
 const plan = { plan: "subscribed" as const, maxPods: 3, size: { cpuRequest: "150m", cpuLimit: "200m", memoryRequest: "300Mi", memoryLimit: "400Mi" } };
 const T9 = "2026-12-02T09:00:00Z";
-const LONG_POD = "tenant-a41f9c2b-functions-7d9f8b6c5d-x7k2q-with-a-very-long-pod-name-suffix";
+/** The service sends a neutral instance id; the console shows "Instance N", never the id or a platform name. */
+const POD = "i-a41f9c2b0d";
+const OPEN_POD = { name: "Open details of Instance 1" };
 
 const live: ITenantLive = {
   tenantId: "t1",
   at: "2026-12-02T10:00:00Z",
   state: "running",
-  pods: [{ name: LONG_POD, phase: "Running", ready: true, restarts: 1, cpuMillis: 120, memoryMi: 212 }],
+  pods: [{ name: POD, phase: "Running", ready: true, restarts: 1, cpuMillis: 120, memoryMi: 212 }],
   traffic: null,
   backlog: 0,
 };
 
-const podDetail = (patch: Partial<IPodDetail>): IPodDetail => ({ name: LONG_POD, phase: "Running", ready: true, restarts: 2, events: [], ...patch });
+const podDetail = (patch: Partial<IPodDetail>): IPodDetail => ({ name: POD, phase: "Running", ready: true, restarts: 2, events: [], ...patch });
 
 const renderPage = (url = "/") =>
   renderWithProviders(
@@ -123,33 +125,34 @@ describe("Dashboard history", () => {
       }),
     );
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: `Open details of pod ${LONG_POD}` }));
+    fireEvent.click(await screen.findByRole("button", OPEN_POD));
     expect(await screen.findByText(/Code 137 · OOMKilled/)).toBeVisible();
     expect(screen.getByText("BackOff: restarting")).toBeVisible();
     expect(screen.getByTestId("crash-log")).toHaveTextContent("line one");
     expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
-    expect(service.current.getPod).toHaveBeenCalledWith(LONG_POD);
+    expect(service.current.getPod).toHaveBeenCalledWith(POD);
+    expect(screen.queryByText(POD)).toBeNull();
   });
 
   it("a crash log the service may not read says so in plain words", async () => {
     service.current.getPod.mockResolvedValue(podDetail({ crashLogError: "FORBIDDEN" }));
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: `Open details of pod ${LONG_POD}` }));
-    expect(await screen.findByText("Crash log needs cluster permission (DevOps)")).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", OPEN_POD));
+    expect(await screen.findByText("Crash log is not available for this project")).toBeVisible();
     expect(screen.queryByTestId("crash-log")).toBeNull();
   });
 
   it("a crash log that is unavailable says so", async () => {
     service.current.getPod.mockResolvedValue(podDetail({ crashLogError: "UNAVAILABLE" }));
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: `Open details of pod ${LONG_POD}` }));
+    fireEvent.click(await screen.findByRole("button", OPEN_POD));
     expect(await screen.findByText("Crash log not available")).toBeVisible();
   });
 
   it("a pod that is gone shows a note", async () => {
     service.current.getPod.mockRejectedValue(new Error("404"));
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: `Open details of pod ${LONG_POD}` }));
+    fireEvent.click(await screen.findByRole("button", OPEN_POD));
     expect(await screen.findByText(/could not be loaded. It may be gone/)).toBeVisible();
   });
 });

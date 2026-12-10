@@ -43,7 +43,6 @@ export const createServiceMock = () => ({
 
 export const settingsFixture = (patch: Partial<IFunctionAppSettings> = {}): IFunctionAppSettings => ({
   tenantId: "t1",
-  namespace: "fn-t1",
   version: 1,
   config: {},
   secretNames: [],

@@ -30,6 +30,7 @@ import { functionLoad, parseRange, podUsage, refreshMsFor, timeline, type RangeI
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { functionIds } from "@/modules/logic/function-app/utils/workspace";
 import { formatTimeOfDay } from "@/modules/logic/lib/format";
+import { rememberInstances } from "@/modules/logic/function-app/utils/instance-label";
 
 const WINDOW_MINUTES = 30;
 const REFRESH_MS = 30_000;
@@ -73,6 +74,7 @@ export const DashboardPage = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
   const { live, mode, failed } = useLive();
+  rememberInstances(live?.pods ?? []);
   const statusQuery = useTenantStatus({ refetchInterval: REFRESH_MS });
   const status = statusQuery.data;
   const { data: settings } = useFunctionAppSettings();

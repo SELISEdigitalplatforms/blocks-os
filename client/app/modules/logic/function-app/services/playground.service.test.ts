@@ -11,9 +11,12 @@ describe("playgroundService.send", () => {
   });
 
   it("sends the project key, no cookies, and reads a cold start from the answer", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200, headers: { "x-fn-cold-start": "true", "x-request-id": "r1" } }));
+    const platform = { server: "envoy", "x-envoy-upstream-service-time": "4", "x-fn-wake-ms": "900" };
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200, headers: { "x-fn-cold-start": "true", "x-request-id": "r1", "x-order": "7", ...platform } }));
     vi.stubGlobal("fetch", fetchMock);
     const answer = await playgroundService.send(spec, "T1");
+    // The function's own headers only: the platform's are not shown.
+    expect(answer.headers).toEqual({ "content-type": "text/plain;charset=UTF-8", "x-request-id": "r1", "x-order": "7" });
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toMatch(/\/api\/fn\/orders$/);
     expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "manual", headers: { "x-blocks-key": "T1", "x-tag": "pg" } });

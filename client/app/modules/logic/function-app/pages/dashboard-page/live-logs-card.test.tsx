@@ -76,7 +76,7 @@ describe("LiveLogsCard", () => {
     const text = document.body.textContent ?? "";
     expect(text.indexOf("before")).toBeLessThan(text.indexOf(SCALED_UP));
     expect(text.indexOf(SCALED_UP)).toBeLessThan(text.indexOf(AFTER_WAKE));
-    expect(screen.getByText("Unhealthy: readiness probe failed").closest("li")?.className).toContain("opacity-60");
+    expect(screen.getByText(/^Unhealthy: readiness probe failed · Instance \d+$/).closest("li")?.className).toContain("opacity-60");
     expect(text).not.toContain("too old");
   });
 });

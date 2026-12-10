@@ -31,6 +31,17 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public void TheSettingsView_ShowsNoPlatformNames()
+        {
+            var record = new FunctionAppTenantEntity { TenantId = Tenant, Namespace = FunctionAppConstants.NamespaceOf(Tenant), Version = 2 };
+
+            var view = FunctionAppSettingsService.View(record);
+
+            typeof(FunctionAppSettingsView).GetProperty("Namespace").Should().BeNull();
+            view.ToString().Should().NotContain("fn-");
+        }
+
+        [Fact]
         public void TheStoredRecord_KeepsTheFieldNamesTheFunctionBeReads()
         {
             // The Function BE reads FunctionAppTenants read-only (config, secret names, paused functions, switches, plan):

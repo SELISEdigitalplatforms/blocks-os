@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { ILivePod, IFunctionRun, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
 import { uptimeOf, type IPodUsage, type UptimeUnit } from "@/modules/logic/function-app/utils/dashboard";
+import { instanceLabel } from "@/modules/logic/function-app/utils/instance-label";
 
 /** A run's result as an OS badge: HTTP status and succeeded / failed. */
 export const RunOutcome = ({ run }: Readonly<{ run: Pick<IFunctionRun, "status" | "httpStatus"> }>) => {
@@ -98,7 +99,7 @@ export const StatGrid = ({ state, live, usage, deployedCommit, planLabel, blocks
   );
 };
 
-/** The running pods: name, phase and the Node version each one runs. A row opens the pod's detail. */
+/** The running instances: "Instance N" (never the platform name), phase and Node version. A row opens the detail. */
 export const PodsCard = ({ pods, onSelect }: Readonly<{ pods: ILivePod[]; onSelect: (name: string) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   return (
@@ -111,13 +112,11 @@ export const PodsCard = ({ pods, onSelect }: Readonly<{ pods: ILivePod[]; onSele
             <li key={pod.name}>
               <button
                 type="button"
-                aria-label={t("DASHBOARD.POD_OPEN", { name: pod.name })}
+                aria-label={t("DASHBOARD.POD_OPEN", { name: instanceLabel(pod.name) })}
                 onClick={() => onSelect(pod.name)}
                 className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={pod.name}>
-                  {pod.name}
-                </span>
+                <span className="min-w-0 flex-1 truncate text-xs">{instanceLabel(pod.name)}</span>
                 <span className="shrink-0 text-xs text-medium-emphasis">{pod.phase}</span>
                 <span className="hidden shrink-0 text-xs text-low-emphasis sm:inline">{pod.nodeVersion ? t("DASHBOARD.NODE_VERSION", { version: pod.nodeVersion }) : DASH}</span>
               </button>

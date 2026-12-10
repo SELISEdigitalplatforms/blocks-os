@@ -96,7 +96,7 @@ describe("DashboardPage", () => {
     expect(screen.getByText("1 restart")).toBeVisible();
   });
 
-  it("shows the Node version of each pod, and a dash when the service did not send one", async () => {
+  it("shows each instance as Instance N with its Node version, and a dash when the service did not send one", async () => {
     const pods = [
       { name: "p1", phase: "Running", ready: true, restarts: 0, cpuMillis: 10, memoryMi: 20, nodeVersion: "26.14.0" },
       { name: "p2", phase: "Running", ready: true, restarts: 0, cpuMillis: 10, memoryMi: 20 },
@@ -104,7 +104,8 @@ describe("DashboardPage", () => {
     service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({ pods }) }]));
     renderPage();
     expect(await screen.findByText("Node 26.14.0")).toBeVisible();
-    const second = screen.getByText("p2").closest("li") as HTMLElement;
+    const second = screen.getByText("Instance 2").closest("li") as HTMLElement;
+    expect(screen.queryByText("p2")).toBeNull();
     expect(second).toHaveTextContent("—");
   });
 

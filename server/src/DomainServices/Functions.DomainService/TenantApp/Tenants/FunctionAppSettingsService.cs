@@ -3,9 +3,9 @@ using Functions.DomainService.TenantApp.Audit;
 
 namespace Functions.DomainService.TenantApp.Tenants
 {
-    /// <summary>The Function App settings of a project as the UI shows them (names only, never values).</summary>
+    /// <summary>The Function App settings of a project as the UI shows them (names only, never values, no platform names).</summary>
     public sealed record FunctionAppSettingsView(
-        string TenantId, string Namespace, long Version,
+        string TenantId, long Version,
         IReadOnlyDictionary<string, string> Config, IReadOnlyList<string> SecretNames, IReadOnlyList<string> PausedFunctions,
         string? DeployedCommitId, string? PreviousCommitId,
         bool WebSocketsEnabled = true, bool WorkflowStepEnabled = true, string? LiveDeployId = null);
@@ -100,7 +100,7 @@ namespace Functions.DomainService.TenantApp.Tenants
 
         /// <summary>What users see (names and config, never secret values).</summary>
         internal static FunctionAppSettingsView View(FunctionAppTenantEntity t) => new(
-            t.TenantId, t.Namespace, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId,
+            t.TenantId, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId,
             t.WebSocketsEnabled, t.WorkflowStepEnabled, t.LiveDeployIds.LastOrDefault());
     }
 }

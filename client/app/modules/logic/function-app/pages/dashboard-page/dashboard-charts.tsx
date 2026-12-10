@@ -19,6 +19,7 @@ import {
   type PodMetric,
 } from "@/modules/logic/function-app/utils/dashboard";
 import { formatAbsoluteTime } from "@/modules/logic/lib/format";
+import { instanceLabel } from "@/modules/logic/function-app/utils/instance-label";
 
 /** What one panel reads from: its query state. */
 export interface IPanelState {
@@ -139,7 +140,7 @@ interface IPodChartsProps {
   rangeMinutes: number;
 }
 
-const podLegend = (pods: string[]): ISeries[] => pods.map((pod, index) => ({ key: podKey(index), label: pod, color: podColor(index) }));
+const podLegend = (pods: string[]): ISeries[] => pods.map((pod, index) => ({ key: podKey(index), label: instanceLabel(pod), color: podColor(index) }));
 
 /** CPU and memory, one line per pod with the plan limit as a dashed line; then ready pods and restarts. */
 export const PodCharts = ({ stats, state, rangeMinutes }: Readonly<IPodChartsProps>) => {

@@ -1,5 +1,6 @@
 import { FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
+import { answerHeaders } from "@/modules/logic/function-app/utils/answer-headers";
 
 /** One call of a deployed function, as the Playground and the Test panel show it. */
 export interface IFunctionCallRequest {
@@ -47,17 +48,13 @@ export class FunctionCallService {
       signal: request.signal,
     });
     const body = await response.text();
-    const answerHeaders: Record<string, string> = {};
-    response.headers.forEach((value, name) => {
-      answerHeaders[name] = value;
-    });
     return {
       status: response.status,
       statusText: response.statusText,
       durationMs: Math.round(performance.now() - started),
       bytes: new TextEncoder().encode(body).length,
       body,
-      headers: answerHeaders,
+      headers: answerHeaders(response),
       requestId: response.headers.get("x-request-id"),
     };
   };

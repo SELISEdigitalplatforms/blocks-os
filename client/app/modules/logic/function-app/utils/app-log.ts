@@ -1,5 +1,6 @@
 import type { IAppLogCall, IAppLogFilter, IAppLogLine } from "@/modules/logic/function-app/types/app-log.types";
 import type { IAuditEvent, IPodEvent } from "@/modules/logic/function-app/types/function-app.types";
+import { auditWho, podEventText } from "@/modules/logic/function-app/utils/instance-label";
 
 /** Rows the panel keeps in memory; older ones leave first. */
 export const MAX_APP_LOG_ROWS = 2_000;
@@ -57,8 +58,16 @@ export const parseLiveLine = (data: string): IAppLogLine | null => {
 
 export const isFiltered = (filter: IAppLogFilter): boolean => Object.values(filter).some((value) => value !== "");
 
+/** Service event names in plain words where the name is technical. */
+const PLAIN_EVENT_NAMES: Readonly<Record<string, string>> = { "runtime.bootstrap": "runtime started" };
+
 /** "deploy.succeeded" → "deploy succeeded" (service event names, shown as they are named). */
-const eventName = (type: string) => type.replaceAll(/[._-]+/g, " ").trim();
+const eventName = (type: string) => PLAIN_EVENT_NAMES[type] ?? type.replaceAll(/[._-]+/g, " ").trim();
+
+const serviceEventText = (event: IAuditEvent) => {
+  const who = auditWho(event);
+  return who ? `${eventName(event.type)} (${who})` : eventName(event.type);
+};
 
 const WARN_POD_EVENTS = new Set(["oom-killed", "restart", "evicted", "image-pull-error", "probe-failed"]);
 
@@ -75,7 +84,7 @@ export const serviceLinesOf = (podEvents: readonly IPodEvent[], audit: readonly 
       level: WARN_POD_EVENTS.has(event.kind) && !event.normal ? "warn" : "info",
       functionId: "",
       pod: event.pod ?? "",
-      message: event.count > 1 ? `${event.reason}: ${event.message} (x${event.count})` : `${event.reason}: ${event.message}`,
+      message: event.count > 1 ? `${podEventText(event)} (x${event.count})` : podEventText(event),
       ...(event.normal ? { muted: true } : {}),
     }),
   ),
@@ -89,7 +98,7 @@ export const serviceLinesOf = (podEvents: readonly IPodEvent[], audit: readonly 
         level: event.type.endsWith(".failed") ? "warn" : "info",
         functionId: "",
         pod: "",
-        message: event.actor ? `${eventName(event.type)} (${event.actor})` : eventName(event.type),
+        message: serviceEventText(event),
       }),
     ),
 ].filter((line) => line.at >= since);

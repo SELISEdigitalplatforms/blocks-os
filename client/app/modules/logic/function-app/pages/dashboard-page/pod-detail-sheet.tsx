@@ -8,6 +8,7 @@ import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/func
 import { usePodDetail } from "@/modules/logic/function-app/hooks/use-monitor";
 import type { IPodDetail } from "@/modules/logic/function-app/types/function-app.types";
 import { formatAbsoluteTime } from "@/modules/logic/lib/format";
+import { instanceLabel } from "@/modules/logic/function-app/utils/instance-label";
 
 const CopyButton = ({ text }: Readonly<{ text: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -106,7 +107,7 @@ interface IPodDetailSheetProps {
   onClose: () => void;
 }
 
-/** The side sheet of one pod: status, last exit, events and the crash log. */
+/** The side sheet of one instance: status, last exit, events and the crash log. */
 export const PodDetailSheet = ({ name, onClose }: Readonly<IPodDetailSheetProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const query = usePodDetail(name);
@@ -123,7 +124,7 @@ export const PodDetailSheet = ({ name, onClose }: Readonly<IPodDetailSheetProps>
       <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
         <SheetHeader className="pr-8">
           <SheetTitle>{t("DASHBOARD.POD_TITLE")}</SheetTitle>
-          <SheetDescription className="break-all font-mono text-xs">{name}</SheetDescription>
+          <SheetDescription className="text-xs">{instanceLabel(name)}</SheetDescription>
         </SheetHeader>
         <div className="mt-5">{body}</div>
       </SheetContent>

@@ -10,6 +10,7 @@ import type {
 } from "@/modules/logic/function-app/types/playground.types";
 import type { ICallSpec } from "@/modules/logic/function-app/utils/playground/build-call";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
+import { answerHeaders } from "@/modules/logic/function-app/utils/answer-headers";
 
 /** What came back from one Playground call. */
 export interface IPlaygroundAnswer {
@@ -40,14 +41,6 @@ const sameOrigin = () => {
 };
 
 const isStream = (type: string | null) => !!type && (type.includes("text/event-stream") || type.includes("application/x-ndjson"));
-
-const headersOf = (response: Response) => {
-  const headers: Record<string, string> = {};
-  response.headers.forEach((value, name) => {
-    headers[name] = value;
-  });
-  return headers;
-};
 
 /** Reads a streamed answer chunk by chunk, telling the caller the text so far. */
 const readStream = async (response: Response, onChunk: (text: string) => void) => {
@@ -99,7 +92,7 @@ export class PlaygroundService {
         durationMs: Math.round(performance.now() - started),
         bytes: new TextEncoder().encode(body).length,
         body,
-        headers: headersOf(response),
+        headers: answerHeaders(response),
         requestId: response.headers.get("x-request-id"),
         coldStart: response.headers.get("x-fn-cold-start") === "true",
         streamed,

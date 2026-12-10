@@ -67,7 +67,6 @@ export interface IPage<T> {
 
 export interface IFunctionAppSettings {
   tenantId: string;
-  namespace: string;
   version: number;
   /** ctx.config of the project (names and values; secrets are never here). */
   config: Record<string, string>;
@@ -167,7 +166,7 @@ export interface IDeployRecord {
   createdAt: string;
   updatedAt: string;
   report?: IBuildReport;
-  rollout?: { result: "succeeded" | "rolled-back" | "failed"; digest: string; previousDigest?: string; reason?: string };
+  rollout?: { result: "succeeded" | "rolled-back" | "failed"; reason?: string };
   error?: IDeployProblem;
   warnings: IDeployProblem[];
 }
@@ -202,6 +201,7 @@ export interface ITenantStatus {
 }
 
 export interface ILivePod {
+  /** Neutral instance id from the service (never the platform name); shown as "Instance N". */
   name: string;
   phase: string;
   ready: boolean;

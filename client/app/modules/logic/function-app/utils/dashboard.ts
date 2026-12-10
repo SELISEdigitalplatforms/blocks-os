@@ -1,4 +1,5 @@
 import type { IAuditEvent, IMinutePoint, IPodEvent, IPodStatPoint, ITenantLive, ITenantPlan, IUptimeBucket } from "@/modules/logic/function-app/types/function-app.types";
+import { auditWho, instanceNumber, podEventText } from "@/modules/logic/function-app/utils/instance-label";
 
 /** CPU quantity (`150m`, `1`, `0.5`) in millicores (same rule as the service contract). */
 export const cpuMillis = (quantity: string) => (quantity.endsWith("m") ? Number(quantity.slice(0, -1)) : Math.round(Number(quantity) * 1000));
@@ -79,14 +80,14 @@ export const timeline = (podEvents: readonly IPodEvent[], audit: readonly IAudit
     ...podEvents.map((event) => ({
       id: `pod-${event.id}`,
       at: event.at,
-      text: [event.reason, event.message].filter(Boolean).join(": "),
+      text: podEventText(event),
       warn: PROBLEM_KINDS.has(event.kind) && !event.normal,
       ...(event.normal ? { muted: true } : {}),
     })),
     ...audit.map((event) => ({
       id: `audit-${event.id}`,
       at: event.at,
-      text: [event.type, event.actor].filter(Boolean).join(" · "),
+      text: [event.type, auditWho(event)].filter(Boolean).join(" · "),
       warn: false,
     })),
   ]
@@ -174,8 +175,8 @@ export const trafficRows = (points: readonly IMinutePoint[], rangeMinutes: numbe
 
 export type PodMetric = "cpuMillis" | "memoryMi";
 
-/** Pod names in a stable order; the index is the pod's colour in every chart. */
-export const podNames = (points: readonly IPodStatPoint[]) => [...new Set(points.map((point) => point.pod))].sort((a, b) => a.localeCompare(b));
+/** Instance ids in "Instance N" order; the index is the instance's colour in every chart. */
+export const podNames = (points: readonly IPodStatPoint[]) => [...new Set(points.map((point) => point.pod))].sort((a, b) => instanceNumber(a) - instanceNumber(b));
 
 /** The data key of the pod at this index (pod names can hold dots and dashes, so they are not used as keys). */
 export const podKey = (index: number) => `p${index}`;

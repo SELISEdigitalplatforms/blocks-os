@@ -17,4 +17,13 @@ describe("serviceLinesOf", () => {
       ["app", "info", "tenant paused (u1)"],
     ]);
   });
+
+  it("RuntimeStart_ShowsPlainNameAndInstanceLabel_NeverThePlatformName", () => {
+    const [line] = serviceLinesOf(
+      [],
+      [{ id: "a4", type: "runtime.bootstrap", at: "2026-12-10T10:03:00Z", actor: null, deployId: null, source: "service", details: { instance: "i-0a1b2c3d4e" } }],
+      "2026-12-10T09:00:00Z",
+    );
+    expect(line?.message).toMatch(/^runtime started \(Instance \d+\)$/);
+  });
 });
