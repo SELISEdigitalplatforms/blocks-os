@@ -20,12 +20,12 @@ describe("playgroundService.send", () => {
     expect(answer).toMatchObject({ status: 200, coldStart: true, requestId: "r1", streamed: false });
   });
 
-  it("Signed in as me sends the browser cookie and no Authorization", async () => {
+  it("never sends cookies (credentials omit) and no Authorization of its own", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await playgroundService.send({ ...spec, withCookies: true }, "T1");
+    await playgroundService.send(spec, "T1");
     const [, init] = fetchMock.mock.calls[0];
-    expect(init).toMatchObject({ credentials: "include", headers: { "x-blocks-key": "T1" } });
+    expect(init).toMatchObject({ credentials: "omit", headers: { "x-blocks-key": "T1" } });
     expect(init.headers.Authorization).toBeUndefined();
   });
 

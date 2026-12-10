@@ -170,6 +170,16 @@ describe("PlaygroundPage", () => {
     expect(screen.getByText("Nothing ran, so no data changed.")).toBeVisible();
   });
 
+  it("the Auth tab offers only Key only and Bearer token (no cookie sign-in), Bearer first by default", async () => {
+    renderPage();
+    await openFunction(/get-order/, ORDER_PATH);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
+    const group = await screen.findByRole("radiogroup", { name: "Auth" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    expect(within(group).getByRole("radio", { name: /Bearer token/ })).toBeChecked();
+    expect(screen.queryByText("Signed in as me")).not.toBeInTheDocument();
+  });
+
   it("nothing deployed: points to Deploy instead of the client", async () => {
     service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: null }));
     renderPage();

@@ -2,28 +2,15 @@
 
 export type RequestKind = "http" | "action" | "schedule" | "websocket";
 export type BodyMode = "none" | "json" | "form" | "urlencoded" | "text";
-/** `cookie`: signed in as the viewer by the browser cookie (same host only); `none`: key only; `bearer`: a pasted token. */
-export type AuthMode = "cookie" | "none" | "bearer";
+/** `none`: key only; `bearer`: a pasted token (functions take only `Authorization: Bearer`). */
+export type AuthMode = "none" | "bearer";
 export type TestKind = "status" | "exists" | "equals" | "time";
 
 export const BODY_MODES: readonly BodyMode[] = ["none", "json", "form", "urlencoded", "text"];
-export const AUTH_MODES: readonly AuthMode[] = ["cookie", "none", "bearer"];
+export const AUTH_MODES: readonly AuthMode[] = ["none", "bearer"];
 
-/**
- * True when the Playground runs on the host that serves `/api/fn` (no public host set = the console's own host), so the
- * browser's sign-in cookie reaches the function. Cookies are never sent to another domain.
- */
-export const isSameFunctionHost = (publicHost: string, origin: string = globalThis.location?.origin ?? ""): boolean => {
-  if (!publicHost) return true;
-  try {
-    return new URL(publicHost).host === new URL(origin).host;
-  } catch {
-    return false;
-  }
-};
-
-/** "Signed in as me" when the cookie can work, else "Key only". */
-export const defaultAuthMode = (sameHost: boolean): AuthMode => (sameHost ? "cookie" : "none");
+/** Old saved requests and history may hold the removed `cookie` mode (or anything else): only `none` stays, the rest is Bearer token. */
+export const normalizeAuthMode = (value: unknown): AuthMode => (value === "none" ? "none" : "bearer");
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const;
 
 /** Kept only because saved requests store it: the Playground sets no call time limit (0), and a stored value is ignored. */
@@ -103,7 +90,7 @@ export const newDraft = (patch: Partial<IRequestDraft> = {}): IRequestDraft => (
   bodyMode: "none",
   body: "",
   formFields: [],
-  authMode: "cookie",
+  authMode: "bearer",
   token: "",
   actionName: null,
   scheduleIndex: null,
@@ -113,6 +100,7 @@ export const newDraft = (patch: Partial<IRequestDraft> = {}): IRequestDraft => (
   savedVersion: null,
   folderId: null,
   ...patch,
+  authMode: normalizeAuthMode(patch.authMode ?? "bearer"),
 });
 
 /** GET and HEAD calls carry no body. */
