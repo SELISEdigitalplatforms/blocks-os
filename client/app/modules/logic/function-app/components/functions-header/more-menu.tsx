@@ -28,7 +28,7 @@ const MenuText = ({ icon, title, hint }: Readonly<{ icon: ReactNode; title: stri
   </>
 );
 
-const ITEM = "items-start gap-2.5 py-2";
+const ITEM = "cursor-pointer items-start gap-2.5 py-2";
 
 /**
  * The header's "More" menu: Playground and History ("Test and versions"), and Import / Export ("Move code") when a
