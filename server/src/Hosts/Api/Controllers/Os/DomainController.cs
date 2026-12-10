@@ -1,7 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Threading.Channels;
 using Blocks.Genesis;
 using Identifier.DomainService.Shared;
+using Identifier.DomainService.Shared.Certificates;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -14,6 +16,7 @@ namespace Api.Controllers.Os
 {
  [ApiController]
  [Route("[controller]/[action]")]
+ [SuppressMessage("Major Code Smell", "S6960:Controllers should not have mixed responsibilities", Justification = "#340 adds Certificates and RecheckCertificates under api/Domain by contract; splitting would change routes, Swagger grouping and operation ids.")]
  public class DomainController : ControllerBase
  {
   // Keeps idle proxies and load balancers from closing the stream while certbot runs
@@ -21,12 +24,14 @@ namespace Api.Controllers.Os
   private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
 
   private readonly IDomainManagementService _domainManagementService;
+  private readonly ICustomDomainCertificateService _certificateService;
   private readonly ILogger<DomainController> _logger;
   private readonly IBuiltInNotificationSender? _notificationSender;
 
-  public DomainController(IDomainManagementService domainManagementService, ILogger<DomainController> logger, IBuiltInNotificationSender? notificationSender = null)
+  public DomainController(IDomainManagementService domainManagementService, ICustomDomainCertificateService certificateService, ILogger<DomainController> logger, IBuiltInNotificationSender? notificationSender = null)
   {
    _domainManagementService = domainManagementService;
+   _certificateService = certificateService;
    _logger = logger;
    _notificationSender = notificationSender;
   }
@@ -50,6 +55,28 @@ namespace Api.Controllers.Os
   public async Task<DomainSetupGuideResponse> SetupGuide()
   {
     return await _domainManagementService.GetDomainSetupGuideAsync();
+  }
+
+  /// <summary>
+  /// The HTTPS certificates of every verified custom domain of the caller's project and of its API
+  /// domain. Same permission as the setup guide; certificate problems are states, not errors.
+  /// </summary>
+  [ProtectedEndPoint("blocks-os::project::domain")]
+  [HttpGet]
+  public async Task<DomainCertificatesResponse> Certificates()
+  {
+    return await _certificateService.GetAsync(HttpContext.RequestAborted);
+  }
+
+  /// <summary>
+  /// Checks one domain's two certificates again without the cache, at most once a minute per
+  /// project; within that minute the cached result is returned.
+  /// </summary>
+  [ProtectedEndPoint("blocks-os::project::domain")]
+  [HttpPost]
+  public async Task<DomainCertificatesResponse> RecheckCertificates([FromBody] RecheckCertificatesRequest request)
+  {
+    return await _certificateService.RecheckAsync(request, HttpContext.RequestAborted);
   }
 
   /// <summary>

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Blocks.Genesis;
 using Api.Controllers.Os;
 using Identifier.DomainService.Shared;
+using Identifier.DomainService.Shared.Certificates;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -25,7 +26,7 @@ namespace Api.Tests.Os.Controllers
             var httpContext = new DefaultHttpContext();
             httpContext.Response.Body = body;
 
-            var controller = new DomainController(_service.Object, NullLogger<DomainController>.Instance)
+            var controller = new DomainController(_service.Object, Mock.Of<ICustomDomainCertificateService>(), NullLogger<DomainController>.Instance)
             {
                 ControllerContext = new ControllerContext { HttpContext = httpContext },
             };
@@ -51,9 +52,46 @@ namespace Api.Tests.Os.Controllers
             _service.Setup(s => s.GetDomainSetupGuideAsync())
                     .ReturnsAsync(new DomainSetupGuideResponse { IsSuccess = true });
 
-            var response = await new DomainController(_service.Object, NullLogger<DomainController>.Instance).SetupGuide();
+            var response = await new DomainController(_service.Object, Mock.Of<ICustomDomainCertificateService>(), NullLogger<DomainController>.Instance).SetupGuide();
 
             response.IsSuccess.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Certificates_ReturnsTheServiceResponse_AndPassesTheRequestAbortToken()
+        {
+            var certificates = new Mock<ICustomDomainCertificateService>();
+            var expected = new DomainCertificatesResponse { IsSuccess = true, WarningDays = 5 };
+            using var aborted = new System.Threading.CancellationTokenSource();
+            certificates.Setup(s => s.GetAsync(aborted.Token)).ReturnsAsync(expected);
+            var controller = new DomainController(_service.Object, certificates.Object, NullLogger<DomainController>.Instance)
+            {
+                ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestAborted = aborted.Token } },
+            };
+
+            var response = await controller.Certificates();
+
+            response.Should().BeSameAs(expected);
+            certificates.Verify(s => s.GetAsync(aborted.Token), Times.Once);
+        }
+
+        [Fact]
+        public async Task RecheckCertificates_PassesTheRequestToTheService()
+        {
+            var certificates = new Mock<ICustomDomainCertificateService>();
+            var request = new RecheckCertificatesRequest { Domain = "https://app.example.com" };
+            var expected = new DomainCertificatesResponse { IsSuccess = false };
+            using var aborted = new System.Threading.CancellationTokenSource();
+            certificates.Setup(s => s.RecheckAsync(request, aborted.Token)).ReturnsAsync(expected);
+            var controller = new DomainController(_service.Object, certificates.Object, NullLogger<DomainController>.Instance)
+            {
+                ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestAborted = aborted.Token } },
+            };
+
+            var response = await controller.RecheckCertificates(request);
+
+            response.Should().BeSameAs(expected);
+            certificates.Verify(s => s.RecheckAsync(request, aborted.Token), Times.Once);
         }
 
         [Fact]
