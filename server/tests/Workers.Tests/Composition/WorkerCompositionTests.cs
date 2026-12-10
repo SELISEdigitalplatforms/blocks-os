@@ -296,6 +296,14 @@ public class WorkerCompositionTests
     }
 
     [Fact]
+    public void Logic_secret_resolver_is_in_process_when_no_http_address_is_set()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas(("Os", "Functions:BlocksOsBaseUrl", "https://os.example")));
+
+        Resolve<ISecretResolver>(built).Should().BeOfType<NugetSecretResolver>();
+    }
+
+    [Fact]
     public void Lmt_worker_builds_with_both_parts()
     {
         using var built = WorkerHostFactory.BuildFor<global::Lmt.Worker.Program>(messageConnectionString: Rabbit);

@@ -18,7 +18,7 @@ namespace Functions.DomainService.Utils
             services.AddBlocksSecrets();
 
             // The secret names a tenant may allow for its functions (FunctionAppConfigService).
-            services.AddSingleton<ISecretResolver>(sp => SelectSecretResolver(sp));
+            services.AddSingleton<ISecretResolver>(sp => FunctionSecretResolverChoice.Create(sp, sp.GetRequiredService<IConfiguration>()));
             services.AddHttpClient(nameof(BlocksOsHttpSecretResolver));
 
             // The Tenant Function App: the only function runtime.
@@ -33,19 +33,5 @@ namespace Functions.DomainService.Utils
             return services;
         }
 
-        private static ISecretResolver SelectSecretResolver(IServiceProvider sp)
-        {
-            var configuration = sp.GetRequiredService<IConfiguration>();
-            var resolverName = configuration["Functions:SecretResolver"];
-
-            // Defaults to the HTTP fallback rather than the in-process SDK: the in-process
-            // resolver's only value store is Azure Key Vault (DECISIONS.md open question #3),
-            // which is not confirmed for every environment this runs in, whereas the HTTP path
-            // degrades to a clear, attributable per-call failure instead of every secret
-            // resolution throwing at startup.
-            return string.Equals(resolverName, "nuget", StringComparison.OrdinalIgnoreCase)
-                ? ActivatorUtilities.CreateInstance<NugetSecretResolver>(sp)
-                : ActivatorUtilities.CreateInstance<BlocksOsHttpSecretResolver>(sp);
-        }
     }
 }
