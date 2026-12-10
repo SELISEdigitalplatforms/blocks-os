@@ -185,7 +185,7 @@ describe("ImportKeysDialog — choose file", () => {
     expect(screen.getByRole("button", { name: "Download template" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(reviewButton()).toBeDisabled();
-    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]", "max-w-none");
+    expect(dialog()).toHaveClass("w-[min(96vw,900px)]", "max-w-none");
     expect(dialog()).not.toHaveClass("sm:max-w-[640px]");
   });
 
@@ -363,7 +363,7 @@ describe("ImportKeysDialog — review", () => {
     expect(calls.preview).toEqual([{ fileId: "file-1" }]);
     await waitFor(() => expect(screen.getByTestId("import-step-heading")).toHaveFocus());
     expect(screen.getByTestId("import-step-heading")).toHaveTextContent("Review changes");
-    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]", "max-w-none");
+    expect(dialog()).toHaveClass("w-[min(96vw,900px)]", "max-w-none");
 
     expect(screen.getByTestId("import-review-summary")).toHaveTextContent(
       "3 keys: 1 new, 1 changed, 1 blocked",
@@ -669,7 +669,7 @@ describe("ImportKeysDialog — review", () => {
     const keyName = await screen.findByTestId("import-review-key-name");
     expect(keyName).toHaveTextContent(longKey);
     expect(keyName).toHaveClass("break-all", "min-w-0");
-    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]");
+    expect(dialog()).toHaveClass("w-[min(96vw,900px)]");
   });
 
   it("keeps field focus rings flush, keyboard-only and unclipped", async () => {
@@ -820,7 +820,7 @@ describe("ImportKeysDialog — import and result", () => {
     expect(screen.getByTestId("import-started")).toHaveTextContent(
       "Import started. You can close this dialog; progress also shows on the page.",
     );
-    expect(dialog()).toHaveClass("w-[min(96vw,1100px)]", "max-w-none");
+    expect(dialog()).toHaveClass("w-[min(96vw,900px)]", "max-w-none");
     expect(dialog()).not.toHaveClass("sm:max-w-[640px]");
 
     // Another import's notification is ignored (C9).

@@ -76,8 +76,8 @@ const TEMPLATE_URLS: Record<TemplateFormat, string> = {
   json: "https://az-cdn.selise.biz/selisecdn/cdn/blocks-cloud/localization_json.json",
 };
 
-/** The Review changes list needs the room (as in the Proxy import), so every step uses it. */
-export const IMPORT_KEYS_DIALOG_WIDTH = "w-[min(96vw,1100px)] max-w-none";
+/** One width for every step, as in the Scheduler and Workflow imports. */
+export const IMPORT_KEYS_DIALOG_WIDTH = "w-[min(96vw,900px)] max-w-none";
 
 type Step = 0 | 1 | 2;
 type InlineError = { message: string; details: string[] };
