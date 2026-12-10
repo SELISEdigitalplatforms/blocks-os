@@ -76,8 +76,8 @@ const TEMPLATE_URLS: Record<TemplateFormat, string> = {
   json: "https://az-cdn.selise.biz/selisecdn/cdn/blocks-cloud/localization_json.json",
 };
 
-/** One width for every step, as in the Scheduler and Workflow imports. */
-export const IMPORT_KEYS_DIALOG_WIDTH = "w-[min(96vw,900px)] max-w-none";
+/** One width for every step, so the dialog, stepper and footer do not jump; enough for the review rows. */
+export const IMPORT_KEYS_DIALOG_WIDTH = "w-[min(96vw,760px)] max-w-none";
 
 type Step = 0 | 1 | 2;
 type InlineError = { message: string; details: string[] };

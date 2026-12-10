@@ -185,7 +185,7 @@ describe("ImportKeysDialog — choose file", () => {
     expect(screen.getByRole("button", { name: "Download template" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(reviewButton()).toBeDisabled();
-    expect(dialog()).toHaveClass("w-[min(96vw,900px)]", "max-w-none");
+    expect(dialog()).toHaveClass("w-[min(96vw,760px)]", "max-w-none");
     expect(dialog()).not.toHaveClass("sm:max-w-[640px]");
   });
 
@@ -228,6 +228,28 @@ describe("ImportKeysDialog — choose file", () => {
     await chooseFile(user, new File(["[]"], "KEYS.JSON", { type: "application/json" }));
     expect(screen.getByText("KEYS.JSON")).toBeInTheDocument();
     expect(mocks.showErrorToast).not.toHaveBeenCalled();
+  });
+
+  it("shows the chosen file as a card in place of the drop area, and brings the drop area back on remove", async () => {
+    const user = userEvent.setup();
+    await renderDialog();
+    const dropzone = await screen.findByTestId("import-dropzone");
+    expect(dropzone).toHaveTextContent("Click to upload or drag and drop");
+    expect(dropzone).toHaveTextContent("JSON");
+    await chooseFile(user, new File(["x".repeat(2458)], "keys.json", { type: "application/json" }));
+
+    const card = screen.getByTestId("import-chosen-file");
+    expect(card).toHaveTextContent("keys.json");
+    expect(screen.getByTestId("import-chosen-file-meta")).toHaveTextContent("JSON · 2.4 KB");
+    expect(within(card).getByTestId("import-chosen-file-status")).toHaveTextContent(
+      "Ready to review",
+    );
+    expect(screen.queryByTestId("import-dropzone")).not.toBeInTheDocument();
+
+    await user.click(within(card).getByRole("button", { name: "Remove keys.json" }));
+    expect(screen.queryByTestId("import-chosen-file")).not.toBeInTheDocument();
+    expect(screen.getByTestId("import-dropzone")).toBeInTheDocument();
+    expect(reviewButton()).toBeDisabled();
   });
 
   it("describes and downloads the template of the chosen format (H10)", async () => {
@@ -363,7 +385,7 @@ describe("ImportKeysDialog — review", () => {
     expect(calls.preview).toEqual([{ fileId: "file-1" }]);
     await waitFor(() => expect(screen.getByTestId("import-step-heading")).toHaveFocus());
     expect(screen.getByTestId("import-step-heading")).toHaveTextContent("Review changes");
-    expect(dialog()).toHaveClass("w-[min(96vw,900px)]", "max-w-none");
+    expect(dialog()).toHaveClass("w-[min(96vw,760px)]", "max-w-none");
 
     expect(screen.getByTestId("import-review-summary")).toHaveTextContent(
       "3 keys: 1 new, 1 changed, 1 blocked",
@@ -437,6 +459,14 @@ describe("ImportKeysDialog — review", () => {
     await user.click(screen.getByRole("button", { name: /next/i }));
     await waitFor(() => expect(calls.keys.at(-1)).toMatchObject({ page: 2 }));
     await screen.findByText("Page 2 of 3");
+
+    // Rows per page, as under the other localization tables; a new size goes back to page 1.
+    const pagination = screen.getByTestId("import-review-pagination");
+    expect(within(pagination).getByText("Rows per page")).toBeInTheDocument();
+    fireEvent.click(within(pagination).getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "20" }));
+    await waitFor(() => expect(calls.keys.at(-1)).toMatchObject({ pageSize: 20, page: 1 }));
+    await screen.findByText("Page 1 of 6");
 
     fireEvent.click(screen.getByRole("combobox", { name: "Module" }));
     fireEvent.click(screen.getByRole("option", { name: "web" }));
@@ -665,7 +695,7 @@ describe("ImportKeysDialog — review", () => {
     const keyName = await screen.findByTestId("import-review-key-name");
     expect(keyName).toHaveTextContent(longKey);
     expect(keyName).toHaveClass("break-all", "min-w-0");
-    expect(dialog()).toHaveClass("w-[min(96vw,900px)]");
+    expect(dialog()).toHaveClass("w-[min(96vw,760px)]");
   });
 
   it("keeps field focus rings flush, keyboard-only and unclipped", async () => {
@@ -816,7 +846,7 @@ describe("ImportKeysDialog — import and result", () => {
     expect(screen.getByTestId("import-started")).toHaveTextContent(
       "Import started. You can close this dialog; progress also shows on the page.",
     );
-    expect(dialog()).toHaveClass("w-[min(96vw,900px)]", "max-w-none");
+    expect(dialog()).toHaveClass("w-[min(96vw,760px)]", "max-w-none");
     expect(dialog()).not.toHaveClass("sm:max-w-[640px]");
 
     // Another import's notification is ignored (C9).
@@ -1404,6 +1434,11 @@ describe("ImportKeysDialog — reopen (#305 §4 Reopen)", () => {
     expect(within(error).getByRole("listitem")).toHaveTextContent("KeyName");
     expect(screen.getByText("keys.csv")).toBeInTheDocument();
     expect(screen.getByTestId("import-step-heading")).toHaveTextContent("Choose file");
+    // The reopened file is a placeholder of its name: its type, no size and no "Ready" status.
+    const card = screen.getByTestId("import-chosen-file");
+    expect(screen.getByTestId("import-chosen-file-meta")).toHaveTextContent(/^CSV$/);
+    expect(within(card).queryByTestId("import-chosen-file-status")).not.toBeInTheDocument();
+    expect(card).toHaveClass("border-error/40");
     expect(reviewButton()).not.toBeDisabled();
 
     await user.click(reviewButton());

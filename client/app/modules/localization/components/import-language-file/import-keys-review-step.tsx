@@ -25,7 +25,11 @@ import {
   getModuleBadgeColorClass,
 } from "@/modules/localization/utils/module-badge";
 import { ImportKeysErrorBox } from "./import-keys-file-step";
-import type { ReviewStatusFilter, useImportKeysReview } from "./use-import-keys-review";
+import {
+  REVIEW_PAGE_SIZE_OPTIONS,
+  type ReviewStatusFilter,
+  type useImportKeysReview,
+} from "./use-import-keys-review";
 
 const MODULE = "localization.tools";
 
@@ -449,8 +453,8 @@ export const ImportKeysReviewStep = ({
         )}
       </div>
 
-      {list.totalCount > list.pageSize && (
-        // Right-aligned, as under the language table and the other localization tables.
+      {list.totalCount > 0 && (
+        // Right-aligned with Rows per page, as under the language table and the other localization tables.
         <div
           className="flex shrink-0 items-center justify-end"
           data-testid="import-review-pagination"
@@ -460,6 +464,8 @@ export const ImportKeysReviewStep = ({
             pageSize={list.pageSize}
             totalCount={list.totalCount}
             onChange={list.setPage}
+            pageSizeOptions={REVIEW_PAGE_SIZE_OPTIONS}
+            onPageSizeChange={list.setPageSize}
           />
         </div>
       )}
