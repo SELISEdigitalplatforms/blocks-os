@@ -20,6 +20,8 @@ export const FUNCTION_APP_ENDPOINTS = {
   /** OS: the console records what a deploy or rollback that succeeded made live (commit, lockfile). */
   LIVE: `${BASE}/live`,
   SETTINGS: `${BASE}/settings`,
+  /** OS: set / not set of config names and secrets (never values). */
+  CONFIG_STATUS: `${BASE}/config-status`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */
   FUNCTIONS: `${BASE}/functions`,
   /** OS: its own audit (settings, config, plan, lockfile, live commit); the service's audit comes from the Function BE. */
@@ -61,6 +63,9 @@ export const FUNCTION_APP_ROUTES = {
 } as const;
 
 export const FUNCTION_APP_QUERY_KEY = "function-app";
+
+/** Every config-status read (settings editor, deploy review): one key, so a config change refreshes every view. */
+export const CONFIG_STATUS_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "config-status"];
 
 /** Breadcrumb titles of the Function App pages: the `-` route segment is hidden. */
 export const FUNCTION_APP_CRUMBS: Record<string, string | null> = { "/app/functions/-": null };

@@ -4,8 +4,8 @@ import { AlertTriangle, Check, ExternalLink } from "lucide-react";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { showErrorToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, OS_SECRETS_PATH } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useAllowSecret, useSetConfigValue } from "@/modules/logic/function-app/components/settings-editor/hooks/use-config-status";
-import type { SecretReason } from "@/modules/logic/function-app/services/function-app.service";
+import { useAllowSecret, useSetConfigValue } from "@/modules/logic/function-app/hooks/use-config-status";
+import type { SecretReason } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { withCode } from "@/modules/logic/function-app/utils/rich";
 

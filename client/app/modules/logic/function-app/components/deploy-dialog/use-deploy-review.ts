@@ -4,7 +4,8 @@ import { useCommit, useWorkspace } from "@/modules/logic/function-app/hooks/use-
 import { configNamesIn, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
 import { changeCount, isSourceFile } from "@/modules/logic/function-app/utils/workspace";
 import { missingValues, versionNumbers, versionsSinceLive } from "@/modules/logic/function-app/components/scm/scm-logic";
-import { useConfigStatus, useDiffSummary, useVersionFiles, useVersions, VERSIONS_PAGE } from "@/modules/logic/function-app/components/scm/use-scm";
+import { useDiffSummary, useVersionFiles, useVersions, VERSIONS_PAGE } from "@/modules/logic/function-app/components/scm/use-scm";
+import { useConfigStatus } from "@/modules/logic/function-app/hooks/use-config-status";
 
 /** A saved version with its number ("v13"), from the loaded list or read on its own. */
 export const useVersionInfo = (commitId: string | null | undefined) => {

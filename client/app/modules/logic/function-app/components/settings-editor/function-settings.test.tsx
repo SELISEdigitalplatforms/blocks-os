@@ -17,7 +17,7 @@ vi.mock("@/modules/logic/function-app/hooks/use-package-list", () => ({ usePacka
 vi.mock("@/modules/logic/function-app/components/settings-editor/hooks/use-auto-saved-settings", () => ({
   useAutoSavedSettings: () => ({ value: {}, patch: vi.fn() }),
 }));
-vi.mock("@/modules/logic/function-app/components/settings-editor/hooks/use-config-status", () => ({
+vi.mock("@/modules/logic/function-app/hooks/use-config-status", () => ({
   useConfigStatus: () => ({
     data: { config: { MAIL_HOST: { set: true }, MAIL_FROM: { set: false } }, secrets: {} },
     isError: false,

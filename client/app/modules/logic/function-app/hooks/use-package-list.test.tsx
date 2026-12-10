@@ -9,6 +9,12 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
     return service.current;
   },
 }));
+// Workspace diffs come from the source control service; the same mock answers them.
+vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({
+  get scmService() {
+    return service.current;
+  },
+}));
 const toasts = vi.hoisted(() => ({ showErrorToast: vi.fn(), showInfoToast: vi.fn(), showSuccessToast: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => toasts);
 

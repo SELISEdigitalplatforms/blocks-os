@@ -4,7 +4,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE, WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
 import { missingPackages } from "@/modules/logic/function-app/components/detail/packages-panel";
 import { useAutoSavedSettings } from "@/modules/logic/function-app/components/settings-editor/hooks/use-auto-saved-settings";
-import { useConfigStatus } from "@/modules/logic/function-app/components/settings-editor/hooks/use-config-status";
+import { useConfigStatus } from "@/modules/logic/function-app/hooks/use-config-status";
 import { functionReads } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
 import { triggersOf } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
 import { ConfigSection, type IConfigRow } from "@/modules/logic/function-app/components/settings-editor/sections/config-section";

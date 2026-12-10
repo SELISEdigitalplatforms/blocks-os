@@ -67,14 +67,6 @@ export const useConflict = (path: string | null) =>
     retry: false,
   });
 
-export const useConfigStatus = (names: readonly string[], secrets: readonly string[], options?: { enabled?: boolean }) =>
-  useQuery({
-    queryKey: [...SCM_KEY, "config-status", [...names].sort((a, b) => a.localeCompare(b)), [...secrets].sort((a, b) => a.localeCompare(b))],
-    queryFn: () => scmService.getConfigStatus(names, secrets),
-    enabled: (options?.enabled ?? true) && names.length + secrets.length > 0,
-    retry: false,
-  });
-
 /** After any change of the draft or the versions. */
 export const refreshScm = (queryClient: QueryClient) =>
   Promise.all([

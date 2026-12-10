@@ -6,7 +6,7 @@ import { createServiceMock, settingsFixture, sseBody, workspaceFixture } from "@
 import type { IDeployRecord, IWorkspaceCommit } from "@/modules/logic/function-app/types/function-app.types";
 
 const service = vi.hoisted(() => ({ current: {} as ReturnType<typeof createServiceMock> }));
-const scm = vi.hoisted(() => ({ getDiffSummary: vi.fn(), getDiff: vi.fn(), getConfigStatus: vi.fn() }));
+const scm = vi.hoisted(() => ({ getDiffSummary: vi.fn(), getDiff: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
   get functionAppService() {
     return service.current;
@@ -99,7 +99,7 @@ describe("DeployDialog", () => {
       workspaceFixture({ files: [{ path: "lib/pricing.ts", hash: "h", size: 1, status: "modified" }] }),
     );
     scm.getDiff.mockResolvedValue([{ path: "lib/pricing.ts", status: "added", oldContent: null, newContent: "const v = ctx.config.VAT_RATE;" }]);
-    scm.getConfigStatus.mockResolvedValue({ config: { VAT_RATE: { set: false } }, secrets: {} });
+    service.current.getConfigStatus.mockResolvedValue({ config: { VAT_RATE: { set: false } }, secrets: {} });
     renderDialog();
 
     expect(await screen.findByText(/You have 1 change that is not saved/)).toBeVisible();

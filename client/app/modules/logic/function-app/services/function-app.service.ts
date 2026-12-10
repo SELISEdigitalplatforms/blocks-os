@@ -3,6 +3,7 @@ import {
   FUNCTION_APP_ENDPOINTS as E,
   FUNCTION_CALL_PREFIX,
 } from "@/modules/logic/function-app/constants/function-app.constant";
+import { query } from "@/modules/logic/function-app/utils/query";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 import { currentTenant, fnFetch, FnServiceError, fnOpenStream, fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
 import {
@@ -17,6 +18,7 @@ import type {
   IFnDeployList,
   IFnPage,
   IFnPodEvent,
+  IConfigStatus,
   IFunctionAppSettings,
   IMinutePoint,
   IPodDetail,
@@ -36,19 +38,9 @@ import type {
   IUpdateSettingsPayload,
   IWorkingCopy,
   IWorkspaceCommit,
-  IWorkspaceDiffEntry,
   IWorkspaceFileContent,
   IWorkspaceSaveResult,
 } from "@/modules/logic/function-app/types/function-app.types";
-
-const query = (params: Record<string, string | number | null | undefined>) => {
-  const search = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== null && value !== undefined && value !== "") search.set(key, String(value));
-  });
-  const text = search.toString();
-  return text ? `?${text}` : "";
-};
 
 const sameOrigin = () => {
   const origin = globalThis.location?.origin;
@@ -90,10 +82,6 @@ export class FunctionAppService {
 
   deleteFile = (path: string, expectedVersion: number): Promise<{ version: number }> =>
     this.http.delete(`${E.WORKSPACE_FILE}${query({ path, expectedVersion })}`);
-
-  /** No ids: base commit vs the working copy. Ids: one commit against another (`from` empty = nothing). */
-  getDiff = (from?: string | null, to?: string | null): Promise<IWorkspaceDiffEntry[]> =>
-    this.http.get(`${E.WORKSPACE_DIFF}${query({ from, to })}`);
 
   getHistory = (page: number, size: number, path?: string | null): Promise<IPage<IWorkspaceCommit>> =>
     this.http.get(`${E.WORKSPACE_HISTORY}${query({ page, size, path })}`);
@@ -251,19 +239,10 @@ export class FunctionAppService {
 
   // Settings editor: set / not set of config names and secrets (never values), one config value
   getConfigStatus = (names: readonly string[], secrets: readonly string[]): Promise<IConfigStatus> =>
-    this.http.get(`/functionapp/config-status${query({ names: names.join(","), secrets: secrets.join(",") })}`);
+    this.http.get(`${E.CONFIG_STATUS}${query({ names: names.join(","), secrets: secrets.join(",") })}`);
 
   setConfigValue = (key: string, value: string): Promise<IFunctionAppSettings> =>
     this.http.put(`${E.SETTINGS}/config/${encodeURIComponent(key)}`, { value });
-}
-
-/** Why a secret is or is not readable by functions: no vault secret, not on the tenant allow list, or two with one name. */
-export type SecretReason = "ok" | "missing" | "notAllowed" | "duplicate";
-
-/** `config-status` answer: name → whether it has a value (secrets also say why not). */
-export interface IConfigStatus {
-  config: Record<string, { set: boolean }>;
-  secrets: Record<string, { set: boolean; reason?: SecretReason | null }>;
 }
 
 /** A pod event of the service as the console shows it. */

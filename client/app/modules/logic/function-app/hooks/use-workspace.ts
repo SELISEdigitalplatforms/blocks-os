@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import { scmService } from "@/modules/logic/function-app/components/scm/scm.service";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 
 export const WORKSPACE_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "workspace"];
@@ -38,7 +39,7 @@ export const useWorkspaceFile = (
 export const useWorkspaceDiff = (from?: string | null, to?: string | null, options?: { enabled?: boolean }) =>
   useQuery({
     queryKey: [...DIFF_QUERY_KEY, from ?? "", to ?? ""],
-    queryFn: () => functionAppService.getDiff(from, to),
+    queryFn: () => scmService.getDiff({ from, to }),
     enabled: options?.enabled ?? true,
     staleTime: to ? Infinity : 0,
   });
