@@ -3,6 +3,7 @@ import { codeReads, functionReads, importersOf, packagesOf } from "@/modules/log
 import {
   deleteFunctionOps,
   removeSchedule,
+  routeProblemOf,
   setMiddlewareUse,
   setWebRoute,
   toggleTrigger,
@@ -80,6 +81,17 @@ describe("function settings", () => {
     ]);
     expect(setWebRoute("/orders", []).routes).toEqual([{ method: "POST", path: "/orders" }]);
     expect(setWebRoute("  ", ["GET"]).routes).toEqual([]);
+  });
+
+  it("RouteProblem_OptionalParam_OnlyAtTheEnd_NotWithWildcard", () => {
+    expect(routeProblemOf("/start/:id?")).toBeNull();
+    expect(routeProblemOf("/a/:b?/:c?")).toBeNull();
+    expect(routeProblemOf("/a/:b/*")).toBeNull();
+    expect(routeProblemOf("/a/:b?/c")).toBe("SETTINGS_TAB.ROUTE_OPTIONAL_END");
+    expect(routeProblemOf("/a/:b?/*")).toBe("SETTINGS_TAB.ROUTE_OPTIONAL_WILDCARD");
+    expect(routeProblemOf("/a/*/:b?")).toBe("SETTINGS_TAB.ROUTE_WILDCARD_LAST");
+    expect(routeProblemOf("/a/:?")).toBe("SETTINGS_TAB.ROUTE_BAD_PARAM");
+    expect(routeProblemOf("/:id?")).toBe("SETTINGS_TAB.ROUTE_OPTIONAL_ALONE");
   });
 
   it("ScheduleOn_AddsAFirstSchedule_RemovingTheLast_TurnsItOff", () => {

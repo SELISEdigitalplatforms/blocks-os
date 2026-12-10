@@ -62,6 +62,18 @@ const pickFromMenu = (addLabel: string, option: RegExp) => {
   fireEvent.click(screen.getByRole("menuitem", { name: option }));
 };
 
+describe("Trigger section: web address", () => {
+  it("accepts an optional trailing parameter and explains a middle one", () => {
+    renderSection({ triggers: ["http"], routes: [{ method: "POST", path: "/start" }] });
+    const input = screen.getByLabelText("Web address");
+    fireEvent.change(input, { target: { value: "/start/:id?" } });
+    expect(saved.routes?.[0]?.path).toBe("/start/:id?");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(input, { target: { value: "/start/:id?/x" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("only at the end");
+  });
+});
+
 describe("Trigger section: who can call it", () => {
   beforeEach(() => {
     actions.current = { data: [], isLoading: false, isError: false, refetch: vi.fn() };

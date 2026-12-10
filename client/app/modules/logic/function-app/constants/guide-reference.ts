@@ -107,7 +107,8 @@ export default hello;`,
     ],
     members: ["method", "path", "params", "query", "headers", "headerLines", "rawQuery", "ip", "json", "text", "arrayBuffer", "formData"],
     limits: [{ label: "Request size", value: "set per function (body limit); bigger requests are refused with 413" }],
-    example: `const { orderId } = ctx.request.params;
+    example: `const { orderId } = ctx.request.params; // route /orders/:orderId
+const { id } = ctx.request.params; // route /start/:id? -- the key is missing when the caller left it out
 const page = Number(ctx.request.query.page ?? "1");
 const body = await ctx.request.json<{ qty: number }>();`,
     errors: ["FN_BODY_TOO_LARGE", "FN_ROUTE_NOT_FOUND"],

@@ -3,7 +3,7 @@ import { runTests } from "@/modules/logic/function-app/utils/playground/assertio
 import { buildCall } from "@/modules/logic/function-app/utils/playground/build-call";
 import { deployedFunctions, draftOfEntry, schemaLines } from "@/modules/logic/function-app/utils/playground/collections";
 import { addHistory, loadHistory, saveHistory, type IHistoryEntry } from "@/modules/logic/function-app/utils/playground/history";
-import { addressOf, changesData, newDraft, normalizeAuthMode, routeParams, splitAddress, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
+import { fillPath, routeParamList, addressOf, changesData, newDraft, normalizeAuthMode, routeParams, splitAddress, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
 import { draftOfSaved, toSavedInput } from "@/modules/logic/function-app/utils/playground/saved";
 import { hideToken, snippetFor, SNIPPET_LANGUAGES } from "@/modules/logic/function-app/utils/playground/snippets";
 import { missingVariables, substitute, variableValues } from "@/modules/logic/function-app/utils/playground/variables";
@@ -23,6 +23,8 @@ describe("variables", () => {
   });
 });
 
+const OPTIONAL_PATH = "/start/:id?";
+
 describe("request model", () => {
   it("finds route params once and splits a typed query into rows", () => {
     expect(routeParams("/orders/:id/items/:itemId/:id")).toEqual(["id", "itemId"]);
@@ -30,6 +32,22 @@ describe("request model", () => {
     expect(path).toBe("/orders");
     expect(params?.map((item) => [item.name, item.value])).toEqual([["limit", "5"], ["q", "a b"]]);
     expect(addressOf({ path: "/orders", params: [row("a", "1"), row("b", "2", false)] })).toBe("/orders?a=1");
+  });
+
+  it("optional :name? params: listed as optional, dropped from the URL when empty, kept apart from the query", () => {
+    expect(routeParamList(OPTIONAL_PATH)).toEqual([{ name: "id", optional: true }]);
+    expect(routeParamList("/a/:b/:c?")).toEqual([{ name: "b", optional: false }, { name: "c", optional: true }]);
+    expect(routeParams("/start/:id?x=1")).toEqual(["id"]);
+    expect(fillPath(OPTIONAL_PATH, {})).toBe("/start");
+    expect(fillPath(OPTIONAL_PATH, { id: "4 2" })).toBe("/start/4%202");
+    expect(fillPath("/a/:b?/:c?", { c: "2" })).toBe("/a");
+    expect(fillPath("/a/:b?/:c?", { b: "1", c: "2" })).toBe("/a/1/2");
+    expect(fillPath("/a/:b", {})).toBe("/a/:b");
+    const typed = splitAddress(OPTIONAL_PATH);
+    expect(typed.path).toBe(OPTIONAL_PATH);
+    expect(typed.params).toBeNull();
+    expect(splitAddress("/start/:id??x=1").path).toBe(OPTIONAL_PATH);
+    expect(splitAddress("/start/:id?x=1").path).toBe("/start/:id");
   });
 
   it("bulk edit reads name: value lines and // turns a row off", () => {
@@ -47,6 +65,12 @@ describe("request model", () => {
 });
 
 describe("buildCall", () => {
+  it("leaves out an optional path param that has no value, and fills it when set", () => {
+    const base = { method: "GET" as const, path: OPTIONAL_PATH, authMode: "none" as const };
+    expect(buildCall(newDraft(base), values).path).toBe("/start");
+    expect(buildCall(newDraft({ ...base, pathValues: { id: "42" } }), values).path).toBe("/start/42");
+  });
+
   it("fills path params and variables, keeps only enabled params, and sets JSON content type", () => {
     const spec = buildCall(
       newDraft({

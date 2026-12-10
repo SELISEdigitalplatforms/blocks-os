@@ -446,7 +446,12 @@
   "SETTINGS_TAB.ACCEPTS": "Accepts",
   "SETTINGS_TAB.ACTIONS": "Action names",
   "SETTINGS_TAB.ADDRESS": "Web address",
-  "SETTINGS_TAB.ADDRESS_HINT": "Apps call this address. Click the end part to change it.",
+  "SETTINGS_TAB.ADDRESS_HINT": "Apps call this address. Click the end part to change it. Add ? to make a part optional, for example /orders/:id?.",
+  "SETTINGS_TAB.ROUTE_BAD_PARAM": "A parameter name starts with a letter or _ and has only letters, digits and _ (for example :id).",
+  "SETTINGS_TAB.ROUTE_WILDCARD_LAST": "* is allowed only as the last part of the address.",
+  "SETTINGS_TAB.ROUTE_OPTIONAL_WILDCARD": "An optional parameter (:name?) cannot be combined with *.",
+  "SETTINGS_TAB.ROUTE_OPTIONAL_END": "An optional parameter (:name?) is allowed only at the end of the address. After it, only more optional parameters can follow.",
+  "SETTINGS_TAB.ROUTE_OPTIONAL_ALONE": "The address needs at least one part that is not optional.",
   "SETTINGS_TAB.ADD_ACTION": "Add an Action…",
   "SETTINGS_TAB.ADD_FUNCTION": "Add function…",
   "SETTINGS_TAB.ADD_MIDDLEWARE": "Add middleware",
@@ -1239,3 +1244,4 @@
   "FN_SERVICE.UNREACHABLE": "The function service cannot be reached. Check your connection and try again.",
   "DEPLOY.RECORD_FAILED": "The new version is live, but it could not be saved as the live version. Open the dashboard to try again."
 }
+  "PG.PATH_OPTIONAL": "optional",
