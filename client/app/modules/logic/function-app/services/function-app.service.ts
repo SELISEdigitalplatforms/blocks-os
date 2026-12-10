@@ -11,7 +11,6 @@ import {
 } from "@/modules/logic/function-app/types/functions-editor.types";
 import type {
   IAuditEvent,
-  ICommitResult,
   IDeployEntry,
   IDeployRecord,
   IFnAuditEvent,
@@ -92,24 +91,15 @@ export class FunctionAppService {
   deleteFile = (path: string, expectedVersion: number): Promise<{ version: number }> =>
     this.http.delete(`${E.WORKSPACE_FILE}${query({ path, expectedVersion })}`);
 
-  discard = (): Promise<void> => this.http.post(E.WORKSPACE_DISCARD, {});
-
   /** No ids: base commit vs the working copy. Ids: one commit against another (`from` empty = nothing). */
   getDiff = (from?: string | null, to?: string | null): Promise<IWorkspaceDiffEntry[]> =>
     this.http.get(`${E.WORKSPACE_DIFF}${query({ from, to })}`);
-
-  /** 409 carries the conflicts (`ICommitResult` in `errors`) or a stale version (`{ code, message }`). */
-  commit = (message: string, expectedVersion: number): Promise<ICommitResult> =>
-    this.http.post(E.WORKSPACE_COMMIT, { message, expectedVersion });
 
   getHistory = (page: number, size: number, path?: string | null): Promise<IPage<IWorkspaceCommit>> =>
     this.http.get(`${E.WORKSPACE_HISTORY}${query({ page, size, path })}`);
 
   getCommit = (commitId: string): Promise<IWorkspaceCommit> =>
     this.http.get(`${E.WORKSPACE_COMMITS}/${encodeURIComponent(commitId)}`);
-
-  restore = (commitId: string, path: string | null, expectedVersion: number): Promise<{ version: number }> =>
-    this.http.post(E.WORKSPACE_RESTORE, { commitId, path, expectedVersion });
 
   // Deploy and control: the blocks-functions user API, called from here (OS BE never calls it). Long operations answer
   // 202 at once; their progress comes from the deploy's event stream.
@@ -285,6 +275,7 @@ const podEventOf = (event: IFnPodEvent): IPodEvent => ({
   message: event.message,
   count: event.count,
   at: event.at,
+  ...(event.normal ? { normal: true } : {}),
 });
 
 /** An audit entry of the service as the console shows it (detail values as text). */

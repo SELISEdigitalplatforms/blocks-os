@@ -2,7 +2,6 @@ import { useT } from "@seliseblocks/genesis-os";
 import { Input } from "@/components/ui-kits/input/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui-kits/radio-group/radio-group";
 import { cn } from "@/lib/utils";
-import { useSameFunctionHost } from "@/modules/logic/function-app/components/detail/trigger-cards";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { AUTH_MODES, type AuthMode, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 
@@ -12,22 +11,16 @@ interface IAuthTabProps {
 }
 
 const MODE_TEXT: Record<AuthMode, { title: string; hint: string }> = {
-  cookie: { title: "PG.AUTH_COOKIE", hint: "PG.AUTH_COOKIE_HINT" },
   none: { title: "PG.AUTH_NONE", hint: "PG.AUTH_NONE_HINT" },
   bearer: { title: "PG.AUTH_BEARER", hint: "PG.AUTH_BEARER_HINT" },
 };
 
-/**
- * Who the call is made as. "Signed in as me" sends the browser's sign-in cookie (`credentials: "include"`, no
- * Authorization); it works only when this page runs on the host that serves `/api/fn`. A pasted token lives in this
- * tab only; it is never saved or kept in history.
- */
+/** Who the call is made as: key only, or a pasted Bearer token. A token lives in this tab only; it is never saved or kept in history. */
 export const AuthTab = ({ draft, onChange }: Readonly<IAuthTabProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const sameHost = useSameFunctionHost();
   return (
     <div className="flex flex-col gap-3">
-      <RadioGroup className="grid gap-3 sm:grid-cols-3" value={draft.authMode} onValueChange={(value) => onChange({ authMode: value as AuthMode })} aria-label={t("PG.AUTH")}>
+      <RadioGroup className="grid gap-3 sm:grid-cols-2" value={draft.authMode} onValueChange={(value) => onChange({ authMode: value as AuthMode })} aria-label={t("PG.AUTH")}>
         {AUTH_MODES.map((mode) => (
           <label
             key={mode}
@@ -42,11 +35,6 @@ export const AuthTab = ({ draft, onChange }: Readonly<IAuthTabProps>) => {
           </label>
         ))}
       </RadioGroup>
-      {draft.authMode === "cookie" && !sameHost && (
-        <p role="note" className="rounded-md border border-warning-300 p-2 text-xs text-warning-800">
-          {t("PG.AUTH_COOKIE_OTHER_HOST")}
-        </p>
-      )}
       {draft.authMode === "bearer" && (
         <Input
           aria-label={t("PG.TOKEN")}

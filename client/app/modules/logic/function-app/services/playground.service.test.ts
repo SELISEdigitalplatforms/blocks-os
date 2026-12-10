@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PlaygroundCallFailed, playgroundService } from "@/modules/logic/function-app/services/playground.service";
 import type { ICallSpec } from "@/modules/logic/function-app/utils/playground/build-call";
 
-const spec: ICallSpec = { method: "GET", path: "/orders", headers: { "x-tag": "pg" }, timeoutMs: 1_000, followRedirects: false };
+const spec: ICallSpec = { method: "GET", path: "/orders", headers: { "x-tag": "pg" }, followRedirects: false };
 
 describe("playgroundService.send", () => {
   afterEach(() => {
@@ -20,12 +20,12 @@ describe("playgroundService.send", () => {
     expect(answer).toMatchObject({ status: 200, coldStart: true, requestId: "r1", streamed: false });
   });
 
-  it("Signed in as me sends the browser cookie and no Authorization", async () => {
+  it("never sends cookies (credentials omit) and no Authorization of its own", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await playgroundService.send({ ...spec, withCookies: true }, "T1");
+    await playgroundService.send(spec, "T1");
     const [, init] = fetchMock.mock.calls[0];
-    expect(init).toMatchObject({ credentials: "include", headers: { "x-blocks-key": "T1" } });
+    expect(init).toMatchObject({ credentials: "omit", headers: { "x-blocks-key": "T1" } });
     expect(init.headers.Authorization).toBeUndefined();
   });
 
@@ -43,15 +43,20 @@ describe("playgroundService.send", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("no answer within the time limit is a timeout, not an error answer", async () => {
+  it("sets no time limit: a long wait stays pending until Stop", async () => {
     vi.useFakeTimers();
     vi.stubGlobal(
       "fetch",
       vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))),
     );
-    const call = playgroundService.send(spec, "T1");
-    vi.advanceTimersByTime(1_001);
-    await expect(call).rejects.toEqual(new PlaygroundCallFailed("timeout"));
+    const stop = new AbortController();
+    const call = playgroundService.send(spec, "T1", { signal: stop.signal });
+    const settled = vi.fn();
+    call.catch(settled);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(settled).not.toHaveBeenCalled();
+    stop.abort();
+    await expect(call).rejects.toEqual(new PlaygroundCallFailed("stopped"));
   });
 
   it("a network error says nothing ran", async () => {

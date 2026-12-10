@@ -223,7 +223,7 @@ describe("DashboardPage", () => {
     service.current.openStream.mockRejectedValue(new Error("stream 502"));
     service.current.getLive.mockResolvedValue(live({ state: "sleeping", pods: [] }));
     renderPage();
-    expect(await screen.findByText(/Sleeping. On the Free plan/)).toBeVisible();
+    expect(await screen.findByText(/Sleeping. Your functions stop after a while/)).toBeVisible();
     expect(service.current.getLive).toHaveBeenCalled();
   });
 });

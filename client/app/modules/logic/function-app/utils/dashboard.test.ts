@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { IMinutePoint, IPodStatPoint } from "@/modules/logic/function-app/types/function-app.types";
-import { parseRange, podKey, podNames, podSeries, readySeries, refreshMsFor, stepMinutesFor, trafficRows, uptimeCells, uptimeOf } from "@/modules/logic/function-app/utils/dashboard";
+import type { IMinutePoint, IPodEvent, IPodStatPoint } from "@/modules/logic/function-app/types/function-app.types";
+import { parseRange, podKey, podNames, podSeries, readySeries, refreshMsFor, stepMinutesFor, timeline, trafficRows, uptimeCells, uptimeOf } from "@/modules/logic/function-app/utils/dashboard";
 
 const MINUTE_11 = "2026-12-02T11:00:00Z";
 const NOW = Date.parse("2026-12-02T12:00:00Z");
@@ -105,5 +105,23 @@ describe("uptimeCells", () => {
     ]);
     expect(cells.map((cell) => cell.state)).toEqual(["up", "down", "partial", "none"]);
     expect(cells[2].percent).toBe(40);
+  });
+});
+
+describe("timeline", () => {
+  const event = (id: string, kind: string, normal?: boolean): IPodEvent => ({ id, kind, pod: "p", reason: "Unhealthy", message: "m", count: 1, at: `2026-12-10T10:00:0${id}Z`, ...(normal ? { normal } : {}) });
+
+  it("a health check failing during start or sleep is muted, not a warning", () => {
+    const [muted] = timeline([event("1", "probe-failed", true)], []);
+    expect(muted).toMatchObject({ warn: false, muted: true });
+  });
+
+  it("a real problem warns; scaling is neither", () => {
+    const rows = timeline([event("1", "probe-failed"), event("2", "oom-killed"), event("3", "scale-up")], []);
+    expect(rows.map((row) => [row.warn, row.muted ?? false])).toEqual([
+      [false, false],
+      [true, false],
+      [true, false],
+    ]);
   });
 });

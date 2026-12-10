@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Loader2, RotateCcw, Square, XCircle } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
@@ -44,9 +45,33 @@ export const AccessExplain = ({ status, body, signedIn, onAddToken }: Readonly<{
   );
 };
 
+/** The functions are waking up: seconds since the first "waking" answer, and why the call waits. */
+const WakingState = ({ since, onStop }: Readonly<{ since: number; onStop: () => void }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <output className="flex flex-col gap-1">
+      <div className="flex items-center gap-2 text-sm text-medium-emphasis">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        <span>{t("PG.WAKING", { seconds: Math.max(0, Math.floor((nowMs - since) / 1000)) })}</span>
+        <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 text-xs" onClick={onStop}>
+          <Square className="h-3 w-3" aria-hidden="true" />
+          <span>{t("PG.STOP")}</span>
+        </Button>
+      </div>
+      <p className="text-xs text-medium-emphasis">{t("PG.WAKING_NOTE")}</p>
+    </output>
+  );
+};
+
 /** Waiting for the answer (or the stream so far), with Stop. */
 export const SendingState = ({ run, onStop }: Readonly<{ run: IRunState; onStop: () => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  if (run.wakingSince !== undefined) return <WakingState since={run.wakingSince} onStop={onStop} />;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2 text-sm text-medium-emphasis">
@@ -70,12 +95,12 @@ export const SendingState = ({ run, onStop }: Readonly<{ run: IRunState; onStop:
 
 const FAILURE_KEY: Record<NonNullable<IRunState["failure"]>["reason"], string> = {
   network: "PG.FAILED_NETWORK",
-  timeout: "PG.FAILED_TIMEOUT",
   stopped: "PG.FAILED_STOPPED",
   refused: "PG.FAILED_REFUSED",
+  wake_timeout: "PG.FAILED_WAKE_TIMEOUT",
 };
 
-/** Nothing came back (network, time limit, stopped) or the run was refused. */
+/** Nothing came back (network, stopped, wake time over) or the run was refused. */
 export const FailedState = ({ run, onRetry }: Readonly<{ run: IRunState; onRetry: () => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const reason = run.failure?.reason ?? "network";
@@ -87,7 +112,7 @@ export const FailedState = ({ run, onRetry }: Readonly<{ run: IRunState; onRetry
       </div>
       <p>{t(FAILURE_KEY[reason])}</p>
       {run.failure?.message && <p className="text-xs text-medium-emphasis">{run.failure.message}</p>}
-      {reason !== "refused" && <p className="text-xs text-medium-emphasis">{t("PG.NOTHING_RAN")}</p>}
+      {reason !== "refused" && reason !== "wake_timeout" && <p className="text-xs text-medium-emphasis">{t("PG.NOTHING_RAN")}</p>}
       <div>
         <Button size="sm" variant="outline" className="gap-1.5" onClick={onRetry}>
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />

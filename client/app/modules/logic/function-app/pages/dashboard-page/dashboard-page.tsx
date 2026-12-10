@@ -11,6 +11,7 @@ import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
+import { LiveLogsCard } from "@/modules/logic/function-app/pages/dashboard-page/live-logs-card";
 import { DeploysCard } from "@/modules/logic/function-app/pages/dashboard-page/deploys-card";
 import { PauseNotice } from "@/modules/logic/function-app/pages/dashboard-page/pause-notice";
 import { ProjectSwitchesCard } from "@/modules/logic/function-app/pages/dashboard-page/project-switches-card";
@@ -60,6 +61,11 @@ const PauseResumeButton = ({ state, isPending, onToggle }: Readonly<{ state: Ten
       <span>{pause ? t("DASHBOARD.PAUSE") : t("DASHBOARD.RESUME")}</span>
     </Button>
   );
+};
+
+const eventTone = (event: { warn: boolean; muted?: boolean }): string => {
+  if (event.muted) return "text-low-emphasis";
+  return event.warn ? "text-warning-800" : "";
 };
 
 /** How the deployed functions are doing right now: state, pods, traffic, per function, events, recent runs. */
@@ -176,6 +182,8 @@ export const DashboardPage = () => {
           />
         </div>
 
+        <LiveLogsCard />
+
         <PodsCard pods={live?.pods ?? []} onSelect={setSelectedPod} />
         <PodDetailSheet name={selectedPod} onClose={() => setSelectedPod(null)} />
 
@@ -227,7 +235,7 @@ export const DashboardPage = () => {
                   {events.map((event) => (
                     <li key={event.id} className="flex gap-3">
                       <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(event.at).slice(0, 5)}</span>
-                      <span className={event.warn ? "text-warning-800" : ""}>{event.text}</span>
+                      <span className={eventTone(event)}>{event.text}</span>
                     </li>
                   ))}
                 </ul>

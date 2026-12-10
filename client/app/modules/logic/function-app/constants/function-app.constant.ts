@@ -15,7 +15,6 @@ export const FUNCTION_APP_ENDPOINTS = {
   WORKSPACE_COMMIT: `${BASE}/workspace/commit`,
   WORKSPACE_HISTORY: `${BASE}/workspace/history`,
   WORKSPACE_COMMITS: `${BASE}/workspace/commits`,
-  WORKSPACE_RESTORE: `${BASE}/workspace/restore`,
   /** OS: the plan it keeps (the Function BE reads it from the OS data). */
   PLAN: `${BASE}/plan`,
   /** OS: the console records what a deploy or rollback that succeeded made live (commit, lockfile). */

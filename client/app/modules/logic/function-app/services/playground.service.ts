@@ -28,7 +28,7 @@ export interface IPlaygroundAnswer {
 
 /** The call never got an answer (network, timeout, stopped): nothing ran. */
 export class PlaygroundCallFailed extends Error {
-  constructor(readonly reason: "network" | "timeout" | "stopped") {
+  constructor(readonly reason: "network" | "stopped") {
     super(reason);
     this.name = "PlaygroundCallFailed";
   }
@@ -64,8 +64,7 @@ const readStream = async (response: Response, onChunk: (text: string) => void) =
   return text + decoder.decode();
 };
 
-const failureOf = (error: unknown, timedOut: boolean, stopSignal?: AbortSignal) => {
-  if (timedOut) return new PlaygroundCallFailed("timeout");
+const failureOf = (error: unknown, stopSignal?: AbortSignal) => {
   if (stopSignal?.aborted) return new PlaygroundCallFailed("stopped");
   return error instanceof DOMException && error.name === "AbortError" ? new PlaygroundCallFailed("stopped") : new PlaygroundCallFailed("network");
 };
@@ -74,20 +73,14 @@ export class PlaygroundService {
   private readonly http = api.logic;
 
   /**
-   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). Cookies go only in
-   * "Signed in as me" mode (`spec.withCookies`). Every HTTP answer is a result (errors included); only "no answer"
+   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). No cookies are ever sent
+   * (`credentials: "omit"`): functions take only `Authorization: Bearer`. Every HTTP answer is a result (errors included); only "no answer"
    * throws {@link PlaygroundCallFailed}.
    */
   send = async (spec: ICallSpec, tenantKey: string, options: { signal?: AbortSignal; onChunk?: (text: string) => void } = {}): Promise<IPlaygroundAnswer> => {
     if (!tenantKey) throw new PlaygroundCallFailed("network");
-    const timeout = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      timeout.abort();
-    }, spec.timeoutMs);
-    options.signal?.addEventListener("abort", () => timeout.abort(), { once: true });
-    const signal = timeout.signal;
+    // No time limit: the call waits for the answer until Stop.
+    const signal = options.signal;
     const started = performance.now();
     try {
       const response = await fetch(`${sameOrigin()}${FUNCTION_CALL_PREFIX}${spec.path}`, {
@@ -95,7 +88,7 @@ export class PlaygroundService {
         headers: withTenantKey(spec.headers, tenantKey),
         body: spec.body,
         redirect: spec.followRedirects ? "follow" : "manual",
-        credentials: spec.withCookies ? "include" : "omit",
+        credentials: "omit",
         signal,
       });
       const streamed = isStream(response.headers.get("content-type"));
@@ -112,9 +105,7 @@ export class PlaygroundService {
         streamed,
       };
     } catch (error) {
-      throw failureOf(error, timedOut, options.signal);
-    } finally {
-      clearTimeout(timer);
+      throw failureOf(error, options.signal);
     }
   };
 

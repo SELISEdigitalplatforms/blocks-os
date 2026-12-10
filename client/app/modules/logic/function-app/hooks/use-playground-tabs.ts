@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { useSameFunctionHost } from "@/modules/logic/function-app/components/detail/trigger-cards";
-import { defaultAuthMode, newDraft, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
+import { newDraft, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 
 const MAX_TABS = 12;
 
@@ -20,8 +19,7 @@ const sameRequest = (a: IRequestDraft, b: IRequestDraft) => {
 
 /** The open request tabs: which one is active, and which have changes that are not saved. */
 export const usePlaygroundTabs = (initial: IRequestDraft | null) => {
-  const authMode = defaultAuthMode(useSameFunctionHost());
-  const blank = () => newDraft({ authMode });
+  const blank = () => newDraft();
   const [tabs, setTabs] = useState<IRequestDraft[]>(() => [initial ?? blank()]);
   const [activeId, setActiveId] = useState<string>(() => tabs[0].id);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());

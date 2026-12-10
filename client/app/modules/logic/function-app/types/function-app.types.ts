@@ -60,14 +60,6 @@ export interface IWorkspaceCommit {
   fileCount: number;
 }
 
-/** `committed` false = merge conflicts: the working copy now holds the merge result with markers. */
-export interface ICommitResult {
-  committed: boolean;
-  commit: IWorkspaceCommit | null;
-  conflicts: string[];
-  version: number;
-}
-
 export interface IPage<T> {
   items: T[];
   totalCount: number;
@@ -400,7 +392,7 @@ export interface IPodDetail {
   startedAt?: string;
   nodeVersion?: string;
   lastTermination?: { exitCode: number; reason: string; finishedAt: string };
-  events: { reason: string; message: string; type: string; at: string }[];
+  events: { reason: string; message: string; type: string; at: string; normal?: boolean }[];
   crashLog?: string[];
   crashLogError?: "FORBIDDEN" | "UNAVAILABLE";
 }
@@ -413,6 +405,8 @@ export interface IPodEvent {
   message: string;
   count: number;
   at: string;
+  /** Expected during start or sleep (a health check failing): shown muted, not as a warning. */
+  normal?: boolean;
 }
 
 export interface IAuditEvent {
@@ -451,6 +445,7 @@ export interface IFnPodEvent {
   message: string;
   count: number;
   at: string;
+  normal?: boolean;
 }
 
 /** `GET .../audit` of the Function BE (os-monitor.yaml AuditEventRecord without tenantId). */

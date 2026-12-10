@@ -23,7 +23,6 @@ export const HeadersTab = ({ draft, onChange }: Readonly<IHeadersTabProps>) => {
   const locked = [
     { name: TENANT_KEY_NAME, value: t("PG.ADDED_FOR_YOU") },
     ...(draft.authMode === "bearer" ? [{ name: "Authorization", value: t("PG.FROM_AUTH_TAB") }] : []),
-    ...(draft.authMode === "cookie" ? [{ name: "Cookie", value: t("PG.FROM_BROWSER") }] : []),
   ];
   return (
     <div className="flex flex-col gap-3">

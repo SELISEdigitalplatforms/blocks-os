@@ -6,6 +6,7 @@ import { buildCall } from "@/modules/logic/function-app/utils/playground/build-c
 import { withoutSecrets, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 import { substitute } from "@/modules/logic/function-app/utils/playground/variables";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
+import { abortableDelay, isWakingAnswer, retryAfterSeconds, WAKE_BUDGET_MS } from "@/modules/logic/function-app/utils/playground/wake";
 
 /** The state of the last run of one tab. */
 export interface IRunState {
@@ -19,8 +20,10 @@ export interface IRunState {
   tests?: ITestResult[];
   /** An Action or schedule run: the request id to follow in the run log. */
   runRequestId?: string;
-  /** Why nothing came back (network, timeout, stopped) or what the server refused. */
-  failure?: { reason: PlaygroundCallFailed["reason"] | "refused"; message?: string | null };
+  /** Why nothing came back (network, stopped, wake time over) or what the server refused. */
+  failure?: { reason: PlaygroundCallFailed["reason"] | "refused" | "wake_timeout"; message?: string | null };
+  /** When the functions first answered "waking up" (the call is sent again until they are up). */
+  wakingSince?: number;
 }
 
 export interface IRunnerOptions {
@@ -54,10 +57,20 @@ export const usePlaygroundRunner = ({ tenantKey, values, onFinished }: IRunnerOp
     controllers.current.get(draft.id)?.abort();
     controllers.current.set(draft.id, controller);
     try {
-      const answer = await playgroundService.send(spec, tenantKey, {
-        signal: controller.signal,
-        onChunk: (text) => patch(draft.id, { streamText: text }),
-      });
+      let answer = await playgroundService.send(spec, tenantKey, { signal: controller.signal, onChunk: (text) => patch(draft.id, { streamText: text }) });
+      // Only a "waking" answer (503 FN_WAKING: the call never reached a function) is sent again, so this is safe for POST too.
+      let wakeStarted = 0;
+      while (isWakingAnswer(answer)) {
+        wakeStarted ||= now();
+        const waitMs = retryAfterSeconds(answer.headers) * 1000;
+        if (now() - wakeStarted + waitMs > WAKE_BUDGET_MS) {
+          finish(draft.id, { ...base, phase: "failed", failure: { reason: "wake_timeout" } });
+          return;
+        }
+        patch(draft.id, { wakingSince: wakeStarted });
+        await abortableDelay(waitMs, controller.signal);
+        answer = await playgroundService.send(spec, tenantKey, { signal: controller.signal, onChunk: (text) => patch(draft.id, { streamText: text }) });
+      }
       const tests = runTests(draft.tests, answer);
       if (draft.functionId && answer.requestId) {
         const headers = Object.fromEntries(withoutSecrets(draft.headers).filter((row) => row.enabled).map((row) => [row.name, row.value]));
@@ -65,7 +78,9 @@ export const usePlaygroundRunner = ({ tenantKey, values, onFinished }: IRunnerOp
       }
       finish(draft.id, { ...base, phase: "done", answer, tests });
     } catch (error) {
-      const reason = error instanceof PlaygroundCallFailed ? error.reason : "network";
+      let reason: NonNullable<IRunState["failure"]>["reason"] = "network";
+      if (error instanceof PlaygroundCallFailed) reason = error.reason;
+      else if (error instanceof DOMException && error.name === "AbortError") reason = "stopped";
       finish(draft.id, { ...base, phase: "failed", failure: { reason } });
     } finally {
       if (controllers.current.get(draft.id) === controller) controllers.current.delete(draft.id);

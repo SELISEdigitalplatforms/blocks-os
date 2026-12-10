@@ -67,7 +67,11 @@ export interface ITimelineEvent {
   at: string;
   text: string;
   warn: boolean;
+  /** Expected (a health check failing during start or sleep): grey, not a warning. */
+  muted?: boolean;
 }
+
+const PROBLEM_KINDS: ReadonlySet<string> = new Set(["oom-killed", "restart", "evicted", "image-pull-error", "probe-failed"]);
 
 /** Pod events and audit events in one list, newest first. */
 export const timeline = (podEvents: readonly IPodEvent[], audit: readonly IAuditEvent[], limit = 8): ITimelineEvent[] =>
@@ -76,7 +80,8 @@ export const timeline = (podEvents: readonly IPodEvent[], audit: readonly IAudit
       id: `pod-${event.id}`,
       at: event.at,
       text: [event.reason, event.message].filter(Boolean).join(": "),
-      warn: event.kind.toLowerCase() === "warning",
+      warn: PROBLEM_KINDS.has(event.kind) && !event.normal,
+      ...(event.normal ? { muted: true } : {}),
     })),
     ...audit.map((event) => ({
       id: `audit-${event.id}`,

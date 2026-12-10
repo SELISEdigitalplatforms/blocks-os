@@ -1,5 +1,5 @@
 import type { ISavedKeyValue, ISavedRequest, ISavedRequestInput } from "@/modules/logic/function-app/types/playground.types";
-import { localId, newDraft, storableDraft, type IKeyValue, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
+import { localId, newDraft, normalizeAuthMode, storableDraft, type IKeyValue, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 
 const toSaved = (rows: readonly IKeyValue[]): ISavedKeyValue[] =>
   rows.filter((row) => row.name.trim() !== "").map((row) => ({ name: row.name.trim(), value: row.value, enabled: row.enabled }));
@@ -43,7 +43,7 @@ export const draftOfSaved = (saved: ISavedRequest): IRequestDraft =>
     bodyMode: saved.bodyMode,
     body: saved.body ?? "",
     formFields: fromSaved(saved.formFields),
-    authMode: saved.authMode,
+    authMode: normalizeAuthMode(saved.authMode),
     actionName: saved.actionName,
     scheduleIndex: saved.scheduleIndex,
     tests: (saved.tests ?? []).map((test) => ({ id: localId("t"), kind: test.kind, path: test.path ?? "", value: test.value ?? "" })),
