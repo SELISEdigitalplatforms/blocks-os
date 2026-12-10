@@ -1,5 +1,6 @@
 import { useT } from "@seliseblocks/genesis-os";
 import { Tabs, TabsContent, TabsList, TabsTrigger, underlineTabTriggerClass, underlineTabsListClass } from "@/components/ui-kits/tabs/tabs";
+import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { AuthTab } from "@/modules/logic/function-app/pages/playground-page/request/auth-tab";
 import { BodyTab } from "@/modules/logic/function-app/pages/playground-page/request/body-tab";
@@ -32,7 +33,7 @@ export const RequestBuilder = ({ draft, schema, tab, onTab, onChange, variables,
   const bodySet = hasBody(draft.method) && draft.bodyMode !== "none";
   return (
     <Tabs value={tab} onValueChange={(value) => onTab(value as BuilderTab)} className="flex flex-col gap-3">
-      <TabsList className={underlineTabsListClass}>
+      <TabsList className={cn(underlineTabsListClass, "overflow-x-auto overflow-y-hidden")}>
         <TabsTrigger value="params" className={underlineTabTriggerClass}>
           <span>{t("PG.PARAMS")}</span>
           <Count value={activeRows(draft.params).length + routeParams(draft.path).length} />

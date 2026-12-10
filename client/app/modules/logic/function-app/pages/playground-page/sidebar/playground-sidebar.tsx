@@ -81,7 +81,7 @@ export const PlaygroundSidebar = (props: Readonly<IPlaygroundSidebarProps>) => {
   const [view, setView] = useState<"collections" | "history">("collections");
   const [search, setSearch] = useState("");
   return (
-    <aside className="flex min-h-0 flex-col gap-3 border-b p-3 lg:border-b-0 lg:border-r" aria-label={t("PG.SIDEBAR")}>
+    <aside className="flex max-h-80 min-h-0 flex-col gap-3 overflow-hidden border-b p-3 lg:max-h-none lg:border-b-0 lg:border-r" aria-label={t("PG.SIDEBAR")}>
       <div className="flex items-center gap-2 rounded-md border px-2">
         <Search className="h-4 w-4 text-low-emphasis" aria-hidden="true" />
         <input aria-label={t("PG.SEARCH_REQUESTS")} placeholder={t("PG.SEARCH_REQUESTS")} className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-hidden" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -95,7 +95,7 @@ export const PlaygroundSidebar = (props: Readonly<IPlaygroundSidebarProps>) => {
           { value: "history", label: t("PG.HISTORY") },
         ]}
       />
-      <div className="flex min-h-0 flex-col gap-3 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         {view === "collections" ? (
           <>
             <FunctionsGroup functions={props.functions} search={search} selectedKey={props.selectedKey} onOpenEntry={props.onOpenEntry} onRunSchedule={props.onRunSchedule} />

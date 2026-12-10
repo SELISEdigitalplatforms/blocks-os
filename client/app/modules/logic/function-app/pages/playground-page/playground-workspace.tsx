@@ -109,7 +109,7 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
   );
 
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-col">
       <RequestTabs
         tabs={tabs.tabs}
         activeId={tabs.activeId}
@@ -121,7 +121,7 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
         onVariables={() => model.setBuilderTab("variables")}
       />
       {active.kind === "websocket" ? (
-        <div className="p-4">
+        <div className="min-h-0 flex-1 overflow-auto p-4">
           <WebSocketClient
             key={active.id}
             draft={active}

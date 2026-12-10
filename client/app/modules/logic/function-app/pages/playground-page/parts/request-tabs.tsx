@@ -20,7 +20,7 @@ interface IRequestTabsProps {
 export const RequestTabs = ({ tabs, activeId, dirty, variableCount, onSelect, onClose, onAdd, onVariables }: Readonly<IRequestTabsProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   return (
-    <div className="flex items-stretch border-b">
+    <div className="flex shrink-0 items-stretch border-b">
       <div className="flex min-w-0 flex-1 overflow-x-auto" role="tablist" aria-label={t("PG.OPEN_REQUESTS")}>
         {tabs.map((tab) => {
           const active = tab.id === activeId;

@@ -91,7 +91,7 @@ export const ResponsePanel = ({ run, onStop, onRetry, onOpenRun, onSaveExample, 
       </div>
       {answer && <AccessExplain status={answer.status} body={answer.body} signedIn={run.request.authMode !== "none"} onAddToken={onAddToken} />}
       <Tabs value={tab} onValueChange={(value) => setTab(value as ResponseTab)} className="flex flex-col gap-3">
-        <TabsList className={underlineTabsListClass}>
+        <TabsList className={cn(underlineTabsListClass, "overflow-x-auto overflow-y-hidden")}>
           <TabsTrigger value="body" className={underlineTabTriggerClass}>{t("PG.BODY")}</TabsTrigger>
           <TabsTrigger value="headers" className={underlineTabTriggerClass}>
             <span>{t("PG.HEADERS")}</span>
