@@ -112,9 +112,14 @@ namespace Identifier.DomainService.Shared.Certificates
                 // then lets normal validation decide: an untrusted handshake fails and nothing is sent.
                 RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
                 {
-                    if (certificate is not null)
+                    if (certificate is X509Certificate2 full)
                     {
-                        served.Facts = ReadFacts(certificate as X509Certificate2 ?? new X509Certificate2(certificate), errors);
+                        served.Facts = ReadFacts(full, errors);
+                    }
+                    else if (certificate is not null)
+                    {
+                        using var copy = new X509Certificate2(certificate);
+                        served.Facts = ReadFacts(copy, errors);
                     }
                     return errors == SslPolicyErrors.None;
                 },
