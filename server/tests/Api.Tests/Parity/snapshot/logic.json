@@ -1237,5 +1237,61 @@
     "template": "api/functionapp/playground/schedule",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/transfer/export/summary",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppExportController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/transfer/export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppExportController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/transfer/import/zip",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/transfer/import/project",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/transfer/import/{previewId}/file",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportReviewController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/functionapp/transfer/import/{previewId}/apply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportReviewController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/transfer/projects",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportSourcesController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "GET",
+    "template": "api/functionapp/transfer/projects/{projectId}/versions",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportSourcesController) - Functions project export and import (2026-12-10)"
   }
 ]
