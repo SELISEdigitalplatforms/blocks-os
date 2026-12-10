@@ -195,7 +195,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 _signingCertificate.Export(X509ContentType.Pkcs12, CertificatePassword));
         }
 
-        foreach (var (key, value) in EnvironmentValues())
+        // The machine may set its own KeyVault__* variables (a developer VM does); the live Api must see only the test's.
+        var testValues = EnvironmentValues();
+        foreach (var key in Environment.GetEnvironmentVariables().Keys.Cast<string>()
+                     .Where(k => k.StartsWith("KeyVault__", StringComparison.OrdinalIgnoreCase) && !testValues.ContainsKey(k)).ToList())
+        {
+            _previousEnvironment[key] = Environment.GetEnvironmentVariable(key);
+            Environment.SetEnvironmentVariable(key, null);
+        }
+
+        foreach (var (key, value) in testValues)
         {
             _previousEnvironment[key] = Environment.GetEnvironmentVariable(key);
             Environment.SetEnvironmentVariable(key, value);
