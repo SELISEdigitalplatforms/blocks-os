@@ -116,7 +116,7 @@ export const PodsCard = ({ pods, onSelect }: Readonly<{ pods: ILivePod[]; onSele
                 onClick={() => onSelect(pod.name)}
                 className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="min-w-0 flex-1 truncate text-xs">{instanceLabel(pod.name)}</span>
+                <span className="min-w-0 flex-1 truncate text-xs" title={instanceLabel(pod.name)}>{instanceLabel(pod.name)}</span>
                 <span className="shrink-0 text-xs text-medium-emphasis">{pod.phase}</span>
                 <span className="hidden shrink-0 text-xs text-low-emphasis sm:inline">{pod.nodeVersion ? t("DASHBOARD.NODE_VERSION", { version: pod.nodeVersion }) : DASH}</span>
               </button>

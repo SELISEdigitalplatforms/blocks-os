@@ -28,7 +28,7 @@ export const RequestTabs = ({ tabs, activeId, dirty, variableCount, onSelect, on
             <div key={tab.id} className={cn("group flex shrink-0 items-center gap-1 border-r border-t-2 px-3 py-2", active ? "border-t-primary bg-background" : "border-t-transparent")}>
               <button type="button" role="tab" aria-selected={active} className="flex items-center gap-2 text-xs" onClick={() => onSelect(tab.id)}>
                 <KindBadge text={badgeOf(tab)} />
-                <span className="max-w-[180px] truncate">{labelOf(tab)}</span>
+                <span className="max-w-[180px] truncate" title={labelOf(tab)}>{labelOf(tab)}</span>
                 {dirty.has(tab.id) && <span className="h-1.5 w-1.5 rounded-full bg-warning-500" title={t("PG.NOT_SAVED")} aria-label={t("PG.NOT_SAVED")} />}
               </button>
               <button type="button" className="rounded-sm p-0.5 text-low-emphasis hover:text-foreground" aria-label={t("PG.CLOSE_TAB", { name: labelOf(tab) })} onClick={() => onClose(tab.id)}>
@@ -37,7 +37,7 @@ export const RequestTabs = ({ tabs, activeId, dirty, variableCount, onSelect, on
             </div>
           );
         })}
-        <button type="button" className="px-3 text-medium-emphasis hover:text-foreground" aria-label={t("PG.NEW_TAB")} onClick={onAdd}>
+        <button type="button" className="shrink-0 px-3 text-medium-emphasis hover:text-foreground" aria-label={t("PG.NEW_TAB")} onClick={onAdd}>
           <Plus className="h-4 w-4" />
         </button>
       </div>

@@ -78,7 +78,7 @@ export const KeyValueTable = ({ rows, onChange, label, allowFiles, separator = "
               <td className="py-1 pr-2">
                 <div className="flex items-center gap-1">
                   {row.file ? (
-                    <span className="truncate px-2 font-mono text-xs">{row.file.name}</span>
+                    <span className="truncate px-2 font-mono text-xs" title={row.file.name}>{row.file.name}</span>
                   ) : (
                     <input aria-label={t("PG.VALUE")} className={CELL} placeholder={t("PG.VALUE")} value={row.value} onChange={(event) => change(row.id, { value: event.target.value })} />
                   )}

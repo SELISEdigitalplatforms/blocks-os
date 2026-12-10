@@ -49,7 +49,7 @@ const FunctionNode = ({ fn, selectedKey, onOpenEntry, onRunSchedule, startOpen }
                 onClick={() => onOpenEntry(fn, entry)}
               >
                 <KindBadge text={entryBadge(entry)} />
-                <span className="truncate font-mono">{entry.kind === "http" ? entry.path : entry.label}</span>
+                <span className="truncate font-mono" title={entry.kind === "http" ? entry.path : entry.label}>{entry.kind === "http" ? entry.path : entry.label}</span>
               </button>
               {entry.kind === "schedule" && (
                 <button
@@ -117,7 +117,7 @@ const SavedRow = ({ request, selected, onOpen, onDelete }: Readonly<{ request: I
     <li className="group flex items-center">
       <button type="button" className={cn(ROW, "min-w-0 flex-1", selected && "bg-primary/10 font-semibold text-primary")} onClick={onOpen}>
         <KindBadge text={badgeOf(request)} />
-        <span className="truncate">{request.name}</span>
+        <span className="truncate" title={request.name}>{request.name}</span>
       </button>
       <button type="button" aria-label={t("PG.DELETE_REQUEST", { name: request.name })} className="mr-1 hidden rounded-sm p-1 text-medium-emphasis hover:text-error group-hover:block group-focus-within:block" onClick={onDelete}>
         <Trash2 className="h-3.5 w-3.5" />
@@ -135,7 +135,7 @@ const NewFolder = ({ onCreate }: Readonly<{ onCreate: (name: string) => void }>)
   }, [name]);
   if (name === null) {
     return (
-      <button type="button" className="flex items-center gap-1 px-2 py-1 text-xs font-semibold text-primary hover:underline" onClick={() => setName("")}>
+      <button type="button" className="flex shrink-0 items-center whitespace-nowrap gap-1 px-2 py-1 text-xs font-semibold text-primary hover:underline" onClick={() => setName("")}>
         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
         <span>{t("PG.NEW_FOLDER")}</span>
       </button>
@@ -198,7 +198,7 @@ export const SavedGroup = ({ folders, requests, isLoading, search, selectedId, o
                 <div className="flex items-center">
                   <Toggle open={folderOpen} label={folder.name} onClick={() => toggleFolder(folder.id)}>
                     {folderOpen ? <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" /> : <Folder className="h-3.5 w-3.5" aria-hidden="true" />}
-                    <span className="truncate">{folder.name}</span>
+                    <span className="truncate" title={folder.name}>{folder.name}</span>
                   </Toggle>
                   <button type="button" aria-label={t("PG.DELETE_FOLDER", { name: folder.name })} className="mr-1 hidden rounded-sm p-1 text-medium-emphasis hover:text-error group-hover/folder:block group-focus-within/folder:block" onClick={() => onDeleteFolder(folder)}>
                     <Trash2 className="h-3.5 w-3.5" />

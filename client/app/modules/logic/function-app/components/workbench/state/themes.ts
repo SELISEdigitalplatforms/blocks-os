@@ -131,8 +131,8 @@ export const THEMES: readonly IWorkbenchTheme[] = [
       ...LIGHT, bg: "#fdf6e3", fg: "#657b83", ui: "#586e75", ui2: "#839496", side: "#eee8d5", title: "#586e75",
       tabbar: "#eee8d5", tab: "#ddd6c1", tabFg: "#839496", tabAct: "#fdf6e3", tabActFg: "#333333", border: "#ddd6c1",
       hover: "#e4dcc6", sel: "#dfca88", focus: "#b58900", lineno: "#9ca8a6", linenoAct: "#567983", curline: "#eee8d5",
-      guide: "#d8d0bb", tguide: "#c8bfa6", input: "#ddd6c1", inputB: "#d3cbb7", ph: "#93a1a1", btn: "#ac9d57",
-      btnH: "#8f8146", badge: "#b58900", badgeFg: "#ffffff", status: "#eee8d5", statusFg: "#586e75",
+      guide: "#d8d0bb", tguide: "#c8bfa6", input: "#ddd6c1", inputB: "#d3cbb7", ph: "#93a1a1", btn: "#7d7133",
+      btnH: "#6e6329", badge: "#b58900", badgeFg: "#ffffff", status: "#eee8d5", statusFg: "#586e75",
       widget: "#eee8d5", widgetB: "#d3cbb7", accent: "#b58900", link: "#268bd2", act: "#ddd6c1", actFg: "#584c27", actB: "#d3cbb7",
     },
     syntax: {

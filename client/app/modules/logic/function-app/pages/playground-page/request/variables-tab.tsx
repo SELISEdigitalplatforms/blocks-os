@@ -62,7 +62,7 @@ export const VariablesTab = ({ variables, onChange, missing }: Readonly<IVariabl
           <span>{t("PG.ADD_VARIABLE")}</span>
         </button>
         {missing.map((name) => (
-          <button key={name} type="button" className="rounded-sm border border-warning-300 px-1.5 py-0.5 font-mono text-[11px] text-warning-800" onClick={() => add(name)}>
+          <button key={name} type="button" className="shrink-0 whitespace-nowrap rounded-sm border border-warning-300 px-1.5 py-0.5 font-mono text-[11px] text-warning-800" onClick={() => add(name)}>
             {t("PG.ADD_MISSING", { name })}
           </button>
         ))}

@@ -43,7 +43,7 @@ const HistoryList = ({ entries, search, onLoad }: Readonly<{ entries: IHistoryEn
                 <li key={entry.id}>
                   <button type="button" className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-muted" onClick={() => onLoad(entry)}>
                     <KindBadge text={badgeOf(entry.request)} />
-                    <code className="min-w-0 flex-1 truncate font-mono">{labelOf({ ...entry.request, name: "" })}</code>
+                    <code className="min-w-0 flex-1 truncate font-mono" title={labelOf({ ...entry.request, name: "" })}>{labelOf({ ...entry.request, name: "" })}</code>
                     <span className={cn("rounded-sm px-1.5 text-[10px] font-semibold", resultClass(entry))}>{entry.status > 0 ? entry.status : t(`PG.RESULT_${entry.label.toUpperCase()}`)}</span>
                     <span className="shrink-0 text-low-emphasis">{clock(entry.at)}</span>
                   </button>
