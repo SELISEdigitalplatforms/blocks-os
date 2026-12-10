@@ -122,7 +122,7 @@ const SummaryBar = ({ preview, viewed }: Readonly<{ preview: IImportPreview; vie
         {t("TRANSFER.VIEWED_PROGRESS", { viewed, total: counts.total })}
       </span>
       <progress
-        className="h-2 w-28 overflow-hidden rounded accent-emerald-600"
+        className="h-2 w-28 overflow-hidden rounded-sm accent-emerald-600"
         max={100}
         value={progress}
         aria-label={t("TRANSFER.VIEWED")}
