@@ -4,12 +4,15 @@ import {
   registerCommand,
   registerEditorKind,
   registerPanelTab,
+  registerStatusItem,
   registerView,
   WORKBENCH_COMMANDS,
 } from "@/modules/logic/function-app/components/workbench/extensions";
 import { flushDrafts } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import { DeployDialogHost } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
+import { DeployWatcher } from "@/modules/logic/function-app/components/deploy-dialog/deploy-watcher";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
+import { DeployStatusItem } from "@/modules/logic/function-app/components/deploy-dialog/deploy-status-item";
 import { useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
@@ -40,6 +43,7 @@ export const registerSourceControl = (deps: { deploy: () => void; liveCommitId: 
     registerPanelTab({ id: SCM_IDS.TIMELINE, order: 40, titleKey: "WORKBENCH.PANEL_TIMELINE", component: FileTimeline }),
     registerEditorKind({ id: SCM_IDS.DIFF, title: diffTabTitle, component: DiffEditorTab }),
     registerEditorKind({ id: SCM_IDS.MERGE, title: mergeTabTitle, component: MergeEditorTab }),
+    registerStatusItem({ id: "deploy", side: "left", order: 5, component: DeployStatusItem }),
     registerCommand(WORKBENCH_COMMANDS.DEPLOY, deps.deploy),
     registerCommand(SCM_IDS.SHOW_FILE_HISTORY, (path) => {
       if (isText(path)) showFileHistory(path);
@@ -88,5 +92,10 @@ export const SourceControlHost = () => {
     [open],
   );
 
-  return <DeployDialogHost />;
+  return (
+    <>
+      <DeployDialogHost />
+      <DeployWatcher />
+    </>
+  );
 };

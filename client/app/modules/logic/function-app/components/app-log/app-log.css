@@ -115,3 +115,8 @@
     max-width: none;
   }
 }
+
+/* A normal service event (health check while starting or sleeping). */
+.wal-row[data-muted="true"] {
+  opacity: 0.6;
+}

@@ -78,7 +78,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             return ops;
         }
 
-        private static string? OpProblem(WorkspaceChangeOp? op)
+        internal static string? OpProblem(WorkspaceChangeOp? op)
         {
             if (op is null || op.Op is not (PutOp or DeleteOp or MoveOp)) return "op is put, delete or move.";
             var pathProblem = WorkspacePathRules.Problem(op.Path);

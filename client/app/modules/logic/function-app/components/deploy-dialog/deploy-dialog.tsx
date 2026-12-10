@@ -20,6 +20,8 @@ interface IDeployDialogProps {
   runningDeployId?: string | null;
   /** Start the deploy of `commitId` at once ("Deploy again"). */
   start?: boolean;
+  /** `runningDeployId` is a finished deploy shown to look at: do not record its result again. */
+  readOnly?: boolean;
   onClose: () => void;
 }
 
@@ -27,7 +29,7 @@ interface IDeployDialogProps {
  * The deploy dialog (OS style): review a saved version, then follow its steps to "live" or to the failure and its fix.
  * Closing it never stops a running deploy; "Deploy again" starts the same version once more.
  */
-export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = null, start = false, onClose }: Readonly<IDeployDialogProps>) => {
+export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = null, start = false, readOnly = false, onClose }: Readonly<IDeployDialogProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const startDeploy = useStartDeploy();
   const { data: settings } = useFunctionAppSettings();
@@ -38,7 +40,7 @@ export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = 
   const [liveBefore, setLiveBefore] = useState<string | null>(previousLive ?? null);
   const autoStarted = useRef(false);
   // When it is over: a success is recorded in OS (live commit, lockfile), then the screens read again.
-  const { record, outcome, isMissing } = useFollowDeploy(deployId);
+  const { record, outcome, isMissing } = useFollowDeploy(deployId, !(readOnly && deployId === runningDeployId));
 
   const selected = picked ?? versions?.items[0]?.id ?? null;
 
@@ -108,6 +110,7 @@ export const DeployDialogHost = () => {
       commitId={request.commitId}
       runningDeployId={request.deployId}
       start={request.start}
+      readOnly={request.readOnly}
       onClose={close}
     />
   );

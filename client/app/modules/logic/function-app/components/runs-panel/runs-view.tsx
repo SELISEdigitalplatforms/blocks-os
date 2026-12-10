@@ -6,7 +6,7 @@ import "@/modules/logic/function-app/components/runs-panel/features.css";
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useRuns } from "@/modules/logic/function-app/hooks/use-monitor";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 
 const RUNS_TAB = "runs";
 const RECENT = 30;

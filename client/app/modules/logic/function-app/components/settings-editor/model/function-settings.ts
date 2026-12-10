@@ -38,6 +38,25 @@ export const setWebRoute = (path: string, methods: readonly RouteMethod[]): Part
   return { routes: list.map((method) => ({ method, path: normalized })) };
 };
 
+const PARAM_NAME = /^[A-Za-z_]\w{0,63}$/;
+
+/**
+ * Why a typed web address would be refused (same rules as the builder, parameter part only), as a
+ * `SETTINGS_TAB.ROUTE_*` text key; null when it is fine. `:name?` (optional) may only end the address.
+ */
+export const routeProblemOf = (path: string): string | null => {
+  const parts = path.split("/").filter(Boolean);
+  const firstOptional = parts.findIndex((part) => part.startsWith(":") && part.endsWith("?"));
+  const badName = parts.some((part) => part.startsWith(":") && !PARAM_NAME.test(part.slice(1).replace(/\?$/, "")));
+  const wildcardAt = parts.indexOf("*");
+  if (badName) return "SETTINGS_TAB.ROUTE_BAD_PARAM";
+  if (wildcardAt >= 0 && wildcardAt !== parts.length - 1) return "SETTINGS_TAB.ROUTE_WILDCARD_LAST";
+  if (firstOptional < 0) return null;
+  if (wildcardAt >= 0) return "SETTINGS_TAB.ROUTE_OPTIONAL_WILDCARD";
+  if (parts.slice(firstOptional).some((part) => !(part.startsWith(":") && part.endsWith("?")))) return "SETTINGS_TAB.ROUTE_OPTIONAL_END";
+  return firstOptional === 0 ? "SETTINGS_TAB.ROUTE_OPTIONAL_ALONE" : null;
+};
+
 /** "Use for this function" on a middleware: off = its name is in `skipMiddleware`. */
 export const setMiddlewareUse = (settings: IFunctionSettings, name: string, use: boolean): Partial<IFunctionSettings> => {
   const others = (settings.skipMiddleware ?? []).filter((item) => item !== name);

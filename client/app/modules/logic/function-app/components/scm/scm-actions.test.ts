@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   scm: { saveVersion: vi.fn(), discard: vi.fn(), getLatest: vi.fn() },
 }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({ functionAppService: mocks.app }));
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({ functionBeService: mocks.app }));
 vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({ scmService: mocks.scm }));
 
 import { discardChanges, getLatest, saveVersion, saveVersionAndDeploy } from "@/modules/logic/function-app/components/scm/scm-actions";

@@ -6,6 +6,7 @@ import { EmptyWorkspace } from "@/modules/logic/function-app/components/empty-wo
 import { FunctionsHeader } from "@/modules/logic/function-app/components/functions-header/functions-header";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
 import { SourceControlHost } from "@/modules/logic/function-app/components/scm/source-control-host";
+import { TransferHost } from "@/modules/logic/function-app/components/project-transfer/transfer-host";
 import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/runs-store";
 import { registerCommand, runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { NewFunctionDialog } from "@/modules/logic/function-app/components/new-function-dialog/new-function-dialog";
@@ -18,7 +19,7 @@ import { loadProgressOf } from "@/modules/logic/function-app/utils/load-progress
 import { functionFile, functionIds, middlewareNames } from "@/modules/logic/function-app/utils/workspace";
 
 /**
- * The Functions page: OS page header (status, Import · Playground · History · Deploy) and the workbench filling the
+ * The Functions page: OS page header (status, Dashboard · More (Playground, History, Import, Export) · Deploy) and the workbench filling the
  * rest. With no functions or middleware yet it shows the "create your first function" state instead. `?file=<path>`
  * opens that file and `?runId=<id>` shows that run (older links to the list, middleware or packages pages land here too).
  * Until the file list and the editor chunk have arrived (both load at the same time) a skeleton of the workbench and a
@@ -65,6 +66,7 @@ export const FunctionsPage = () => {
         {body()}
       </div>
       <SourceControlHost />
+      <TransferHost />
       <NewFunctionDialog open={isNewOpen} onOpenChange={setIsNewOpen} onCreated={(id) => setCreated(functionFile(id))} />
     </section>
   );

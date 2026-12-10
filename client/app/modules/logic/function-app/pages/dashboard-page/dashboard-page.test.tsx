@@ -12,6 +12,17 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
     return service.current;
   },
 }));
+// The Function BE and gateway call services: the same mock answers them.
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({
+  get functionBeService() {
+    return service.current;
+  },
+}));
+vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
+  get functionCallService() {
+    return service.current;
+  },
+}));
 vi.mock("@/components/breadcrumb/breadcrumb", () => ({ default: () => null }));
 
 import { DashboardPage } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-page";
@@ -66,6 +77,16 @@ describe("DashboardPage", () => {
     expect(screen.getByText("60%")).toBeVisible();
     expect(screen.getByText("44 ms")).toBeVisible();
     expect(screen.getByRole("button", { name: "Pause" })).toBeVisible();
+  });
+
+  it("says whether the platform has a Blocks API for ctx.blocks", async () => {
+    service.current.getStatus.mockResolvedValue({ tenantId: "t1", state: "running", pods: { desired: 1, ready: 1 }, plan, blocksApi: false });
+    const first = renderPage();
+    expect(await screen.findByText(/Blocks API: not set/)).toBeVisible();
+    first.unmount();
+    service.current.getStatus.mockResolvedValue({ tenantId: "t1", state: "running", pods: { desired: 1, ready: 1 }, plan, blocksApi: true });
+    renderPage();
+    expect(await screen.findByText(/Blocks API: set/)).toBeVisible();
   });
 
   it("shows Uptime where the instances card was", async () => {

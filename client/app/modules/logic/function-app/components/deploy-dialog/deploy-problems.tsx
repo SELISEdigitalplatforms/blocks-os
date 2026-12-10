@@ -53,7 +53,7 @@ const FindingLink = ({ finding, onClose }: Readonly<Pick<IFindingRowProps, "find
   );
 };
 
-const FindingRow = ({ finding, tone, onClose }: Readonly<IFindingRowProps>) => {
+export const FindingRow = ({ finding, tone, onClose }: Readonly<IFindingRowProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const Icon = tone === "error" ? XCircle : AlertTriangle;
   return (

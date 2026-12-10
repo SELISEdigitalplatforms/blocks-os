@@ -173,6 +173,15 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(FunctionAppDeployController), "SetPlan", FunctionManage),
             Row(typeof(FunctionAppDeployController), "RecordLive", FunctionManage),
             Row(typeof(FunctionAppAuditController), "Audit", FunctionRead),
+            // Project export (read) and import into the draft (manage, also for listing other projects as sources).
+            Row(typeof(FunctionAppExportController), "Summary", FunctionRead),
+            Row(typeof(FunctionAppExportController), "Export", FunctionRead),
+            Row(typeof(FunctionAppImportController), "Zip", FunctionManage),
+            Row(typeof(FunctionAppImportController), "Project", FunctionManage),
+            Row(typeof(FunctionAppImportReviewController), "GetFile", FunctionManage),
+            Row(typeof(FunctionAppImportReviewController), "Apply", FunctionManage),
+            Row(typeof(FunctionAppImportSourcesController), "Projects", FunctionManage),
+            Row(typeof(FunctionAppImportSourcesController), "Versions", FunctionManage),
         };
 
         [Theory]

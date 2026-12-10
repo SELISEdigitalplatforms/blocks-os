@@ -16,11 +16,12 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
         private readonly Mock<ISecretResolver> _secrets = new();
         private readonly Mock<IFunctionAppChangeSignals> _signals = new();
+        private readonly Mock<IFunctionAppAuditWriter> _audit = new();
         private readonly FunctionAppConfigService _service;
 
         public FunctionAppConfigTests()
         {
-            _service = new FunctionAppConfigService(_tenants.Object, _secrets.Object, _signals.Object, Mock.Of<IFunctionAppAuditWriter>());
+            _service = new FunctionAppConfigService(_tenants.Object, _secrets.Object, _signals.Object, _audit.Object);
         }
 
         private void Stored(FunctionAppTenantEntity tenant) => _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(tenant);
@@ -42,6 +43,43 @@ namespace Functions.DomainService.Tests.TenantApp
             written.Should().BeEquivalentTo(new Dictionary<string, string> { ["a"] = "1", ["b"] = "2" });
             view.Version.Should().Be(6);
             _signals.Verify(s => s.ConfigChangedAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task RemoveKey_DropsOnlyThatKey_SignalsThePods_AndWritesTheAudit()
+        {
+            Stored(Tenant5(new() { ["a"] = "1", ["b"] = "2" }));
+            Dictionary<string, string>? written = null;
+            _tenants.Setup(t => t.ReplaceConfigAsync(Tenant, It.IsAny<Dictionary<string, string>>(), 5, Actor, It.IsAny<CancellationToken>()))
+                .Callback<string, Dictionary<string, string>, long, string?, CancellationToken>((_, c, _, _, _) => written = c)
+                .ReturnsAsync(new FunctionAppTenantEntity { TenantId = Tenant, Version = 6 });
+
+            var view = await _service.RemoveAsync(Tenant, "a", 5, Actor);
+
+            written.Should().BeEquivalentTo(new Dictionary<string, string> { ["b"] = "2" });
+            view.Version.Should().Be(6);
+            _signals.Verify(s => s.ConfigChangedAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
+            _audit.Verify(a => a.WriteAsync(Tenant, "config.changed", Actor, It.Is<IReadOnlyDictionary<string, string>?>(d => d != null && d["key"] == "a"), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task RemoveWithAStaleVersion_Answers409_WithoutWriting()
+        {
+            Stored(Tenant5(new() { ["a"] = "1" }));
+
+            var act = () => _service.RemoveAsync(Tenant, "a", 4, Actor);
+
+            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(409);
+            _tenants.Verify(t => t.ReplaceConfigAsync(It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task RemoveAnInvalidKey_Answers400_WithoutReading()
+        {
+            var act = () => _service.RemoveAsync(Tenant, "bad key", null, Actor);
+
+            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(400);
+            _tenants.Verify(t => t.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]

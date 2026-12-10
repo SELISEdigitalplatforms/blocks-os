@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readSse, type ISseEvent } from "@/modules/logic/functions/utils/sse";
+import { readSse, type ISseEvent } from "@/modules/logic/lib/sse";
 
 const bodyOf = (...reads: (string | Uint8Array)[]) =>
   new ReadableStream<Uint8Array>({

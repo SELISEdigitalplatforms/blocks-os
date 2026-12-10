@@ -14,6 +14,7 @@ import {
 import {
   routeMethodsOf,
   routePathOf,
+  routeProblemOf,
   setWebRoute,
 } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
 import { AccessRules } from "@/modules/logic/function-app/components/settings-editor/sections/access-rules";
@@ -48,6 +49,7 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
   const methods = routeMethodsOf(settings);
   const address = useCallAddress(path || `/${functionId}`);
   const mode = callerModeOf(settings);
+  const problem = routeProblemOf(path);
   const toggleMethod = (method: RouteMethod) =>
     onChange(
       setWebRoute(
@@ -70,6 +72,8 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
             className="se-input se-mono"
             value={path}
             placeholder={`/${functionId}`}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? "se-route-problem" : undefined}
             onChange={(event) => onChange(setWebRoute(event.target.value, methods))}
           />
           <button
@@ -82,6 +86,11 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
             <Copy size={14} aria-hidden />
           </button>
         </div>
+        {problem && (
+          <span id="se-route-problem" role="alert" className="se-hint se-err">
+            {t(problem)}
+          </span>
+        )}
       </div>
       <div className="se-field">
         <span className="se-label">{t("SETTINGS_TAB.ACCEPTS")}</span>

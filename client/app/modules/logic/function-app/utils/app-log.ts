@@ -1,4 +1,5 @@
 import type { IAppLogCall, IAppLogFilter, IAppLogLine } from "@/modules/logic/function-app/types/app-log.types";
+import type { IAuditEvent, IPodEvent } from "@/modules/logic/function-app/types/function-app.types";
 
 /** Rows the panel keeps in memory; older ones leave first. */
 export const MAX_APP_LOG_ROWS = 2_000;
@@ -55,3 +56,40 @@ export const parseLiveLine = (data: string): IAppLogLine | null => {
 };
 
 export const isFiltered = (filter: IAppLogFilter): boolean => Object.values(filter).some((value) => value !== "");
+
+/** "deploy.succeeded" → "deploy succeeded" (service event names, shown as they are named). */
+const eventName = (type: string) => type.replaceAll(/[._-]+/g, " ").trim();
+
+const WARN_POD_EVENTS = new Set(["oom-killed", "restart", "evicted", "image-pull-error", "probe-failed"]);
+
+/**
+ * The service's pod events and audit entries (woke up, went to sleep, deploys, pause and resume) as `app` lines of
+ * the log view, from `since` on. Normal pod events are muted; failed deploys and warning pod events are warnings.
+ */
+export const serviceLinesOf = (podEvents: readonly IPodEvent[], audit: readonly IAuditEvent[], since: string): IAppLogLine[] => [
+  ...podEvents.map(
+    (event): IAppLogLine => ({
+      id: `pod-event:${event.id}`,
+      at: event.at,
+      kind: "app",
+      level: WARN_POD_EVENTS.has(event.kind) && !event.normal ? "warn" : "info",
+      functionId: "",
+      pod: event.pod ?? "",
+      message: event.count > 1 ? `${event.reason}: ${event.message} (x${event.count})` : `${event.reason}: ${event.message}`,
+      ...(event.normal ? { muted: true } : {}),
+    }),
+  ),
+  ...audit
+    .filter((event) => event.source === "service")
+    .map(
+      (event): IAppLogLine => ({
+        id: `audit:${event.id}`,
+        at: event.at,
+        kind: "app",
+        level: event.type.endsWith(".failed") ? "warn" : "info",
+        functionId: "",
+        pod: "",
+        message: event.actor ? `${eventName(event.type)} (${event.actor})` : eventName(event.type),
+      }),
+    ),
+].filter((line) => line.at >= since);

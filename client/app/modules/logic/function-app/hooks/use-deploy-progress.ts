@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
-import { readSse } from "@/modules/logic/functions/utils/sse";
+import { readSse } from "@/modules/logic/lib/sse";
 import { deployOutcome } from "@/modules/logic/function-app/utils/deploy-steps";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
@@ -51,7 +51,7 @@ const followStream = async (deployId: string, signal: AbortSignal, steps: IStrea
   for (let attempt = 0; attempt <= DEPLOY_STREAM_RECONNECTS; attempt++) {
     let opened = false;
     try {
-      const body = await functionAppService.openStream(functionAppService.deployEventsPath(deployId), signal, lastEventId);
+      const body = await functionBeService.openStream(functionBeService.deployEventsPath(deployId), signal, lastEventId);
       opened = true;
       steps.setStreaming(true);
       lastEventId = await readStream(body, steps, lastEventId);
@@ -97,7 +97,7 @@ export const useDeployProgress = (deployId: string | null) => {
     const poll = async () => {
       if (abort.signal.aborted || isOver(latest.current)) return;
       try {
-        const next = await functionAppService.getDeploy(deployId);
+        const next = await functionBeService.getDeploy(deployId);
         if (!next && !latest.current) {
           // No such deploy: asking again would never change that.
           setMissingFor(deployId);

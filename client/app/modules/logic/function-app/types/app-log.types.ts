@@ -15,6 +15,8 @@ export interface IAppLogLine {
   requestId?: string;
   message: string;
   data?: unknown;
+  /** A normal service event (e.g. a health check failing while the app starts or sleeps): shown muted. */
+  muted?: boolean;
 }
 
 export interface IAppLogPage {

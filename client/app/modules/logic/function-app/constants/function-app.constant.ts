@@ -15,11 +15,15 @@ export const FUNCTION_APP_ENDPOINTS = {
   WORKSPACE_COMMIT: `${BASE}/workspace/commit`,
   WORKSPACE_HISTORY: `${BASE}/workspace/history`,
   WORKSPACE_COMMITS: `${BASE}/workspace/commits`,
+  /** Several file changes in one step. */
+  WORKSPACE_CHANGES: `${BASE}/workspace/changes`,
   /** OS: the plan it keeps (the Function BE reads it from the OS data). */
   PLAN: `${BASE}/plan`,
   /** OS: the console records what a deploy or rollback that succeeded made live (commit, lockfile). */
   LIVE: `${BASE}/live`,
   SETTINGS: `${BASE}/settings`,
+  /** OS: one project config value (`/settings/config/{key}`). */
+  SETTINGS_CONFIG: `${BASE}/settings/config`,
   /** OS: set / not set of config names and secrets (never values). */
   CONFIG_STATUS: `${BASE}/config-status`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */
@@ -61,6 +65,33 @@ export const FUNCTION_APP_ROUTES = {
   PLAYGROUND: "functions/-/playground",
   DASHBOARD: "functions/-/dashboard",
 } as const;
+
+/** Paths of the Function BE user API (`fn-service.client` puts them under `/api/fn/manage`). */
+export const FN_SERVICE_PATHS = {
+  DEPLOYS: "/deploys",
+  DEPLOY: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}`,
+  DEPLOY_LOCKFILE: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/lockfile`,
+  DEPLOY_EVENTS: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/events`,
+  ROLLBACK: "/rollback",
+  PAUSE: "/pause",
+  RESUME: "/resume",
+  STATUS: "/status",
+  LIVE: "/live",
+  LIVE_STREAM: "/live/stream",
+  RUNS: "/runs",
+  RUN: (requestId: string) => `/runs/${encodeURIComponent(requestId)}`,
+  RUN_LOGS: (requestId: string) => `/runs/${encodeURIComponent(requestId)}/logs`,
+  FUNCTION_LOG_STREAM: (functionId: string) => `/functions/${encodeURIComponent(functionId)}/logs/stream`,
+  STATS: "/stats",
+  POD_STATS: "/pod-stats",
+  UPTIME: "/uptime",
+  POD: (name: string) => `/pods/${encodeURIComponent(name)}`,
+  POD_EVENTS: "/pod-events",
+  AUDIT: "/audit",
+} as const;
+
+/** The one Settings tab of the workbench: its tab target (the pages inside are chosen in `settings-nav-store`). */
+export const SETTINGS_TAB_TARGET = "@settings";
 
 export const FUNCTION_APP_QUERY_KEY = "function-app";
 

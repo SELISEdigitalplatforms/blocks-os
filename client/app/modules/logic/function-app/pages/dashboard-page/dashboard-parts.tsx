@@ -63,18 +63,22 @@ interface IStatGridProps {
   usage: IPodUsage;
   deployedCommit: string | null | undefined;
   planLabel: string;
+  /** Blocks API for ctx.blocks: set or not; undefined = the service did not say. */
+  blocksApi?: boolean;
 }
 
 /** The eight numbers on top of the dashboard: state, uptime, CPU, memory, requests, p95, errors, waiting events. */
-export const StatGrid = ({ state, live, usage, deployedCommit, planLabel }: Readonly<IStatGridProps>) => {
+export const StatGrid = ({ state, live, usage, deployedCommit, planLabel, blocksApi }: Readonly<IStatGridProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const now = useMinuteClock();
   const traffic = live?.traffic ?? null;
   const stopped = state === "paused" || state === "sleeping";
   const uptime = stopped ? null : uptimeOf(usage.oldestStart, now);
+  const blocksApiKey = blocksApi ? "DASHBOARD.BLOCKS_API_SET" : "DASHBOARD.BLOCKS_API_NOT_SET";
+  const blocksApiLabel = blocksApi === undefined ? "" : t(blocksApiKey);
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <StatCard label={t("DASHBOARD.STATE")} value={state ? t(STATE_KEYS[state]) : DASH} hint={[shortId(deployedCommit), planLabel].filter(Boolean).join(" · ")} />
+      <StatCard label={t("DASHBOARD.STATE")} value={state ? t(STATE_KEYS[state]) : DASH} hint={[shortId(deployedCommit), planLabel, blocksApiLabel].filter(Boolean).join(" · ")} />
       <StatCard
         label={t("OS_PAGES.UPTIME")}
         value={uptime ? t(UPTIME_KEYS[uptime.unit], { count: uptime.count }) : DASH}

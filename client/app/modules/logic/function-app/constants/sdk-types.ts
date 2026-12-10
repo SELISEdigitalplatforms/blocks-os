@@ -413,14 +413,14 @@ export const SDK_DECLARATIONS = `declare module "@seliseblocks/client/functions"
 
   /** Role and permission checks against the caller's token. */
   export interface FnAuth {
-    /** Throws 403 FN_FORBIDDEN when the token lacks the permission or role (401 FN_NO_TOKEN without token). */
-    requirePermission(permission: string): void;
+    /** The roles in the caller's token (the tenant's roles claim). Empty without a token. */
+    readonly roles: readonly string[];
+    /** The permissions in the caller's token (the tenant's permissions claim). Empty without a token. */
+    readonly permissions: readonly string[];
     /** True when the token's roles claim has \`role\` (exact, case-sensitive). \`false\` without token. */
     hasRole(role: string): boolean;
     /** True when the token's permissions claim has \`permission\` (exact, case-sensitive). \`false\` without token. */
     hasPermission(permission: string): boolean;
-    /** Throws 403 FN_FORBIDDEN when the token lacks the role (401 FN_NO_TOKEN without token). */
-    requireRole(role: string): void;
   }
 
   /** Resources shared by request handlers and init hooks. */

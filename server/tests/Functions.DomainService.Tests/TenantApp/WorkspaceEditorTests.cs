@@ -58,6 +58,9 @@ namespace Functions.DomainService.Tests.TenantApp
 
             public Task<IReadOnlyList<WorkspaceCommitEntity>> GetWithPathAsync(string tenantId, string path, int limit, CancellationToken cancellationToken = default)
                 => inner.GetWithPathAsync(tenantId, path, limit, cancellationToken);
+
+            public Task<long> CountUpToAsync(string tenantId, DateTime createdAt, CancellationToken cancellationToken = default)
+                => inner.CountUpToAsync(tenantId, createdAt, cancellationToken);
         }
 
         private async Task<long> VersionAsync(string user) => (await _workspace.GetWorkingCopyAsync(_tenant, user)).Version;

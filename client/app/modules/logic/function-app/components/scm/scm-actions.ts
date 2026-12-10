@@ -1,4 +1,5 @@
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import { scmService } from "@/modules/logic/function-app/components/scm/scm.service";
 import { withStaleRetry } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
@@ -31,7 +32,7 @@ export const saveVersionAndDeploy = async (message: string, version: number): Pr
   const saved = await saveVersion(message, version);
   if (!saved.committed || !saved.commit) return { saved, deploy: null, deployError: null };
   try {
-    return { saved, deploy: await functionAppService.deploy(saved.commit.id), deployError: null };
+    return { saved, deploy: await functionBeService.deploy(saved.commit.id), deployError: null };
   } catch (error) {
     return { saved, deploy: null, deployError: error };
   }

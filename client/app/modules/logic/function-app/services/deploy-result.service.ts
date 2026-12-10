@@ -1,4 +1,5 @@
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import type { IDeployEntry, IDeployRecord, IFunctionAppSettings } from "@/modules/logic/function-app/types/function-app.types";
 
 /** Deploys read to find the build a rollback returned to (the service keeps them newest first). */
@@ -20,7 +21,7 @@ export interface FinishedDeploy {
 const rollbackCommitOf = async (record: FinishedDeploy): Promise<string | null> => {
   if (record.commitId) return record.commitId;
   if (!record.buildId) return null;
-  const deploys = await functionAppService.getDeploys(0, ROLLBACK_LOOKUP_SIZE);
+  const deploys = await functionBeService.getDeploys(0, ROLLBACK_LOOKUP_SIZE);
   return deploys.items.find((item) => item.kind === "deploy" && item.buildId === record.buildId && item.commitId)?.commitId ?? null;
 };
 
@@ -37,7 +38,7 @@ export const recordDeployResult = async (deploy: FinishedDeploy): Promise<IFunct
     return functionAppService.recordLive({ deployId: deploy.deployId, kind: "rollback", commitId, lockfile: null });
   }
   if (!deploy.commitId) return null;
-  const lockfile = await functionAppService.getDeployLockfile(deploy.deployId);
+  const lockfile = await functionBeService.getDeployLockfile(deploy.deployId);
   return functionAppService.recordLive({ deployId: deploy.deployId, kind: "deploy", commitId: deploy.commitId, lockfile });
 };
 
