@@ -1,7 +1,8 @@
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { History, Loader2, Rocket, Send } from "lucide-react";
+import { History, LayoutDashboard, Loader2, Rocket, Send } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/page-header/page-header";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FunctionsStatusLine } from "@/modules/logic/function-app/components/functions-header/functions-status-line";
@@ -23,14 +24,14 @@ const useHeaderActions = () => {
   const head = workspace?.headCommitId ?? null;
   const canDeploy = changeCount(workspace) > 0 || (!!head && head !== (settings?.deployedCommitId ?? null));
 
-  return { canDeploy, isRunning: running };
+  return { canDeploy, isRunning: running, isLive: !!settings?.deployedCommitId };
 };
 
-/** The Functions page header (OS style): title, live status line, and Playground · History · Deploy. */
+/** The Functions page header (OS style): title, live status line, and Dashboard · Playground · History · Deploy. */
 export const FunctionsHeader = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
-  const { canDeploy, isRunning } = useHeaderActions();
+  const { canDeploy, isRunning, isLive } = useHeaderActions();
 
   return (
     <PageHeader
@@ -39,6 +40,16 @@ export const FunctionsHeader = () => {
       description={<FunctionsStatusLine />}
       actions={
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" className="gap-2 border-primary/40 text-primary hover:bg-primary/10 hover:text-primary" asChild>
+            <Link to={scoped(FUNCTION_APP_ROUTES.DASHBOARD)}>
+              <LayoutDashboard className="h-4 w-4" />
+              <span>{t("DASHBOARD.TITLE")}</span>
+              <span
+                aria-hidden="true"
+                className={cn("h-2 w-2 rounded-full", isLive ? "bg-success shadow-[0_0_6px_hsl(var(--success))] motion-safe:animate-pulse" : "bg-muted-foreground")}
+              />
+            </Link>
+          </Button>
           <Button variant="outline" className="gap-1.5" asChild>
             <Link to={scoped(FUNCTION_APP_ROUTES.PLAYGROUND)}>
               <Send className="h-4 w-4" />
