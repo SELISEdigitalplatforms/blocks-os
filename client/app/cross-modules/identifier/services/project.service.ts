@@ -5,6 +5,10 @@ import type {
 import { http } from "@/lib/http/http-client";
 import { IValidateCnameProjectPayload } from "@/models/project.model";
 import type { IDomainSetupGuideResponse } from "@/models/domain-setup.model";
+import type {
+  IDomainCertificatesResponse,
+  IRecheckCertificatesPayload,
+} from "@/models/domain-certificate.model";
 import {
   CLOUD_BUILD_ENDPOINTS,
   DOMAIN_ENDPOINTS,
@@ -152,6 +156,16 @@ export class ProjectService {
 
   getDomainSetupGuide(): Promise<IDomainSetupGuideResponse> {
     return http.get(DOMAIN_ENDPOINTS.SETUP_GUIDE);
+  }
+
+  getDomainCertificates(): Promise<IDomainCertificatesResponse> {
+    return http.get(DOMAIN_ENDPOINTS.CERTIFICATES);
+  }
+
+  recheckDomainCertificates(
+    payload: IRecheckCertificatesPayload,
+  ): Promise<IDomainCertificatesResponse> {
+    return http.post(DOMAIN_ENDPOINTS.RECHECK_CERTIFICATES, payload);
   }
 
   // Server-sent events: `step` updates while the setup runs, then one `result`
