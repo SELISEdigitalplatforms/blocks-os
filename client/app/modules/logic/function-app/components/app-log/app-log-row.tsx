@@ -17,7 +17,7 @@ export const AppLogRow = memo(({ line, onOpenRun }: Readonly<{ line: IAppLogLine
   const call = callOf(line);
   const { requestId } = line;
   return (
-    <div className="wal-row" data-kind={line.kind} data-level={line.level}>
+    <div className="wal-row" data-kind={line.kind} data-level={line.level} data-muted={line.muted ? "true" : undefined}>
       <span className="wal-time">{formatTimeOfDay(line.at)}</span>
       <span className="wal-level">{line.level}</span>
       <span className="wal-fn" title={line.functionId}>

@@ -33,9 +33,12 @@ vi.mock("@/modules/logic/function-app/components/workbench/extensions", () => ({
 import { AppLogPanel } from "@/modules/logic/function-app/components/app-log/app-log-panel";
 import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/runs-store";
 
+/** One time for the fixture lines: the order of lines with the same time is by id, never by when the file loaded. */
+const NOW = new Date().toISOString();
+
 const line = (over: Partial<IAppLogLine>): IAppLogLine => ({
   id: "x",
-  at: new Date().toISOString(),
+  at: NOW,
   kind: "log",
   level: "info",
   functionId: "orders",
@@ -78,6 +81,20 @@ describe("AppLogPanel", () => {
     expect(new Date(first.to).getTime() - new Date(first.from).getTime()).toBe(3_600_000);
     const text = document.querySelector(".wal-list")?.textContent ?? "";
     expect(text.indexOf(ORDER)).toBeLessThan(text.indexOf("pod started"));
+  });
+
+  it("ServiceEvents_ShowAsAppLines_InTheSameRange", async () => {
+    service.current.getPodEvents.mockResolvedValue({
+      items: [{ id: "e1", kind: "scale-up", pod: null, reason: "ScaledUp", message: "replicas 0 -> 1", count: 1, at: NOW }],
+      totalCount: 1,
+    });
+    service.current.getAudit.mockResolvedValue({
+      items: [{ id: "a1", type: "tenant.resumed", at: NOW, actor: "u1", deployId: null, source: "service", details: {} }],
+      totalCount: 1,
+    });
+    renderPanel();
+    expect(await screen.findByText("ScaledUp: replicas 0 -> 1")).toBeTruthy();
+    expect(await screen.findByText("tenant resumed (u1)")).toBeTruthy();
   });
 
   it("AppendsLiveLines_AndSkipsALineItAlreadyHas", async () => {
