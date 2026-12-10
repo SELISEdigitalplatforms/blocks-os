@@ -90,7 +90,6 @@ export const newDraft = (patch: Partial<IRequestDraft> = {}): IRequestDraft => (
   bodyMode: "none",
   body: "",
   formFields: [],
-  authMode: "bearer",
   token: "",
   actionName: null,
   scheduleIndex: null,
