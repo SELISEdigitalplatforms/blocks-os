@@ -433,8 +433,11 @@ export const ImportKeysReviewStep = ({
               : t("IMPORT_KEYS_DIALOG.NO_MATCHING_KEYS")}
           </p>
         ) : (
+          // `relative` makes the list the containing block of its rows' sr-only spans (absolutely positioned),
+          // so the list clips them; otherwise they sit at their unscrolled offsets and stretch the step's
+          // scroll box, leaving empty space below the pagination.
           <ul
-            className="max-h-[50vh] divide-y divide-border overflow-y-auto rounded-md border border-border"
+            className="relative max-h-[50vh] divide-y divide-border overflow-y-auto rounded-md border border-border"
             aria-label={t("IMPORT_KEYS_DIALOG.KEYS_IN_FILE")}
             aria-busy={list.isFetching}
             data-testid="import-review-keys"
@@ -447,12 +450,18 @@ export const ImportKeysReviewStep = ({
       </div>
 
       {list.totalCount > list.pageSize && (
-        <Pagination
-          page={list.page}
-          pageSize={list.pageSize}
-          totalCount={list.totalCount}
-          onChange={list.setPage}
-        />
+        // Right-aligned, as under the language table and the other localization tables.
+        <div
+          className="flex shrink-0 items-center justify-end"
+          data-testid="import-review-pagination"
+        >
+          <Pagination
+            page={list.page}
+            pageSize={list.pageSize}
+            totalCount={list.totalCount}
+            onChange={list.setPage}
+          />
+        </div>
       )}
     </div>
   );
