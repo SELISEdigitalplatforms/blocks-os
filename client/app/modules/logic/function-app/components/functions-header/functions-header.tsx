@@ -1,12 +1,12 @@
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { History, LayoutDashboard, Loader2, Rocket, Send } from "lucide-react";
+import { LayoutDashboard, Loader2, Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/page-header/page-header";
+import { MoreMenu } from "@/modules/logic/function-app/components/functions-header/more-menu";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FunctionsStatusLine } from "@/modules/logic/function-app/components/functions-header/functions-status-line";
-import { SCM_IDS } from "@/modules/logic/function-app/components/scm/scm-open";
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -27,7 +27,7 @@ const useHeaderActions = () => {
   return { canDeploy, isRunning: running, isLive: !!settings?.deployedCommitId };
 };
 
-/** The Functions page header (OS style): title, live status line, and Dashboard · Playground · History · Deploy. */
+/** The Functions page header (OS style): title, live status line, and Dashboard, More and Deploy. */
 export const FunctionsHeader = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
@@ -50,16 +50,7 @@ export const FunctionsHeader = () => {
               />
             </Link>
           </Button>
-          <Button variant="outline" className="gap-1.5" asChild>
-            <Link to={scoped(FUNCTION_APP_ROUTES.PLAYGROUND)}>
-              <Send className="h-4 w-4" />
-              <span>{t("WORKBENCH.PLAYGROUND")}</span>
-            </Link>
-          </Button>
-          <Button variant="outline" className="gap-1.5" onClick={() => runCommand(WORKBENCH_COMMANDS.SHOW_VIEW, SCM_IDS.VIEW)}>
-            <History className="h-4 w-4" />
-            <span>{t("HEADER.HISTORY")}</span>
-          </Button>
+          <MoreMenu />
           <Button className="gap-1.5" disabled={!canDeploy && !isRunning} onClick={() => runCommand(WORKBENCH_COMMANDS.DEPLOY)}>
             {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
             <span>{isRunning ? t("HEADER.DEPLOYING") : t("HEADER.DEPLOY")}</span>

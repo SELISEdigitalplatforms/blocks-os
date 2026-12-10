@@ -148,6 +148,10 @@ export const WORKBENCH_COMMANDS = {
   SHOW_PANEL_TAB: "workbench.showPanelTab",
   SHOW_VIEW: "workbench.showView",
   PICK_THEME: "workbench.pickTheme",
+  /** Opens the Settings tab (no argument: home; a function id object or a file path: that function). */
+  OPEN_SETTINGS: "functions.openSettings",
+  /** Brings code in (zip, Git, another project). Only a feature that offers it registers this; the header shows Import then. */
+  IMPORT: "functions.import",
 } as const;
 
 export const registerCommand = (id: string, run: CommandHandler, options?: IRegisterOptions) => commands.register({ id, run }, options);
