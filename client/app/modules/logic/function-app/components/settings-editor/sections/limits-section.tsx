@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
+import { formatUiNumber } from "@/lib/ui-locale";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { ISettingsSectionProps } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
@@ -51,7 +52,7 @@ const LimitField = ({ id, label, hint, unit, value, max, onSave }: Readonly<ILim
       </div>
       {invalid && (
         <span className="se-err" role="alert">
-          {t("SETTINGS_TAB.LIMIT_INVALID", { max: max.toLocaleString("en-US") })}
+          {t("SETTINGS_TAB.LIMIT_INVALID", { max: formatUiNumber(max) })}
         </span>
       )}
     </div>
@@ -69,7 +70,7 @@ export const LimitsSection = ({ settings, onChange }: Readonly<Pick<ISettingsSec
       <LimitField
         id="se-limit-body"
         label={t("SETTINGS_TAB.LIMIT_BODY")}
-        hint={t("SETTINGS_TAB.LIMIT_BODY_HINT", { bytes: DEFAULT_BODY_LIMIT_BYTES.toLocaleString("en-US") })}
+        hint={t("SETTINGS_TAB.LIMIT_BODY_HINT", { bytes: formatUiNumber(DEFAULT_BODY_LIMIT_BYTES) })}
         unit={t("SETTINGS_TAB.LIMIT_BYTES")}
         value={settings.bodyLimitBytes}
         max={MAX_BODY_LIMIT_BYTES}
