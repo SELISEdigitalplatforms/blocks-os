@@ -685,4 +685,30 @@ describe("ProjectService", () => {
       );
     });
   });
+
+  // ─── Domain certificates (#340) ──────────────────────────────────────────────
+
+  describe("domain certificates", () => {
+    const answer = { isSuccess: true, errors: null, warningDays: 5, domains: [] };
+
+    it("loads every certificate of the project in one GET", async () => {
+      vi.mocked(http.get).mockResolvedValue(answer);
+
+      await expect(service.getDomainCertificates()).resolves.toEqual(answer);
+
+      expect(http.get).toHaveBeenCalledWith("/api/Domain/Certificates");
+    });
+
+    it("posts the domain to check again", async () => {
+      vi.mocked(http.post).mockResolvedValue(answer);
+
+      await expect(
+        service.recheckDomainCertificates({ domain: "https://app.example.com" }),
+      ).resolves.toEqual(answer);
+
+      expect(http.post).toHaveBeenCalledWith("/api/Domain/RecheckCertificates", {
+        domain: "https://app.example.com",
+      });
+    });
+  });
 });

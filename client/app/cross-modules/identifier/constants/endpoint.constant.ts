@@ -58,6 +58,8 @@ export const DOMAIN_ENDPOINTS = {
   CONFIGURE: `/api${DOMAIN_SUBPATH}/Configure`,
   SETUP_GUIDE: `/api${DOMAIN_SUBPATH}/SetupGuide`,
   CONFIGURE_STREAM: `/api${DOMAIN_SUBPATH}/ConfigureStream`,
+  CERTIFICATES: `/api${DOMAIN_SUBPATH}/Certificates`,
+  RECHECK_CERTIFICATES: `/api${DOMAIN_SUBPATH}/RecheckCertificates`,
 } as const;
 
 // ─── Migration endpoints ──────────────────────────────────────────────────────

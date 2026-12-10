@@ -10,7 +10,7 @@
  * - `os.communication.notification` (372 keys): cross-modules/communication/notification
  * - `os.connect` (64 keys): pages/connect
  * - `os.create-project` (63 keys): pages/create-project, components/create-project, components/project-card, components/repository-selection-modal
- * - `os.dashboard` (172 keys): pages/dashboard
+ * - `os.dashboard` (262 keys): pages/dashboard
  * - `os.data-gateway` (40 keys): cross-modules/data-gateway
  * - `os.devops` (2 keys): cross-modules/devops
  * - `os.environments` (95 keys): pages/environments, components/environment-card, components/environment-migration
