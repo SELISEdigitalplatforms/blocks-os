@@ -7,6 +7,8 @@ export interface IDeployRequest {
   deployId?: string | null;
   /** Start the deploy of `commitId` at once, without the review ("Deploy again"). */
   start?: boolean;
+  /** A deploy that is already over, opened to look at: its result is not recorded again. */
+  readOnly?: boolean;
 }
 
 interface IDeployDialogState {

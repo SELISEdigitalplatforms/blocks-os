@@ -15,7 +15,7 @@ import { formatDuration } from "@/modules/logic/lib/format";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
 
 /** Milliseconds since the deploy started, ticking while it runs. */
-const useElapsed = (startedAt: string | undefined, running: boolean) => {
+export const useElapsed = (startedAt: string | undefined, running: boolean) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return undefined;

@@ -6,6 +6,9 @@ import { SETTINGS_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-funct
 export const DEPLOYS_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "deploys"];
 const STATUS_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "status"];
 
+/** A deploy or rollback that has not ended. */
+export const isRunningDeploy = (item: { status: string }) => item.status === "queued" || item.status === "running";
+
 export const deploysQueryOptions = (size = 10) =>
   queryOptions({
     queryKey: [...DEPLOYS_QUERY_KEY, size],
@@ -34,12 +37,13 @@ export const useDeployPage = (page: number, size: number) =>
       query.state.data?.items.some((item) => item.status === "queued" || item.status === "running") ? 5_000 : false,
   });
 
-export const useDeployRecord = (deployId: string | null | undefined) =>
+export const useDeployRecord = (deployId: string | null | undefined, options?: { refetchInterval?: number | false }) =>
   useQuery({
     queryKey: [...DEPLOYS_QUERY_KEY, "record", deployId],
     queryFn: () => functionBeService.getDeploy(deployId as string),
     enabled: !!deployId,
     retry: false,
+    refetchInterval: options?.refetchInterval ?? false,
   });
 
 /** The tenant app's state on the cluster (running, sleeping, paused …). */
