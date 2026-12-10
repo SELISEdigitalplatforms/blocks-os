@@ -25,8 +25,8 @@ describe("missingImportsIn", () => {
     expect(missingImportsIn(FILE, code, { zod: "3.23.8" })).toEqual([]);
   });
 
-  it("CtxAuthRequire_IsNotACommonJsRequire", () => {
-    expect(missingImportsIn(FILE, `ctx.auth.requirePermission("profile::read");\nconst x = require("left-pad");`, {}).map((item) => item.name)).toEqual(["left-pad"]);
+  it("CtxAuthList_IsNotACommonJsRequire", () => {
+    expect(missingImportsIn(FILE, `ctx.auth.permissions.includes("profile::read");\nconst x = require("left-pad");`, {}).map((item) => item.name)).toEqual(["left-pad"]);
   });
 
   it("CommentedImport_IsNotMissing", () => {
