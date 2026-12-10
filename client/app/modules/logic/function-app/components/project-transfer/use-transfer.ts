@@ -49,30 +49,8 @@ export const useDownloadExport = () =>
     },
   });
 
-export const useImportProjects = (enabled: boolean) =>
-  useQuery({
-    queryKey: [...TRANSFER_KEY, "projects"],
-    queryFn: () => transferService.projects(),
-    enabled,
-    staleTime: 30_000,
-  });
-
-export const useProjectVersions = (projectId: string | null) =>
-  useQuery({
-    queryKey: [...TRANSFER_KEY, "versions", projectId],
-    queryFn: () => transferService.versions(projectId as string),
-    enabled: !!projectId,
-    retry: false,
-  });
-
 export const usePreviewZip = () =>
   useMutation({ mutationFn: (file: File) => transferService.previewZip(file) });
-
-export const usePreviewProject = () =>
-  useMutation({
-    mutationFn: ({ projectId, version }: { projectId: string; version: string }) =>
-      transferService.previewProject(projectId, version),
-  });
 
 /** Both sides of one file of the review (fetched when its card is open). */
 export const useImportFile = (previewId: string, path: string, enabled: boolean) =>

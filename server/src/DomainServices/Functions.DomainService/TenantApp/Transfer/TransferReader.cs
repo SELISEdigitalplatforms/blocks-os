@@ -16,9 +16,6 @@ namespace Functions.DomainService.TenantApp.Transfer
         /// <summary>The vN the console shows for the commit (commits made up to it).</summary>
         Task<int> NumberOfAsync(WorkspaceCommitEntity commit, CancellationToken cancellationToken = default);
 
-        /// <summary>The newest saved versions of a project with their numbers (newest first).</summary>
-        Task<IReadOnlyList<TransferVersionView>> NewestAsync(string tenantId, int size, CancellationToken cancellationToken = default);
-
         /// <summary>The contents of files by path; 503 when a stored content is missing.</summary>
         Task<IReadOnlyDictionary<string, string>> ContentsAsync(string tenantId, IReadOnlyList<WorkspaceFileRef> files, CancellationToken cancellationToken = default);
 
@@ -69,12 +66,6 @@ namespace Functions.DomainService.TenantApp.Transfer
         {
             ArgumentNullException.ThrowIfNull(commit);
             return (int)Math.Max(1, await _commits.CountUpToAsync(commit.TenantId, commit.CreatedAt, cancellationToken));
-        }
-
-        public async Task<IReadOnlyList<TransferVersionView>> NewestAsync(string tenantId, int size, CancellationToken cancellationToken = default)
-        {
-            var (items, total) = await _commits.GetHistoryAsync(tenantId, 0, size, cancellationToken);
-            return [.. items.Select((c, index) => new TransferVersionView(c.Id, (int)Math.Max(1, total - index), c.Message, c.AuthorEmail, c.CreatedAt))];
         }
 
         public async Task<IReadOnlyDictionary<string, string>> ContentsAsync(string tenantId, IReadOnlyList<WorkspaceFileRef> files, CancellationToken cancellationToken = default)

@@ -12,31 +12,12 @@ export interface IExportSummary {
   totalBytes: number;
 }
 
-export interface ITransferProject {
-  projectId: string;
-  name: string;
-  environment: string | null;
-}
-
-export interface ITransferVersion {
-  commitId: string;
-  number: number;
-  message: string;
-  authorEmail: string | null;
-  createdAt: string;
-}
-
-export interface ITransferVersions {
-  live: ITransferVersion | null;
-  versions: ITransferVersion[];
-}
-
 export type ImportFileStatus = "new" | "changed" | "onlyHere";
 export type ImportResolution = "mine" | "incoming" | "both";
 export type ImportPackageKind = "add" | "update" | "older";
 
 export interface IImportSource {
-  kind: "zip" | "project";
+  kind: "zip";
   label: string;
   projectName: string | null;
   version: string | null;

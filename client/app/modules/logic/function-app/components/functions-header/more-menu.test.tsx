@@ -63,7 +63,7 @@ describe("MoreMenu", () => {
     const user = await open();
 
     expect(await screen.findByText("Move code")).toBeInTheDocument();
-    expect(screen.getByText("From a zip or another project")).toBeInTheDocument();
+    expect(screen.getByText("From a zip")).toBeInTheDocument();
     expect(screen.getByText("Download this project as a zip")).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: /Import/ }));
     expect(importRun).toHaveBeenCalledTimes(1);

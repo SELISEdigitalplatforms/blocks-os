@@ -13,11 +13,8 @@ import type { IImportPreview } from "@/modules/logic/function-app/components/pro
 const service = vi.hoisted(() => ({ current: {} as ReturnType<typeof createServiceMock> }));
 const transfer = vi.hoisted(() => ({
   previewZip: vi.fn(),
-  previewProject: vi.fn(),
   getFile: vi.fn(),
   apply: vi.fn(),
-  projects: vi.fn(),
-  versions: vi.fn(),
 }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
   get functionAppService() {
@@ -145,25 +142,6 @@ describe("ImportDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Unsafe path in the zip: '../evil.ts'.",
     );
-  });
-
-  it("Step1_FromAnotherProject_ListsOpenableProjects_AndReviewsTheChosenVersion", async () => {
-    transfer.projects.mockResolvedValue([{ projectId: "P2", name: "Shop API", environment: null }]);
-    transfer.versions.mockResolvedValue({
-      live: { commitId: "c7", number: 7, message: "", authorEmail: null, createdAt: "" },
-      versions: [],
-    });
-    transfer.previewProject.mockResolvedValue(preview);
-    show();
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("button", { name: /From another project/ }));
-    await user.click(await screen.findByRole("combobox", { name: "Project" }));
-    await user.click(await screen.findByRole("option", { name: "Shop API" }));
-    await waitFor(() => expect(transfer.versions).toHaveBeenCalledWith("P2"));
-    await user.click(screen.getByRole("button", { name: /Review changes/ }));
-
-    await waitFor(() => expect(transfer.previewProject).toHaveBeenCalledWith("P2", "live"));
   });
 
   it("Review_ShowsTabCounts_SummaryAndViewedProgress", async () => {
