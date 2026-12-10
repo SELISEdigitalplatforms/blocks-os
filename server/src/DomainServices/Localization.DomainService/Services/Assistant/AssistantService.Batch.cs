@@ -68,38 +68,48 @@ namespace Localization.DomainService.Services
                     continue;
                 }
 
-                BatchItemTerms terms;
-                try
+                var (terms, failure) = await PrepareTermsAsync(query, tenantId);
+                if (failure != null)
                 {
-                    var matcher = await _matcherCache!.GetAsync(tenantId);
-                    var matches = matcher.Match(query.SourceText, new MatchOptions
-                    {
-                        SourceCulture = query.CurrentLanguageCode,
-                        KeyGlossaryIds = query.GlossaryIds,
-                        ModuleId = query.ModuleId,
-                        Mode = GlossaryScopeMode.Applicable,
-                        ApprovedOnly = true
-                    });
-                    terms = TranslationBatchPromptBuilder.Prepare(query, matches);
-                }
-                catch (Exception ex)
-                {
-                    // The log carries no source text or glossary content.
-                    _logger.LogWarning("SuggestTranslations: glossary matching failed ({ExceptionType}); the item takes the single path", ex.GetType().Name);
+                    // Logged after the catch with the exception type only: the log carries no source text or glossary content.
+                    _logger.LogWarning("SuggestTranslations: glossary matching failed ({ExceptionType}); the item takes the single path", failure);
                     singles.Add(index);
                     stats.AddSinglePath(TranslationBatchReasons.MatchingFailed);
                     continue;
                 }
 
-                if (!SharedPartFits(query, new[] { terms }))
+                if (!SharedPartFits(query, new[] { terms! }))
                 {
                     singles.Add(index);
                     stats.AddSinglePath(TranslationBatchReasons.SharedPart);
                     continue;
                 }
-                batchable.Add(new BatchItem(index, query, terms));
+                batchable.Add(new BatchItem(index, query, terms!));
             }
             return (batchable, singles);
+        }
+
+        /// <summary>The item's glossary lines, or the type name of the exception that matching threw.</summary>
+        private async Task<(BatchItemTerms? Terms, string? Failure)> PrepareTermsAsync(SuggestLanguageRequest query, string tenantId)
+        {
+            try
+            {
+                var matcher = await _matcherCache!.GetAsync(tenantId);
+                var matches = matcher.Match(query.SourceText, new MatchOptions
+                {
+                    SourceCulture = query.CurrentLanguageCode,
+                    KeyGlossaryIds = query.GlossaryIds,
+                    ModuleId = query.ModuleId,
+                    Mode = GlossaryScopeMode.Applicable,
+                    ApprovedOnly = true
+                });
+                return (TranslationBatchPromptBuilder.Prepare(query, matches), null);
+            }
+            catch (Exception ex)
+            {
+                // Only the type: the message could carry source text or glossary content (C16). Logged by the caller.
+                return (null, ex.GetType().Name);
+            }
         }
 
         private static bool SharedPartFits(SuggestLanguageRequest first, IReadOnlyCollection<BatchItemTerms> terms) =>
@@ -340,37 +350,39 @@ namespace Localization.DomainService.Services
         {
             var messages = TranslationBatchPromptBuilder.Messages(TranslationBatchPromptBuilder.BuildUserMessage(items[0].Query, items));
             var schema = TranslationBatchPromptBuilder.JsonSchema();
-            var retries = 0;
-            while (true)
+            for (var retries = 0; ; retries++)
             {
                 var call = await GatedCallAsync(budget, token => _modelClient.CompleteAsync(messages, budget.Temperature, schema, token));
                 if (call.Outcome == GatedCallOutcome.Ended)
-                    return new BatchAnswer(null, null, budget.NoSlot ? TranslationBatchReasons.NoSlot : TranslationBatchReasons.Budget, null);
+                    return Failure(budget.NoSlot ? TranslationBatchReasons.NoSlot : TranslationBatchReasons.Budget);
 
-                TimeSpan? retryAfter = null;
-                if (call.Outcome == GatedCallOutcome.Completed)
-                {
-                    var completion = call.Value!;
-                    var settled = Settle(completion);
-                    if (settled != null)
-                        return settled.Value;
-                    retryAfter = completion.RetryAfter;
-                }
+                var completion = call.Outcome == GatedCallOutcome.Completed ? call.Value : null;
+                var settled = completion == null ? null : Settle(completion);
+                if (settled != null)
+                    return settled.Value;
 
-                if (retries >= MaxFailureRetries)
-                {
-                    _logger.LogError("SuggestTranslations: maximum retry count reached for a batch call");
-                    return new BatchAnswer(null, null, TranslationBatchReasons.Retries, null);
-                }
-                if (!budget.HasCallsLeft)
-                {
-                    budget.Stop();
-                    return new BatchAnswer(null, null, TranslationBatchReasons.Budget, null);
-                }
-                if (!await DelayAsync(RetryDelay(retryAfter), budget))
-                    return new BatchAnswer(null, null, TranslationBatchReasons.Budget, null);
-                retries++;
+                var stop = await RetryOrStopAsync(retries, completion?.RetryAfter, budget);
+                if (stop != null)
+                    return Failure(stop);
             }
+        }
+
+        private static BatchAnswer Failure(string reason) => new(null, null, reason, null);
+
+        /// <summary>Waits before the next try of a batch call; the failure reason instead when no try may follow.</summary>
+        private async Task<string?> RetryOrStopAsync(int retries, TimeSpan? retryAfter, SuggestionBudget budget)
+        {
+            if (retries >= MaxFailureRetries)
+            {
+                _logger.LogError("SuggestTranslations: maximum retry count reached for a batch call");
+                return TranslationBatchReasons.Retries;
+            }
+            if (!budget.HasCallsLeft)
+            {
+                budget.Stop();
+                return TranslationBatchReasons.Budget;
+            }
+            return await DelayAsync(RetryDelay(retryAfter), budget) ? null : TranslationBatchReasons.Budget;
         }
 
         /// <summary>The final outcome of one completed request, or null when it failed retryably.</summary>

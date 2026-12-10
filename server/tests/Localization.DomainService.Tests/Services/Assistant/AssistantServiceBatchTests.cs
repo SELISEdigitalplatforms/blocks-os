@@ -826,6 +826,17 @@ namespace Localization.DomainService.Tests.Services.Assistant
             _logger.Entries.Should().Contain(e => e.Message == "AiCompletion: Azure OpenAI answered BadRequest (content_filter); not retried");
         }
 
+        [Fact]
+        public void The_hosts_get_the_Azure_client_and_a_null_model_client_restores_it()
+        {
+            var service = Service();
+            service.ModelClient.Should().BeSameAs(_model);
+
+            service.ModelClient = null!;
+
+            service.ModelClient.Should().BeOfType<AzureOpenAiTranslationModelClient>();
+        }
+
         // ---------------------------------------------------------------- C16: logs
 
         [Fact]

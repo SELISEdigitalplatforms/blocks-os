@@ -100,9 +100,10 @@ namespace Localization.DomainService.Tests.Services.Assistant
 
         public BatchTestService(ILogger<AssistantService> logger, IConfiguration configuration, IGlossaryRepository repository,
             IGlossaryMatcherCache? cache, ManualTimeProvider clock, IAssistantConcurrencyGate? gate, ITranslationModelClient client)
-            : base(logger, configuration, new HttpClient(), new Mock<ILocalizationSecret>().Object, repository, cache, clock, gate, client)
+            : base(logger, configuration, new HttpClient(), new Mock<ILocalizationSecret>().Object, repository, cache, clock, gate)
         {
             _clock = clock;
+            ModelClient = client;
         }
 
         protected override Task Delay(TimeSpan delay, CancellationToken cancellationToken)

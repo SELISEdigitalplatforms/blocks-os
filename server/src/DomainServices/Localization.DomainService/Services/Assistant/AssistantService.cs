@@ -63,7 +63,7 @@ namespace Localization.DomainService.Services
         private readonly IConfiguration _configuration;
         private readonly string _chatGptTemperature;
         private readonly AzureOpenAiTranslationModelClient _azureClient;
-        private readonly ITranslationModelClient _modelClient;
+        private ITranslationModelClient _modelClient;
         private readonly IGlossaryRepository _glossaryRepository;
         private readonly IGlossaryMatcherCache? _matcherCache;
         private readonly TimeProvider _timeProvider;
@@ -73,6 +73,16 @@ namespace Localization.DomainService.Services
         private readonly TimeSpan _gateWaitLimit;
         private readonly ConcurrentDictionary<LegacyCacheKey, LegacyCacheEntry> _legacyGlossaries = new();
         private long _throttledUntilUtcTicks;
+
+        /// <summary>
+        /// The model client every AI request goes through: the Azure OpenAI client unless a test sets another
+        /// (null restores the Azure client). Not a constructor parameter, so the hosts keep building this service as before.
+        /// </summary>
+        internal ITranslationModelClient ModelClient
+        {
+            get => _modelClient;
+            set => _modelClient = value ?? _azureClient;
+        }
 
         public int MaxConcurrency { get; }
         public TimeSpan AttemptTimeLimit => _attemptTimeLimit;
@@ -88,8 +98,7 @@ namespace Localization.DomainService.Services
             IGlossaryRepository glossaryRepository,
             IGlossaryMatcherCache? matcherCache = null,
             TimeProvider? timeProvider = null,
-            IAssistantConcurrencyGate? callGate = null,
-            ITranslationModelClient? modelClient = null
+            IAssistantConcurrencyGate? callGate = null
         )
         {
             _logger = logger;
@@ -105,7 +114,7 @@ namespace Localization.DomainService.Services
             _callGate = callGate ?? new SemaphoreAssistantConcurrencyGate();
             // Not registered in DI: the hosts keep building this service as before and get the Azure client.
             _azureClient = new AzureOpenAiTranslationModelClient(logger, configuration, httpClient, localizationSecret, _timeProvider);
-            _modelClient = modelClient ?? _azureClient;
+            _modelClient = _azureClient;
         }
 
         public async Task<SuggestionResult> SuggestTranslation(SuggestLanguageRequest query)
