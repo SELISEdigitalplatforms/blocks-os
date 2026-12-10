@@ -5,6 +5,7 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useWorkspaceChanges } from "@/modules/logic/function-app/components/settings-editor/hooks/use-workspace-changes";
 import { deleteFunctionOps } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
+import { useSettingsNav } from "@/modules/logic/function-app/components/settings-editor/settings-nav-store";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { flushDrafts } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
@@ -30,6 +31,7 @@ export const DangerSection = ({ functionId, codePath, settingsPath, workspace }:
     if (!deleted) return;
     setOpen(false);
     useEditorStore.getState().closeWhere((tab) => tab.target === codePath || tab.target === settingsPath);
+    useSettingsNav.getState().go({ kind: "functions" });
   };
 
   return (

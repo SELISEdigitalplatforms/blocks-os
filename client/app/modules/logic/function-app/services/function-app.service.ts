@@ -73,6 +73,10 @@ export class FunctionAppService {
 
   setConfigValue = (key: string, value: string): Promise<IFunctionAppSettings> =>
     this.http.put(`${E.SETTINGS_CONFIG}/${encodeURIComponent(key)}`, { value });
+
+  /** Removes one config value (the OS keeps no value of that name; functions reading it then see it as not set). */
+  removeConfigValue = (key: string): Promise<IFunctionAppSettings> =>
+    this.http.delete(`${E.SETTINGS_CONFIG}/${encodeURIComponent(key)}`);
 }
 
 export const functionAppService = new FunctionAppService();

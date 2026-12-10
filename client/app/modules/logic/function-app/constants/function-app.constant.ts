@@ -90,6 +90,9 @@ export const FN_SERVICE_PATHS = {
   AUDIT: "/audit",
 } as const;
 
+/** The one Settings tab of the workbench: its tab target (the pages inside are chosen in `settings-nav-store`). */
+export const SETTINGS_TAB_TARGET = "@settings";
+
 export const FUNCTION_APP_QUERY_KEY = "function-app";
 
 /** Every config-status read (settings editor, deploy review): one key, so a config change refreshes every view. */

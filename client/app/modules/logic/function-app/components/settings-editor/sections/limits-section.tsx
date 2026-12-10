@@ -1,0 +1,89 @@
+import { useState } from "react";
+import { useT } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import type { ISettingsSectionProps } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
+import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
+
+/** The runtime's body size cap (10 MB) and the default (1 MB). */
+export const MAX_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
+export const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
+
+/** A whole number from the box, or undefined for an empty box (the default applies); null when it is not valid. */
+export const parseLimit = (text: string, max: number): number | undefined | null => {
+  const clean = text.trim();
+  if (clean === "") return undefined;
+  if (!/^\d+$/.test(clean)) return null;
+  const value = Number(clean);
+  return value >= 1 && value <= max ? value : null;
+};
+
+interface ILimitFieldProps {
+  id: string;
+  label: string;
+  hint: string;
+  unit: string;
+  value: number | undefined;
+  max: number;
+  onSave: (value: number | undefined) => void;
+}
+
+const LimitField = ({ id, label, hint, unit, value, max, onSave }: Readonly<ILimitFieldProps>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const [text, setText] = useState(value === undefined ? "" : String(value));
+  const parsed = parseLimit(text, max);
+  const invalid = parsed === null;
+
+  const change = (next: string) => {
+    setText(next);
+    const result = parseLimit(next, max);
+    if (result !== null) onSave(result);
+  };
+
+  return (
+    <div className="se-field">
+      <label className="se-label" htmlFor={id}>
+        {label}
+      </label>
+      <span className="se-hint">{hint}</span>
+      <div className="se-row">
+        <input id={id} className="se-input se-mono max-w-48" inputMode="numeric" value={text} placeholder={t("SETTINGS_TAB.LIMIT_DEFAULT")} aria-invalid={invalid} onChange={(event) => change(event.target.value)} />
+        <span className="se-hint">{unit}</span>
+      </div>
+      {invalid && (
+        <span className="se-err" role="alert">
+          {t("SETTINGS_TAB.LIMIT_INVALID", { max: max.toLocaleString("en-US") })}
+        </span>
+      )}
+    </div>
+  );
+};
+
+/** Limits of one function: the largest request body (bytes) and how many calls a minute it takes. Empty = the default. */
+export const LimitsSection = ({ settings, onChange }: Readonly<Pick<ISettingsSectionProps, "settings" | "onChange">>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const patch = (key: keyof Pick<IFunctionSettings, "bodyLimitBytes" | "rateLimitPerMinute">) => (value: number | undefined) => onChange({ [key]: value });
+  return (
+    <div className="se-section">
+      <h2 className="se-title">{t("SETTINGS_TAB.LIMITS")}</h2>
+      <p className="se-subtitle">{t("SETTINGS_TAB.LIMITS_HINT")}</p>
+      <LimitField
+        id="se-limit-body"
+        label={t("SETTINGS_TAB.LIMIT_BODY")}
+        hint={t("SETTINGS_TAB.LIMIT_BODY_HINT", { bytes: DEFAULT_BODY_LIMIT_BYTES.toLocaleString("en-US") })}
+        unit={t("SETTINGS_TAB.LIMIT_BYTES")}
+        value={settings.bodyLimitBytes}
+        max={MAX_BODY_LIMIT_BYTES}
+        onSave={patch("bodyLimitBytes")}
+      />
+      <LimitField
+        id="se-limit-rate"
+        label={t("SETTINGS_TAB.LIMIT_RATE")}
+        hint={t("SETTINGS_TAB.LIMIT_RATE_HINT")}
+        unit={t("SETTINGS_TAB.LIMIT_PER_MINUTE")}
+        value={settings.rateLimitPerMinute}
+        max={1_000_000}
+        onSave={patch("rateLimitPerMinute")}
+      />
+    </div>
+  );
+};

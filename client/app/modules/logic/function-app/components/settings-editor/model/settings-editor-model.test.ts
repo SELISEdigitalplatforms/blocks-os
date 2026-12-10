@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeReads, functionReads, importersOf } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
+import { codeReads, functionReads, importersOf, packagesOf } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
 import {
   deleteFunctionOps,
   removeSchedule,
@@ -133,5 +133,22 @@ describe("code reads", () => {
       { path: CREATE_ORDER, line: 1 },
       { path: "lib/payments/stripe.ts", line: 1 },
     ]);
+  });
+});
+
+const A_FILE = "functions/a.ts";
+const ZOD_IMPORT = 'import { z } from "zod";';
+
+describe("packagesOf", () => {
+  it("OwnImportsAndThoseOfTheLibFilesItReaches_NoNodeBuiltinsNoLibAlias", () => {
+    const files = new Map([
+      [A_FILE, `${ZOD_IMPORT}\nimport { util } from "@lib/util";\nimport fs from "node:fs";`],
+      ["lib/util.ts", 'import dayjs from "dayjs";'],
+      ["functions/b.ts", 'import pg from "pg";'],
+    ]);
+
+    expect(packagesOf([A_FILE], files)).toEqual(["dayjs", "zod"]);
+    expect(packagesOf([A_FILE, "functions/b.ts"], files)).toEqual(["dayjs", "pg", "zod"]);
+    expect(packagesOf(["functions/none.ts"], files)).toEqual([]);
   });
 });

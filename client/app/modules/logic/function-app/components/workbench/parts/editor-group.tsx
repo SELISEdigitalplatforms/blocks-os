@@ -1,12 +1,11 @@
 import type { CSSProperties } from "react";
 import { ChevronRight, Columns2, Palette, Settings, X } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
-import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { FUNCTION_APP_MODULE, SETTINGS_TAB_TARGET } from "@/modules/logic/function-app/constants/function-app.constant";
 import { CodeEditorTab } from "@/modules/logic/function-app/components/workbench/editors/code-editor-tab";
-import { editorKindOf, openSettingsTab, useEditorKinds } from "@/modules/logic/function-app/components/workbench/extensions";
+import { editorKindOf, runCommand, useEditorKinds, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { FileIcon } from "@/modules/logic/function-app/components/workbench/parts/file-icon";
 import { TabErrorBoundary } from "@/modules/logic/function-app/components/workbench/parts/tab-error-boundary";
-import { settingsFileOf } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import type { IEditorGroup, IEditorTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
@@ -109,7 +108,7 @@ export const EditorGroupView = ({ group, index, focused, style }: Readonly<IEdit
   const setThemePickerOpen = useWorkbenchUi((state) => state.setThemePickerOpen);
   const title = useTabTitle();
   const active = group.tabs.find((tab) => tab.id === group.activeId) ?? null;
-  const settingsTarget = active?.kind === "file" && settingsFileOf(active.target) ? active.target : null;
+  const settingsOpen = active?.kind === "settings" && active.target === SETTINGS_TAB_TARGET;
 
   return (
     <div
@@ -127,11 +126,16 @@ export const EditorGroupView = ({ group, index, focused, style }: Readonly<IEdit
           ))}
         </div>
         <div className="wb-acts">
-          {settingsTarget && (
-            <button type="button" className="wb-icon-btn" title={t("WORKBENCH.OPEN_SETTINGS")} aria-label={t("WORKBENCH.OPEN_SETTINGS")} onClick={() => openSettingsTab(settingsTarget)}>
-              <Settings className="h-[15px] w-[15px]" />
-            </button>
-          )}
+          <button
+            type="button"
+            className="wb-icon-btn"
+            title={t("WORKBENCH.OPEN_SETTINGS")}
+            aria-label={t("WORKBENCH.OPEN_SETTINGS")}
+            aria-pressed={settingsOpen}
+            onClick={() => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS)}
+          >
+            <Settings className="h-[15px] w-[15px]" />
+          </button>
           <button type="button" className="wb-icon-btn" title={t("WORKBENCH.COLOR_THEME")} aria-label={t("WORKBENCH.COLOR_THEME")} onClick={() => setThemePickerOpen(true)}>
             <Palette className="h-[15px] w-[15px]" />
           </button>
@@ -140,7 +144,7 @@ export const EditorGroupView = ({ group, index, focused, style }: Readonly<IEdit
           </button>
         </div>
       </div>
-      {active && <Breadcrumbs tab={active} />}
+      {active && !settingsOpen && <Breadcrumbs tab={active} />}
       {active ? (
         <TabContent tab={active} groupIndex={index} isActiveGroup={focused} />
       ) : (

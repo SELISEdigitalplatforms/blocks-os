@@ -25,6 +25,16 @@ export const useSetConfigValue = () => {
   });
 };
 
+/** Removes one config value, then reads the status again. */
+export const useRemoveConfigValue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => functionAppService.removeConfigValue(key),
+    onSuccess: (settings) => queryClient.setQueryData(SETTINGS_QUERY_KEY, settings),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: CONFIG_STATUS_QUERY_KEY }),
+  });
+};
+
 /**
  * Adds a secret name to the tenant's allow list (`secretNames`), then reads the status again. The list is read fresh
  * first so a name added elsewhere a moment ago is kept; the update replaces the whole list.

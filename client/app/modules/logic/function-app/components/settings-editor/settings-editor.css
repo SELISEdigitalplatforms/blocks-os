@@ -128,12 +128,51 @@
   font-weight: 400;
 }
 
+.se-menu-status[data-tone="ok"] {
+  color: var(--vs-ok);
+}
+
 .se-menu-status[data-tone="warn"] {
   color: var(--vs-warn);
 }
 
 .se-menu-status[data-tone="error"] {
   color: var(--vs-err);
+}
+
+.se-menu-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 8px;
+  border: 0;
+}
+
+.se-menu-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px 4px;
+  color: var(--vs-tab-fg);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.se-menu-note {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.se-menu-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 16px 8px;
 }
 
 .se-menu-danger {
@@ -632,6 +671,30 @@
   .se-content {
     padding: 12px 16px;
   }
+
+  .se-menu-group {
+    flex-direction: row;
+    padding-bottom: 0;
+  }
+
+  .se-menu-title {
+    display: none;
+  }
+
+  .se-table th:nth-child(2),
+  .se-table td:nth-child(2) {
+    display: none;
+  }
+
+  .se-frow {
+    grid-template-columns: 1fr auto 16px;
+  }
+
+  .se-frow[data-head="true"],
+  .se-frow > :nth-child(2),
+  .se-frow > :nth-child(3) {
+    display: none;
+  }
 }
 
 /* "Who can call": status line, scrolling result lists, summary. */
@@ -666,4 +729,126 @@
   border: 1px dashed var(--vs-border);
   border-radius: 4px;
   font-size: 12px;
+}
+
+/* Project pages: config and secrets tables, used-by chips, All functions list, Uses rows. */
+.se-table {
+  width: 100%;
+  max-width: 880px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.se-table th,
+.se-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vs-border);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.se-table th {
+  color: var(--vs-tab-fg);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.se-table th:last-child,
+.se-table td:last-child {
+  width: 150px;
+}
+
+.se-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.se-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+button.se-pill {
+  border: 0;
+  color: var(--vs-link);
+  cursor: pointer;
+}
+
+button.se-pill:hover {
+  text-decoration: underline;
+}
+
+.se-row-actions {
+  text-align: right;
+}
+
+.se-row-actions > * {
+  margin-left: 4px;
+}
+
+.se-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--vs-focus);
+  border-radius: 4px;
+}
+
+.se-uses-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--vs-border);
+}
+
+.se-frow-wrap {
+  display: block;
+}
+
+.se-frow {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.1fr) minmax(120px, 1.4fr) minmax(100px, 1.2fr) minmax(70px, 0.7fr) 16px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--vs-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.se-frow[data-head="true"] {
+  color: var(--vs-tab-fg);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.se-frow[data-click="true"] {
+  cursor: pointer;
+}
+
+.se-frow[data-click="true"]:hover,
+.se-frow[data-click="true"]:focus-visible {
+  background: var(--vs-hover);
+}
+
+.se-frow > * {
+  min-width: 0;
+}
+
+.se-trigger-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }

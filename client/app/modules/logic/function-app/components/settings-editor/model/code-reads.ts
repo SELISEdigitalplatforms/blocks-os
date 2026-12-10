@@ -1,4 +1,4 @@
-import { configNamesIn, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
+import { configNamesIn, packagesIn, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
 
 /**
  * What a function reads and who imports a lib file, found by text in the working copy files. A hint for the screens:
@@ -42,26 +42,43 @@ export interface ICodeReads {
   secrets: string[];
 }
 
-/** Config and secret names a file reads, its own and those of the workspace files it imports (followed through). */
-export const codeReads = (path: string, files: ReadonlyMap<string, string>): ICodeReads => {
+/** The workspace files a file reads: itself and every workspace file it imports, followed through. */
+const reachableFiles = (path: string, files: ReadonlyMap<string, string>): Array<[string, string]> => {
   const seen = new Set<string>();
-  const config = new Set<string>();
-  const secrets = new Set<string>();
+  const result: Array<[string, string]> = [];
   const queue = [path];
   while (queue.length > 0) {
     const current = queue.pop() as string;
     const code = files.get(current);
     if (seen.has(current) || code === undefined) continue;
     seen.add(current);
-    configNamesIn(code).forEach((name) => config.add(name));
-    secretNamesIn(code).forEach((name) => secrets.add(name));
+    result.push([current, code]);
     specifiersIn(code).forEach((specifier) => {
       const target = resolveImport(current, specifier, files);
       if (target) queue.push(target);
     });
   }
-  const sorted = (names: Set<string>) => [...names].sort((a, b) => a.localeCompare(b));
-  return { config: sorted(config), secrets: sorted(secrets) };
+  return result;
+};
+
+const sortedNames = (names: Set<string>) => [...names].sort((a, b) => a.localeCompare(b));
+
+/** Config and secret names a file reads, its own and those of the workspace files it imports (followed through). */
+export const codeReads = (path: string, files: ReadonlyMap<string, string>): ICodeReads => {
+  const config = new Set<string>();
+  const secrets = new Set<string>();
+  reachableFiles(path, files).forEach(([, code]) => {
+    configNamesIn(code).forEach((name) => config.add(name));
+    secretNamesIn(code).forEach((name) => secrets.add(name));
+  });
+  return { config: sortedNames(config), secrets: sortedNames(secrets) };
+};
+
+/** npm packages a file imports, its own and those of the workspace files it imports (followed through). */
+export const packagesOf = (paths: readonly string[], files: ReadonlyMap<string, string>): string[] => {
+  const names = new Set<string>();
+  paths.forEach((path) => reachableFiles(path, files).forEach(([, code]) => packagesIn(code).forEach((name) => names.add(name))));
+  return sortedNames(names);
 };
 
 export interface IReadName {

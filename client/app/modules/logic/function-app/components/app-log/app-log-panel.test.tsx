@@ -25,12 +25,14 @@ vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
 const logs = vi.hoisted(() => ({ getLogs: vi.fn(), openLogStream: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/app-log.service", () => ({ appLogService: logs }));
 const command = vi.hoisted(() => vi.fn());
+const SHOW_PANEL_TAB = vi.hoisted(() => "show-panel-tab");
 vi.mock("@/modules/logic/function-app/components/workbench/extensions", () => ({
   runCommand: command,
-  WORKBENCH_COMMANDS: { SHOW_PANEL_TAB: "show-panel-tab" },
+  WORKBENCH_COMMANDS: { SHOW_PANEL_TAB },
 }));
 
 import { AppLogPanel } from "@/modules/logic/function-app/components/app-log/app-log-panel";
+import { showLogs, useAppLogRequest } from "@/modules/logic/function-app/components/app-log/app-log-request";
 import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/runs-store";
 
 /** One time for the fixture lines: the order of lines with the same time is by id, never by when the file loaded. */
@@ -149,11 +151,33 @@ describe("AppLogPanel", () => {
     await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ q: "boom" })), { timeout: 2000 });
   });
 
+  it("ShowLogs_FiltersToThatFunction_OpensThePanelTab_AndAllFunctionsClearsTheFilter", async () => {
+    renderPanel();
+    await screen.findByText(ORDER);
+
+    act(() => showLogs("orders"));
+    await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ functionId: "orders" })));
+    expect(command).toHaveBeenCalledWith(SHOW_PANEL_TAB, "logs");
+    expect(useAppLogRequest.getState().request).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Level"), { target: { value: "error" } });
+    act(() => showLogs(""));
+    await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ functionId: "", level: "" })));
+  });
+
+  it("ARequestMadeBeforeThePanelOpened_IsUsedOnce", async () => {
+    showLogs("orders");
+    renderPanel();
+
+    await waitFor(() => expect(logs.getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ functionId: "orders" })));
+    expect(useAppLogRequest.getState().request).toBeNull();
+  });
+
   it("ClickOnACallLine_OpensItsRun", async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "GET /api/fn/orders 401 3 ms" }));
     expect(useRunsUi.getState().selectedRequestId).toBe("r-401");
-    expect(command).toHaveBeenCalledWith("show-panel-tab", "runs");
+    expect(command).toHaveBeenCalledWith(SHOW_PANEL_TAB, "runs");
     expect(screen.getByText("(cold start)")).toBeTruthy();
   });
 

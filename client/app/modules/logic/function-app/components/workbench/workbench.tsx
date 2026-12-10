@@ -34,12 +34,16 @@ interface IWorkbenchProps {
   className?: string;
 }
 
-/** Ctrl/Cmd+B hides the side bar and Ctrl/Cmd+J the panel, while focus is inside the workbench (VS Code keys). */
+/** Ctrl/Cmd+B hides the side bar, Ctrl/Cmd+J the panel and Ctrl/Cmd+, opens Settings, while focus is inside the workbench (VS Code keys). */
 const useShortcuts = (root: RefObject<HTMLElement | null>) => {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !root.current?.contains(document.activeElement)) return;
       const key = event.key.toLowerCase();
+      if (key === ",") {
+        event.preventDefault();
+        runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS);
+      }
       if (key === "j") {
         event.preventDefault();
         runCommand(WORKBENCH_COMMANDS.TOGGLE_PANEL);
