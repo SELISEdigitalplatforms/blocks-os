@@ -16,6 +16,7 @@ import {
   LanguageStatusItem,
   LiveStatusItem,
   PROBLEMS_PANEL_TAB,
+  PanelStatusItem,
   ProblemsStatusItem,
   SaveStatusItem,
   SOURCE_CONTROL_VIEW,
@@ -69,6 +70,7 @@ export const registerBuiltins = () => {
     registerStatusItem({ id: "cursor", side: "right", order: 10, component: CursorStatusItem }, FALLBACK),
     registerStatusItem({ id: "language", side: "right", order: 20, component: LanguageStatusItem }, FALLBACK),
     registerStatusItem({ id: "theme", side: "right", order: 30, component: ThemeStatusItem }, FALLBACK),
+    registerStatusItem({ id: "panel", side: "right", order: 50, component: PanelStatusItem }, FALLBACK),
     registerStatusItem({ id: "problems", side: "right", order: 40, component: ProblemsStatusItem }, FALLBACK),
 
     registerEditorKind({

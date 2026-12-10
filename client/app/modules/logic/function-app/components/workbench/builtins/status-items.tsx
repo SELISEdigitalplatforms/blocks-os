@@ -1,10 +1,11 @@
-import { AlertTriangle, Braces, Check, CircleX, GitBranch, Loader2, Palette } from "lucide-react";
+import { AlertTriangle, Braces, Check, CircleX, GitBranch, Loader2, Palette, PanelBottom } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { totalProblems, useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
+import { useWorkbenchPrefs } from "@/modules/logic/function-app/components/workbench/state/prefs-store";
 import { useWorkbenchUi } from "@/modules/logic/function-app/components/workbench/state/ui-store";
 import { useWorkbenchTheme } from "@/modules/logic/function-app/components/workbench/state/use-workbench-theme";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -100,6 +101,25 @@ export const ThemeStatusItem = () => {
     <button type="button" className="wb-status-item" onClick={() => setThemePickerOpen(true)}>
       <Palette className="h-3 w-3" />
       <span>{t("WORKBENCH.STATUS_THEME", { theme: theme.label })}</span>
+    </button>
+  );
+};
+
+/** Shows or hides the bottom panel, so it can be opened again after it was closed. */
+export const PanelStatusItem = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const hidden = useWorkbenchPrefs((state) => state.prefs.panelHidden);
+  const label = t(hidden ? "WORKBENCH.PANEL_SHOW" : "WORKBENCH.PANEL_HIDE");
+  return (
+    <button
+      type="button"
+      className="wb-status-item"
+      title={label}
+      aria-label={label}
+      aria-pressed={!hidden}
+      onClick={() => runCommand(WORKBENCH_COMMANDS.TOGGLE_PANEL)}
+    >
+      <PanelBottom className="h-3 w-3" />
     </button>
   );
 };

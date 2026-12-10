@@ -2,6 +2,10 @@
   The Functions workbench: VS Code look (fonts, sizes, colors) inside its own frame only. Colors come from the
   `--vs-*` variables the Workbench root sets from the chosen theme (state/themes.ts); nothing here touches the OS page.
 */
+.wb:focus {
+  outline: none;
+}
+
 .wb {
   --wb-font: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, Ubuntu, "Droid Sans", sans-serif;
   --wb-mono: Consolas, "Cascadia Code", Menlo, "Courier New", monospace;
