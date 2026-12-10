@@ -5,7 +5,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Polly.CircuitBreaker;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
@@ -15,7 +14,7 @@ using System.Text.RegularExpressions;
 
 namespace Localization.DomainService.Services
 {
-    public class AssistantService : IAssistantService
+    public partial class AssistantService : IAssistantService
     {
         public const int MaxAiCallsPerSuggestion = 4;
         public static readonly TimeSpan SuggestionTimeLimit = TimeSpan.FromSeconds(30);
@@ -60,22 +59,11 @@ namespace Localization.DomainService.Services
         public const int MaxLegacyGlossaryCacheEntries = 1000;
         public static readonly TimeSpan LegacyGlossaryCacheTtl = GlossaryMatcherCache.Ttl;
 
-        /// <summary>HTTP statuses retried as transient; any other non-200 status is final.</summary>
-        private static readonly HashSet<HttpStatusCode> _retryableStatuses = new()
-        {
-            HttpStatusCode.RequestTimeout,
-            HttpStatusCode.TooManyRequests,
-            HttpStatusCode.InternalServerError,
-            HttpStatusCode.BadGateway,
-            HttpStatusCode.ServiceUnavailable,
-            HttpStatusCode.GatewayTimeout
-        };
-
         private readonly ILogger<AssistantService> _logger;
         private readonly IConfiguration _configuration;
         private readonly string _chatGptTemperature;
-        private readonly HttpClient _httpClient;
-        private readonly ILocalizationSecret _localizationSecret;
+        private readonly AzureOpenAiTranslationModelClient _azureClient;
+        private readonly ITranslationModelClient _modelClient;
         private readonly IGlossaryRepository _glossaryRepository;
         private readonly IGlossaryMatcherCache? _matcherCache;
         private readonly TimeProvider _timeProvider;
@@ -100,14 +88,13 @@ namespace Localization.DomainService.Services
             IGlossaryRepository glossaryRepository,
             IGlossaryMatcherCache? matcherCache = null,
             TimeProvider? timeProvider = null,
-            IAssistantConcurrencyGate? callGate = null
+            IAssistantConcurrencyGate? callGate = null,
+            ITranslationModelClient? modelClient = null
         )
         {
-            _localizationSecret = localizationSecret;
             _logger = logger;
             _configuration = configuration;
             _chatGptTemperature = _configuration["ChatGptTemperature"];
-            _httpClient = httpClient;
             _glossaryRepository = glossaryRepository;
             _matcherCache = matcherCache;
             _timeProvider = timeProvider ?? TimeProvider.System;
@@ -116,6 +103,9 @@ namespace Localization.DomainService.Services
             _gateWaitLimit = TimeSpan.FromSeconds(ReadInt(_configuration?[GateWaitKey], (int)DefaultGateWaitLimit.TotalSeconds, 1, 300));
             _gate = new SemaphoreSlim(MaxConcurrency, MaxConcurrency);
             _callGate = callGate ?? new SemaphoreAssistantConcurrencyGate();
+            // Not registered in DI: the hosts keep building this service as before and get the Azure client.
+            _azureClient = new AzureOpenAiTranslationModelClient(logger, configuration, httpClient, localizationSecret, _timeProvider);
+            _modelClient = modelClient ?? _azureClient;
         }
 
         public async Task<SuggestionResult> SuggestTranslation(SuggestLanguageRequest query)
@@ -164,9 +154,12 @@ namespace Localization.DomainService.Services
         /// Extra time for a long source text: one second per <see cref="CharactersPerExtraSecond"/> characters, at most
         /// <see cref="MaxLengthAllowance"/>. Zero for a text shorter than <see cref="CharactersPerExtraSecond"/>.
         /// </summary>
-        public static TimeSpan LengthAllowance(string? sourceText)
+        public static TimeSpan LengthAllowance(string? sourceText) => LengthAllowance(sourceText?.Length ?? 0);
+
+        /// <summary><see cref="LengthAllowance(string?)"/> for a text of <paramref name="sourceLength"/> characters (a batch's total).</summary>
+        public static TimeSpan LengthAllowance(int sourceLength)
         {
-            var extra = TimeSpan.FromSeconds((sourceText?.Length ?? 0) / CharactersPerExtraSecond);
+            var extra = TimeSpan.FromSeconds(sourceLength / CharactersPerExtraSecond);
             return extra > MaxLengthAllowance ? MaxLengthAllowance : extra;
         }
 
@@ -174,8 +167,11 @@ namespace Localization.DomainService.Services
         /// The active-time budget of one suggestion: <see cref="SuggestionTimeLimit"/> plus the length allowance once for
         /// each of the two calls it must fit (the first try and one retry), so a long text is not cut off on every try.
         /// </summary>
-        public static TimeSpan SuggestionTimeLimitFor(string? sourceText) =>
-            SuggestionTimeLimit + 2 * LengthAllowance(sourceText);
+        public static TimeSpan SuggestionTimeLimitFor(string? sourceText) => SuggestionTimeLimitFor(sourceText?.Length ?? 0);
+
+        /// <summary><see cref="SuggestionTimeLimitFor(string?)"/> for <paramref name="sourceLength"/> source characters (a batch's total).</summary>
+        public static TimeSpan SuggestionTimeLimitFor(int sourceLength) =>
+            SuggestionTimeLimit + 2 * LengthAllowance(sourceLength);
 
         private static int ReadInt(string? value, int fallback, int min, int max) =>
             int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
@@ -528,28 +524,65 @@ namespace Localization.DomainService.Services
         /// </summary>
         private async Task<AiCallResult> CallAiAsync(AiCompletionRequest template, SuggestionBudget budget)
         {
+            AiCompletionRequest? request = null;
+            var call = await GatedCallAsync(budget, token =>
+            {
+                request = new AiCompletionRequest(template.Message, template.Temperature) { CancellationToken = token };
+                return AiCompletion(request);
+            });
+
+            return call.Outcome switch
+            {
+                GatedCallOutcome.Ended => AiCallResult.Ended,
+                GatedCallOutcome.AttemptTimedOut => AiCallResult.Failed(AiCallFailure.Retryable),
+                _ => call.Value != null
+                    ? new AiCallResult(call.Value, request!.RetryAfter, null, false)
+                    : AiCallResult.Failed(request!.Failure ?? AiCallFailure.Retryable, request.RetryAfter)
+            };
+        }
+
+        private enum GatedCallOutcome
+        {
+            /// <summary>No request was sent, or none may follow (cap, no slot, gate failure, budget ran out).</summary>
+            Ended,
+            /// <summary>The request got no answer within the per-call limit; it may be retried.</summary>
+            AttemptTimedOut,
+            /// <summary>The request finished; <see cref="GatedCall{T}.Value"/> holds its result.</summary>
+            Completed
+        }
+
+        private readonly record struct GatedCall<T>(GatedCallOutcome Outcome, T? Value);
+
+        /// <summary>
+        /// One AI request under the suggestion's (or batch's) budget and the call gate, shared by the single-item and the
+        /// batch path. The cap is checked before the gate; once a slot is held the call is counted and cancelled at the
+        /// per-call limit or at the budget deadline. The slot is held until the request has finished, whatever the outcome.
+        /// </summary>
+        private async Task<GatedCall<T>> GatedCallAsync<T>(SuggestionBudget budget, Func<CancellationToken, Task<T>> start)
+        {
+            var ended = new GatedCall<T>(GatedCallOutcome.Ended, default);
             if (budget.NoSlot || budget.Expired)
-                return AiCallResult.Ended;
+                return ended;
             if (!budget.HasCallsLeft)
             {
                 // Refused before the gate: no wait, no pause, no retry.
                 budget.Stop();
-                return AiCallResult.Ended;
+                return ended;
             }
 
             // No slot (timeout, gate failure or a stopped budget) means no request was sent: nothing to retry.
             var slot = await EnterCallGateAsync(budget);
             if (slot == null)
-                return AiCallResult.Ended;
+                return ended;
 
             if (budget.Expired)
             {
                 slot.Dispose();
-                return AiCallResult.Ended;
+                return ended;
             }
             budget.CountCall();
 
-            Task<string>? completion = null;
+            Task<T>? completion = null;
             CancellationTokenSource? attemptLimit = null;
             CancellationTokenSource? linked = null;
             try
@@ -557,23 +590,20 @@ namespace Localization.DomainService.Services
                 // The per-call timer starts only now that the slot is held.
                 attemptLimit = new CancellationTokenSource(budget.AttemptLimit, _timeProvider);
                 linked = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, attemptLimit.Token);
-                var request = new AiCompletionRequest(template.Message, template.Temperature) { CancellationToken = linked.Token };
-                completion = AiCompletion(request);
-                var text = await completion.WaitAsync(linked.Token);
-                return text != null
-                    ? new AiCallResult(text, request.RetryAfter, null, false)
-                    : AiCallResult.Failed(request.Failure ?? AiCallFailure.Retryable, request.RetryAfter);
+                completion = start(linked.Token);
+                var value = await completion.WaitAsync(linked.Token);
+                return new GatedCall<T>(GatedCallOutcome.Completed, value);
             }
             catch (OperationCanceledException) when (budget.Token.IsCancellationRequested)
             {
                 budget.Stop();
-                return AiCallResult.Ended;
+                return ended;
             }
             catch (OperationCanceledException ex) when (attemptLimit?.Token.IsCancellationRequested == true)
             {
                 _logger.LogWarning(ex, "SuggestTranslation: an AI call got no answer within {AttemptLimitMs} ms; cancelled and retried",
                     (long)budget.AttemptLimit.TotalMilliseconds);
-                return AiCallResult.Failed(AiCallFailure.Retryable);
+                return new GatedCall<T>(GatedCallOutcome.AttemptTimedOut, default);
             }
             finally
             {
@@ -992,119 +1022,58 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>
-        /// One request to Azure OpenAI. Returns the answer, or null on failure with <see cref="AiCompletionRequest.Failure"/>
-        /// set: retryable for 408, 429, 5xx and network errors, non-retryable for any other status, a 200 without usable
-        /// content, and configuration errors. Rethrows <see cref="OperationCanceledException"/> when the request's token
-        /// was cancelled, so the caller logs the timeout once.
+        /// One request to Azure OpenAI (through the <see cref="ITranslationModelClient"/>, with today's single-item
+        /// messages and no response format). Returns the answer, or null on failure with
+        /// <see cref="AiCompletionRequest.Failure"/> set: retryable for 408, 429, 5xx and network errors, non-retryable for
+        /// any other status, a content-filtered request, a 200 without usable content, and configuration errors. Rethrows
+        /// <see cref="OperationCanceledException"/> when the request's token was cancelled, so the caller logs the timeout once.
         /// </summary>
         public virtual async Task<string> AiCompletion(AiCompletionRequest request)
         {
-            try
+            var completion = await _modelClient.CompleteAsync(AiCompletionModel.SingleItemMessages(request.Message), request.Temperature, null,
+                request.CancellationToken);
+
+            if (completion.Error != null)
             {
-                double.TryParse(_chatGptTemperature, NumberStyles.Float, CultureInfo.InvariantCulture, out var temperature);
-                TemperatureValidator(temperature);
-                TemperatureValidator(request.Temperature);
-
-                var encryptedSecret = GetEncryptedSecret();
-                if (string.IsNullOrEmpty(encryptedSecret))
-                {
-                    throw new ArgumentException(
-                        "AzureOpenAIEncryptedSecret is not set. " +
-                        "Add it to Azure vault or to the blocks-secret-localization Mongo Secrets document.");
-                }
-
-                var secret = GetDecryptedSecret(encryptedSecret);
-                var endpoint = ResolveAzureEndpoint();
-                if (string.IsNullOrWhiteSpace(endpoint))
-                {
-                    throw new ArgumentException(
-                        "AzureAIEndpoint is not configured. " +
-                        "Add AzureAIEndpoint to the blocks-secret-localization Mongo Secrets document, " +
-                        "or set AiCompletionUrl for local override.");
-                }
-
-                var model = new AiCompletionModel();
-                var payload = model.ConstructCommand(request.Message, request.Temperature);
-
-                var httpRequest = PrepareHttpRequest(endpoint, HttpMethod.Post, JsonConvert.SerializeObject(payload));
-                var httpResponse = await MakeRequestAsync(httpRequest, secret, request.CancellationToken);
-
-                if (httpResponse == null)
-                {
-                    request.Failure = AiCallFailure.Retryable;
-                    return null!;
-                }
-
-                if (httpResponse.HttpStatusCode == HttpStatusCode.OK)
-                    return ReadContent(request, (string?)httpResponse.ResponseData)!;
-
-                if (httpResponse.HttpStatusCode == HttpStatusCode.TooManyRequests)
-                {
-                    request.RetryAfter = httpResponse.RetryAfter;
-                    NoteThrottled(httpResponse.RetryAfter ?? FailureRetryDelay);
-                    _logger.LogWarning("AiCompletion: Azure OpenAI throttled the request (429); Retry-After {RetryAfterMs} ms",
-                        (long?)httpResponse.RetryAfter?.TotalMilliseconds);
-                }
-
-                if (_retryableStatuses.Contains(httpResponse.HttpStatusCode))
-                {
-                    request.Failure = AiCallFailure.Retryable;
-                    return null!;
-                }
-
-                request.Failure = AiCallFailure.NonRetryable;
-                _logger.LogWarning("AiCompletion: Azure OpenAI answered {StatusCode} ({ErrorCode}); not retried",
-                    httpResponse.HttpStatusCode, ReadErrorCode((string?)httpResponse.ResponseData));
+                request.Failure = completion.Failure == ModelFailure.Retryable ? AiCallFailure.Retryable : AiCallFailure.NonRetryable;
+                _logger.LogError(completion.Error, "AiCompletionCommandHandler: Exception occurred");
                 return null!;
             }
-            catch (OperationCanceledException) when (request.CancellationToken.IsCancellationRequested)
+
+            if (completion.Throttled)
             {
-                // Cancelled by the per-call or per-suggestion time limit: CallAiAsync logs that once, with no stack trace.
-                throw;
-            }
-            catch (Exception ex)
-            {
-                request.Failure = IsRetryable(ex) ? AiCallFailure.Retryable : AiCallFailure.NonRetryable;
-                _logger.LogError(ex, "AiCompletionCommandHandler: Exception occurred");
+                request.RetryAfter = completion.RetryAfter;
+                NoteThrottled(completion.RetryAfter ?? FailureRetryDelay);
+                _logger.LogWarning("AiCompletion: Azure OpenAI throttled the request (429); Retry-After {RetryAfterMs} ms",
+                    (long?)completion.RetryAfter?.TotalMilliseconds);
             }
 
-            return null;
-        }
-
-        /// <summary>
-        /// Network failures (and an HttpClient timeout) are transient; configuration errors (secret, endpoint, key, salt,
-        /// temperature, decryption) and an open circuit are not.
-        /// </summary>
-        private static bool IsRetryable(Exception ex) =>
-            ex is HttpRequestException or IOException or OperationCanceledException;
-
-        /// <summary>The answer of a 200; null and non-retryable when the body has no usable content.</summary>
-        private string? ReadContent(AiCompletionRequest request, string? body)
-        {
-            ChatGptAiCompletionRequestResponse? response = null;
-            try
+            if (completion.Failure == ModelFailure.Retryable)
             {
-                response = string.IsNullOrWhiteSpace(body) ? null : JsonConvert.DeserializeObject<ChatGptAiCompletionRequestResponse>(body);
-            }
-            catch (JsonException)
-            {
-                // Unreadable body: handled below as "no content".
+                request.Failure = AiCallFailure.Retryable;
+                return null!;
             }
 
-            var choice = response?.choices?.FirstOrDefault();
-            var content = choice?.message?.content;
-            var finishReason = choice?.finish_reason;
-            if (content != null && !string.Equals(finishReason, "content_filter", StringComparison.OrdinalIgnoreCase))
-                return content;
+            if (completion.StatusCode is null or HttpStatusCode.OK)
+            {
+                if (completion.Failure == null && completion.Text != null)
+                    return completion.Text;
+
+                // A 200 without usable content (none, a refusal, or a content-filter finish) is not retried.
+                request.Failure = AiCallFailure.NonRetryable;
+                _logger.LogWarning("AiCompletion: Azure OpenAI returned no content (finish reason {FinishReason}); not retried",
+                    SafeCode(completion.FinishReason));
+                return null!;
+            }
 
             request.Failure = AiCallFailure.NonRetryable;
-            _logger.LogWarning("AiCompletion: Azure OpenAI returned no content (finish reason {FinishReason}); not retried",
-                SafeCode(finishReason));
-            return null;
+            _logger.LogWarning("AiCompletion: Azure OpenAI answered {StatusCode} ({ErrorCode}); not retried",
+                completion.StatusCode, completion.ErrorCode ?? "none");
+            return null!;
         }
 
         /// <summary><c>error.code</c> of an Azure error body, or <c>none</c>; never any other part of the body.</summary>
-        private static string ReadErrorCode(string? body)
+        internal static string ReadErrorCode(string? body)
         {
             if (string.IsNullOrWhiteSpace(body))
                 return "none";
@@ -1119,7 +1088,7 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>A short machine code (letters, digits, '_', '-', '.') for a log, or <c>none</c>.</summary>
-        private static string SafeCode(string? code)
+        internal static string SafeCode(string? code)
         {
             if (string.IsNullOrWhiteSpace(code) || code.Length > 64 || !code.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'))
                 return "none";
@@ -1130,72 +1099,22 @@ namespace Localization.DomainService.Services
         /// Azure Chat Completions URL from Mongo <c>blocks-secret-localization</c>
         /// / vault, with optional <c>AiCompletionUrl</c> local fallback.
         /// </summary>
-        public string? ResolveAzureEndpoint() =>
-            FirstNonEmpty(
-                _configuration["AzureAIEndpoint"],
-                _localizationSecret.AzureAIEndpoint,
-                _configuration["AiCompletionUrl"]);
+        public string? ResolveAzureEndpoint() => _azureClient.ResolveAzureEndpoint();
 
         /// <summary>
         /// Encrypted Azure API key from Mongo / configuration first, then vault.
         /// Does not read <c>ChatGptEncryptedSecret</c>.
         /// </summary>
-        public string? GetEncryptedSecret() =>
-            FirstNonEmpty(
-                _configuration["AzureOpenAIEncryptedSecret"],
-                _localizationSecret.AzureOpenAIEncryptedSecret);
- 
+        public string? GetEncryptedSecret() => _azureClient.GetEncryptedSecret();
+
         /// <summary>
         /// AES unwrap key from Mongo / configuration first, then vault.
         /// Does not read <c>ChatGptEncryptionKey</c>.
         /// </summary>
-        public string? GetEncryptionKey() =>
-            FirstNonEmpty(
-                _configuration["AzureAIEncryptionKey"],
-                _localizationSecret.AzureAIEncryptionKey);
+        public string? GetEncryptionKey() => _azureClient.GetEncryptionKey();
 
-        private string GetDecryptedSecret(string encryptedText)
-        {
-            var key = GetEncryptionKey();
-            if (string.IsNullOrWhiteSpace(key))
-            {
-                throw new ArgumentException(
-                    "AzureAIEncryptionKey is not set. " +
-                    "Add it to Azure vault or to the blocks-secret-localization Mongo Secrets document.");
-            }
-
-            var salt = GetSalt();
-            
-            if (salt is null)
-            {
-                throw new ArgumentException("Salt is null");
-            }
-
-            var decryptedValue = Decrypt(encryptedText, key, salt);
-            return decryptedValue;
-        }
-
-        /// <summary>
-        /// Localization <c>Salt</c> from Mongo KeyPairs (base64 string, e.g.
-        /// <c>AQIDBAUGBwg=</c>) or from an appsettings byte array. Mongo's
-        /// scalar value wins over leftover <c>Salt:0</c> children from
-        /// appsettings — ConfigurationBinder would otherwise bind the hex-string
-        /// array and ignore the base64.
-        /// </summary>
-        public byte[] GetSalt()
-        {
-            var saltText = _configuration["Salt"];
-            if (!string.IsNullOrWhiteSpace(saltText))
-            {
-                var decoded = TryDecodeBase64Salt(saltText);
-                if (decoded is { Length: > 0 })
-                {
-                    return decoded;
-                }
-            }
-
-            return _configuration.GetSection("Salt").Get<byte[]>();
-        }
+        /// <summary>The localization <c>Salt</c>; see <see cref="AzureOpenAiTranslationModelClient.GetSalt"/>.</summary>
+        public byte[] GetSalt() => _azureClient.GetSalt();
 
         internal static byte[]? TryDecodeBase64Salt(string saltText)
         {
@@ -1206,14 +1125,6 @@ namespace Localization.DomainService.Services
             catch (FormatException)
             {
                 return null;
-            }
-        }
-
-        private static void TemperatureValidator(double temperature)
-        {
-            if (!SuggestLanguageRequest.IsValidTemperature(temperature))
-            {
-                throw new ArgumentException("Invalid Temperature Value");
             }
         }
 
@@ -1263,38 +1174,8 @@ namespace Localization.DomainService.Services
             return httpRequestMessage;
         }
 
-        public async Task<RestResponse> MakeRequestAsync(HttpRequestMessage httpRequestMessage, string secret, CancellationToken cancellationToken = default)
-        {
-            var response = new RestResponse();
-            var requestResponse = new HttpResponseMessage();
-
-            try
-            {
-                var endpointHost = httpRequestMessage.RequestUri?.Host;
-                _logger.LogInformation("Started processing the API request. MethodType: {MethodType}, EndpointHost: {EndpointHost}",
-                    httpRequestMessage.Method, endpointHost);
-
-                ApplyApiKeyHeader(httpRequestMessage, secret);
-
-                // The call gate is held by CallAiAsync around the whole exchange, the response body included.
-                requestResponse = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
-
-                response.HttpStatusCode = requestResponse.StatusCode;
-                response.RetryAfter = ReadRetryAfter(requestResponse, _timeProvider.GetUtcNow());
-                response.ResponseData = await requestResponse.Content.ReadAsStringAsync(cancellationToken);
-
-                _logger.LogInformation("Completed processing the API request. MethodType: {MethodType}, EndpointHost: {EndpointHost}, HttpStatusCode: {HttpStatusCode}",
-                    httpRequestMessage.Method, endpointHost, response.HttpStatusCode);
-            }
-            catch (BrokenCircuitException ex)
-            {
-                throw new InvalidOperationException(
-                    $"Circuit breaker is open for Azure OpenAI request. Method={httpRequestMessage.Method}, EndpointHost={httpRequestMessage.RequestUri?.Host}",
-                    ex);
-            }
-
-            return response;
-        }
+        public Task<RestResponse> MakeRequestAsync(HttpRequestMessage httpRequestMessage, string secret, CancellationToken cancellationToken = default) =>
+            _azureClient.MakeRequestAsync(httpRequestMessage, secret, cancellationToken);
 
         /// <summary>Azure's <c>retry-after-ms</c>, else the standard Retry-After (seconds or a date); null when absent.</summary>
         public static TimeSpan? ReadRetryAfter(HttpResponseMessage response, DateTimeOffset now)
@@ -1320,7 +1201,5 @@ namespace Localization.DomainService.Services
             httpRequestMessage.Headers.TryAddWithoutValidation("api-key", secret);
         }
 
-        private static string? FirstNonEmpty(params string?[] values) =>
-            values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
     }
 }
