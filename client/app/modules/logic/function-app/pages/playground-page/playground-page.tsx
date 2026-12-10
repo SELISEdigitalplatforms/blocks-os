@@ -37,6 +37,8 @@ export const PlaygroundPage = () => {
   const [params] = useSearchParams();
   const runId = params.get("runId");
   const initial = useMemo(() => replayDraft(runId), [runId]);
+  // The view mounts once the project and the user are known, so it never restarts (and drops tabs) when they load.
+  if (!tenantKey || !userId) return <Skeleton className="h-[480px] w-full" />;
   // Keyed, so history, variables and tabs are read again when the project or the user changes.
   return <PlaygroundView key={`${tenantKey}:${userId}:${runId ?? ""}`} tenantKey={tenantKey} userId={userId} initial={initial} linkedFunction={params.get("functionId")} />;
 };

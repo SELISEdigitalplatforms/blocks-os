@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from "react-router";
 import { LogicPageFallback } from "./components/page-fallback";
+import { LogicRouteError } from "./components/route-error";
 import { trackEditorChunk } from "./function-app/utils/editor-chunk";
 
 type Page = { default: React.ComponentType };
@@ -13,8 +14,9 @@ type Page = { default: React.ComponentType };
 const page = (
   load: () => Promise<Page>,
   { monaco = false, early }: { monaco?: boolean | "parallel"; early?: () => Promise<void> } = {},
-): Pick<RouteObject, "lazy" | "HydrateFallback"> => ({
+): Pick<RouteObject, "lazy" | "HydrateFallback" | "errorElement"> => ({
   HydrateFallback: LogicPageFallback,
+  errorElement: <LogicRouteError />,
   lazy: async () => {
     // The page's own requests start first, then every chunk loads at the same time (not one after the other).
     const started = early?.().catch(() => undefined);

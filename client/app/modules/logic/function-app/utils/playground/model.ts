@@ -194,8 +194,9 @@ export const queryOf = (rows: readonly IKeyValue[]) => {
 
 /** What the address bar shows: path plus the enabled query params (variables not filled). */
 export const addressOf = (draft: Pick<IRequestDraft, "path" | "params">) => {
-  const path = draft.path.startsWith("/") ? draft.path : `/${draft.path}`;
-  const query = activeRows(draft.params)
+  const raw = typeof draft.path === "string" ? draft.path : "";
+  const path = raw.startsWith("/") ? raw : `/${raw}`;
+  const query = activeRows(Array.isArray(draft.params) ? draft.params : [])
     .map((row) => `${row.name.trim()}=${row.value}`)
     .join("&");
   return query ? `${path}?${query}` : path;
