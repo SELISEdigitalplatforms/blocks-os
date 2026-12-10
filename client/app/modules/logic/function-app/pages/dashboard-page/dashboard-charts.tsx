@@ -18,7 +18,7 @@ import {
   trafficRows,
   type PodMetric,
 } from "@/modules/logic/function-app/utils/dashboard";
-import { formatAbsoluteTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime } from "@/modules/logic/lib/format";
 
 /** What one panel reads from: its query state. */
 export interface IPanelState {

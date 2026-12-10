@@ -4,7 +4,7 @@ import {
   formatRelativeTime,
   formatRunCount,
   formatTimeOfDay,
-} from "@/modules/logic/functions/utils/format";
+} from "@/modules/logic/lib/format";
 
 const NOW = new Date("2026-09-10T12:00:00.000Z").getTime();
 const ago = (ms: number) => new Date(NOW - ms).toISOString();

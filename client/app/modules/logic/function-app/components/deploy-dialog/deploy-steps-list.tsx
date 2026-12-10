@@ -3,7 +3,7 @@ import { CheckCircle2, Circle, Loader2, MinusCircle, XCircle } from "lucide-reac
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { IDeployStep, StepState } from "@/modules/logic/function-app/utils/deploy-steps";
-import { formatDuration } from "@/modules/logic/functions/utils/format";
+import { formatDuration } from "@/modules/logic/lib/format";
 
 const ICON: Record<StepState, typeof Circle> = {
   done: CheckCircle2,

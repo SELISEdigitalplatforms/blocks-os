@@ -13,7 +13,7 @@ import { useFollowDeploy, useLiveCatchUp } from "@/modules/logic/function-app/ho
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import type { IDeployEntry } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
-import { formatAbsoluteTime, formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime, formatRelativeTime } from "@/modules/logic/lib/format";
 
 const ROWS = 8;
 

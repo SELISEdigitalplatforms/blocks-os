@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
-import { readSse } from "@/modules/logic/functions/utils/sse";
+import { readSse } from "@/modules/logic/lib/sse";
 import { deployOutcome } from "@/modules/logic/function-app/utils/deploy-steps";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 

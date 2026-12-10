@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import type { ITenantLive } from "@/modules/logic/function-app/types/function-app.types";
-import { readSse } from "@/modules/logic/functions/utils/sse";
+import { readSse } from "@/modules/logic/lib/sse";
 
 /** How often the live view is read when the event stream is not available. */
 export const LIVE_POLL_MS = 5_000;

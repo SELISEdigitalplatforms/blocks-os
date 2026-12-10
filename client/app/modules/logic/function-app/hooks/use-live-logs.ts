@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import type { ILiveLogLine } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
-import { readSse } from "@/modules/logic/functions/utils/sse";
+import { readSse } from "@/modules/logic/lib/sse";
 
 export const MAX_LIVE_LOG_LINES = 500;
 export const RECONNECT_MIN_MS = 1_000;

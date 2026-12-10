@@ -7,7 +7,7 @@ import { appLogService } from "@/modules/logic/function-app/services/app-log.ser
 import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import type { IAppLogLine } from "@/modules/logic/function-app/types/app-log.types";
 import { callOf, HOUR_MS, mergeLines, serviceLinesOf } from "@/modules/logic/function-app/utils/app-log";
-import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
+import { formatTimeOfDay } from "@/modules/logic/lib/format";
 
 /** Lines the card shows. */
 export const CARD_LINES = 50;

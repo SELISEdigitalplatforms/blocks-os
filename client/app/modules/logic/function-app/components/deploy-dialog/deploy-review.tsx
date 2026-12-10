@@ -5,7 +5,7 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/co
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { runCommand, useHasCommand } from "@/modules/logic/function-app/components/workbench/extensions";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 import { markOf } from "@/modules/logic/function-app/utils/workspace";
 import { authorName, versionBadge } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { showVersions } from "@/modules/logic/function-app/components/scm/scm-open";

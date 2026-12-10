@@ -3,7 +3,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { IAppLogLine } from "@/modules/logic/function-app/types/app-log.types";
 import { callOf } from "@/modules/logic/function-app/utils/app-log";
-import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
+import { formatTimeOfDay } from "@/modules/logic/lib/format";
 
 /** Text of a call line: `GET /api/fn/hello 200 12 ms`. */
 export const callText = (line: IAppLogLine): string => {

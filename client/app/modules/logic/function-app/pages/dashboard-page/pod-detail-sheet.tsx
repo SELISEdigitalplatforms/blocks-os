@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { usePodDetail } from "@/modules/logic/function-app/hooks/use-monitor";
 import type { IPodDetail } from "@/modules/logic/function-app/types/function-app.types";
-import { formatAbsoluteTime } from "@/modules/logic/functions/utils/format";
+import { formatAbsoluteTime } from "@/modules/logic/lib/format";
 
 const CopyButton = ({ text }: Readonly<{ text: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);

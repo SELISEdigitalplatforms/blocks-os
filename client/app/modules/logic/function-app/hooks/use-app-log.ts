@@ -5,7 +5,7 @@ import { DAY_MS, HOUR_MS, matchesFilter, mergeLines, parseLiveLine, serviceLines
 import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { FINAL_STREAM_STATUSES, RECONNECT_MAX_MS, RECONNECT_MIN_MS } from "@/modules/logic/function-app/hooks/use-live-logs";
-import { readSse } from "@/modules/logic/functions/utils/sse";
+import { readSse } from "@/modules/logic/lib/sse";
 
 export type AppLogStatus = "off" | "connecting" | "live" | "reconnecting" | "stopped";
 

@@ -7,7 +7,7 @@ import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/func
 import { FileIcon } from "@/modules/logic/function-app/components/workbench/parts/file-icon";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 import { authorName, splitPath, versionBadge, versionNumbers, type VersionBadge } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { openDiff } from "@/modules/logic/function-app/components/scm/scm-open";
 import { scmErrorMessage } from "@/modules/logic/function-app/components/scm/scm-errors";
