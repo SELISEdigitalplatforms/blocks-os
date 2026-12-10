@@ -7,7 +7,8 @@ import { Input } from "@/components/ui-kits/input/input";
 import { Label } from "@/components/ui-kits/label/label";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import { showErrorToast, showInfoToast } from "@/hooks/use-toast";
-import { FUNCTION_APP_MODULE, FUNCTION_ID_PATTERN } from "@/modules/logic/function-app/constants/function-app.constant";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import { FUNCTION_TEMPLATES, type FunctionTemplateId } from "@/modules/logic/function-app/constants/templates";
 import { ChoiceCards } from "@/modules/logic/function-app/components/choice-cards/choice-cards";
 import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/change-mark";
@@ -49,10 +50,12 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
   const [description, setDescription] = useState("");
   const [touched, setTouched] = useState(false);
 
+  const rules = useFnRules();
   const id = name.trim();
-  const taken = functionIds(workspace).includes(id);
+  // A reserved name (`manage`) reads as taken: the platform uses it.
+  const taken = functionIds(workspace).includes(id) || rules.reservedNames.includes(id);
   let problem: string | null = null;
-  if (!FUNCTION_ID_PATTERN.test(id)) problem = t("NEW_FUNCTION.NAME_RULE");
+  if (!new RegExp(rules.functionId.pattern).test(id)) problem = t("NEW_FUNCTION.NAME_RULE");
   else if (taken) problem = t("NEW_FUNCTION.NAME_TAKEN");
 
   const close = (next: boolean) => {

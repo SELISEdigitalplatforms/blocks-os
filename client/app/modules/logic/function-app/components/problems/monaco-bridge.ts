@@ -2,7 +2,9 @@ import type { Monaco } from "@monaco-editor/react";
 import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
 import { PACKAGE_MARKER_OWNER, type IMarkerLike } from "@/modules/logic/function-app/components/problems/problem-model";
 import { useProblemsStore } from "@/modules/logic/function-app/components/problems/problems-store";
-import { CLIENT_LIB_ROOT, GLOBAL_DECLARATIONS, GLOBAL_LIB_URI, SDK_DECLARATIONS, SDK_LIB_URI } from "@/modules/logic/function-app/constants/sdk-types";
+import { CLIENT_LIB_ROOT, SDK_LIB_FILES } from "@/modules/logic/function-app/constants/sdk-types";
+import { useFnRulesStore } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import type { ISdkTypes } from "@/modules/logic/function-app/types/fn-rules.types";
 import { CLIENT_TYPE_FILES } from "@/modules/logic/function-app/constants/client-types";
 import { ACTION_TYPES_URI } from "@/modules/logic/function-app/utils/action-types";
 import type { IMissingImport } from "@/modules/logic/function-app/utils/code-scan";
@@ -17,15 +19,33 @@ const PACKAGE_MARKER_SOURCE = "blocks-functions-packages";
 
 let sdkInstalled = false;
 let actionRegistered = false;
+let sdkLibs: { version: string; handles: { dispose: () => void }[] } | null = null;
 
-/** Makes the global `FnHandler`, `FnContext`, ... types (no import line) and `ctx.` (also `ctx.blocks.`) completion and hover docs work in every file. */
+type TypeScriptApi = NonNullable<ReturnType<typeof typescriptApi>>;
+
+/** Puts the SDK files in the editor, replacing the ones before (the built-in default, then the service's). */
+const setSdkLibs = (typescript: TypeScriptApi, sdk: ISdkTypes) => {
+  if (sdkLibs?.version === sdk.version) return;
+  sdkLibs?.handles.forEach((handle) => handle.dispose());
+  const handles = Object.entries(SDK_LIB_FILES).flatMap(([name, uri]) => {
+    const text = sdk.files[name];
+    return text === undefined ? [] : [typescript.typescriptDefaults.addExtraLib(text, uri)];
+  });
+  sdkLibs = { version: sdk.version, handles };
+};
+
+/**
+ * Makes the global `FnHandler`, `FnContext`, ... types (no import line) and `ctx.` (also `ctx.blocks.`) completion and
+ * hover docs work in every file. The SDK files are the Function BE's (`GET /manage/sdk-types`); they replace the loose
+ * default as soon as they arrive.
+ */
 export const installSdkTypes = (monaco: Monaco) => {
   if (sdkInstalled) return;
   const typescript = typescriptApi(monaco);
   if (!typescript) return;
   sdkInstalled = true;
-  typescript.typescriptDefaults.addExtraLib(SDK_DECLARATIONS, SDK_LIB_URI);
-  typescript.typescriptDefaults.addExtraLib(GLOBAL_DECLARATIONS, GLOBAL_LIB_URI);
+  setSdkLibs(typescript, useFnRulesStore.getState().sdkTypes);
+  useFnRulesStore.subscribe((state) => setSdkLibs(typescript, state.sdkTypes));
   for (const [name, text] of Object.entries(CLIENT_TYPE_FILES)) {
     typescript.typescriptDefaults.addExtraLib(text, `${CLIENT_LIB_ROOT}${name}`);
   }

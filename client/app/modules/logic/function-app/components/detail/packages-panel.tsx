@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { showErrorToast } from "@/hooks/use-toast";
-import { SDK_PACKAGE } from "@/modules/logic/function-app/constants/blocked-modules";
+import { SDK_PACKAGE } from "@/modules/logic/function-app/constants/sdk-types";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";

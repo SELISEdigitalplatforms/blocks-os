@@ -12,6 +12,7 @@ import {
   routeProblemOf,
   setWebRoute,
 } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
+import { useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import { EventTrigger } from "@/modules/logic/function-app/components/settings-editor/sections/event-trigger";
 import { TriggerCard } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-card";
 import { WhoCanCall } from "@/modules/logic/function-app/components/settings-editor/who-can-call/who-can-call-panel";
@@ -42,7 +43,8 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
   const path = routePathOf(settings);
   const methods = routeMethodsOf(settings);
   const address = useCallAddress(path || `/${functionId}`);
-  const problem = routeProblemOf(path);
+  const rules = useFnRules();
+  const problem = path ? routeProblemOf(path, rules) : null;
   const toggleMethod = (method: RouteMethod) =>
     onChange(
       setWebRoute(
@@ -81,7 +83,7 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
         </div>
         {problem && (
           <span id="se-route-problem" role="alert" className="se-hint se-err">
-            {t(problem)}
+            {t(problem, { name: rules.reservedNames[0] ?? "" })}
           </span>
         )}
       </div>

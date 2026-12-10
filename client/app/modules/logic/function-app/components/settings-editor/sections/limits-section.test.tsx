@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
-import { LimitsSection, MAX_BODY_LIMIT_BYTES, parseLimit } from "@/modules/logic/function-app/components/settings-editor/sections/limits-section";
+import { LimitsSection, parseLimit } from "@/modules/logic/function-app/components/settings-editor/sections/limits-section";
+import { serveRules } from "@/modules/logic/function-app/test-utils/fn-rules";
 
 const BODY = "Largest request body";
 const RATE = "Calls a minute";
@@ -39,13 +40,15 @@ describe("LimitsSection", () => {
     expect(onChange).toHaveBeenCalledWith({ bodyLimitBytes: undefined });
   });
 
-  it("InvalidInput_ShowsAnErrorAndSavesNothing", () => {
+  it("AboveTheServicesCap_ShowsAnErrorAndSavesNothing", () => {
+    const restore = serveRules((rules) => ({ ...rules, functionLimits: { ...rules.functionLimits, maxBodyLimitBytes: 4096 } }));
     const onChange = vi.fn();
     renderWithProviders(<LimitsSection settings={{}} onChange={onChange} />);
 
-    fireEvent.change(screen.getByLabelText(BODY), { target: { value: String(MAX_BODY_LIMIT_BYTES + 1) } });
+    fireEvent.change(screen.getByLabelText(BODY), { target: { value: "4097" } });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Use a whole number from 1 to 10,485,760.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use a whole number from 1 to 4,096.");
     expect(onChange).not.toHaveBeenCalled();
+    restore();
   });
 });

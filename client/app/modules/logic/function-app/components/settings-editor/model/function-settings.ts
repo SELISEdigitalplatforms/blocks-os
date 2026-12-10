@@ -5,9 +5,9 @@ import {
   type IFunctionSettings,
   type RouteMethod,
 } from "@/modules/logic/function-app/types/settings.types";
+import { fnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import type { IFnRules } from "@/modules/logic/function-app/types/fn-rules.types";
 
-/** The builder takes at most 5 schedules per function. */
-export const MAX_SCHEDULES = 5;
 export const DEFAULT_CRON = "0 2 * * *";
 
 export const triggersOf = (settings: IFunctionSettings): FunctionTrigger[] => settings.triggers ?? ["http"];
@@ -37,23 +37,45 @@ export const setWebRoute = (path: string, methods: readonly RouteMethod[]): Part
   return { routes: list.map((method) => ({ method, path: normalized })) };
 };
 
-const PARAM_NAME = /^[A-Za-z_]\w{0,63}$/;
+const isParam = (part: string) => part.startsWith(":");
+const isOptional = (part: string) => isParam(part) && part.endsWith("?");
+const paramName = (part: string) => part.slice(1).replace(/\?$/, "");
+
+/** Characters, literal parts and the reserved first part (the build's `routes` patterns and reserved names). */
+const routeTextProblem = (path: string, parts: string[], rules: IFnRules): string | null => {
+  const literal = new RegExp(rules.routes.literalPattern);
+  const badPart = parts.some((part) => !isParam(part) && part !== "*" && !literal.test(part));
+  if (!new RegExp(rules.routes.pathPattern).test(path) || badPart) return "SETTINGS_TAB.ROUTE_BAD_CHARS";
+  return rules.reservedNames.includes(parts[0] ?? "") ? "SETTINGS_TAB.ROUTE_RESERVED" : null;
+};
+
+/** Parameter names, the `*` place and names used twice. */
+const routeParamProblem = (parts: string[], rules: IFnRules): string | null => {
+  const nameRule = new RegExp(rules.routes.paramNamePattern);
+  const names = parts.filter(isParam).map(paramName);
+  if (names.some((name) => !nameRule.test(name))) return "SETTINGS_TAB.ROUTE_BAD_PARAM";
+  const wildcardAt = parts.indexOf("*");
+  if (wildcardAt >= 0 && wildcardAt !== parts.length - 1) return "SETTINGS_TAB.ROUTE_WILDCARD_LAST";
+  return new Set(names).size === names.length ? null : "SETTINGS_TAB.ROUTE_PARAM_TWICE";
+};
+
+/** `:name?` (optional) may only end the address, never with `*` and never alone. */
+const routeOptionalProblem = (parts: string[]): string | null => {
+  const firstOptional = parts.findIndex(isOptional);
+  if (firstOptional < 0) return null;
+  if (parts.includes("*")) return "SETTINGS_TAB.ROUTE_OPTIONAL_WILDCARD";
+  if (parts.slice(firstOptional).some((part) => !isOptional(part))) return "SETTINGS_TAB.ROUTE_OPTIONAL_END";
+  return firstOptional === 0 ? "SETTINGS_TAB.ROUTE_OPTIONAL_ALONE" : null;
+};
 
 /**
- * Why a typed web address would be refused (same rules as the builder, parameter part only), as a
- * `SETTINGS_TAB.ROUTE_*` text key; null when it is fine. `:name?` (optional) may only end the address.
+ * Why a typed web address would be refused, as a `SETTINGS_TAB.ROUTE_*` text key; null when it is fine. The patterns
+ * come from the service (`GET /manage/rules`); the order rules are code, checked against its `routePaths` cases.
  */
-export const routeProblemOf = (path: string): string | null => {
-  const parts = path.split("/").filter(Boolean);
-  const firstOptional = parts.findIndex((part) => part.startsWith(":") && part.endsWith("?"));
-  const badName = parts.some((part) => part.startsWith(":") && !PARAM_NAME.test(part.slice(1).replace(/\?$/, "")));
-  const wildcardAt = parts.indexOf("*");
-  if (badName) return "SETTINGS_TAB.ROUTE_BAD_PARAM";
-  if (wildcardAt >= 0 && wildcardAt !== parts.length - 1) return "SETTINGS_TAB.ROUTE_WILDCARD_LAST";
-  if (firstOptional < 0) return null;
-  if (wildcardAt >= 0) return "SETTINGS_TAB.ROUTE_OPTIONAL_WILDCARD";
-  if (parts.slice(firstOptional).some((part) => !(part.startsWith(":") && part.endsWith("?")))) return "SETTINGS_TAB.ROUTE_OPTIONAL_END";
-  return firstOptional === 0 ? "SETTINGS_TAB.ROUTE_OPTIONAL_ALONE" : null;
+export const routeProblemOf = (path: string, rules: IFnRules = fnRules()): string | null => {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  const parts = normalized.split("/").filter(Boolean);
+  return routeTextProblem(normalized, parts, rules) ?? routeParamProblem(parts, rules) ?? routeOptionalProblem(parts);
 };
 
 /** "Use for this function" on a middleware: off = its name is in `skipMiddleware`. */
@@ -64,7 +86,7 @@ export const setMiddlewareUse = (settings: IFunctionSettings, name: string, use:
 
 export const addSchedule = (settings: IFunctionSettings, cron = DEFAULT_CRON): Partial<IFunctionSettings> => {
   const schedules = settings.schedules ?? [];
-  return schedules.length >= MAX_SCHEDULES ? {} : { schedules: [...schedules, { cron }] };
+  return schedules.length >= fnRules().functionLimits.maxSchedules ? {} : { schedules: [...schedules, { cron }] };
 };
 
 export const updateSchedule = (settings: IFunctionSettings, index: number, next: IFunctionSchedule): Partial<IFunctionSettings> => ({

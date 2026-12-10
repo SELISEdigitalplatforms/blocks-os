@@ -51,7 +51,6 @@ export const WORKSPACE_PATHS = {
   ACTIONS: ".blocks/actions.json",
 } as const;
 
-export const FUNCTION_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 export const MIDDLEWARE_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIB_NAME_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
 
@@ -88,6 +87,9 @@ export const FN_SERVICE_PATHS = {
   POD: (name: string) => `/pods/${encodeURIComponent(name)}`,
   POD_EVENTS: "/pod-events",
   AUDIT: "/audit",
+  /** The rules the service builds with, and the SDK types (same for every project). */
+  RULES: "/rules",
+  SDK_TYPES: "/sdk-types",
 } as const;
 
 /** The one Settings tab of the workbench: its tab target (the pages inside are chosen in `settings-nav-store`). */

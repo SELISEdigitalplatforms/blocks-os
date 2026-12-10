@@ -3,10 +3,10 @@ import { useT } from "@seliseblocks/genesis-os";
 import { formatUiNumber } from "@/lib/ui-locale";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { ISettingsSectionProps } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
+import { useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 
-/** The runtime's body size cap (10 MB) and the default (1 MB). */
-export const MAX_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
+/** The runtime's default body size (the caps come from the service rules). */
 export const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
 
 /** A whole number from the box, or undefined for an empty box (the default applies); null when it is not valid. */
@@ -62,6 +62,7 @@ const LimitField = ({ id, label, hint, unit, value, max, onSave }: Readonly<ILim
 /** Limits of one function: the largest request body (bytes) and how many calls a minute it takes. Empty = the default. */
 export const LimitsSection = ({ settings, onChange }: Readonly<Pick<ISettingsSectionProps, "settings" | "onChange">>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const limits = useFnRules().functionLimits;
   const patch = (key: keyof Pick<IFunctionSettings, "bodyLimitBytes" | "rateLimitPerMinute">) => (value: number | undefined) => onChange({ [key]: value });
   return (
     <div className="se-section">
@@ -73,7 +74,7 @@ export const LimitsSection = ({ settings, onChange }: Readonly<Pick<ISettingsSec
         hint={t("SETTINGS_TAB.LIMIT_BODY_HINT", { bytes: formatUiNumber(DEFAULT_BODY_LIMIT_BYTES) })}
         unit={t("SETTINGS_TAB.LIMIT_BYTES")}
         value={settings.bodyLimitBytes}
-        max={MAX_BODY_LIMIT_BYTES}
+        max={limits.maxBodyLimitBytes}
         onSave={patch("bodyLimitBytes")}
       />
       <LimitField
@@ -82,7 +83,7 @@ export const LimitsSection = ({ settings, onChange }: Readonly<Pick<ISettingsSec
         hint={t("SETTINGS_TAB.LIMIT_RATE_HINT")}
         unit={t("SETTINGS_TAB.LIMIT_PER_MINUTE")}
         value={settings.rateLimitPerMinute}
-        max={1_000_000}
+        max={limits.maxRateLimitPerMinute}
         onSave={patch("rateLimitPerMinute")}
       />
     </div>

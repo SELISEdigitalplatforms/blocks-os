@@ -24,6 +24,7 @@ import { useWorkbenchPrefs } from "@/modules/logic/function-app/components/workb
 import { themeCssVars } from "@/modules/logic/function-app/components/workbench/state/themes";
 import { useWorkbenchUi } from "@/modules/logic/function-app/components/workbench/state/ui-store";
 import { useWorkbenchTheme } from "@/modules/logic/function-app/components/workbench/state/use-workbench-theme";
+import { useFnRulesSync } from "@/modules/logic/function-app/hooks/use-fn-rules";
 import "@/modules/logic/function-app/components/workbench/workbench.css";
 
 const ACTIVITY_BAR_WIDTH = 44;
@@ -76,6 +77,7 @@ export const Workbench = ({ initialFile = null, className }: Readonly<IWorkbench
   const start = useRef({ side: prefs.sideWidth, panel: prefs.panelHeight });
   useShortcuts(root);
   useOpenConfigCommand();
+  useFnRulesSync();
 
   useEffect(() => {
     const removers = [registerBuiltins(), registerSettingsEditor(), registerRunsAndGuide()];

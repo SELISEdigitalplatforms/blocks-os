@@ -1,23 +1,18 @@
 import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
+import { fnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import type { IFnRules } from "@/modules/logic/function-app/types/fn-rules.types";
 import { parseFunctionSettings } from "@/modules/logic/function-app/utils/settings-files";
 import { functionIdOfSettings } from "@/modules/logic/function-app/utils/workspace";
 
 /**
  * Workflow actions of a workspace (`.blocks/actions.json`) and the typed `blocks-actions.d.ts` the editor shows for
- * them. MIRRORED from blocks-functions `packages/contracts/src/actions.ts` (ACTION_FIELD_TYPES, ACTION_NAME,
- * actionTypesFile): when that file changes, change this one too. The build and the service check the declaration
- * again; here an invalid entry is only left out of the types.
+ * them. The name, field and size rules are the service's (`actions` of `GET /manage/rules`); the types file is made
+ * like the build makes it (blocks-functions contracts `actionTypesFile`). The build and the service check the
+ * declaration again; here an invalid entry is only left out of the types.
  */
 
-/** Field types of an action payload. */
-export const ACTION_FIELD_TYPES = ["string", "number", "boolean", "string[]", "number[]", "object", "object[]"] as const;
-export type ActionFieldType = (typeof ACTION_FIELD_TYPES)[number];
-
-/** Dotted lower-case words: `order.created`. Never starting with `fn.` (the platform adds it). */
-export const ACTION_NAME = /^(?!fn\.)[a-z][a-z0-9]*(?:\.[a-z][a-z0-9-]*){0,4}$/;
-const FIELD_NAME = /^[A-Za-z_]\w{0,63}$/;
-const MAX_ACTIONS = 200;
-const MAX_FIELDS = 50;
+/** Field types of an action payload, with the TypeScript type each one gets. */
+export type ActionFieldType = "string" | "number" | "boolean" | "string[]" | "number[]" | "object" | "object[]";
 
 export interface IActionDeclaration {
   name: string;
@@ -40,26 +35,31 @@ const TS_TYPES: Readonly<Record<ActionFieldType, string>> = {
   "object[]": "Array<Record<string, unknown>>",
 };
 
-const isFieldType = (value: unknown): value is ActionFieldType => (ACTION_FIELD_TYPES as readonly unknown[]).includes(value);
+type ActionRules = IFnRules["actions"];
 
-const payloadOf = (value: unknown): Record<string, ActionFieldType> | null => {
+/** A field type the service allows and the editor can type (an unknown one leaves the action out). */
+const isFieldType = (value: unknown, rules: ActionRules): value is ActionFieldType =>
+  typeof value === "string" && rules.fieldTypes.includes(value) && Object.hasOwn(TS_TYPES, value);
+
+const payloadOf = (value: unknown, rules: ActionRules): Record<string, ActionFieldType> | null => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length > MAX_FIELDS) return null;
-  const valid = entries.filter(([field, type]) => FIELD_NAME.test(field) && isFieldType(type)) as [string, ActionFieldType][];
+  if (entries.length > rules.maxFields) return null;
+  const fieldName = new RegExp(rules.fieldNamePattern);
+  const valid = entries.filter(([field, type]) => fieldName.test(field) && isFieldType(type, rules)) as [string, ActionFieldType][];
   return valid.length === entries.length ? Object.fromEntries(valid) : null;
 };
 
-const declarationOf = (item: unknown): IActionDeclaration | null => {
+const declarationOf = (item: unknown, rules: ActionRules): IActionDeclaration | null => {
   if (!item || typeof item !== "object") return null;
   const { name, label, payload } = item as { name?: unknown; label?: unknown; payload?: unknown };
-  const fields = payloadOf(payload);
-  if (typeof name !== "string" || name.length > 100 || !ACTION_NAME.test(name) || !fields) return null;
+  const fields = payloadOf(payload, rules);
+  if (typeof name !== "string" || name.length > rules.maxNameLength || !new RegExp(rules.namePattern).test(name) || !fields) return null;
   return { name, ...(typeof label === "string" ? { label } : {}), payload: fields };
 };
 
 /** The valid declarations of an `actions.json` text, in order, names unique (the first wins). A broken text reads as none. */
-export const parseActions = (text: string | null | undefined): IActionDeclaration[] => {
+export const parseActions = (text: string | null | undefined, rules: ActionRules = fnRules().actions): IActionDeclaration[] => {
   if (!text?.trim()) return [];
   let value: unknown;
   try {
@@ -70,8 +70,8 @@ export const parseActions = (text: string | null | undefined): IActionDeclaratio
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
   return value
-    .slice(0, MAX_ACTIONS)
-    .map(declarationOf)
+    .slice(0, rules.maxActions)
+    .map((item) => declarationOf(item, rules))
     .filter((item): item is IActionDeclaration => {
       if (!item || seen.has(item.name)) return false;
       seen.add(item.name);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 import { newFileContents, newFilePath } from "@/modules/logic/function-app/utils/new-file";
+import { serveRules } from "@/modules/logic/function-app/test-utils/fn-rules";
 import { missingPackages } from "@/modules/logic/function-app/components/detail/packages-panel";
 import { importLocations } from "@/modules/logic/function-app/components/workspace-editor/workspace-editor";
 
@@ -18,11 +19,12 @@ const copy: IWorkingCopy = {
 };
 
 const CANCEL = "functions/orders/cancel-order.ts";
+const FUNCTIONS_ROOT = "functions/";
 
 describe("inline new files", () => {
   it("a function id used in another folder is taken (ids are file names)", () => {
     const taken = "NEW_FILE.TAKEN";
-    const functions = "functions/";
+    const functions = FUNCTIONS_ROOT;
     expect(newFilePath(functions, "billing/create-order", copy).problem).toBe(taken);
     expect(newFilePath("middleware/", "check-plan", copy).problem).toBe(taken);
     // Reserved: /api/fn/manage is the Function BE management API.
@@ -38,6 +40,14 @@ describe("inline new files", () => {
     expect(newFilePath("lib/", "a/b/c/d/e/x", copy).problem).toBe("NEW_FILE.TOO_DEEP");
     expect(newFilePath("functions/", "Create_Order", copy).problem).toBe("NEW_FILE.BAD_NAME");
     expect(newFilePath("lib/", "stripe", copy, { needsFolder: true }).problem).toBe("NEW_FILE.NEEDS_FOLDER");
+  });
+
+  it("functions/ and middleware/ take as many folders as the service's build allows", () => {
+    const restore = serveRules((rules) => ({ ...rules, workspace: { ...rules.workspace, maxSubFolders: 1 } }));
+    expect(newFilePath(FUNCTIONS_ROOT, "a/x", copy).problem).toBeNull();
+    expect(newFilePath(FUNCTIONS_ROOT, "a/b/x", copy).problem).toBe("NEW_FILE.TOO_DEEP");
+    expect(newFilePath("lib/", "a/b/x", copy).problem).toBeNull();
+    restore();
   });
 
   it("a new function also gets its settings file; a middleware is ordered after the others", () => {

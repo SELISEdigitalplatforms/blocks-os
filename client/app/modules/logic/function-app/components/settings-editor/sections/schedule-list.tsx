@@ -4,10 +4,10 @@ import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import {
   addSchedule,
-  MAX_SCHEDULES,
   removeSchedule,
   updateSchedule,
 } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
+import { useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import type { IFunctionSchedule, IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 import { ALL_DAYS, isValidCron, toCron, toSimple, type ISimpleSchedule, type RepeatMode } from "@/modules/logic/function-app/utils/cron";
 
@@ -155,6 +155,7 @@ const useRowKeys = (count: number) => {
 /** The schedules of a function (UTC, at most 5). */
 export const ScheduleList = ({ settings, onChange }: Readonly<{ settings: IFunctionSettings; onChange: (patch: Partial<IFunctionSettings>) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const maxSchedules = useFnRules().functionLimits.maxSchedules;
   const schedules = settings.schedules ?? [];
   const rowKeys = useRowKeys(schedules.length);
   const rows = schedules.map((schedule, at) => ({ schedule, key: rowKeys.keys[at] }));
@@ -175,14 +176,14 @@ export const ScheduleList = ({ settings, onChange }: Readonly<{ settings: IFunct
         ))}
       </ul>
       <div className="se-row">
-        <button type="button" className="se-btn" data-variant="secondary" disabled={schedules.length >= MAX_SCHEDULES} onClick={() => {
+        <button type="button" className="se-btn" data-variant="secondary" disabled={schedules.length >= maxSchedules} onClick={() => {
             rowKeys.add();
             onChange(addSchedule(settings));
           }}>
           <Plus size={14} aria-hidden />
           <span>{t("SETTINGS_TAB.ADD_SCHEDULE")}</span>
         </button>
-        <span className="se-hint">{t("SETTINGS_TAB.MAX_SCHEDULES", { count: MAX_SCHEDULES })}</span>
+        <span className="se-hint">{t("SETTINGS_TAB.MAX_SCHEDULES", { count: maxSchedules })}</span>
       </div>
     </>
   );

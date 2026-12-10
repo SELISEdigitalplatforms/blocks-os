@@ -4,8 +4,10 @@ import type { IWorkingCopy, IWorkspaceFile } from "@/modules/logic/function-app/
 /** The letter a changed file carries: Added, Modified, Deleted, or Conflict (a merge left markers). */
 export type ChangeMark = "A" | "M" | "D" | "C";
 
-/** Up to 4 sub-folders under functions/, middleware/ and lib/ (server WorkspacePathRules); the id is the file name. */
-export const MAX_FOLDER_DEPTH = 4;
+/**
+ * Reads files in up to 4 sub-folders under functions/, middleware/ and lib/ (server WorkspacePathRules); the id is the
+ * file name. How deep a NEW file may go is the build's rule (`maxSubFoldersOf`).
+ */
 const FOLDERS = "(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}";
 const FUNCTION_FILE = new RegExp(`^functions/${FOLDERS}([a-z0-9][a-z0-9-]{0,62})\\.ts$`);
 const MIDDLEWARE_FILE = new RegExp(`^middleware/${FOLDERS}([A-Za-z0-9_-]{1,64})\\.ts$`);

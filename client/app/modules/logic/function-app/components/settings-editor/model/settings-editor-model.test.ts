@@ -14,6 +14,7 @@ import {
   reorderPhase,
 } from "@/modules/logic/function-app/components/settings-editor/model/middleware-order";
 import type { IMiddlewareEntry } from "@/modules/logic/function-app/types/settings.types";
+import { serveRules } from "@/modules/logic/function-app/test-utils/fn-rules";
 
 const AUTH = ".blocks/middleware/auth.json";
 const LOG = ".blocks/middleware/log.json";
@@ -91,6 +92,16 @@ describe("function settings", () => {
     expect(routeProblemOf("/a/*/:b?")).toBe("SETTINGS_TAB.ROUTE_WILDCARD_LAST");
     expect(routeProblemOf("/a/:?")).toBe("SETTINGS_TAB.ROUTE_BAD_PARAM");
     expect(routeProblemOf("/:id?")).toBe("SETTINGS_TAB.ROUTE_OPTIONAL_ALONE");
+  });
+
+  it("RouteProblem_UsesTheServicesPatternsAndReservedNames", () => {
+    expect(routeProblemOf("/orders/:id/:id")).toBe("SETTINGS_TAB.ROUTE_PARAM_TWICE");
+    expect(routeProblemOf("/orders/a b")).toBe("SETTINGS_TAB.ROUTE_BAD_CHARS");
+    expect(routeProblemOf("/manage/x")).toBe("SETTINGS_TAB.ROUTE_RESERVED");
+    const restore = serveRules((rules) => ({ ...rules, reservedNames: ["admin"] }));
+    expect(routeProblemOf("/manage/x")).toBeNull();
+    expect(routeProblemOf("/admin")).toBe("SETTINGS_TAB.ROUTE_RESERVED");
+    restore();
   });
 
   it("ScheduleOn_AddsAFirstSchedule_RemovingTheLast_TurnsItOff", () => {

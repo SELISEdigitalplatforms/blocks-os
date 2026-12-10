@@ -4,10 +4,11 @@ import { DEFAULT_MIDDLEWARE_ORDER, serializeSettings } from "@/modules/logic/fun
 import { NEW_FUNCTION_SETTINGS } from "@/modules/logic/function-app/utils/new-function-settings";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
+import { fnRules, maxSubFoldersOf } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import type { IFnRules } from "@/modules/logic/function-app/types/fn-rules.types";
 import {
   functionIdOf,
   functionSettingsFile,
-  MAX_FOLDER_DEPTH,
   middlewareNameOf,
   middlewareSettingsFile,
   presentFiles,
@@ -20,14 +21,13 @@ export const ACTIONS_TEMPLATE = "[]\n";
 export type AddRoot = "functions/" | "middleware/" | "lib/";
 
 const FOLDER = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/;
-const NAME_BY_ROOT: Record<AddRoot, RegExp> = {
-  "functions/": /^[a-z0-9][a-z0-9-]{0,62}$/,
-  "middleware/": /^[A-Za-z0-9_-]{1,64}$/,
-  "lib/": /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/,
-};
-
-/** `/api/fn/manage` is the Function BE management API: no function may take that id (the build refuses it too). */
-const RESERVED_FUNCTION_ID = "manage";
+/** File name rules: a function id is the service's rule; middleware and lib names are OS workspace rules. */
+const nameRuleOf = (root: AddRoot, rules: IFnRules): RegExp =>
+  ({
+    "functions/": new RegExp(rules.functionId.pattern),
+    "middleware/": /^[A-Za-z0-9_-]{1,64}$/,
+    "lib/": /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/,
+  })[root];
 
 /** Why a new file cannot be made, as an i18n key, or null. */
 export type NewFileProblem = "NEW_FILE.EMPTY" | "NEW_FILE.BAD_NAME" | "NEW_FILE.BAD_FOLDER" | "NEW_FILE.TOO_DEEP" | "NEW_FILE.TAKEN" | "NEW_FILE.NEEDS_FOLDER";
@@ -41,6 +41,7 @@ export const newFilePath = (
   typed: string,
   copy: IWorkingCopy | undefined,
   options: { needsFolder?: boolean } = {},
+  rules: IFnRules = fnRules(),
 ): { path: string; problem: null } | { path: null; problem: NewFileProblem } => {
   const root = (["functions/", "middleware/", "lib/"] as const).find((item) => folder.startsWith(item));
   const text = typed.trim().replace(/\.ts$/, "");
@@ -50,14 +51,14 @@ export const newFilePath = (
   const folders = [...folder.slice(root.length).split("/").filter(Boolean), ...parts];
   if (options.needsFolder && parts.length === 0) return { path: null, problem: "NEW_FILE.NEEDS_FOLDER" };
   if (folders.some((item) => !FOLDER.test(item))) return { path: null, problem: "NEW_FILE.BAD_FOLDER" };
-  if (folders.length > MAX_FOLDER_DEPTH) return { path: null, problem: "NEW_FILE.TOO_DEEP" };
-  if (!NAME_BY_ROOT[root].test(name)) return { path: null, problem: "NEW_FILE.BAD_NAME" };
+  if (folders.length > maxSubFoldersOf(root, rules)) return { path: null, problem: "NEW_FILE.TOO_DEEP" };
+  if (!nameRuleOf(root, rules).test(name)) return { path: null, problem: "NEW_FILE.BAD_NAME" };
   const path = [root.slice(0, -1), ...folders, `${name}.ts`].join("/");
   const existing = presentFiles(copy).map((file) => file.path);
   const isFunction = root === "functions/";
   const taken =
     existing.includes(path) ||
-    (isFunction && (name === RESERVED_FUNCTION_ID || existing.some((other) => functionIdOf(other) === name))) ||
+    (isFunction && (rules.reservedNames.includes(name) || existing.some((other) => functionIdOf(other) === name))) ||
     (root === "middleware/" && existing.some((other) => middlewareNameOf(other) === name));
   return taken ? { path: null, problem: "NEW_FILE.TAKEN" } : { path, problem: null };
 };

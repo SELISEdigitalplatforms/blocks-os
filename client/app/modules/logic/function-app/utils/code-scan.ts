@@ -3,7 +3,7 @@
  * (`const { A, B: b } = ctx.config`), an alias (`const cfg = ctx.config`, `const { config } = ctx`), `ctx.secrets.get("NAME")`,
  * and the npm packages it imports. A hint for the screens, not a parser: the build is the real check.
  */
-import { isBlockedModule } from "@/modules/logic/function-app/constants/blocked-modules";
+import { isBlockedModule } from "@/modules/logic/function-app/hooks/fn-rules-store";
 
 const IDENT = "[A-Za-z_$][\\w$]*";
 const QUOTED_NAME = "\\[\\s*[\"'`]([^\"'`]+)[\"'`]\\s*\\]";
@@ -186,7 +186,7 @@ export interface IBlockedImport {
   endColumn: number;
 }
 
-/** Every import of one source file whose module the build refuses (see `constants/blocked-modules.ts`). */
+/** Every import of one source file whose module the build refuses (the service's `blockedModules` rule). */
 export const blockedImportsIn = (path: string, code: string): IBlockedImport[] =>
   code.split("\n").flatMap((text, index) => {
     if (text.trimStart().startsWith("//") || text.trimStart().startsWith("*")) return [];

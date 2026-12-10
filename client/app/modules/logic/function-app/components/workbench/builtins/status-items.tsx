@@ -10,6 +10,7 @@ import { useWorkbenchUi } from "@/modules/logic/function-app/components/workbenc
 import { useWorkbenchTheme } from "@/modules/logic/function-app/components/workbench/state/use-workbench-theme";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
+import { useFnRulesStore } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
 
 export const SOURCE_CONTROL_VIEW = "scm";
@@ -67,6 +68,25 @@ export const SaveStatusItem = () => {
     <span className="wb-status-item">
       {!dirty && <Check className="h-3 w-3" />}
       <span>{dirty ? t("WORKBENCH.STATUS_UNSAVED") : t("WORKBENCH.STATUS_SAVED")}</span>
+    </span>
+  );
+};
+
+/**
+ * A quiet notice when the editor does not check with the Function BE's own rules: the service could not be reached
+ * (built-in rules and loose types), or some of its example cases are answered differently by the console's code, or
+ * the Guide does not explain some SDK members yet.
+ */
+export const RulesStatusItem = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const builtIn = useFnRulesStore((state) => state.rulesSource === "built-in" || state.sdkSource === "built-in");
+  const outOfDate = useFnRulesStore((state) => state.mismatches.length + state.guideGaps.length > 0);
+  if (!builtIn && !outOfDate) return null;
+  const key = builtIn ? "WORKBENCH.STATUS_RULES_BUILT_IN" : "WORKBENCH.STATUS_RULES_OUT_OF_DATE";
+  return (
+    <span className="wb-status-item" title={t(`${key}_HINT`)}>
+      <AlertTriangle className="h-3 w-3" />
+      <span>{t(key)}</span>
     </span>
   );
 };

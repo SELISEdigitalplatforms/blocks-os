@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ArrowUpCircle, CircleX, Loader2, Plus, Replace, Search, Trash2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
-import { isBlockedModule, OLD_SDK_PACKAGE, SDK_PACKAGE } from "@/modules/logic/function-app/constants/blocked-modules";
+import { OLD_SDK_PACKAGE, SDK_PACKAGE } from "@/modules/logic/function-app/constants/sdk-types";
+import { isBlockedModule, useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useAddLatestPackage } from "@/modules/logic/function-app/components/detail/packages-panel";
 import { VersionPicker } from "@/modules/logic/function-app/components/packages/version-picker";
@@ -76,6 +77,7 @@ const ImportedBy = ({ files }: Readonly<{ files: readonly string[] }>) => {
  */
 export const PackagesSection = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const rules = useFnRules();
   const list = useAddLatestPackage();
   const usage = packageUsage(list.snapshot);
   const missing = [...usage.keys()].filter((name) => !Object.hasOwn(list.packages, name)).sort((a, b) => a.localeCompare(b));
@@ -110,7 +112,7 @@ export const PackagesSection = () => {
           </button>
         </div>
       )}
-      {names.filter(isBlockedModule).map((name) => (
+      {names.filter((name) => isBlockedModule(name, rules)).map((name) => (
         <div key={name} className="se-row max-w-md">
           <CircleX size={14} className="se-err" aria-hidden />
           <span className="flex-1">{t("PACKAGES.BLOCKED_MODULE", { name })}</span>

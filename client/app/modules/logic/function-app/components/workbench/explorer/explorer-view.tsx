@@ -21,7 +21,9 @@ import { FileIcon } from "@/modules/logic/function-app/components/workbench/part
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { newFilePath } from "@/modules/logic/function-app/utils/new-file";
-import { functionIdOf, isActionsFile, MAX_FOLDER_DEPTH, presentFiles } from "@/modules/logic/function-app/utils/workspace";
+import { functionIdOf, isActionsFile, presentFiles } from "@/modules/logic/function-app/utils/workspace";
+import { maxSubFoldersOf, useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import type { IFnRules } from "@/modules/logic/function-app/types/fn-rules.types";
 
 /** Tree indent per level (px) and the left padding of level 0, as in VS Code. */
 const INDENT = 12;
@@ -36,8 +38,8 @@ interface IAdding {
   mode: "file" | "folder";
 }
 
-/** Folders deeper than this cannot take a sub-folder (server rule: at most 4 folders under functions/, middleware/, lib/). */
-const canNest = (folder: string) => folder.split("/").length - 2 < MAX_FOLDER_DEPTH;
+/** A folder at the deepest level cannot take a sub-folder (the service's rule for functions/ and middleware/). */
+const canNest = (folder: string, rules: IFnRules) => folder.split("/").length - 2 < maxSubFoldersOf(folder, rules);
 
 interface IRowActionsProps {
   row: IExplorerRow;
@@ -49,6 +51,7 @@ interface IRowActionsProps {
 /** Hover actions of a row: new file/folder on folders, settings on functions and middleware, rename and delete. */
 const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const rules = useFnRules();
   const { node } = row;
   const isFolder = node.type === "folder";
   const fixed = isFolder && node.isRoot;
@@ -62,7 +65,7 @@ const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProp
     <span className="wb-row-acts">
       {isFolder && action(t(NEW_FILE_KEY), <FilePlus2 className={ICON} />, () => onAdd({ folder: node.path, mode: "file" }))}
       {isFolder &&
-        canNest(node.path) &&
+        canNest(node.path, rules) &&
         action(t(NEW_FOLDER_KEY), <FolderPlus className={ICON} />, () => onAdd({ folder: node.path, mode: "folder" }))}
       {!isFolder &&
         !node.deleted &&
@@ -158,6 +161,7 @@ export const ExplorerView = () => {
         label={isFolder ? t("FILES.NEW_FOLDER_NAME") : t("FILES.NEW_FILE_NAME")}
         hint={isFolder ? t("NEW_FILE.NEEDS_FOLDER") : t("FILES.ADD_HINT")}
         indent={indentOf(depth) + 16}
+        maxDepth={maxSubFoldersOf(folder)}
         check={(text) => newFilePath(folder, text, workspace, { needsFolder: isFolder }).problem}
         onSubmit={(text) => {
           const result = newFilePath(folder, text, workspace, { needsFolder: isFolder });
@@ -177,6 +181,7 @@ export const ExplorerView = () => {
           label={t("WORKBENCH.RENAME")}
           initial={node.type === "file" ? node.name.replace(/\.ts$/, "") : node.name}
           indent={indentOf(depth) + 16}
+          maxDepth={maxSubFoldersOf(node.path)}
           check={(text) => renameTarget(workspace, node.path, text).problem}
           onSubmit={(text) => {
             const result = renameTarget(workspace, node.path, text);
