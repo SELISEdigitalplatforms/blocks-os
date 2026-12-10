@@ -14,11 +14,9 @@ import {
   WORKBENCH_COMMANDS,
   type IEditorTabProps,
 } from "@/modules/logic/function-app/components/workbench/extensions";
-import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import {
   functionIdOf,
   functionIdOfSettings,
-  functionPathIn,
   middlewareNameOf,
   middlewareNameOfSettings,
 } from "@/modules/logic/function-app/utils/workspace";
@@ -37,9 +35,8 @@ export const settingsSubject = (target: string): { kind: "app" | "function" | "m
 
 /** The one Settings tab: a function's settings when the page is a function, else the project pages. */
 const SettingsApp = () => {
-  const { data: workspace } = useWorkspace();
   const page = useSettingsNav((state) => state.page);
-  if (page.kind === "function") return <FunctionSettings key={page.functionId} functionId={page.functionId} codePath={functionPathIn(workspace, page.functionId)} />;
+  if (page.kind === "function") return <FunctionSettings key={page.functionId} functionId={page.functionId} />;
   return <ProjectSettings />;
 };
 

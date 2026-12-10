@@ -1,4 +1,3 @@
-import type { IWorkspaceChangeOp } from "@/modules/logic/function-app/types/functions-editor.types";
 import {
   ROUTE_METHODS,
   type FunctionTrigger,
@@ -77,7 +76,3 @@ export const removeSchedule = (settings: IFunctionSettings, index: number): Part
   const schedules = (settings.schedules ?? []).filter((_, at) => at !== index);
   return schedules.length ? { schedules } : { schedules, triggers: triggersOf(settings).filter((item) => item !== "schedule") };
 };
-
-/** Deleting a function: its code and its settings file go in one batch, so neither is left alone. */
-export const deleteFunctionOps = (codePath: string, settingsPath: string, existing: ReadonlySet<string>): IWorkspaceChangeOp[] =>
-  [codePath, settingsPath].filter((path) => existing.has(path)).map((path) => ({ op: "delete", path }));

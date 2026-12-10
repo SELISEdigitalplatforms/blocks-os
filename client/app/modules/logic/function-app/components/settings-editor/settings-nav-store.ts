@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** The sections of one function's settings. */
-export type FunctionSettingsSection = "trigger" | "middleware" | "uses" | "limits" | "pause" | "danger";
+export type FunctionSettingsSection = "trigger" | "middleware" | "uses" | "limits" | "pause";
 
 /** The project pages, for all functions. */
 export type ProjectPage = "config" | "packages" | "logs";
