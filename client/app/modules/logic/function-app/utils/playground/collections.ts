@@ -19,6 +19,8 @@ export interface ICollectionEntry {
 export interface IDeployedFunction {
   id: string;
   name: string;
+  /** From the function's settings; no settings file = private. */
+  visibility: "public" | "private";
   entries: ICollectionEntry[];
   /** The input check (JSON Schema) of the function, if its settings have one. */
   schema: unknown;
@@ -31,7 +33,7 @@ const httpEntries = (id: string, routes: { method: string; path: string }[]): IC
   return routes.map((route, index) => ({ key: `${id}:http:${index}`, kind: "http", label: route.method, method: route.method, path: route.path, actionName: null, scheduleIndex: null }));
 };
 
-const entriesOf = (id: string, content: string | undefined): { name: string; entries: ICollectionEntry[]; schema: unknown } => {
+const entriesOf = (id: string, content: string | undefined): Omit<IDeployedFunction, "id"> => {
   const settings = parseFunctionSettings(content);
   const fn = toFunctionEntry(id, settings);
   const entries: ICollectionEntry[] = [];
@@ -51,7 +53,7 @@ const entriesOf = (id: string, content: string | undefined): { name: string; ent
     const path = fn.routes[0]?.path ?? `/${id}`;
     entries.push({ key: `${id}:ws`, kind: "websocket", label: path, method: "GET", path, actionName: null, scheduleIndex: null });
   }
-  return { name: fn.name, entries, schema: settings.schema };
+  return { name: fn.name, visibility: fn.visibility, entries, schema: settings.schema };
 };
 
 /** The functions of the live version, sorted, each with what can be started (from its settings file). */
@@ -61,10 +63,14 @@ export const deployedFunctions = (snapshot: Snapshot | null): IDeployedFunction[
   return ids.map((id) => ({ id, ...entriesOf(id, snapshot.get(functionSettingsFile(id))) }));
 };
 
-/** A new tab for one entry of a function. */
+/**
+ * A new tab for one entry of a function. Auth starts as the function needs it: Key only for a public function, a
+ * Bearer token for a private one.
+ */
 export const draftOfEntry = (fn: IDeployedFunction, entry: ICollectionEntry): IRequestDraft => {
   const withBody = entry.kind === "action" || (entry.kind === "http" && hasBody(entry.method));
   return newDraft({
+    authMode: fn.visibility === "public" ? "none" : "bearer",
     kind: entry.kind,
     functionId: fn.id,
     method: entry.method,

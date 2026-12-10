@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { runTests } from "@/modules/logic/function-app/utils/playground/assertions";
 import { buildCall } from "@/modules/logic/function-app/utils/playground/build-call";
-import { deployedFunctions, schemaLines } from "@/modules/logic/function-app/utils/playground/collections";
+import { deployedFunctions, draftOfEntry, schemaLines } from "@/modules/logic/function-app/utils/playground/collections";
 import { addHistory, loadHistory, saveHistory, type IHistoryEntry } from "@/modules/logic/function-app/utils/playground/history";
 import { addressOf, changesData, newDraft, normalizeAuthMode, routeParams, splitAddress, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
 import { draftOfSaved, toSavedInput } from "@/modules/logic/function-app/utils/playground/saved";
@@ -172,5 +172,24 @@ describe("collections", () => {
     expect(schemaLines(create.schema)).toEqual(["qty: number"]);
     expect(signup.entries.map((entry) => entry.kind)).toEqual(["action", "schedule", "websocket"]);
     expect(deployedFunctions(null)).toEqual([]);
+  });
+
+  it("a new tab starts with Key only for a public function and a Bearer token for a private one (or no settings)", () => {
+    const snapshot = new Map([
+      ["functions/hello.ts", "x"],
+      [".blocks/functions/hello.json", JSON.stringify({ visibility: "public" })],
+      ["functions/orders.ts", "x"],
+      [".blocks/functions/orders.json", JSON.stringify({ visibility: "private" })],
+      ["functions/plain.ts", "x"],
+    ]);
+    const [hello, orders, plain] = deployedFunctions(snapshot);
+    expect(draftOfEntry(hello, hello.entries[0]).authMode).toBe("none");
+    expect(draftOfEntry(orders, orders.entries[0]).authMode).toBe("bearer");
+    expect(draftOfEntry(plain, plain.entries[0]).authMode).toBe("bearer");
+  });
+
+  it("a saved request keeps its stored auth mode", () => {
+    const saved = { id: "s1", version: 1, name: "n", folderId: null, kind: "http", functionId: "hello", method: "GET", path: "/hello", params: [], headers: [], bodyMode: "none", body: "", formFields: [], authMode: "bearer", tests: [] };
+    expect(draftOfSaved(saved as unknown as Parameters<typeof draftOfSaved>[0]).authMode).toBe("bearer");
   });
 });
