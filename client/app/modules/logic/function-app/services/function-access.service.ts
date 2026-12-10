@@ -3,7 +3,6 @@ import { FUNCTION_APP_ENDPOINTS as E } from "@/modules/logic/function-app/consta
 import type {
   IAccessPage,
   IAccessRole,
-  IAccessUser,
   IFunctionAccessPanel,
 } from "@/modules/logic/function-app/types/function-access.types";
 
@@ -31,6 +30,4 @@ export const functionAccessService = {
     api.logic.get(`${accessPath(functionId)}?${new URLSearchParams({ organizationId }).toString()}`),
   searchRoles: (query: IAccessSearch): Promise<IAccessPage<IAccessRole>> =>
     api.logic.get(`${accessPath(query.functionId, "/roles")}${searchQuery(query)}`),
-  searchUsers: (query: IAccessSearch): Promise<IAccessPage<IAccessUser>> =>
-    api.logic.get(`${accessPath(query.functionId, "/users")}${searchQuery(query)}`),
 };

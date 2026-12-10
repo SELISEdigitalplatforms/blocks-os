@@ -10,6 +10,18 @@ import { useStartDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { scmErrorMessage } from "@/modules/logic/function-app/components/scm/scm-errors";
 import { useVersions, VERSIONS_PAGE } from "@/modules/logic/function-app/components/scm/use-scm";
+import { errorInfo } from "@/modules/logic/function-app/utils/errors";
+
+/** The fn service's own check: a Private function's permission is not in IAM (FN_PERMISSION_MISSING). */
+const PERMISSION_MISSING = "FN_PERMISSION_MISSING";
+
+type Translate = (key: string, options?: Record<string, string | number>) => string;
+
+export const startErrorText = (error: unknown, t: Translate) => {
+  const info = errorInfo(error);
+  if (info.code === PERMISSION_MISSING) return t("DEPLOY.PERMISSION_MISSING_SERVER", { details: info.message ?? "" });
+  return scmErrorMessage(error, t("DEPLOY.START_FAILED"));
+};
 
 interface IDeployDialogProps {
   /** The version picked first; none = the newest saved version. */
@@ -54,7 +66,7 @@ export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = 
       setDeployId(entry.deployId);
     } catch (error) {
       setDeployId(null);
-      setStartError(scmErrorMessage(error, t("DEPLOY.START_FAILED")));
+      setStartError(startErrorText(error, t));
     }
   };
 

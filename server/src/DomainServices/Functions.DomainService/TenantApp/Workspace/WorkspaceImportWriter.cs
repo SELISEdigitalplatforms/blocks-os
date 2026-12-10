@@ -1,4 +1,3 @@
-using Functions.DomainService.TenantApp.Access;
 
 namespace Functions.DomainService.TenantApp.Workspace
 {
@@ -29,17 +28,14 @@ namespace Functions.DomainService.TenantApp.Workspace
         private readonly IWorkspaceBlobRepository _blobs;
         private readonly IWorkingCopyRepository _copies;
         private readonly IWorkspaceFileChecker _checker;
-        private readonly IFunctionPermissionService? _permissions;
         private readonly WorkspaceDrafts _drafts;
 
-        /// <param name="permissions">Registers the IAM permission of a function's <c>access.resource</c>; null = none (tests).</param>
         public WorkspaceImportWriter(
-            IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker, IFunctionPermissionService? permissions = null)
+            IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker)
         {
             _blobs = blobs;
             _copies = copies;
             _checker = checker;
-            _permissions = permissions;
             _drafts = new WorkspaceDrafts(blobs, commits, copies);
         }
 
@@ -60,7 +56,6 @@ namespace Functions.DomainService.TenantApp.Workspace
             foreach (var path in changes.Deletes) files.Remove(path);
             foreach (var (path, content) in changes.Puts.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
-                await RegisterPermissionAsync(tenantId, userId, path, content, files.GetValueOrDefault(path), cancellationToken);
                 files[path] = new WorkspaceFileRef { Path = path, Hash = await _blobs.PutAsync(tenantId, content, cancellationToken), Size = WorkspacePathRules.SizeOf(content) };
             }
             copy.Files = [.. files.Values.OrderBy(f => f.Path, StringComparer.Ordinal)];
@@ -83,16 +78,6 @@ namespace Functions.DomainService.TenantApp.Workspace
                 copy.ConflictSides.Add(new WorkspaceConflictSide { Path = conflict.Path, BaseHash = conflict.BaseHash, TheirsHash = conflict.TheirsHash, YoursHash = conflict.YoursHash });
             }
             copy.ConflictBaseCommitId = copy.BaseCommitId;
-        }
-
-        /// <summary>Same rule as a single save: a function settings file with <c>access.resource</c> has its permission before it is stored.</summary>
-        private async Task RegisterPermissionAsync(string tenantId, string userId, string path, string content, WorkspaceFileRef? old, CancellationToken cancellationToken)
-        {
-            if (_permissions is null || WorkspaceAccessRules.ResourceOf(content) is null) return;
-            var functionId = FunctionResourceUsage.FunctionIdOfSettings(path);
-            if (functionId is null) return;
-            var oldContent = old is null ? null : (await _blobs.GetManyAsync(tenantId, [old.Hash], cancellationToken)).GetValueOrDefault(old.Hash);
-            await _permissions.RegisterAsync(new FunctionSettingsSave(tenantId, userId, functionId, oldContent, content), cancellationToken);
         }
 
         private async Task<IReadOnlyList<WorkspaceCheckFinding>> CheckAsync(string tenantId, IReadOnlyDictionary<string, string> puts, CancellationToken cancellationToken)

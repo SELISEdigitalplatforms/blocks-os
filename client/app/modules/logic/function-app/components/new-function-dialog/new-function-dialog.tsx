@@ -13,6 +13,8 @@ import { ChoiceCards } from "@/modules/logic/function-app/components/choice-card
 import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/change-mark";
 import { useSaveFiles, useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
+import { newFunctionSettings } from "@/modules/logic/function-app/utils/new-function-settings";
+import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { functionFile, functionIds, functionSettingsFile } from "@/modules/logic/function-app/utils/workspace";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { withCode } from "@/modules/logic/function-app/utils/rich";
@@ -41,6 +43,7 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
   const { t } = useT(FUNCTION_APP_MODULE);
   const { data: workspace } = useWorkspace();
   const saveFiles = useSaveFiles();
+  const canCreatePermission = useSystemOnlyReason() === undefined;
   const [name, setName] = useState("");
   const [templateId, setTemplateId] = useState<FunctionTemplateId>("minimal");
   const [description, setDescription] = useState("");
@@ -66,11 +69,12 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
     setTouched(true);
     if (problem || !workspace) return;
     try {
+      const settings = await newFunctionSettings(id, canCreatePermission);
       await saveFiles.mutateAsync({
         expectedVersion: workspace.version,
         files: [
           { path: functionFile(id), content: newFunctionCode(templateId, description) },
-          { path: functionSettingsFile(id), content: serializeSettings({ triggers: ["http"], visibility: "private" }) },
+          { path: functionSettingsFile(id), content: serializeSettings(settings) },
         ],
       });
       close(false);

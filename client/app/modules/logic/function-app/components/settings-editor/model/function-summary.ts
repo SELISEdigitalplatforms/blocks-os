@@ -1,4 +1,4 @@
-import { callerModeOf, type CallerMode } from "@/modules/logic/function-app/components/settings-editor/model/function-access";
+import { callerModeOf, resourceOf, type CallerMode } from "@/modules/logic/function-app/components/settings-editor/model/function-access";
 import { routeMethodsOf, routePathOf, triggersOf } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 
@@ -28,13 +28,14 @@ export const triggerLines = (id: string, settings: IFunctionSettings): ITriggerL
 
 export interface IWhoCanCall {
   mode: CallerMode;
-  /** The IAM permission, in the permission mode. */
+  /** The IAM permission of a Private function, when it has one. */
   resource?: string;
 }
 
 export const whoCanCall = (settings: IFunctionSettings): IWhoCanCall => {
   const mode = callerModeOf(settings);
-  return mode === "permission" ? { mode, resource: settings.access?.resource } : { mode };
+  const resource = mode === "private" ? resourceOf(settings) : undefined;
+  return resource ? { mode, resource } : { mode };
 };
 
 export type FunctionStatus = { kind: "ready" } | { kind: "paused" } | { kind: "not-set"; count: number };

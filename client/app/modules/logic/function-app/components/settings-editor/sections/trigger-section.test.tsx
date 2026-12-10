@@ -1,22 +1,14 @@
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 
-const iam = vi.hoisted(() => ({
-  roles: { data: [{ label: "Administrator", value: "admin" }], isLoading: false, isError: false },
-  permissions: { data: [{ label: "Write orders", value: "orders::write" }], isLoading: false, isError: false },
-}));
 const actions = vi.hoisted(() => ({
   current: { data: [] as { name: string; label: string }[], isLoading: false, isError: false, refetch: vi.fn() },
 }));
 
-vi.mock("@/modules/logic/proxy/hooks/use-iam-access-options", () => ({
-  useIamRoles: () => iam.roles,
-  useIamPermissions: () => iam.permissions,
-}));
 vi.mock("@/modules/logic/actions/hooks/use-actions", () => ({ useGetFunctionActions: () => actions.current }));
 vi.mock("@/modules/logic/function-app/components/detail/trigger-cards", () => ({ useCallAddress: (path: string) => `https://host/api/fn${path}` }));
 vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
@@ -27,7 +19,6 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
 import { TriggerSection } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
 
 const ORDER_CREATED = "order.created";
-const ROLES = "Roles";
 const ACTION_NAMES = "Action names";
 
 let saved: IFunctionSettings = {};
@@ -57,11 +48,6 @@ const renderSection = (initial: IFunctionSettings) => {
   );
 };
 
-const pickFromMenu = (addLabel: string, option: RegExp) => {
-  fireEvent.click(screen.getByRole("button", { name: addLabel }));
-  fireEvent.click(screen.getByRole("menuitem", { name: option }));
-};
-
 describe("Trigger section: web address", () => {
   it("accepts an optional trailing parameter and explains a middle one", () => {
     renderSection({ triggers: ["http"], routes: [{ method: "POST", path: "/start" }] });
@@ -71,52 +57,6 @@ describe("Trigger section: web address", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.change(input, { target: { value: "/start/:id?/x" } });
     expect(screen.getByRole("alert")).toHaveTextContent("only at the end");
-  });
-});
-
-describe("Trigger section: who can call it", () => {
-  beforeEach(() => {
-    actions.current = { data: [], isLoading: false, isError: false, refetch: vi.fn() };
-  });
-
-  it("adds a role from the project list as its slug and shows its name", () => {
-    renderSection({ visibility: "private" });
-    pickFromMenu("Add role", /Administrator/);
-    expect(saved.access?.roles).toEqual(["admin"]);
-    expect(within(screen.getByRole("group", { name: ROLES })).getByText("Administrator")).toBeVisible();
-    expect(screen.getByTestId("access-summary")).toHaveTextContent("Callers must hold the role Administrator.");
-  });
-
-  it("adds a typed role that is not in the list, and removing the last name drops the access key", () => {
-    renderSection({ visibility: "private" });
-    fireEvent.click(screen.getByRole("button", { name: "Add role" }));
-    fireEvent.change(screen.getByPlaceholderText("Search or type a name…"), { target: { value: "auditor" } });
-    fireEvent.click(screen.getByRole("menuitem", { name: /auditor/ }));
-    expect(saved.access?.roles).toEqual(["auditor"]);
-    fireEvent.click(screen.getByRole("button", { name: "Remove auditor" }));
-    expect(saved.access).toBeUndefined();
-  });
-
-  it("switches OR to AND between the lists and any to all inside a list", () => {
-    renderSection({
-      visibility: "private",
-      access: { roles: ["admin", "editor"], permissions: ["orders::write"] },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "AND" }));
-    fireEvent.click(screen.getByRole("button", { name: "Caller needs all of these" }));
-    expect(saved.access).toMatchObject({ combine: "and", roleMatch: "all" });
-    expect(screen.getByTestId("access-summary")).toHaveTextContent(
-      "Callers must hold all of the roles Administrator, editor, and the permission Write orders.",
-    );
-  });
-
-  it("removes the rules on Anyone and says they apply only to signed-in callers", () => {
-    renderSection({ visibility: "private", access: { roles: ["admin"] } });
-    fireEvent.change(screen.getByLabelText("Who can call it"), { target: { value: "public" } });
-    expect(saved).toMatchObject({ visibility: "public" });
-    expect(saved.access).toBeUndefined();
-    expect(screen.queryByRole("group", { name: ROLES })).toBeNull();
-    expect(screen.getByText(/apply only to signed-in callers/)).toBeVisible();
   });
 });
 
@@ -160,5 +100,27 @@ describe("Trigger section: when something happens", () => {
     expect(chips.getAllByText("Not found")).toHaveLength(1);
     fireEvent.click(chips.getByRole("button", { name: "Remove user.deleted" }));
     expect(saved.actions).toEqual([ORDER_CREATED]);
+  });
+});
+
+describe("Trigger section: on a schedule (coming soon)", () => {
+  const scheduleCheckbox = () => screen.getByRole("checkbox", { name: /On a schedule/ });
+
+  it("cannot be turned on and shows the Coming soon badge", () => {
+    renderSection({ triggers: ["http"] });
+    expect(scheduleCheckbox()).toBeDisabled();
+    expect(scheduleCheckbox()).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("schedule-coming-soon")).toHaveTextContent("Coming soon");
+    fireEvent.click(scheduleCheckbox());
+    expect(saved.triggers).toEqual(["http"]);
+  });
+
+  it("keeps saved schedules and shows them read-only with the paused note", () => {
+    const settings: IFunctionSettings = { triggers: ["schedule"], schedules: [{ cron: "0 2 * * *" }] };
+    renderSection(settings);
+    expect(within(screen.getByTestId("saved-schedules")).getByText("0 2 * * *")).toBeVisible();
+    expect(screen.getByText(/Schedules are paused for now/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
+    expect(saved).toBe(settings);
   });
 });

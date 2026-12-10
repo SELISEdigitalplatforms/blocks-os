@@ -40,17 +40,6 @@ export const useAccessRoleSearch = (functionId: string, organizationId: string, 
     retry: false,
   });
 
-/** Users who hold the permission directly, by text, a page at a time. */
-export const useAccessUserSearch = (functionId: string, organizationId: string, search: string, enabled: boolean) =>
-  useInfiniteQuery({
-    queryKey: [...ACCESS_KEY, functionId, organizationId, "users", search],
-    queryFn: ({ pageParam }) => functionAccessService.searchUsers({ functionId, organizationId, search, page: pageParam }),
-    initialPageParam: 0,
-    getNextPageParam: nextPage,
-    enabled,
-    retry: false,
-  });
-
 export interface IOrganizationOption {
   value: string;
   label: string;

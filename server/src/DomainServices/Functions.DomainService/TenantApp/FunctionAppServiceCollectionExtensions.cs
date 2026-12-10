@@ -46,10 +46,9 @@ namespace Functions.DomainService.TenantApp
             services.TryAddSingleton<IWorkspaceFileChecker, NoWorkspaceFileChecker>();
             services.AddSingleton<IWorkspaceService, WorkspaceService>();
 
-            // Function permissions (access.resource) in the project's IAM and the "Who can call" panel.
+            // The "Who can call" panel: reads the IAM permission of a function's access.resource (OS console creates it through IAM).
             services.AddSingleton<IFunctionPermissionRepository, FunctionPermissionRepository>();
             services.AddSingleton<IFunctionResourceUsage, FunctionResourceUsage>();
-            services.AddSingleton<IFunctionPermissionService, FunctionPermissionService>();
             services.AddSingleton<IFunctionAccessQueryRepository, FunctionAccessQueryRepository>();
             services.AddSingleton<IFunctionAccessQueryService, FunctionAccessQueryService>();
             services.AddSingleton<IWorkspaceCommitService, WorkspaceCommitService>();

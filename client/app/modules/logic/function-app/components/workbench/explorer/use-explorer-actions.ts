@@ -12,6 +12,9 @@ import { useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-wor
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 import { errorInfo, isStaleVersion } from "@/modules/logic/function-app/utils/errors";
 import { newFileContents } from "@/modules/logic/function-app/utils/new-file";
+import { newFunctionSettings } from "@/modules/logic/function-app/utils/new-function-settings";
+import { functionIdOf } from "@/modules/logic/function-app/utils/workspace";
+import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { parseMiddlewareSettings } from "@/modules/logic/function-app/utils/settings-files";
 import { middlewareNameOfSettings } from "@/modules/logic/function-app/utils/workspace";
 
@@ -29,6 +32,7 @@ export const useExplorerActions = () => {
   const idle = useIdleReady();
   const { workspace, snapshot } = useWorkspaceSnapshot({ enabled: idle });
   const saveFiles = useSaveFiles();
+  const canCreatePermission = useSystemOnlyReason() === undefined;
   const deleteFiles = useDeleteFiles();
   const move = useMutation({
     mutationFn: ({ moves, expectedVersion }: { moves: IMove[]; expectedVersion: number }) => moveFiles(moves, expectedVersion),
@@ -46,10 +50,13 @@ export const useExplorerActions = () => {
 
   /** Creates a file (with its settings file for a function or middleware) and opens it. */
   const create = async (path: string) => {
+    if (!latestCopy()) return false;
+    const functionId = functionIdOf(path);
+    const settings = functionId ? await newFunctionSettings(functionId, canCreatePermission) : undefined;
     const copy = latestCopy();
     if (!copy) return false;
     try {
-      await saveFiles.mutateAsync({ files: newFileContents(path, middlewareOrders()), expectedVersion: copy.version });
+      await saveFiles.mutateAsync({ files: newFileContents(path, middlewareOrders(), settings), expectedVersion: copy.version });
       openFile(path);
       return true;
     } catch (error) {

@@ -1,6 +1,8 @@
 import { FUNCTION_TEMPLATES, LIB_TEMPLATE, middlewareTemplate } from "@/modules/logic/function-app/constants/templates";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 import { DEFAULT_MIDDLEWARE_ORDER, serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
+import { NEW_FUNCTION_SETTINGS } from "@/modules/logic/function-app/utils/new-function-settings";
+import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
 import {
   functionIdOf,
@@ -60,14 +62,18 @@ export const newFilePath = (
   return taken ? { path: null, problem: "NEW_FILE.TAKEN" } : { path, problem: null };
 };
 
-/** The files a new path writes: the code, plus the settings file of a function or a middleware. */
-export const newFileContents = (path: string, middlewareOrders: number[]): { path: string; content: string }[] => {
+/** The files a new path writes: the code, plus the settings file of a function (`functionSettings`) or a middleware. */
+export const newFileContents = (
+  path: string,
+  middlewareOrders: number[],
+  functionSettings: IFunctionSettings = NEW_FUNCTION_SETTINGS,
+): { path: string; content: string }[] => {
   if (path === WORKSPACE_PATHS.ACTIONS) return [{ path, content: ACTIONS_TEMPLATE }];
   const functionId = functionIdOf(path);
   if (functionId) {
     return [
       { path, content: FUNCTION_TEMPLATES[0].code },
-      { path: functionSettingsFile(functionId), content: serializeSettings({ triggers: ["http"], visibility: "private" }) },
+      { path: functionSettingsFile(functionId), content: serializeSettings(functionSettings) },
     ];
   }
   const middleware = middlewareNameOf(path);

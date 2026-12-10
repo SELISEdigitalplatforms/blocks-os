@@ -25,8 +25,9 @@ export type AccessCombine = "or" | "and";
  */
 export interface IFunctionAccessRules {
   /**
-   * The Blocks protected-endpoint check: an IAM permission (e.g. `fn::orders::create`, 1 to 256 characters). Cannot be
-   * combined with the other fields. OS creates the permission in IAM on Save (no roles: nobody can call yet).
+   * The Blocks protected-endpoint check: the function's IAM permission (`fn::<id>::<8 random>`; old ones `fn::<id>::call`).
+   * Cannot be combined with the other fields (those are old rules the migration moves). The OS console creates it in IAM
+   * through IAM's own API when the function becomes Private; it never changes and stays in IAM when the function goes.
    */
   resource?: string;
   roles?: string[];

@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
@@ -13,13 +12,13 @@ namespace Functions.DomainService.TenantApp.Service
     /// </summary>
     public sealed record RecordLiveRequest(string? DeployId, string? Kind, string? CommitId, string? Lockfile);
 
-    /// <summary>Records the result of a successful deploy in OS: the live commit, the lockfile of the next build, permissions.</summary>
+    /// <summary>Records the result of a successful deploy in OS: the live commit and the lockfile of the next build.</summary>
     public interface IDeployResultService
     {
         /// <summary>
         /// Checks the request, records the live commit once per deploy id (a repeat changes nothing), stores the lockfile
-        /// (deploy only) and reconciles the function permissions (also on a repeat: both are idempotent). 400 for a bad
-        /// request, 404 for an unknown commit.
+        /// (deploy only; also on a repeat, it is idempotent). Function permissions are not touched: the OS console creates
+        /// them in IAM and they stay when a function is removed. 400 for a bad request, 404 for an unknown commit.
         /// </summary>
         Task<FunctionAppSettingsView> RecordLiveAsync(string tenantId, RecordLiveRequest request, string? actor, CancellationToken cancellationToken = default);
     }
@@ -27,7 +26,7 @@ namespace Functions.DomainService.TenantApp.Service
     /// <inheritdoc cref="IDeployResultService"/>
     public sealed partial class DeployResultService(
         IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits, IFunctionAppLockfileRepository lockfiles,
-        IFunctionPermissionService permissions, IFunctionAppAuditWriter audit) : IDeployResultService
+        IFunctionAppAuditWriter audit) : IDeployResultService
     {
         public const string DeployKind = "deploy";
         public const string RollbackKind = "rollback";
@@ -47,7 +46,6 @@ namespace Functions.DomainService.TenantApp.Service
 
             var change = await tenants.RecordLiveAsync(tenantId, request.DeployId!, request.CommitId!, actor, cancellationToken);
             if (request.Lockfile is not null) await lockfiles.SetAsync(tenantId, request.Lockfile, null, cancellationToken);
-            await permissions.ReconcileAsync(tenantId, actor, cancellationToken);
             if (change.Changed)
             {
                 await audit.WriteAsync(tenantId, $"{request.Kind}.live", actor, new Dictionary<string, string>

@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
@@ -40,7 +39,6 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly FakePreviews _previews = new();
         private readonly Mock<IFunctionAppConfigService> _config = new();
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
-        private readonly Mock<IFunctionPermissionService> _permissions = new();
         private readonly FunctionExportService _export;
         private readonly FunctionImportService _import;
         private readonly FunctionImportApplyService _apply;
@@ -54,7 +52,7 @@ namespace Functions.DomainService.Tests.TenantApp
             _commits = new WorkspaceCommitService(blobs, commits, copies, NullLogger<WorkspaceCommitService>.Instance);
             _lockfiles = new FunctionAppLockfileRepository(mongo.DbContextProvider);
             var reader = new TransferReader(blobs, commits, copies);
-            var writer = new WorkspaceImportWriter(blobs, commits, copies, new NoWorkspaceFileChecker(), _permissions.Object);
+            var writer = new WorkspaceImportWriter(blobs, commits, copies, new NoWorkspaceFileChecker());
             _export = new FunctionExportService(reader, _lockfiles, _directory, _audit.Object);
             _import = new FunctionImportService(reader, _directory, _previews, _config.Object);
             _apply = new FunctionImportApplyService(reader, _previews, writer, _audit.Object);
@@ -471,16 +469,6 @@ namespace Functions.DomainService.Tests.TenantApp
             json["dependencies"]!["stripe"]!.GetValue<string>().Should().Be("14.5.1");
             json["dependencies"]!["zod"]!.GetValue<string>().Should().Be("3.23.8");
             json["dependencies"]!["date-fns"]!.GetValue<string>().Should().Be("4.1.0");
-        }
-
-        [Fact]
-        public async Task Apply_SettingsWithAResource_RegisterTheirPermissionFirst()
-        {
-            var preview = await PreviewAsync(U1, Export(new() { [Refund] = "r", [RefundSettings] = """{ "access": { "resource": "fn::refund::call" } }""" }));
-
-            await _apply.ApplyAsync(_tenant, U1, preview.PreviewId, new ImportApplyRequest(null, null, false));
-
-            _permissions.Verify(p => p.RegisterAsync(It.Is<FunctionSettingsSave>(s => s.TenantId == _tenant && s.FunctionId == "refund"), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

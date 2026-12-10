@@ -19,6 +19,7 @@ const TITLES: readonly { matches: (code: string) => boolean; key: string }[] = [
   { matches: (code) => code === "FN_SCA_SECRET", key: "SCM.FAIL_SECRET" },
   { matches: (code) => code === "FN_DEPLOY_ACTION_IN_USE", key: "SCM.FAIL_ACTION_IN_USE" },
   { matches: (code) => code === "FN_DEPLOY_ACTIONS_FAILED", key: "SCM.FAIL_ACTIONS_FAILED" },
+  { matches: (code) => code === "FN_PERMISSION_MISSING", key: "SCM.FAIL_PERMISSION_MISSING" },
   { matches: (code) => code.startsWith("FN_SAST_"), key: "SCM.FAIL_CODE_CHECK" },
   { matches: (code) => code.startsWith("FN_BUILD_START"), key: "SCM.FAIL_START" },
   { matches: (code) => code.startsWith("FN_BUILD_") || code === "FN_IMAGE_PUSH", key: "SCM.FAIL_BUILD" },

@@ -1,4 +1,4 @@
-import { Copy, Globe, CalendarClock } from "lucide-react";
+import { Copy, Globe } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import {
@@ -7,21 +7,15 @@ import {
 } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
 import {
-  callerModeOf,
-  setCallerMode,
-  type CallerMode,
-} from "@/modules/logic/function-app/components/settings-editor/model/function-access";
-import {
   routeMethodsOf,
   routePathOf,
   routeProblemOf,
   setWebRoute,
 } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
-import { AccessRules } from "@/modules/logic/function-app/components/settings-editor/sections/access-rules";
 import { EventTrigger } from "@/modules/logic/function-app/components/settings-editor/sections/event-trigger";
 import { TriggerCard } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-card";
-import { WhoCanCallPanel } from "@/modules/logic/function-app/components/settings-editor/who-can-call/who-can-call-panel";
-import { ScheduleList } from "@/modules/logic/function-app/components/settings-editor/sections/schedule-list";
+import { WhoCanCall } from "@/modules/logic/function-app/components/settings-editor/who-can-call/who-can-call-panel";
+import { ScheduleComingSoon } from "@/modules/logic/function-app/components/settings-editor/sections/schedule-coming-soon";
 import {
   ROUTE_METHODS,
   type IFunctionSettings,
@@ -48,7 +42,6 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
   const path = routePathOf(settings);
   const methods = routeMethodsOf(settings);
   const address = useCallAddress(path || `/${functionId}`);
-  const mode = callerModeOf(settings);
   const problem = routeProblemOf(path);
   const toggleMethod = (method: RouteMethod) =>
     onChange(
@@ -108,24 +101,7 @@ const WebAddressFields = ({ functionId, settings, onChange }: Readonly<ISettings
           ))}
         </div>
       </div>
-      <div className="se-field">
-        <label htmlFor="se-visibility" className="se-label">
-          {t("SETTINGS_TAB.WHO")}
-        </label>
-        <select
-          id="se-visibility"
-          className="se-select"
-          value={mode}
-          onChange={(event) => onChange(setCallerMode(settings, event.target.value as CallerMode, functionId))}
-        >
-          <option value="signed-in">{t("TRIGGER.SIGNED_IN")}</option>
-          <option value="permission">{t("WHO_CAN_CALL.MODE_PERMISSION")}</option>
-          <option value="public">{t("TRIGGER.ANYONE")}</option>
-        </select>
-        {mode === "public" && <span className="se-hint">{t("ACCESS.PUBLIC_NOTE")}</span>}
-      </div>
-      {mode === "signed-in" && <AccessRules settings={settings} onChange={onChange} />}
-      {mode === "permission" && <WhoCanCallPanel functionId={functionId} settings={settings} onChange={onChange} />}
+      <WhoCanCall functionId={functionId} settings={settings} onChange={onChange} />
     </>
   );
 };
@@ -149,16 +125,7 @@ export const TriggerSection = (props: Readonly<ISettingsSectionProps>) => {
         <WebAddressFields {...props} />
       </TriggerCard>
       <EventTrigger settings={settings} onChange={onChange} />
-      <TriggerCard
-        trigger="schedule"
-        icon={<CalendarClock size={14} aria-hidden />}
-        title={t("SETTINGS_TAB.SCHEDULE_TITLE")}
-        hint={t("SETTINGS_TAB.SCHEDULE_HINT")}
-        settings={settings}
-        onChange={onChange}
-      >
-        <ScheduleList settings={settings} onChange={onChange} />
-      </TriggerCard>
+      <ScheduleComingSoon settings={settings} />
     </div>
   );
 };

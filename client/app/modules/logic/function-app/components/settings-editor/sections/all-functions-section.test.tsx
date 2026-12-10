@@ -73,13 +73,13 @@ describe("AllFunctionsSection", () => {
     renderWithProviders(<AllFunctionsSection />);
 
     expect(within(rowOf(CREATE_ORDER)).getByText("POST /orders")).toBeInTheDocument();
-    expect(within(rowOf(CREATE_ORDER)).getByText("Signed-in users")).toBeInTheDocument();
+    expect(within(rowOf(CREATE_ORDER)).getByText("Private")).toBeInTheDocument();
     expect(within(rowOf(CREATE_ORDER)).getByText("2 not set")).toBeInTheDocument();
     expect(within(rowOf("nightly")).getByText("Schedule 0 2 * * *")).toBeInTheDocument();
     expect(within(rowOf("nightly")).getByText("Public")).toBeInTheDocument();
     expect(within(rowOf("nightly")).getByText("Paused")).toBeInTheDocument();
     expect(within(rowOf("on-signup")).getByText("Action user.created")).toBeInTheDocument();
-    expect(within(rowOf("on-signup")).getByText(/Permission/)).toHaveTextContent(
+    expect(within(rowOf("on-signup")).getByText(/Private/)).toHaveTextContent(
       "fn::signup::call",
     );
     expect(within(rowOf("on-signup")).getByText("Ready")).toBeInTheDocument();

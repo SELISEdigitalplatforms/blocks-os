@@ -1,64 +1,28 @@
 import { useState } from "react";
-import { CircleCheck, Info } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { Segments } from "@/modules/logic/function-app/components/settings-editor/controls";
+import {
+  privateKindOf,
+  resourceOf,
+  type CallerMode,
+} from "@/modules/logic/function-app/components/settings-editor/model/function-access";
+import { PermissionStatus } from "@/modules/logic/function-app/components/settings-editor/who-can-call/permission-status";
+import { RoleAccess } from "@/modules/logic/function-app/components/settings-editor/who-can-call/role-access";
+import { usePrivateAccess } from "@/modules/logic/function-app/components/settings-editor/who-can-call/use-private-access";
 import {
   DEFAULT_ORGANIZATION,
-  useAccessUserSearch,
   useFunctionAccessPanel,
   useOrganizationOptions,
 } from "@/modules/logic/function-app/hooks/use-function-access";
-import { DirectUsers } from "@/modules/logic/function-app/components/settings-editor/who-can-call/direct-users";
-import { ResourceField } from "@/modules/logic/function-app/components/settings-editor/who-can-call/resource-field";
-import { RoleAccess } from "@/modules/logic/function-app/components/settings-editor/who-can-call/role-access";
-import type { IFunctionAccessPanel } from "@/modules/logic/function-app/types/function-access.types";
+import { usePermissionLookup } from "@/modules/logic/function-app/hooks/use-function-permission";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
 
-const NAMES_SHOWN = 3;
-
-type Translate = (key: string, options?: Record<string, string | number>) => string;
-
-interface IWhoCanCallPanelProps {
+interface IWhoCanCallProps {
   functionId: string;
   settings: IFunctionSettings;
   onChange: (patch: Partial<IFunctionSettings>) => void;
 }
-
-type PanelStatus = "loading" | "error" | "pending" | "archived" | "live";
-
-/** Where the resource stands in IAM. "pending": not saved yet (the settings save a moment after a change). */
-export const panelStatus = (resource: string, panel: IFunctionAccessPanel | undefined, isError: boolean): PanelStatus => {
-  if (isError) return "error";
-  if (!panel) return "loading";
-  if (panel.resource !== resource) return "pending";
-  if (panel.archived) return "archived";
-  return panel.registered ? "live" : "pending";
-};
-
-const STATUS_KEYS: Record<PanelStatus, string> = {
-  loading: "WHO_CAN_CALL.STATUS_LOADING",
-  error: "WHO_CAN_CALL.STATUS_ERROR",
-  pending: "WHO_CAN_CALL.STATUS_PENDING",
-  archived: "WHO_CAN_CALL.STATUS_ARCHIVED",
-  live: "WHO_CAN_CALL.STATUS_LIVE",
-};
-
-const listOf = (names: readonly string[], total: number) =>
-  total > names.length ? `${names.slice(0, NAMES_SHOWN).join(", ")}, …` : names.slice(0, NAMES_SHOWN).join(", ");
-
-/** "Who can call now": the roles and the direct users; everyone else gets 403. */
-export const callersSummary = (panel: IFunctionAccessPanel, userNames: readonly string[], t: Translate) => {
-  const roleCount = panel.rolesWithAccessTotal;
-  const userCount = panel.directUserTotal;
-  if (roleCount === 0 && userCount === 0) return t("WHO_CAN_CALL.SUMMARY_NOBODY");
-  const roles = roleCount > 0
-    ? t("WHO_CAN_CALL.SUMMARY_ROLES", { count: roleCount, names: listOf(panel.rolesWithAccess.map((role) => role.name), roleCount) })
-    : t("WHO_CAN_CALL.SUMMARY_NO_ROLES");
-  const users = userCount > 0
-    ? t("WHO_CAN_CALL.SUMMARY_USERS", { count: userCount, names: listOf(userNames, userCount) })
-    : t("WHO_CAN_CALL.SUMMARY_NO_USERS");
-  return t("WHO_CAN_CALL.SUMMARY", { roles, users });
-};
 
 const OrganizationPicker = ({ value, onChange }: Readonly<{ value: string; onChange: (value: string) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -80,45 +44,66 @@ const OrganizationPicker = ({ value, onChange }: Readonly<{ value: string; onCha
   );
 };
 
-const PanelBody = ({ functionId, organizationId, panel }: Readonly<{ functionId: string; organizationId: string; panel: IFunctionAccessPanel }>) => {
-  const { t } = useT(FUNCTION_APP_MODULE);
-  const users = useAccessUserSearch(functionId, organizationId, "", panel.registered && panel.directUserTotal > 0);
-  const userNames = users.data?.pages[0]?.items.map((user) => user.name) ?? [];
-  return (
-    <>
-      <RoleAccess functionId={functionId} organizationId={organizationId} panel={panel} />
-      <DirectUsers functionId={functionId} organizationId={organizationId} panel={panel} />
-      <div className="se-summary" data-testid="callers-summary">
-        <span className="font-semibold">{t("WHO_CAN_CALL.SUMMARY_LABEL")}</span>
-        <span>{callersSummary(panel, userNames, t)}</span>
-      </div>
-    </>
-  );
-};
-
-/**
- * "Who can call it" = users with a permission: the IAM resource, whether it is live in IAM, the organization, the roles
- * with access (changed through IAM's role assign) and the users who hold it directly (read-only).
- */
-export const WhoCanCallPanel = ({ functionId, settings, onChange }: Readonly<IWhoCanCallPanelProps>) => {
+/** Roles holding the permission, live, per organization. Waits until the saved draft names this resource. */
+const RolesWithAccess = ({ functionId, resource }: Readonly<{ functionId: string; resource: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [organizationId, setOrganizationId] = useState(DEFAULT_ORGANIZATION);
-  const resource = settings.access?.resource ?? "";
   const query = useFunctionAccessPanel(functionId, organizationId, resource);
-  const status = panelStatus(resource, query.data, query.isError);
-
+  const panel = query.data?.resource === resource ? query.data : undefined;
   return (
-    <section className="se-card" aria-label={t("WHO_CAN_CALL.TITLE")}>
-      <ResourceField key={resource} value={resource} onCommit={(next) => onChange({ access: { resource: next } })} />
-      <div className="se-status" data-status={status} data-testid="access-status">
-        {status === "live" ? <CircleCheck size={13} aria-hidden className="se-ok" /> : <Info size={13} aria-hidden />}
-        <span>{t(STATUS_KEYS[status])}</span>
-      </div>
+    <>
       <div className="se-row justify-between flex-wrap">
         <span className="se-label">{t("WHO_CAN_CALL.ROLES_TITLE")}</span>
         <OrganizationPicker value={organizationId} onChange={setOrganizationId} />
       </div>
-      {query.data && status !== "pending" && <PanelBody functionId={functionId} organizationId={organizationId} panel={query.data} />}
-    </section>
+      {query.isError && <span className="se-hint se-err">{t("WHO_CAN_CALL.STATUS_ERROR")}</span>}
+      {!query.isError && !panel && <span className="se-hint">{t("WHO_CAN_CALL.STATUS_LOADING")}</span>}
+      {panel && <RoleAccess functionId={functionId} organizationId={organizationId} panel={panel} />}
+    </>
+  );
+};
+
+/** "Who can call it": Public, or Private = callers holding the function's IAM permission (directly or by a role). */
+export const WhoCanCall = ({ functionId, settings, onChange }: Readonly<IWhoCanCallProps>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const access = usePrivateAccess({ functionId, settings, onChange });
+  const kind = privateKindOf(settings);
+  const resource = resourceOf(settings);
+  const lookup = usePermissionLookup(resource ? [resource] : [], access.mode === "private");
+  const found = resource && lookup.data ? (lookup.data.get(resource) ?? null) : undefined;
+
+  return (
+    <>
+      <div className="se-field">
+        <span className="se-label">{t("SETTINGS_TAB.WHO")}</span>
+        <div className="w-fit">
+          <Segments<CallerMode>
+            label={t("SETTINGS_TAB.WHO")}
+            value={access.mode}
+            options={[
+              { value: "public", label: t("WHO_CAN_CALL.MODE_PUBLIC") },
+              { value: "private", label: t("WHO_CAN_CALL.MODE_PRIVATE") },
+            ]}
+            onChange={access.choose}
+          />
+        </div>
+        <span className="se-hint">{t(access.mode === "public" ? "WHO_CAN_CALL.PUBLIC_NOTE" : "WHO_CAN_CALL.PRIVATE_NOTE")}</span>
+      </div>
+      {access.mode === "private" && (
+        <section className="se-card" aria-label={t("WHO_CAN_CALL.TITLE")}>
+          <PermissionStatus
+            kind={kind}
+            resource={resource}
+            found={found}
+            lookupFailed={lookup.isError}
+            isCreating={access.isCreating}
+            failure={access.failure}
+            readOnly={access.readOnly}
+            onRetry={access.retry}
+          />
+          {resource && found && <RolesWithAccess functionId={functionId} resource={resource} />}
+        </section>
+      )}
+    </>
   );
 };

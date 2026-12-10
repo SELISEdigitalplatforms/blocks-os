@@ -4,13 +4,14 @@ import { Button } from "@/components/ui-kits/button/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { runCommand, useHasCommand } from "@/modules/logic/function-app/components/workbench/extensions";
+import { runCommand, useHasCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { formatRelativeTime } from "@/modules/logic/lib/format";
 import { markOf } from "@/modules/logic/function-app/utils/workspace";
 import { authorName, versionBadge } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { showVersions } from "@/modules/logic/function-app/components/scm/scm-open";
 import { useScmStore } from "@/modules/logic/function-app/components/scm/scm-store";
 import { useDeployReview } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
+import { useDeployAccessCheck, type IDeployAccessCheck } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-access-check";
 import type { IMissingValue } from "@/modules/logic/function-app/components/scm/scm.types";
 
 /** Command another part of the workbench registers to open the config and secrets settings. */
@@ -42,6 +43,39 @@ const MissingValues = ({ missing }: Readonly<{ missing: IMissingValue[] }>) => {
   );
 };
 
+/** Private functions whose permission IAM lacks (deploy blocked, link to their Trigger), and removed functions. */
+const AccessCheck = ({ check, onClose }: Readonly<{ check: IDeployAccessCheck; onClose: () => void }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const openTrigger = (functionId: string) => {
+    onClose();
+    runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, { functionId });
+  };
+  return (
+    <>
+      {check.missing.length > 0 && (
+        <div role="alert" className="flex flex-col gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800" data-testid="permission-missing">
+          {check.missing.map((functionId) => (
+            <p key={functionId}>
+              <span>{t("DEPLOY.PERMISSION_MISSING", { name: functionId })} </span>
+              <button type="button" className="font-semibold text-primary hover:underline" onClick={() => openTrigger(functionId)}>
+                {t("DEPLOY.OPEN_TRIGGER")}
+              </button>
+            </p>
+          ))}
+        </div>
+      )}
+      {check.checkFailed && <p className="text-sm text-warning-800">{t("DEPLOY.PERMISSION_CHECK_FAILED")}</p>}
+      {check.removed.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm text-blue-800" data-testid="permission-removed">
+          {check.removed.map((functionId) => (
+            <p key={functionId}>{t("DEPLOY.FUNCTION_REMOVED", { name: functionId })}</p>
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
 interface IDeployReviewProps {
   commitId: string | null;
   onCommitChange: (commitId: string) => void;
@@ -56,6 +90,8 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
   const { t } = useT(FUNCTION_APP_MODULE);
   const askForMessage = useScmStore((state) => state.askForMessage);
   const review = useDeployReview(commitId);
+  const access = useDeployAccessCheck(commitId, review.liveId);
+  const blocked = access.missing.length > 0;
   const number = commitId ? review.numbers.get(commitId) : undefined;
 
   const saveFirst = () => {
@@ -150,6 +186,8 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
 
       {review.missing.length > 0 && <MissingValues missing={review.missing} />}
 
+      <AccessCheck check={access} onClose={onClose} />
+
       {startError && (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
           {startError}
@@ -160,7 +198,7 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
         <Button variant="outline" onClick={onClose}>
           {t("common:CANCEL")}
         </Button>
-        <Button className="gap-1.5" disabled={!commitId || isStarting} onClick={onDeploy}>
+        <Button className="gap-1.5" disabled={!commitId || isStarting || blocked} onClick={onDeploy}>
           {isStarting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
           <span>{startError ? t("SCM.DEPLOY_AGAIN") : t("SCM.DEPLOY_VERSION", { number: number ?? "" })}</span>
         </Button>

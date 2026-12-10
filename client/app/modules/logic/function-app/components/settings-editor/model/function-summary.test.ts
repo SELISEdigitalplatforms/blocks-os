@@ -26,8 +26,8 @@ describe("triggerLines", () => {
 describe("whoCanCall", () => {
   it("PublicSignedInAndPermission", () => {
     expect(whoCanCall({ visibility: "public" })).toEqual({ mode: "public" });
-    expect(whoCanCall({ visibility: "private" })).toEqual({ mode: "signed-in" });
-    expect(whoCanCall({ access: { resource: "fn::orders::call" } })).toEqual({ mode: "permission", resource: "fn::orders::call" });
+    expect(whoCanCall({ visibility: "private" })).toEqual({ mode: "private" });
+    expect(whoCanCall({ access: { resource: "fn::orders::call" } })).toEqual({ mode: "private", resource: "fn::orders::call" });
   });
 });
 

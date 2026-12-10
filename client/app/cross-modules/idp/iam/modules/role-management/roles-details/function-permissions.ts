@@ -1,6 +1,7 @@
 /**
- * Permissions the Functions workspace keeps in IAM for a function's `access.resource` (blocks-os function app): resource
- * group `functions`, tags `function-app` and `function:<id>`. Archived when no version of the function uses them.
+ * Older permissions the Functions workspace made in IAM for a function's `access.resource` (`fn::<id>::call`): resource
+ * group `functions`, tags `function-app` and `function:<id>`. New ones (`fn::<id>::<suffix>`, group `fn`) carry no tags.
+ * Both stay in IAM when the function is removed.
  */
 export const FUNCTIONS_RESOURCE_GROUP = "functions";
 export const FUNCTION_APP_TAG = "function-app";

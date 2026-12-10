@@ -24,6 +24,14 @@ vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
   },
 }));
 vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({ scmService: scm }));
+const iam = vi.hoisted(() => ({ has: new Set<string>() }));
+vi.mock("@blocks-idp/iam/services/permission.service", () => ({
+  permissionService: {
+    getPermissions: async ({ filter }: { filter: { resources: string[] } }) => ({
+      data: filter.resources.filter((resource) => iam.has.has(resource)).map((resource) => ({ resource, description: "", isArchived: false })),
+    }),
+  },
+}));
 
 import { DeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
 
@@ -210,5 +218,46 @@ describe("DeployDialog", () => {
     expect(await screen.findByText("v13 is live")).toBeVisible();
     expect(service.current.deploy).not.toHaveBeenCalled();
     expect(service.current.openStream).toHaveBeenCalledWith("/deploys/d9/events", expect.anything(), null);
+  });
+
+  describe("function permissions", () => {
+    const settingsFile = (id: string, content: object) => ({ path: `.blocks/functions/${id}.json`, status: "added", oldContent: null, newContent: JSON.stringify(content) });
+    const ORDERS = "fn::orders::k3f9x2ab";
+
+    beforeEach(() => {
+      iam.has = new Set();
+      scm.getDiff.mockImplementation(async ({ to }: { to: string }) =>
+        to === C13
+          ? [settingsFile("orders", { visibility: "private", access: { resource: ORDERS } }), settingsFile("search", { visibility: "public" })]
+          : [settingsFile("refund", { visibility: "private", access: { resource: "fn::refund::a1b2c3d4" } })],
+      );
+    });
+
+    it("PrivateFunctionWithoutItsPermissionInIam_BlocksTheDeploy_WithALinkToItsTrigger", async () => {
+      renderDialog();
+
+      expect(await screen.findByTestId("permission-missing")).toHaveTextContent("orders: permission not in IAM. Open Trigger › Retry.");
+      expect(screen.getByRole("button", { name: "Open Trigger" })).toBeVisible();
+      expect(screen.getByRole("button", { name: DEPLOY_V13 })).toBeDisabled();
+    });
+
+    it("PermissionInIam_Deploys_AndRemovedFunctionsSayTheirPermissionStays", async () => {
+      iam.has = new Set([ORDERS]);
+      renderDialog();
+
+      expect(await screen.findByTestId("permission-removed")).toHaveTextContent("refund removed. Its permission stays in IAM");
+      await waitFor(() => expect(screen.getByRole("button", { name: DEPLOY_V13 })).toBeEnabled());
+      expect(screen.queryByTestId("permission-missing")).toBeNull();
+    });
+
+    it("FnServiceRefusal_FnPermissionMissing_IsShownPlainly", async () => {
+      iam.has = new Set([ORDERS]);
+      service.current.deploy.mockRejectedValue({ status: 409, errors: { code: "FN_PERMISSION_MISSING", message: "orders" } });
+      renderDialog();
+
+      await waitFor(() => expect(screen.getByRole("button", { name: DEPLOY_V13 })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: DEPLOY_V13 }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("A function's permission is not in IAM. Open its Trigger › Retry, then deploy again. orders");
+    });
   });
 });
