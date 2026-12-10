@@ -11,6 +11,8 @@ vi.mock("@/modules/logic/function-app/components/workbench/explorer/use-explorer
 import { ExplorerView } from "@/modules/logic/function-app/components/workbench/explorer/explorer-view";
 import { registerCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 
+const ORDER_FILE = "create-order.ts";
+
 describe("Explorer settings gear", () => {
   const open = vi.fn();
   let remove: () => void;
@@ -25,7 +27,7 @@ describe("Explorer settings gear", () => {
   it("AFunctionRowHasAGear_ThatOpensThatFunction", () => {
     renderWithProviders(<ExplorerView />);
 
-    fireEvent.click(within(rowOf("create-order.ts")).getByRole("button", { name: "Settings of create-order" }));
+    fireEvent.click(within(rowOf(ORDER_FILE)).getByRole("button", { name: "Settings of create-order" }));
 
     expect(open).toHaveBeenCalledWith("functions/create-order.ts");
   });
@@ -40,9 +42,9 @@ describe("Explorer settings gear", () => {
 
   it("TheGearShowsOnTheSelectedRow", () => {
     renderWithProviders(<ExplorerView />);
-    const row = rowOf("create-order.ts");
+    const row = rowOf(ORDER_FILE);
 
-    fireEvent.click(within(row).getByText("create-order.ts"));
+    fireEvent.click(within(row).getByText(ORDER_FILE));
 
     expect(row).toHaveAttribute("data-selected", "true");
   });
