@@ -1384,7 +1384,7 @@
   "WHO_CAN_CALL.PRIVATE_NOTE": "Only callers who hold the function's IAM permission can call it.",
   "WHO_CAN_CALL.PUBLIC_NOTE": "Anyone can call it, no sign-in needed.",
   "WHO_CAN_CALL.RETRY": "Retry",
-  "SETTINGS_TAB.COMING_SOON": "Coming soon",
-  "SETTINGS_TAB.SCHEDULE_HINT_SOON": "Run at set times. Coming soon.",
+  "SETTINGS_TAB.PLANNED": "Planned",
+  "SETTINGS_TAB.SCHEDULE_HINT_PLANNED": "Run at set times. Planned for a later release.",
   "SETTINGS_TAB.SCHEDULES_PAUSED": "Schedules are paused for now; they will run again when this is released."
 }

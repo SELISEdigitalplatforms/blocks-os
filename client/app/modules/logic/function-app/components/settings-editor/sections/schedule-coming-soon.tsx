@@ -33,9 +33,9 @@ export const ScheduleComingSoon = ({ settings }: Readonly<{ settings: IFunctionS
           <span className="se-row se-label">
             <CalendarClock size={14} aria-hidden />
             <span>{title}</span>
-            <span className="se-pill" data-testid="schedule-coming-soon">{t("SETTINGS_TAB.COMING_SOON")}</span>
+            <span className="se-pill" data-testid="schedule-planned">{t("SETTINGS_TAB.PLANNED")}</span>
           </span>
-          <span className="se-hint">{t("SETTINGS_TAB.SCHEDULE_HINT_SOON")}</span>
+          <span className="se-hint">{t("SETTINGS_TAB.SCHEDULE_HINT_PLANNED")}</span>
         </label>
       </div>
       {schedules.length > 0 && (

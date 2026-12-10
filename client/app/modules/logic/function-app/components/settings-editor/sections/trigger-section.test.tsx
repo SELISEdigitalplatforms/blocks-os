@@ -106,11 +106,11 @@ describe("Trigger section: when something happens", () => {
 describe("Trigger section: on a schedule (coming soon)", () => {
   const scheduleCheckbox = () => screen.getByRole("checkbox", { name: /On a schedule/ });
 
-  it("cannot be turned on and shows the Coming soon badge", () => {
+  it("cannot be turned on and shows the Planned badge", () => {
     renderSection({ triggers: ["http"] });
     expect(scheduleCheckbox()).toBeDisabled();
     expect(scheduleCheckbox()).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByTestId("schedule-coming-soon")).toHaveTextContent("Coming soon");
+    expect(screen.getByTestId("schedule-planned")).toHaveTextContent("Planned");
     fireEvent.click(scheduleCheckbox());
     expect(saved.triggers).toEqual(["http"]);
   });
