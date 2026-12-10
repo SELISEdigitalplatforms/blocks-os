@@ -319,8 +319,14 @@ export const DomainTable = ({ data, certificates = NO_CERTIFICATES, ref }: Domai
   // ── Table ──────────────────────────────────────────────────────────────────
   // ── Certificate popovers — one open at a time, also opened by the header pill's "Show"
   const [openCertificateDomain, setOpenCertificateDomain] = useState<string | null>(null);
-  const handleCertificateOpenChange = (domain: string, open: boolean) =>
-    setOpenCertificateDomain((current) => (open ? domain : current === domain ? null : current));
+  const handleCertificateOpenChange = (domain: string, open: boolean) => {
+    if (open) {
+      setOpenCertificateDomain(domain);
+      return;
+    }
+    // A popover closing only clears itself, never one that has just opened in its place.
+    setOpenCertificateDomain((current) => (current === domain ? null : current));
+  };
 
   const columns = buildColumns(
     handleEdit,
