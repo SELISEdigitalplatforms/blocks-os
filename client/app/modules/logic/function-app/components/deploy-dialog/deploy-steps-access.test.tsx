@@ -22,6 +22,7 @@ vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
   },
 }));
 
+import { registerCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { DeployDialogHost } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
 import { DeployStatusItem } from "@/modules/logic/function-app/components/deploy-dialog/deploy-status-item";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
@@ -115,16 +116,44 @@ describe("Deploy steps stay reachable", () => {
     expect(await screen.findByText("Steps")).toBeVisible();
   });
 
-  it("Header_DeployJustEnded_ShowsResultFor2Minutes_AndPanelShowsTheFailingProblem", async () => {
+  it("Header_DeployJustEnded_ShowsResultBadge_AndPanelShowsTheFailingProblem", async () => {
     answerList(entry({ status: "failed", stage: "done", finishedAt: new Date().toISOString() }));
     service.current.getDeploy.mockResolvedValue(failedRecord);
     service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: failedRecord }]));
     renderAll(<FunctionsHeader />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /failed/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /failed at Package check — show steps/ }));
     const panel = await screen.findByTestId(PANEL);
     expect(await within(panel).findByText(/axios 1.6.0 has a known high-risk issue/)).toBeVisible();
     expect(within(panel).getByText(/update axios to 1.7.4/)).toBeVisible();
+  });
+
+  it("Header_DeployJustEnded_DeployStaysEnabledAndStartsTheDeployFlow", async () => {
+    const run = vi.fn();
+    const remove = registerCommand(WORKBENCH_COMMANDS.DEPLOY, run);
+    try {
+      service.current.getWorkspace.mockResolvedValue(workspaceFixture({ headCommitId: "c2bbbbbbbb" }));
+      service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: C13 }));
+      answerList(entry({ status: "succeeded", stage: "done", finishedAt: new Date().toISOString() }));
+      renderAll(<FunctionsHeader />);
+
+      expect(await screen.findByRole("button", { name: /is live — show steps/ })).toBeVisible();
+      const deploy = screen.getByRole("button", { name: "Deploy" });
+      await vi.waitFor(() => expect(deploy).toBeEnabled());
+      fireEvent.click(deploy);
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      remove();
+    }
+  });
+
+  it("Header_ResultBadge_GoesAwayAfter2Minutes_DeployStays", async () => {
+    answerList(entry({ status: "succeeded", stage: "done", finishedAt: new Date(Date.now() - 119_000).toISOString() }));
+    renderAll(<FunctionsHeader />);
+
+    expect(await screen.findByRole("button", { name: /is live — show steps/ })).toBeVisible();
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: /show steps/ })).toBeNull(), { timeout: 4_000 });
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeVisible();
   });
 
   it("StatusBar_DeployRunning_ShowsStepAndOpensThePanel", async () => {

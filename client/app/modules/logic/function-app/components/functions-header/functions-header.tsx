@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { Check, ChevronDown, LayoutDashboard, Loader2, Rocket, X } from "lucide-react";
+import { ChevronDown, LayoutDashboard, Loader2, Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/page-header/page-header";
@@ -9,7 +9,7 @@ import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/functi
 import { FunctionsStatusLine } from "@/modules/logic/function-app/components/functions-header/functions-status-line";
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { DeployStepsPopover } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-panel";
-import { useDeployStatus } from "@/modules/logic/function-app/hooks/use-deploy-status";
+import { useDeployStatus, type IDeployStatus } from "@/modules/logic/function-app/hooks/use-deploy-status";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
@@ -26,44 +26,57 @@ const useHeaderActions = () => {
   return { canDeploy, isLive: !!settings?.deployedCommitId };
 };
 
+/** The result of a deploy that ended less than two minutes ago: a small badge ("v9 live" / "v9 failed") that opens its steps. */
+const ResultBadge = ({ status }: Readonly<{ status: IDeployStatus }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const { justEnded } = status;
+  if (!justEnded) return null;
+  const name = status.versionName(justEnded.commitId);
+  const ok = justEnded.status === "succeeded";
+  const label = t(ok ? "HEADER.RESULT_LIVE" : "HEADER.RESULT_FAILED", { name });
+  let tip = t("HEADER.RESULT_LIVE_TIP", { name });
+  if (!ok) tip = status.failedStepName ? t("HEADER.RESULT_FAILED_TIP_AT", { name, step: status.failedStepName }) : t("HEADER.RESULT_FAILED_TIP", { name });
+  return (
+    <DeployStepsPopover deploy={{ deployId: justEnded.deployId, commitId: justEnded.commitId }}>
+      <Button variant="outline" size="sm" className="gap-1.5" title={tip} aria-label={tip}>
+        <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", ok ? "bg-success" : "bg-error")} />
+        <span>{label}</span>
+        <ChevronDown className="h-3.5 w-3.5" />
+      </Button>
+    </DeployStepsPopover>
+  );
+};
+
 /**
- * The Deploy button. While a deploy runs: "Deploying v9 · 7/9 ▾" with a thin progress bar; for two minutes after it
- * ends: "v9 is live ▾" or "v9 failed ▾". Both open the steps panel of that deploy; then it is "Deploy" again.
+ * The Deploy button. While a deploy runs: "Deploying v9 · 7/9 ▾" with a thin progress bar, opening the steps panel.
+ * Otherwise it is always the working "Deploy" button; the last result sits beside it as a badge for two minutes.
  */
 const DeployButton = ({ canDeploy }: Readonly<{ canDeploy: boolean }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const status = useDeployStatus();
-  const shown = status.running ?? status.justEnded;
-  if (!shown) {
+  const { running } = status;
+  if (!running) {
     return (
-      <Button className="gap-1.5" disabled={!canDeploy} onClick={() => runCommand(WORKBENCH_COMMANDS.DEPLOY)}>
-        <Rocket className="h-4 w-4" />
-        <span>{t("HEADER.DEPLOY")}</span>
-      </Button>
+      <>
+        <ResultBadge status={status} />
+        <Button className="gap-1.5" disabled={!canDeploy} onClick={() => runCommand(WORKBENCH_COMMANDS.DEPLOY)}>
+          <Rocket className="h-4 w-4" />
+          <span>{t("HEADER.DEPLOY")}</span>
+        </Button>
+      </>
     );
   }
-  const name = status.versionName(shown.commitId);
-  let icon = <Loader2 className="h-4 w-4 animate-spin" />;
-  let label = t("HEADER.DEPLOYING_STEP", { name, index: status.index, total: status.total });
-  let tone = "";
-  if (!status.running) {
-    const ok = shown.status === "succeeded";
-    icon = ok ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />;
-    label = t(ok ? "HEADER.DEPLOY_LIVE" : "HEADER.DEPLOY_FAILED", { name });
-    tone = ok ? "bg-success text-white hover:bg-success/90" : "bg-error text-white hover:bg-error/90";
-  }
-  const tip = status.running ? t("HEADER.DEPLOYING_TIP", { step: status.stepName }) : t("HEADER.RESULT_TIP");
+  const label = t("HEADER.DEPLOYING_STEP", { name: status.versionName(running.commitId), index: status.index, total: status.total });
+  const tip = t("HEADER.DEPLOYING_TIP", { step: status.stepName });
   return (
-    <DeployStepsPopover deploy={{ deployId: shown.deployId, commitId: shown.commitId }}>
-      <Button className={cn("relative gap-1.5 overflow-hidden", tone)} title={tip} aria-label={`${label}. ${tip}`}>
-        {icon}
+    <DeployStepsPopover deploy={{ deployId: running.deployId, commitId: running.commitId }}>
+      <Button className="relative gap-1.5 overflow-hidden" title={tip} aria-label={`${label}. ${tip}`}>
+        <Loader2 className="h-4 w-4 animate-spin" />
         <span>{label}</span>
         <ChevronDown className="h-3.5 w-3.5" />
-        {status.running && (
-          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-primary-foreground/30">
-            <span className="block h-full bg-primary-foreground transition-all" style={{ width: `${status.percent}%` }} />
-          </span>
-        )}
+        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-primary-foreground/30">
+          <span className="block h-full bg-primary-foreground transition-all" style={{ width: `${status.percent}%` }} />
+        </span>
       </Button>
     </DeployStepsPopover>
   );
