@@ -108,7 +108,7 @@ namespace Functions.DomainService.TenantApp.Workspace
                 return ([.. items.Select(c => View(c))], total);
             }
 
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var touching = TouchingPath(await _commits.GetWithPathAsync(tenantId, path, MaxPathHistoryScan, cancellationToken));
             return ([.. touching.Skip(page * size).Take(size).Select(c => View(c))], touching.Count);
         }

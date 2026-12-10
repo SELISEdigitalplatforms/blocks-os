@@ -71,7 +71,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         public async Task<WorkspaceFileContent> GetFileAsync(string tenantId, string userId, string path, string? commitId, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             IReadOnlyList<WorkspaceFileRef> files = string.IsNullOrEmpty(commitId)
                 ? (await _drafts.LoadAsync(tenantId, userId, cancellationToken)).Files
                 : await _drafts.FilesOfAsync(tenantId, commitId, cancellationToken, required: true);
@@ -104,7 +104,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         public async Task<long> DeleteFileAsync(string tenantId, string userId, string path, long expectedVersion, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var copy = await _drafts.LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
             if (copy.Files.RemoveAll(f => f.Path == path) == 0) throw FunctionAppException.NotFound("No such file.");
             WorkspaceConflictState.Drop(copy, path);
@@ -129,7 +129,7 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         private async Task<long> DiscardFileAsync(string tenantId, string userId, string path, long? expectedVersion, CancellationToken cancellationToken)
         {
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var copy = expectedVersion is { } version
                 ? await _drafts.LoadForChangeAsync(tenantId, userId, version, cancellationToken)
                 : await _drafts.LoadAsync(tenantId, userId, cancellationToken);
@@ -164,7 +164,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             RequireUser(userId);
             ArgumentNullException.ThrowIfNull(query);
-            if (!string.IsNullOrEmpty(query.Path)) WorkspacePathRules.Require(query.Path);
+            if (!string.IsNullOrEmpty(query.Path)) WorkspacePathRules.RequireExisting(query.Path);
             IReadOnlyList<WorkspaceFileRef> from, to;
             if (string.IsNullOrEmpty(query.From) && string.IsNullOrEmpty(query.To))
             {
@@ -199,7 +199,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             }
             else
             {
-                WorkspacePathRules.Require(path);
+                WorkspacePathRules.RequireExisting(path);
                 copy.Files.RemoveAll(f => f.Path == path);
                 var file = source.FirstOrDefault(f => f.Path == path);
                 if (file is not null) copy.Files.Add(WorkspaceSnapshots.Copy(file));

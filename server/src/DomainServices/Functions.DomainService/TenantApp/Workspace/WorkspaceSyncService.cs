@@ -46,7 +46,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         public async Task<WorkspaceConflictView> GetConflictAsync(string tenantId, string userId, string path, CancellationToken cancellationToken = default)
         {
             WorkspaceService.RequireUser(userId);
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var copy = await _drafts.LoadAsync(tenantId, userId, cancellationToken);
             var side = copy.ConflictSides.FirstOrDefault(s => s.Path == path) ?? throw FunctionAppException.NotFound("This file has no conflict.");
             var merged = copy.Files.FirstOrDefault(f => f.Path == path)?.Hash;

@@ -21,17 +21,20 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const string MiddlewareSettingsFolder = ".blocks/middleware/";
         /// <summary>The workflow actions function code may send with <c>ctx.send.workflow</c> (sent with the deploy).</summary>
         public const string ActionsFile = ".blocks/actions.json";
-        /// <summary>Most sub-folders under functions/, middleware/ and lib/ (the regexes below hold the same number).</summary>
-        public const int MaxFolderDepth = 4;
+        /// <summary>Most sub-folders a NEW file may have under functions/ and middleware/ (the builder's MAX_SUB_FOLDERS; lib/ has no depth limit there).</summary>
+        public const int MaxFolderDepth = 3;
+        /// <summary>Files saved while the limit was 4 stay readable, movable and deletable (the regexes accept them); only new writes use MaxFolderDepth.</summary>
+        private const int LegacyFolderDepth = 4;
 
-        // Up to MaxFolderDepth sub-folders under functions/, middleware/ and lib/ (user 2026-12-02); the id is the file name.
+        // Id extraction and reads accept up to LegacyFolderDepth sub-folders under functions/ and middleware/, so projects saved
+        // at the old limit keep working; Problem refuses new writes deeper than MaxFolderDepth. lib/ has no depth limit (as in the build).
         [GeneratedRegex("^functions/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}([a-z0-9][a-z0-9-]{0,62})\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex FunctionFile();
 
         [GeneratedRegex("^middleware/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}([A-Za-z0-9_-]{1,64})\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex MiddlewareFile();
 
-        [GeneratedRegex("^lib/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/){0,4}[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        [GeneratedRegex("^lib/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}/)*[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}\\.ts$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
         private static partial Regex LibFile();
 
         [GeneratedRegex("^\\.blocks/functions/([a-z0-9][a-z0-9-]{0,62})\\.json$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
@@ -57,13 +60,29 @@ namespace Functions.DomainService.TenantApp.Workspace
             }
         }
 
-        /// <summary>Why the path cannot be used, or null when it can.</summary>
+        /// <summary>Why a path cannot be WRITTEN (saved, moved to, imported), or null. Stricter than <see cref="ProblemExisting"/> on folder depth.</summary>
         public static string? Problem(string? path)
+        {
+            var problem = ProblemExisting(path);
+            if (problem is not null) return problem;
+            return path is not null && SubFolders(path) > MaxFolderDepth ? DepthMessage : null;
+        }
+
+        /// <summary>Why an existing path cannot be read, deleted or moved from, or null. Files saved at the old depth (4) still pass.</summary>
+        public static string? ProblemExisting(string? path)
         {
             if (string.IsNullOrEmpty(path) || path.Length > MaxPathLength) return $"A path is 1 to {MaxPathLength} characters.";
             if (path.Contains("..", StringComparison.Ordinal) || path.Contains('\\') || path.StartsWith('/')) return "No '..', '\\' or leading '/' in a path.";
             if (path is PackageJson or InitFile or ActionsFile) return null;
-            return Matches(path) ? null : "TypeScript only: keep files in functions/[folders/]<id>.ts, middleware/[folders/]<name>.ts, lib/[folders/]<name>.ts (at most 4 folders), init.ts or package.json.";
+            return Matches(path) ? null : "TypeScript only: keep files in functions/[folders/]<id>.ts, middleware/[folders/]<name>.ts, lib/[folders/]<name>.ts, init.ts or package.json (at most 3 folders under functions/ and middleware/).";
+        }
+
+        private const string DepthMessage = "At most 3 folders under functions/ and middleware/ (functions/a/b/c/<id>.ts).";
+
+        private static int SubFolders(string path)
+        {
+            var top = path.StartsWith("functions/", StringComparison.Ordinal) || path.StartsWith("middleware/", StringComparison.Ordinal);
+            return top ? path.Count(c => c == '/') - 1 : 0;
         }
 
         private static bool Matches(string path)
@@ -82,6 +101,13 @@ namespace Functions.DomainService.TenantApp.Workspace
         public static void Require(string? path)
         {
             var problem = Problem(path);
+            if (problem is not null) throw FunctionAppException.BadRequest(problem);
+        }
+
+        /// <summary>Like <see cref="Require"/> for a path that already exists (read, discard, delete): old-depth files pass.</summary>
+        public static void RequireExisting(string? path)
+        {
+            var problem = ProblemExisting(path);
             if (problem is not null) throw FunctionAppException.BadRequest(problem);
         }
 

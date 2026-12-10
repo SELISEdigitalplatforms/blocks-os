@@ -210,6 +210,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [InlineData("functions/./evil.ts", "Unsafe path")]
         [InlineData("src/evil.ts", "not allowed in an export")]
         [InlineData("functions/evil.js", "not allowed in an export")]
+        [InlineData("functions/a/b/c/d/deep.ts", "not allowed in an export")]
         public void Read_RefusesUnsafeOrUnknownPaths(string path, string reason)
         {
             var error = ReadRefused(Zip(Export(new() { [Orders] = "x", [path] = "y" })));

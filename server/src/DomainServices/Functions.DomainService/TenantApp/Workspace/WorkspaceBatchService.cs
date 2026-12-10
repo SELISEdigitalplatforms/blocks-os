@@ -81,7 +81,8 @@ namespace Functions.DomainService.TenantApp.Workspace
         internal static string? OpProblem(WorkspaceChangeOp? op)
         {
             if (op is null || op.Op is not (PutOp or DeleteOp or MoveOp)) return "op is put, delete or move.";
-            var pathProblem = WorkspacePathRules.Problem(op.Path);
+            // Put writes (strict depth); delete and the source of a move touch an existing file (old-depth files stay manageable).
+            var pathProblem = op.Op == PutOp ? WorkspacePathRules.Problem(op.Path) : WorkspacePathRules.ProblemExisting(op.Path);
             if (pathProblem is not null) return pathProblem;
             if (op.Op == PutOp)
             {

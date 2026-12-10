@@ -42,7 +42,7 @@ namespace Functions.DomainService.TenantApp.Transfer
         public async Task<ImportFileContent> GetFileAsync(string tenantId, string userId, string previewId, string path, CancellationToken cancellationToken = default)
         {
             var preview = await LoadPreviewAsync(previews, tenantId, userId, previewId, cancellationToken);
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var draft = await reader.LoadDraftAsync(tenantId, userId, cancellationToken);
             var incoming = preview.Incoming.Where(f => f.Path == path).ToList();
             var incomingText = incoming.Count == 0 ? null : (await reader.ContentsAsync(tenantId, incoming, cancellationToken))[path];

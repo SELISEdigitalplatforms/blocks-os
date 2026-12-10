@@ -107,18 +107,43 @@ namespace Functions.DomainService.Tests.TenantApp
 
         [Theory]
         [InlineData("functions/orders/create-order.ts", "create-order")]
-        [InlineData("functions/a/b/c/d/get-order.ts", "get-order")]
-        public void NestedFunctionFiles_UpToFourFolders_KeepTheFileNameAsId(string path, string id)
+        [InlineData("functions/a/b/c/get-order.ts", "get-order")]
+        public void NestedFunctionFiles_UpToThreeFolders_KeepTheFileNameAsId(string path, string id)
         {
             WorkspacePathRules.Problem(path).Should().BeNull();
             WorkspacePathRules.FunctionIdOf(path).Should().Be(id);
         }
 
         [Theory]
-        [InlineData("functions/a/b/c/d/e/get-order.ts")]
-        [InlineData("lib/a/b/c/d/e/x.ts")]
-        [InlineData("middleware/a/b/c/d/e/check.ts")]
-        public void FiveFolders_AreRefused(string path) => WorkspacePathRules.Problem(path).Should().NotBeNull();
+        [InlineData("functions/a/b/c/d/get-order.ts")]
+        [InlineData("middleware/a/b/c/d/check.ts")]
+        public void FourFolders_AreRefusedForNewWrites(string path) => WorkspacePathRules.Problem(path).Should().Contain("At most 3 folders");
+
+        [Theory]
+        [InlineData("functions/a/b/c/d/get-order.ts", "get-order")]
+        [InlineData("functions/a/b/c/d/e/get-order.ts", null)]
+        public void FilesSavedAtTheOldDepth_StillReadAndKeepTheirId(string path, string? id)
+        {
+            if (id is not null)
+            {
+                WorkspacePathRules.ProblemExisting(path).Should().BeNull();
+                WorkspacePathRules.FunctionIdOf(path).Should().Be(id);
+            }
+            else WorkspacePathRules.ProblemExisting(path).Should().NotBeNull();
+        }
+
+        [Fact]
+        public void BatchPut_AtFourFolders_IsRefused_ButDeleteAndMoveFromThereWork()
+        {
+            const string deep = "functions/a/b/c/d/x.ts";
+            WorkspaceBatchService.OpProblem(new WorkspaceChangeOp(WorkspaceBatchService.PutOp, deep, "x")).Should().Contain("At most 3 folders");
+            WorkspaceBatchService.OpProblem(new WorkspaceChangeOp(WorkspaceBatchService.DeleteOp, deep, null)).Should().BeNull();
+            WorkspaceBatchService.OpProblem(new WorkspaceChangeOp(WorkspaceBatchService.MoveOp, deep, null, "functions/a/x.ts")).Should().BeNull();
+            WorkspaceBatchService.OpProblem(new WorkspaceChangeOp(WorkspaceBatchService.MoveOp, "functions/x.ts", null, deep)).Should().StartWith("to:");
+        }
+
+        [Fact]
+        public void LibFolders_HaveNoDepthLimit_AsInTheBuild() => WorkspacePathRules.Problem("lib/a/b/c/d/e/x.ts").Should().BeNull();
 
         [Fact]
         public void SameIdInTwoFolders_IsADuplicate()
