@@ -203,9 +203,13 @@ test.describe("custom domains (#330)", () => {
     page,
   }) => {
     test.setTimeout(180_000);
-    await page.setViewportSize(MOBILE);
+    // Open the dashboard at desktop width, then switch to 390×844 (S3). At mobile width the
+    // shared ready check's text match resolves to the sidebar's hidden hover tooltip first.
+    await page.setViewportSize(DESKTOP);
     const stubs = await stubCustomDomainsApi(page);
     await openOsDashboard(page);
+    await page.setViewportSize(MOBILE);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
     await test.step("1. Table (T1–T4, H1–H3)", async () => {
       await verifyRepositoriesTable(page, "mobile");
