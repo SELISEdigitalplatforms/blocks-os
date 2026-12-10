@@ -31,7 +31,7 @@ describe("MoreMenu", () => {
     removers.splice(0).forEach((remove) => remove());
   });
 
-  it("OpensWithPlaygroundAndHistory_AndNoImportGroupWhenNoFeatureOffersIt", async () => {
+  it("OpensWithPlaygroundAndHistory_AndNoMoveCodeGroupWhenNoFeatureOffersIt", async () => {
     show();
     await open();
 
@@ -39,8 +39,9 @@ describe("MoreMenu", () => {
     expect(screen.getByText("Call a function with a real request")).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /History/ })).toBeInTheDocument();
     expect(screen.getByText("Test and versions")).toBeInTheDocument();
-    expect(screen.queryByText("Bring code in")).not.toBeInTheDocument();
+    expect(screen.queryByText("Move code")).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Import/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Export/ })).not.toBeInTheDocument();
   });
 
   it("History_RunsTheShowViewCommandForSourceControl", async () => {
@@ -54,15 +55,31 @@ describe("MoreMenu", () => {
     expect(run).toHaveBeenCalledWith("scm");
   });
 
-  it("ImportShowsOnlyWhenAFeatureRegistersIt", async () => {
-    const run = vi.fn();
-    removers.push(registerCommand(WORKBENCH_COMMANDS.IMPORT, run));
+  it("MoveCode_ShowsImportAndExport_WhenFeaturesRegisterThem_AndEachRunsItsCommand", async () => {
+    const importRun = vi.fn();
+    const exportRun = vi.fn();
+    removers.push(registerCommand(WORKBENCH_COMMANDS.IMPORT, importRun), registerCommand(WORKBENCH_COMMANDS.EXPORT, exportRun));
     show();
     const user = await open();
 
-    expect(await screen.findByText("Bring code in")).toBeInTheDocument();
+    expect(await screen.findByText("Move code")).toBeInTheDocument();
+    expect(screen.getByText("From a zip or another project")).toBeInTheDocument();
+    expect(screen.getByText("Download this project as a zip")).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: /Import/ }));
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(importRun).toHaveBeenCalledTimes(1);
+
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: /Export/ }));
+    expect(exportRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("MoveCode_ShowsOnlyTheCommandsThatAreRegistered", async () => {
+    removers.push(registerCommand(WORKBENCH_COMMANDS.EXPORT, vi.fn()));
+    show();
+    await open();
+
+    expect(await screen.findByRole("menuitem", { name: /Export/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Import/ })).not.toBeInTheDocument();
   });
 
   it("ArrowsAndEnterPick_EscapeClosesAndFocusReturnsToTheButton", async () => {

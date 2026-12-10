@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
-import { ChevronDown, FileUp, History, Send } from "lucide-react";
+import { ChevronDown, FileDown, FileUp, History, Send } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import {
   DropdownMenu,
@@ -31,13 +31,14 @@ const MenuText = ({ icon, title, hint }: Readonly<{ icon: ReactNode; title: stri
 const ITEM = "items-start gap-2.5 py-2";
 
 /**
- * The header's "More" menu: Playground and History ("Test and versions"), and Import ("Bring code in") when some
- * feature offers it. Arrow keys and Enter pick, Escape closes and returns focus to the button, a click outside closes.
+ * The header's "More" menu: Playground and History ("Test and versions"), and Import / Export ("Move code") when a
+ * feature offers them. Arrow keys and Enter pick, Escape closes and returns focus to the button, a click outside closes.
  */
 export const MoreMenu = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
   const canImport = useHasCommand(WORKBENCH_COMMANDS.IMPORT);
+  const canExport = useHasCommand(WORKBENCH_COMMANDS.EXPORT);
 
   return (
     <DropdownMenu>
@@ -59,14 +60,21 @@ export const MoreMenu = () => {
             <MenuText icon={<History className="h-4 w-4" />} title={t("HEADER.HISTORY")} hint={t("HEADER.HISTORY_HINT")} />
           </DropdownMenuItem>
         </DropdownMenuGroup>
-        {canImport && (
+        {(canImport || canExport) && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("HEADER.GROUP_IMPORT")}</DropdownMenuLabel>
-              <DropdownMenuItem className={ITEM} onSelect={() => runCommand(WORKBENCH_COMMANDS.IMPORT)}>
-                <MenuText icon={<FileUp className="h-4 w-4" />} title={t("HEADER.IMPORT")} hint={t("HEADER.IMPORT_HINT")} />
-              </DropdownMenuItem>
+              <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("HEADER.GROUP_MOVE")}</DropdownMenuLabel>
+              {canImport && (
+                <DropdownMenuItem className={ITEM} onSelect={() => runCommand(WORKBENCH_COMMANDS.IMPORT)}>
+                  <MenuText icon={<FileUp className="h-4 w-4" />} title={t("HEADER.IMPORT")} hint={t("HEADER.IMPORT_HINT")} />
+                </DropdownMenuItem>
+              )}
+              {canExport && (
+                <DropdownMenuItem className={ITEM} onSelect={() => runCommand(WORKBENCH_COMMANDS.EXPORT)}>
+                  <MenuText icon={<FileDown className="h-4 w-4" />} title={t("HEADER.EXPORT")} hint={t("HEADER.EXPORT_HINT")} />
+                </DropdownMenuItem>
+              )}
             </DropdownMenuGroup>
           </>
         )}
