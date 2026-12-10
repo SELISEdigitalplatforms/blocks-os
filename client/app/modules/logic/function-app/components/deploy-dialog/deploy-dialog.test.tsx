@@ -248,7 +248,7 @@ describe("DeployDialog", () => {
       iam.systemOnly = "System only";
       renderDialog();
 
-      expect(await screen.findByTestId("permission-no-rights")).toHaveTextContent("You are not allowed to create permissions in IAM.");
+      expect(await screen.findByTestId("permission-no-rights")).toHaveTextContent("You can’t create IAM permissions.");
     });
 
     it("MissingPermission_WithIamRights_HasNoNoRightsText", async () => {
