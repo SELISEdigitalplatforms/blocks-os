@@ -140,10 +140,9 @@ namespace Localization.DomainService.Tests
                 }
             };
 
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
-                    It.IsAny<string>()))
-                .ReturnsAsync(resourceKey);
+            // Bulk translate reads its keys with one query (#347 H11).
+            _keyRepositoryMock.Setup(r => r.GetKeysByIdsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new List<BlocksLanguageKey> { resourceKey });
             _assistantServiceMock.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
                 .ReturnsAsync(new SuggestionResult { Content = "Willkommen" });
             _keyRepositoryMock.SetupTranslatedWrites();

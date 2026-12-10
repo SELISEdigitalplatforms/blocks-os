@@ -1038,7 +1038,7 @@ namespace Localization.DomainService.Services
                 }
 
                 var resourceKeys = new List<BlocksLanguageKey>();
-                var outcome = await ProcessResourceKeysAsync(dbResourceKeys.AsEnumerable().Select(key => (planningRequest, key)).ToList(), languageSetting, resourceKeys);
+                var outcome = await ProcessResourceKeysAsync(dbResourceKeys.AsEnumerable().Select(key => (planningRequest, key)).ToList(), languageSetting, resourceKeys, batched: true);
                 notTranslatedCount += outcome.NotTranslatedCount;
 
                 if (resourceKeys.Any())
@@ -1192,13 +1192,8 @@ namespace Localization.DomainService.Services
                 var originalResourceKeys = new Dictionary<string, BlocksLanguageKey>();
                 var keysToTranslate = new List<(TranslateAllEvent, BlocksLanguageKey)>();
 
-                foreach (var keyId in request.KeyIds)
+                foreach (var (keyId, resourceKey) in await LoadKeysInRequestOrderAsync(request.KeyIds))
                 {
-                    var resourceKey = await _keyRepository.GetUilmResourceKey(
-                        x => x.ItemId == keyId,
-                        BlocksContext.GetContext()?.TenantId ?? ""
-                    );
-
                     if (resourceKey == null)
                     {
                         _logger.LogWarning("TranslateBlocksLanguageKeys: Key with ID {KeyId} not found", keyId);
@@ -1222,7 +1217,7 @@ namespace Localization.DomainService.Services
                     keysToTranslate.Add((translateAllEvent, resourceKey));
                 }
 
-                var outcome = await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList);
+                var outcome = await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList, batched: true);
 
                 var skippedCount = 0;
                 if (uilmResourceKeyList.Any())
@@ -1244,6 +1239,25 @@ namespace Localization.DomainService.Services
                 _logger.LogError(ex, "Error occurred while bulk translating BlocksLanguageKeys");
                 return TranslationRunResult.Failed(sourceLanguage);
             }
+        }
+
+        /// <summary>
+        /// The event's keys with one <see cref="IKeyRepository.GetKeysByIdsAsync"/> query (none for an empty list), in
+        /// the request's order (the query has none); a missing id is paired with null. An id named twice is read once.
+        /// </summary>
+        private async Task<List<(string KeyId, BlocksLanguageKey? Key)>> LoadKeysInRequestOrderAsync(List<string>? keyIds)
+        {
+            // A null id stays in the list as "" and is reported not found, as the per-key read did.
+            var ids = (keyIds ?? new List<string>()).Select(id => id ?? string.Empty).Distinct(StringComparer.Ordinal).ToList();
+            var stored = ids.Where(id => id.Length > 0).ToList();
+            if (stored.Count == 0) return ids.Select(id => (id, (BlocksLanguageKey?)null)).ToList();
+
+            var byId = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
+            foreach (var key in await _keyRepository.GetKeysByIdsAsync(stored) ?? new List<BlocksLanguageKey>())
+            {
+                if (key?.ItemId != null) byId.TryAdd(key.ItemId, key);
+            }
+            return ids.Select(id => (id, byId.GetValueOrDefault(id))).ToList();
         }
 
         public async Task<TranslationRunResult?> CompleteTranslateBlocksLanguageKeysBatchAsync(TranslateBlocksLanguageKeysEvent request, TranslationRunResult result)
@@ -1390,19 +1404,29 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>
+        /// Test seam (integration tests only): sends Translate All and bulk translate through the one-at-a-time path
+        /// even with glossary enforcement on, for comparing it with the batched path. There is no configuration for it.
+        /// </summary>
+        internal bool BatchTranslationDisabled { get; set; }
+
+        /// <summary>
         /// Translates the missing resources of several keys. All the AI calls are started together and the
         /// assistant caps how many run at once; the answers are then applied one at a time, in key and
         /// language order, exactly as the one-call-at-a-time loop applied them. Only the waiting overlaps.
+        /// With <paramref name="batched"/> (Translate All and bulk translate) and glossary enforcement on, the
+        /// assistant translates the items in batches instead of one call per item.
         /// </summary>
         private async Task<TranslationOutcome> ProcessResourceKeysAsync(IReadOnlyList<(TranslateAllEvent Request, BlocksLanguageKey Key)> items,
-            List<Language> languageSetting, List<BlocksLanguageKey> uilmResourceKeyList)
+            List<Language> languageSetting, List<BlocksLanguageKey> uilmResourceKeyList, bool batched = false)
         {
             var plans = items.Select(item => PlanResourceKey(item.Request, item.Key, languageSetting)).ToList();
             var moduleDescriptions = await GetModuleDescriptionsAsync(plans.Where(plan => plan.MissingResources.Count > 0).ToList());
 
-            var translations = await Task.WhenAll(plans.SelectMany(plan => plan.MissingResources.Select(missing =>
-                FetchMissingResourceAsync(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
-                    moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? "")))));
+            var translations = batched && !BatchTranslationDisabled && TerminologyService?.IsEnforcementEnabled == true
+                ? await FetchMissingResourcesBatchedAsync(plans, languageSetting, moduleDescriptions)
+                : await Task.WhenAll(plans.SelectMany(plan => plan.MissingResources.Select(missing =>
+                    FetchMissingResourceAsync(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
+                        moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? "")))));
 
             var outcome = new TranslationOutcome();
             var writtenPlans = new List<KeyTranslationPlan>();
@@ -1678,23 +1702,105 @@ namespace Localization.DomainService.Services
         private async Task<MissingResourceTranslation> FetchMissingResourceAsync(TranslateAllEvent request, BlocksLanguageKey resourceKey,
             Resource? defaultResource, Resource missingResource, List<Language> languageSetting, string? moduleDescription = null)
         {
+            var query = ConstructMissingQuery(request, resourceKey, defaultResource, missingResource, languageSetting, moduleDescription);
+            if (query == null)
+            {
+                return new MissingResourceTranslation(false, null);
+            }
+
+            var suggestion = await _assistantService.SuggestTranslation(query);
+            return new MissingResourceTranslation(true, suggestion);
+        }
+
+        /// <summary>
+        /// The suggestion request for one missing resource, or null (logged) when the target or the source language has
+        /// no configured name: no AI call is made for it.
+        /// </summary>
+        private SuggestLanguageRequest? ConstructMissingQuery(TranslateAllEvent request, BlocksLanguageKey resourceKey,
+            Resource? defaultResource, Resource missingResource, List<Language> languageSetting, string? moduleDescription)
+        {
             var languageName = languageSetting?.FirstOrDefault(x => x.LanguageCode == missingResource.Culture)?.LanguageName;
 
             if (string.IsNullOrEmpty(languageName))
             {
                 _logger.LogError("ChangeAll: No language name found for languageCode {MisssingResourceCulture}", missingResource.Culture);
-                return new MissingResourceTranslation(false, null);
+                return null;
             }
 
             // The source is resolved like the destination: without its name the AI would be asked to translate "from  to ...".
             if (string.IsNullOrEmpty(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
             {
                 _logger.LogError("ChangeAll: No language name found for source languageCode {SourceCulture}", request.DefaultLanguage);
-                return new MissingResourceTranslation(false, null);
+                return null;
             }
 
-            var suggestion = await _assistantService.SuggestTranslation(ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription));
-            return new MissingResourceTranslation(true, suggestion);
+            return ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription);
+        }
+
+        /// <summary>
+        /// The batched AI calls for every missing resource of the plans, in the same order as the one-at-a-time path:
+        /// the per-pair language checks first, then one <see cref="IAssistantService.SuggestTranslations"/> for the rest.
+        /// Logs the job's batching counters and each batch fallback or failure (counts, key ids and codes only).
+        /// </summary>
+        private async Task<MissingResourceTranslation[]> FetchMissingResourcesBatchedAsync(List<KeyTranslationPlan> plans,
+            List<Language> languageSetting, Dictionary<string, string> moduleDescriptions)
+        {
+            var translations = new List<MissingResourceTranslation>();
+            var queries = new List<SuggestLanguageRequest>();
+            var positions = new List<int>();
+            var keyIds = new List<string?>();
+            foreach (var plan in plans)
+            {
+                foreach (var missing in plan.MissingResources)
+                {
+                    var query = ConstructMissingQuery(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
+                        moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? ""));
+                    if (query != null)
+                    {
+                        positions.Add(translations.Count);
+                        queries.Add(query);
+                        keyIds.Add(plan.Key.ItemId);
+                    }
+                    translations.Add(new MissingResourceTranslation(false, null));
+                }
+            }
+
+            if (queries.Count == 0)
+            {
+                return translations.ToArray();
+            }
+
+            var batch = await _assistantService.SuggestTranslations(queries);
+            for (var index = 0; index < queries.Count; index++)
+            {
+                translations[positions[index]] = new MissingResourceTranslation(true, batch.Results[index]);
+            }
+            LogBatchJob(batch, keyIds);
+            return translations.ToArray();
+        }
+
+        private void LogBatchJob(BatchSuggestionResult batch, List<string?> keyIds)
+        {
+            var stats = batch.Stats;
+            foreach (var batchEvent in stats.Events)
+            {
+                var ids = string.Join(",", batchEvent.QueryIndexes.Select(index => keyIds[index]).Distinct(StringComparer.Ordinal));
+                if (batchEvent.IsFailure)
+                {
+                    _logger.LogWarning("Translate: a batch call failed ({Reason}, error {ErrorCode}); {ItemCount} items of a batch of {BatchSize} are not translated; keys {KeyIds}",
+                        batchEvent.Reason, batchEvent.ErrorCode ?? "none", batchEvent.QueryIndexes.Count, batchEvent.BatchSize, ids);
+                }
+                else
+                {
+                    _logger.LogWarning("Translate: a batch answer could not be used ({Reason}, error {ErrorCode}); {ItemCount} items of a batch of {BatchSize} are translated one at a time; keys {KeyIds}",
+                        batchEvent.Reason, batchEvent.ErrorCode ?? "none", batchEvent.QueryIndexes.Count, batchEvent.BatchSize, ids);
+                }
+            }
+
+            var singlePath = string.Join(", ", stats.SinglePathItems.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+            var notTranslated = batch.Results.Count(result => result == null || result.NotSent || string.IsNullOrWhiteSpace(result.Content));
+            _logger.LogInformation("Translate: {ItemCount} items, {Batches} batches in {BatchCalls} batch calls, {CorrectionBatches} correction batches, single path [{SinglePath}], {NotTranslated} not translated",
+                batch.Results.Count, stats.Batches, stats.BatchCalls, stats.CorrectionBatches, singlePath.Length == 0 ? "none" : singlePath, notTranslated);
         }
 
         /// <summary>
