@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Blocks.Genesis;
+using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 
 namespace Functions.DomainService.TenantApp.Workspace
@@ -93,9 +94,17 @@ namespace Functions.DomainService.TenantApp.Workspace
     }
 
     /// <inheritdoc cref="IWorkspaceCommitRepository"/>
-    public sealed class WorkspaceCommitRepository(IDbContextProvider db) : IWorkspaceCommitRepository
+    public sealed class WorkspaceCommitRepository(IDbContextProvider db, ILogger<WorkspaceCommitRepository>? logger = null) : IWorkspaceCommitRepository
     {
-        private IMongoCollection<WorkspaceCommitEntity> Commits(string tenantId) => db.GetCollection<WorkspaceCommitEntity>(tenantId, FunctionAppConstants.CommitsCollection);
+        private readonly TenantIndexGate _indexes = new(logger);
+
+        private async Task<IMongoCollection<WorkspaceCommitEntity>> CommitsAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            var collection = db.GetCollection<WorkspaceCommitEntity>(tenantId, FunctionAppConstants.CommitsCollection);
+            await _indexes.EnsureAsync(tenantId, () => collection.Indexes.CreateManyAsync(WorkspaceIndexes.Commits), cancellationToken);
+            return collection;
+        }
+
         private IMongoCollection<WorkspaceHeadEntity> Heads(string tenantId) => db.GetCollection<WorkspaceHeadEntity>(tenantId, FunctionAppConstants.HeadsCollection);
 
         public async Task<WorkspaceHeadEntity?> GetHeadAsync(string tenantId, CancellationToken cancellationToken = default)
@@ -105,13 +114,13 @@ namespace Functions.DomainService.TenantApp.Workspace
         }
 
         public async Task<WorkspaceCommitEntity?> GetAsync(string tenantId, string commitId, CancellationToken cancellationToken = default)
-            => await Commits(tenantId).Find(c => c.TenantId == tenantId && c.Id == commitId).FirstOrDefaultAsync(cancellationToken);
+            => await (await CommitsAsync(tenantId, cancellationToken)).Find(c => c.TenantId == tenantId && c.Id == commitId).FirstOrDefaultAsync(cancellationToken);
 
-        public Task InsertAsync(WorkspaceCommitEntity commit, CancellationToken cancellationToken = default)
-            => Commits(commit.TenantId).InsertOneAsync(commit, cancellationToken: cancellationToken);
+        public async Task InsertAsync(WorkspaceCommitEntity commit, CancellationToken cancellationToken = default)
+            => await (await CommitsAsync(commit.TenantId, cancellationToken)).InsertOneAsync(commit, cancellationToken: cancellationToken);
 
-        public Task DeleteAsync(string tenantId, string commitId, CancellationToken cancellationToken = default)
-            => Commits(tenantId).DeleteOneAsync(c => c.TenantId == tenantId && c.Id == commitId, cancellationToken);
+        public async Task DeleteAsync(string tenantId, string commitId, CancellationToken cancellationToken = default)
+            => await (await CommitsAsync(tenantId, cancellationToken)).DeleteOneAsync(c => c.TenantId == tenantId && c.Id == commitId, cancellationToken);
 
         public async Task<bool> MoveHeadAsync(string tenantId, string commitId, long expectedVersion, CancellationToken cancellationToken = default)
         {
@@ -141,38 +150,46 @@ namespace Functions.DomainService.TenantApp.Workspace
         public async Task<(IReadOnlyList<WorkspaceCommitEntity> Items, long Total)> GetHistoryAsync(string tenantId, int page, int size, CancellationToken cancellationToken = default)
         {
             var filter = Builders<WorkspaceCommitEntity>.Filter.Eq(c => c.TenantId, tenantId);
-            var total = await Commits(tenantId).CountDocumentsAsync(filter, cancellationToken: cancellationToken);
-            var items = await Commits(tenantId).Find(filter)
+            var commits = await CommitsAsync(tenantId, cancellationToken);
+            var total = await commits.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+            var items = await commits.Find(filter)
                 .Project<WorkspaceCommitEntity>(Builders<WorkspaceCommitEntity>.Projection.Exclude(c => c.Files))
                 .SortByDescending(c => c.CreatedAt).Skip(page * size).Limit(size).ToListAsync(cancellationToken);
             return (items, total);
         }
 
         public async Task<IReadOnlyList<WorkspaceCommitEntity>> GetWithPathAsync(string tenantId, string path, int limit, CancellationToken cancellationToken = default)
-            => await Commits(tenantId).Find(c => c.TenantId == tenantId)
+            => await (await CommitsAsync(tenantId, cancellationToken)).Find(c => c.TenantId == tenantId)
                 .Project<WorkspaceCommitEntity>(Builders<WorkspaceCommitEntity>.Projection.ElemMatch(c => c.Files, f => f.Path == path)
                     .Include(c => c.TenantId).Include(c => c.ParentId).Include(c => c.MergeBaseId).Include(c => c.AuthorId)
                     .Include(c => c.AuthorEmail).Include(c => c.Message).Include(c => c.CreatedAt))
                 .SortByDescending(c => c.CreatedAt).Limit(limit).ToListAsync(cancellationToken);
 
-        public Task<long> CountUpToAsync(string tenantId, DateTime createdAt, CancellationToken cancellationToken = default)
-            => Commits(tenantId).CountDocumentsAsync(c => c.TenantId == tenantId && c.CreatedAt <= createdAt, cancellationToken: cancellationToken);
+        public async Task<long> CountUpToAsync(string tenantId, DateTime createdAt, CancellationToken cancellationToken = default)
+            => await (await CommitsAsync(tenantId, cancellationToken)).CountDocumentsAsync(c => c.TenantId == tenantId && c.CreatedAt <= createdAt, cancellationToken: cancellationToken);
     }
 
     /// <inheritdoc cref="IWorkingCopyRepository"/>
-    public sealed class WorkingCopyRepository(IDbContextProvider db) : IWorkingCopyRepository
+    public sealed class WorkingCopyRepository(IDbContextProvider db, ILogger<WorkingCopyRepository>? logger = null) : IWorkingCopyRepository
     {
-        private IMongoCollection<WorkingCopyEntity> Collection(string tenantId) => db.GetCollection<WorkingCopyEntity>(tenantId, FunctionAppConstants.WorkingCopiesCollection);
+        private readonly TenantIndexGate _indexes = new(logger);
+
+        private async Task<IMongoCollection<WorkingCopyEntity>> CollectionAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            var collection = db.GetCollection<WorkingCopyEntity>(tenantId, FunctionAppConstants.WorkingCopiesCollection);
+            await _indexes.EnsureAsync(tenantId, () => collection.Indexes.CreateManyAsync(WorkspaceIndexes.WorkingCopies), cancellationToken);
+            return collection;
+        }
 
         public async Task<WorkingCopyEntity?> GetAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
         {
             var id = WorkspaceIds.WorkingCopy(tenantId, userId);
-            return await Collection(tenantId).Find(w => w.Id == id).FirstOrDefaultAsync(cancellationToken);
+            return await (await CollectionAsync(tenantId, cancellationToken)).Find(w => w.Id == id).FirstOrDefaultAsync(cancellationToken);
         }
 
         public async Task<IReadOnlyList<IReadOnlyList<WorkspaceFileRef>>> GetAllFilesAsync(string tenantId, CancellationToken cancellationToken = default)
         {
-            var copies = await Collection(tenantId).Find(w => w.TenantId == tenantId)
+            var copies = await (await CollectionAsync(tenantId, cancellationToken)).Find(w => w.TenantId == tenantId)
                 .Project(w => w.Files).ToListAsync(cancellationToken);
             return [.. copies.Select(files => (IReadOnlyList<WorkspaceFileRef>)files)];
         }
@@ -182,11 +199,12 @@ namespace Functions.DomainService.TenantApp.Workspace
             copy.Id = WorkspaceIds.WorkingCopy(copy.TenantId, copy.UserId);
             copy.Version = expectedVersion + 1;
             copy.UpdatedAt = DateTime.UtcNow;
+            var collection = await CollectionAsync(copy.TenantId, cancellationToken);
             if (expectedVersion == 0)
             {
                 try
                 {
-                    await Collection(copy.TenantId).InsertOneAsync(copy, cancellationToken: cancellationToken);
+                    await collection.InsertOneAsync(copy, cancellationToken: cancellationToken);
                     return true;
                 }
                 catch (MongoWriteException ex) when (ex.WriteError?.Code == WorkspaceIds.DuplicateKey)
@@ -195,20 +213,20 @@ namespace Functions.DomainService.TenantApp.Workspace
                 }
             }
 
-            var result = await Collection(copy.TenantId).ReplaceOneAsync(w => w.Id == copy.Id && w.Version == expectedVersion, copy, cancellationToken: cancellationToken);
+            var result = await collection.ReplaceOneAsync(w => w.Id == copy.Id && w.Version == expectedVersion, copy, cancellationToken: cancellationToken);
             return result.ModifiedCount == 1;
         }
 
-        public Task DeleteAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+        public async Task DeleteAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
         {
             var id = WorkspaceIds.WorkingCopy(tenantId, userId);
-            return Collection(tenantId).DeleteOneAsync(w => w.Id == id, cancellationToken);
+            await (await CollectionAsync(tenantId, cancellationToken)).DeleteOneAsync(w => w.Id == id, cancellationToken);
         }
 
         public async Task<bool> DeleteIfVersionAsync(string tenantId, string userId, long expectedVersion, CancellationToken cancellationToken = default)
         {
             var id = WorkspaceIds.WorkingCopy(tenantId, userId);
-            var result = await Collection(tenantId).DeleteOneAsync(w => w.Id == id && w.Version == expectedVersion, cancellationToken);
+            var result = await (await CollectionAsync(tenantId, cancellationToken)).DeleteOneAsync(w => w.Id == id && w.Version == expectedVersion, cancellationToken);
             return result.DeletedCount == 1;
         }
     }
