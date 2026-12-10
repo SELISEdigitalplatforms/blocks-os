@@ -32,8 +32,8 @@ namespace Localization.DomainService.Services
             // Started together, as the one-at-a-time path starts all its suggestions; the gates cap what runs at once.
             var singleRuns = Task.WhenAll(singles.Select(async index => results[index] = await SuggestTranslation(queries[index])).ToList());
             var batchRuns = Task.WhenAll(batches.Select(batch => RunBatchAsync(batch, results)).ToList());
-            await Task.WhenAll(singleRuns, batchRuns);
-            foreach (var batchStats in batchRuns.Result)
+            await singleRuns;
+            foreach (var batchStats in await batchRuns)
                 stats.Add(batchStats);
 
             return new BatchSuggestionResult { Results = results, Stats = stats };
@@ -156,6 +156,7 @@ namespace Localization.DomainService.Services
             {
                 await WaitWhileThrottledAsync();
                 var total = batch.Sum(item => item.Query.SourceText.Length);
+                // Every background query of one job carries the same temperature, so the first item's stands for the batch.
                 using var budget = new SuggestionBudget(_timeProvider, _gateWaitLimit, ResolveTemperature(batch[0].Query),
                     _attemptTimeLimit + LengthAllowance(total), SuggestionTimeLimitFor(total));
                 try
@@ -184,11 +185,7 @@ namespace Localization.DomainService.Services
 
             if (answer.FailureReason != null)
             {
-                // A failed call: the items are not translated, and no single-item call is made for them.
-                var notSent = answer.FailureReason == TranslationBatchReasons.NoSlot && budget.CallCount == 0;
-                foreach (var item in batch)
-                    results[item.Index] = new SuggestionResult { NotSent = notSent, AppliedTerms = item.Terms.AppliedTerms, MissingGlossaryTranslations = item.Terms.MissingTranslations };
-                stats.Events.Add(new TranslationBatchEvent(answer.FailureReason, true, batch.Count, batch.Select(i => i.Index).ToList(), answer.ErrorCode));
+                MarkFailed(batch, answer, budget, results, stats);
                 return;
             }
 
@@ -209,7 +206,7 @@ namespace Localization.DomainService.Services
                 var reason = CheckItem(item, mapped, position, out var formatted);
                 if (reason != null)
                 {
-                    (reasons.TryGetValue(reason, out var list) ? list : reasons[reason] = new List<BatchItem>()).Add(item);
+                    AddReason(reasons, reason, item);
                     continue;
                 }
 
@@ -232,6 +229,23 @@ namespace Localization.DomainService.Services
 
             if (violating.Count > 0)
                 await CorrectBatchAsync(violating, budget, results, stats);
+        }
+
+        /// <summary>A failed call: the items are not translated, and no single-item call is made for them.</summary>
+        private static void MarkFailed(List<BatchItem> batch, BatchAnswer answer, SuggestionBudget budget, SuggestionResult[] results,
+            BatchSuggestionStats stats)
+        {
+            var notSent = answer.FailureReason == TranslationBatchReasons.NoSlot && budget.CallCount == 0;
+            foreach (var item in batch)
+                results[item.Index] = new SuggestionResult { NotSent = notSent, AppliedTerms = item.Terms.AppliedTerms, MissingGlossaryTranslations = item.Terms.MissingTranslations };
+            stats.Events.Add(new TranslationBatchEvent(answer.FailureReason!, true, batch.Count, batch.Select(i => i.Index).ToList(), answer.ErrorCode));
+        }
+
+        private static void AddReason(Dictionary<string, List<BatchItem>> reasons, string reason, BatchItem item)
+        {
+            if (!reasons.TryGetValue(reason, out var list))
+                reasons[reason] = list = new List<BatchItem>();
+            list.Add(item);
         }
 
         /// <summary>
@@ -289,8 +303,11 @@ namespace Localization.DomainService.Services
                 promptItems.Add(new BatchPromptItem(item.Query, item.Terms, mask.Text, TranslationBatchPromptBuilder.CorrectionLines(lines), !mask.IsEmpty));
             }
 
-            stats.CorrectionBatches++;
+            var callsBefore = budget.CallCount;
             var answer = await CompleteBatchAsync(promptItems, budget);
+            // Counted only when sent: a correction that got no slot or no budget made no call.
+            if (budget.CallCount > callsBefore)
+                stats.CorrectionBatches++;
             var corrected = 0;
             if (answer.FailureReason == null && answer.FallbackReason == null)
             {
@@ -373,7 +390,7 @@ namespace Localization.DomainService.Services
                 ModelFailure.Retryable => null,
                 ModelFailure.NonRetryable => new BatchAnswer(null, null, TranslationBatchReasons.NonRetryable, completion.ErrorCode ?? "none"),
                 ModelFailure.ContentFiltered => new BatchAnswer(null, TranslationBatchReasons.ContentFilter, null, completion.ErrorCode ?? SafeCode(completion.FinishReason)),
-                _ when completion.Text == null => new BatchAnswer(null, TranslationBatchReasons.NoContent, null, null),
+                _ when string.IsNullOrWhiteSpace(completion.Text) => new BatchAnswer(null, TranslationBatchReasons.NoContent, null, null),
                 _ when string.Equals(completion.FinishReason, "length", StringComparison.OrdinalIgnoreCase) => new BatchAnswer(null, TranslationBatchReasons.Length, null, null),
                 _ => new BatchAnswer(completion.Text, null, null, null)
             };
@@ -421,20 +438,27 @@ namespace Localization.DomainService.Services
             var outOfRange = false;
             foreach (var entry in entries)
             {
-                if (entry is not JObject item || item["i"] is not JValue { Type: JTokenType.Integer } index)
+                var position = EntryPosition(entry, count);
+                if (position == null)
                     return AnswerMap.Whole(TranslationBatchReasons.BadJson);
-
-                var number = index.Value is long l ? l : long.MinValue;
-                if (number < 1 || number > count)
+                if (position < 0)
                 {
                     outOfRange = true;
                     continue;
                 }
-                var position = (int)number - 1;
-                counts[position]++;
-                texts[position] = item["text"] is JValue { Type: JTokenType.String } text ? (string?)text.Value : null;
+                counts[position.Value]++;
+                texts[position.Value] = entry["text"] is JValue { Type: JTokenType.String } text ? (string?)text.Value : null;
             }
             return outOfRange ? AnswerMap.Whole(TranslationBatchReasons.IndexOutOfRange) : AnswerMap.Of(counts, texts);
+        }
+
+        /// <summary>The zero-based position an entry names; -1 when outside 1…<paramref name="count"/>; null when not of the schema's shape.</summary>
+        private static int? EntryPosition(JToken entry, int count)
+        {
+            if (entry is not JObject item || item["i"] is not JValue { Type: JTokenType.Integer } index)
+                return null;
+            var number = index.Value is long l ? l : long.MinValue;
+            return number < 1 || number > count ? -1 : (int)number - 1;
         }
     }
 }

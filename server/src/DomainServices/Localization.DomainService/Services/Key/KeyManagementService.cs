@@ -1247,11 +1247,13 @@ namespace Localization.DomainService.Services
         /// </summary>
         private async Task<List<(string KeyId, BlocksLanguageKey? Key)>> LoadKeysInRequestOrderAsync(List<string>? keyIds)
         {
-            var ids = (keyIds ?? new List<string>()).Where(id => id != null).Distinct(StringComparer.Ordinal).ToList();
-            if (ids.Count == 0) return new List<(string, BlocksLanguageKey?)>();
+            // A null id stays in the list as "" and is reported not found, as the per-key read did.
+            var ids = (keyIds ?? new List<string>()).Select(id => id ?? string.Empty).Distinct(StringComparer.Ordinal).ToList();
+            var stored = ids.Where(id => id.Length > 0).ToList();
+            if (stored.Count == 0) return ids.Select(id => (id, (BlocksLanguageKey?)null)).ToList();
 
             var byId = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
-            foreach (var key in await _keyRepository.GetKeysByIdsAsync(ids) ?? new List<BlocksLanguageKey>())
+            foreach (var key in await _keyRepository.GetKeysByIdsAsync(stored) ?? new List<BlocksLanguageKey>())
             {
                 if (key?.ItemId != null) byId.TryAdd(key.ItemId, key);
             }
