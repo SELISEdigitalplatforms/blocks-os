@@ -31,7 +31,6 @@ namespace Functions.DomainService.Tests.TenantApp
         private const string PackageJson = "package.json";
         private const string SecretValue = "super-secret-value-123";
         private const string Lock = """{ "lockfileVersion": 3, "packages": {} }""";
-        private const string Source = "SOURCE1";
 
         private readonly string _tenant = "T" + Guid.NewGuid().ToString("N")[..10];
         private readonly WorkspaceService _workspace;
@@ -493,48 +492,12 @@ namespace Functions.DomainService.Tests.TenantApp
                 .Message.Should().Contain("not a file of this import");
         }
 
-        // ------------------------------------------------------------------ from another project
-
-        [Fact]
-        public async Task FromAnotherProject_NeedsTheCallerToOpenIt_AndNeverThisProject()
-        {
-            (await Refused(() => _import.PreviewProjectAsync(_tenant, U1, new ImportFromProjectRequest(Source, "live")))).StatusCode.Should().Be(404);
-            (await Refused(() => _import.ListVersionsAsync(_tenant, U1, Source))).StatusCode.Should().Be(404);
-
-            _directory.Openable[U1] = [new TransferProjectView(_tenant, "Order Hub", null)];
-            (await Refused(() => _import.PreviewProjectAsync(_tenant, U1, new ImportFromProjectRequest(_tenant, "live")))).StatusCode.Should().Be(400);
-            (await _import.ListProjectsAsync(_tenant, U1)).Should().BeEmpty("this project is not an import source");
-        }
-
-        [Fact]
-        public async Task FromAnotherProject_ReadsItsLiveVersion()
-        {
-            var source = "S" + Guid.NewGuid().ToString("N")[..10];
-            var copy = await _workspace.GetWorkingCopyAsync(source, U1);
-            await _workspace.SaveFileAsync(source, U1, Refund, "from source", copy.Version);
-            var commit = await _commits.CommitAsync(source, U1, null, "s1", (await _workspace.GetWorkingCopyAsync(source, U1)).Version);
-            _directory.Apps[source] = new FunctionAppTenantEntity { TenantId = source, DeployedCommitId = commit.Commit!.Id, Config = new() { ["COUPON_TTL"] = "x" } };
-            _directory.Openable[U1] = [new TransferProjectView(source, "Shop API", null)];
-
-            var versions = await _import.ListVersionsAsync(_tenant, U1, source);
-            var preview = await _import.PreviewProjectAsync(_tenant, U1, new ImportFromProjectRequest(source, "live"));
-
-            versions.Live!.Number.Should().Be(1);
-            preview.Source.Label.Should().Be("Shop API · Live v1");
-            preview.Files.Should().ContainSingle(f => f.Path == Refund && f.Status == ImportFileStatus.New);
-            preview.Names.Should().ContainSingle(n => n.Name == "COUPON_TTL" && n.Missing);
-        }
-
         // ------------------------------------------------------------------ fakes
 
         private sealed class FakeDirectory : IProjectDirectoryRepository
         {
             public Dictionary<string, string> Names { get; } = new(StringComparer.Ordinal);
             public Dictionary<string, FunctionAppTenantEntity> Apps { get; } = new(StringComparer.Ordinal);
-            public Dictionary<string, List<TransferProjectView>> Openable { get; } = new(StringComparer.Ordinal);
-
-            public Task<IReadOnlyList<TransferProjectView>> ListOpenableAsync(string userId, CancellationToken cancellationToken = default)
-                => Task.FromResult<IReadOnlyList<TransferProjectView>>(Openable.GetValueOrDefault(userId) ?? []);
 
             public Task<string?> GetNameAsync(string projectId, CancellationToken cancellationToken = default) => Task.FromResult(Names.GetValueOrDefault(projectId));
 

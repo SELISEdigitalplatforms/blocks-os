@@ -1,9 +1,9 @@
 namespace Functions.DomainService.TenantApp.Transfer
 {
-    // Export and import of a whole project's functions (zip or another project). Names of config and secrets travel,
+    // Export and import of a whole project's functions (zip). Names of config and secrets travel,
     // values never do.
 
-    /// <summary>What an export or a project import reads: <c>draft</c>, <c>live</c> or a commit id.</summary>
+    /// <summary>What an export reads: <c>draft</c>, <c>live</c> or a commit id.</summary>
     public static class TransferVersions
     {
         public const string Draft = "draft";
@@ -20,18 +20,6 @@ namespace Functions.DomainService.TenantApp.Transfer
 
     /// <summary>The zip to download.</summary>
     public sealed record ExportFile(string FileName, byte[] Content);
-
-    /// <summary>A project the caller can open (import source).</summary>
-    public sealed record TransferProjectView(string ProjectId, string Name, string? Environment);
-
-    /// <summary>A saved version of a source project; <c>Number</c> is the vN the console shows.</summary>
-    public sealed record TransferVersionView(string CommitId, int Number, string Message, string? AuthorEmail, DateTime CreatedAt);
-
-    /// <summary>The versions of a source project: the live one (null: nothing deployed) and the newest saved ones.</summary>
-    public sealed record TransferVersionsView(TransferVersionView? Live, IReadOnlyList<TransferVersionView> Versions);
-
-    /// <summary>Import from another project: its <c>live</c> version or a commit id.</summary>
-    public sealed record ImportFromProjectRequest(string? ProjectId, string? Version);
 
     /// <summary>File status in an import review.</summary>
     public static class ImportFileStatus

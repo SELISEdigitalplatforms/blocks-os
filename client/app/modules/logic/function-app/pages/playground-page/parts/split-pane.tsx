@@ -31,7 +31,7 @@ export const SplitPane = ({ userId, top, bottom }: Readonly<{ userId: string | n
   };
 
   return (
-    <div ref={box} className="flex min-h-[640px] flex-1 flex-col">
+    <div ref={box} className="flex min-h-[640px] flex-1 flex-col lg:min-h-0">
       <div className="min-h-0 shrink-0 overflow-auto" style={{ flexBasis: `${split}%` }}>
         {top}
       </div>

@@ -1261,13 +1261,6 @@
   },
   {
     "area": "logic",
-    "method": "POST",
-    "template": "api/functionapp/transfer/import/project",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportController) - Functions project export and import (2026-12-10)"
-  },
-  {
-    "area": "logic",
     "method": "GET",
     "template": "api/functionapp/transfer/import/{previewId}/file",
     "anonymous": false,
@@ -1279,19 +1272,5 @@
     "template": "api/functionapp/transfer/import/{previewId}/apply",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportReviewController) - Functions project export and import (2026-12-10)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/transfer/projects",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportSourcesController) - Functions project export and import (2026-12-10)"
-  },
-  {
-    "area": "logic",
-    "method": "GET",
-    "template": "api/functionapp/transfer/projects/{projectId}/versions",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportSourcesController) - Functions project export and import (2026-12-10)"
   }
 ]

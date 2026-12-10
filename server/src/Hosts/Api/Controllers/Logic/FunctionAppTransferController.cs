@@ -28,7 +28,7 @@ namespace Api.Controllers.Logic
         }
     }
 
-    /// <summary>Import into the caller's draft: review a zip or another project, then apply (<c>/api/logic/functionapp/transfer/import...</c>).</summary>
+    /// <summary>Import into the caller's draft: review a zip, then apply (<c>/api/logic/functionapp/transfer/import...</c>).</summary>
     [ApiController]
     [Route("functionapp/transfer/import")]
     public sealed class FunctionAppImportController(IFunctionImportService imports) : ControllerBase
@@ -43,12 +43,6 @@ namespace Api.Controllers.Logic
         [RequestFormLimits(MultipartBodyLengthLimit = MaxUpload)]
         public Task<ImportPreview> Zip(IFormFile? file)
             => imports.PreviewZipAsync(TransferContext.TenantId(), TransferContext.UserId(), file?.OpenReadStream() ?? Stream.Null, file?.Length ?? 0, file?.FileName, HttpContext.RequestAborted);
-
-        /// <summary>Reviews the live or a saved version of another project the caller can open.</summary>
-        [HttpPost("project")]
-        [ProtectedEndPoint(Manage)]
-        public Task<ImportPreview> Project([FromBody] ImportFromProjectRequest request)
-            => imports.PreviewProjectAsync(TransferContext.TenantId(), TransferContext.UserId(), request, HttpContext.RequestAborted);
     }
 
     /// <summary>One review of an import: a file's two sides, and the apply (<c>/api/logic/functionapp/transfer/import/{previewId}/...</c>).</summary>
@@ -69,24 +63,6 @@ namespace Api.Controllers.Logic
         [ProtectedEndPoint(Manage)]
         public Task<ImportApplyResult> Apply(string previewId, [FromBody] ImportApplyRequest request)
             => applies.ApplyAsync(TransferContext.TenantId(), TransferContext.UserId(), previewId, request, HttpContext.RequestAborted);
-    }
-
-    /// <summary>The other projects the caller can import from, and their versions (<c>/api/logic/functionapp/transfer/projects...</c>).</summary>
-    [ApiController]
-    [Route("functionapp/transfer/projects")]
-    public sealed class FunctionAppImportSourcesController(IFunctionImportService imports) : ControllerBase
-    {
-        private const string Manage = "blocks-logic::function::manage";
-
-        [HttpGet]
-        [ProtectedEndPoint(Manage)]
-        public Task<IReadOnlyList<TransferProjectView>> Projects()
-            => imports.ListProjectsAsync(TransferContext.TenantId(), TransferContext.UserId(), HttpContext.RequestAborted);
-
-        [HttpGet("{projectId}/versions")]
-        [ProtectedEndPoint(Manage)]
-        public Task<TransferVersionsView> Versions(string projectId)
-            => imports.ListVersionsAsync(TransferContext.TenantId(), TransferContext.UserId(), projectId, HttpContext.RequestAborted);
     }
 
     internal static class TransferContext

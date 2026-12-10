@@ -5,23 +5,15 @@ using Functions.DomainService.TenantApp.Workspace;
 namespace Functions.DomainService.TenantApp.Transfer
 {
     /// <summary>
-    /// Step 1 and 2 of an import: read the source (an export zip, or the live or a saved version of another project the
-    /// caller can open), check it, and answer a review against the caller's draft. The review is stored for 30 minutes,
+    /// Step 1 and 2 of an import: read the source (an export zip), check it, and answer a review against the caller's draft. The review is stored for 30 minutes,
     /// tied to the caller, this project and the draft version; nothing changes in the draft here.
     /// </summary>
     public interface IFunctionImportService
     {
         Task<ImportPreview> PreviewZipAsync(string tenantId, string userId, Stream zip, long length, string? fileName, CancellationToken cancellationToken = default);
-        Task<ImportPreview> PreviewProjectAsync(string tenantId, string userId, ImportFromProjectRequest request, CancellationToken cancellationToken = default);
 
         /// <summary>The draft, incoming and base content of one file of a review (for its diff).</summary>
         Task<ImportFileContent> GetFileAsync(string tenantId, string userId, string previewId, string path, CancellationToken cancellationToken = default);
-
-        /// <summary>Other projects the caller can open (import sources).</summary>
-        Task<IReadOnlyList<TransferProjectView>> ListProjectsAsync(string tenantId, string userId, CancellationToken cancellationToken = default);
-
-        /// <summary>Live and the newest saved versions of a project the caller can open; 404 otherwise.</summary>
-        Task<TransferVersionsView> ListVersionsAsync(string tenantId, string userId, string projectId, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="IFunctionImportService"/>
@@ -30,10 +22,7 @@ namespace Functions.DomainService.TenantApp.Transfer
     {
         public static readonly TimeSpan PreviewLifetime = TimeSpan.FromMinutes(30);
         public const string ZipSource = "zip";
-        public const string ProjectSource = "project";
-        private const int MaxVersions = 50;
         private const int StatusBatch = FunctionAppConfigService.MaxStatusNames;
-        private const string NoSuchProject = "No such project, or you cannot open it.";
 
         /// <summary>A checked source: files, names from its manifest and how to show it.</summary>
         private sealed record Source(IReadOnlyDictionary<string, string> Files, IReadOnlyList<string> ConfigNames, IReadOnlyList<string> SecretNames, ImportSourceView View);
@@ -50,26 +39,6 @@ namespace Functions.DomainService.TenantApp.Transfer
             return await PreviewAsync(tenantId, userId, new Source(bundle.Files, manifest.ConfigNames, manifest.SecretNames, view), cancellationToken);
         }
 
-        public async Task<ImportPreview> PreviewProjectAsync(string tenantId, string userId, ImportFromProjectRequest request, CancellationToken cancellationToken = default)
-        {
-            FunctionAppTenantIds.Require(tenantId);
-            WorkspaceService.RequireUser(userId);
-            ArgumentNullException.ThrowIfNull(request);
-            var project = await RequireOpenableAsync(tenantId, userId, request.ProjectId, cancellationToken);
-            var app = await directory.GetFunctionAppAsync(project.ProjectId, cancellationToken);
-            var isLive = string.IsNullOrEmpty(request.Version) || request.Version == TransferVersions.Live;
-            var commitId = isLive ? app?.DeployedCommitId : request.Version;
-            if (commitId is null) throw FunctionAppException.NotFound($"Nothing is live in {project.Name} yet. Pick a saved version.");
-            var commit = await reader.GetCommitAsync(project.ProjectId, commitId, cancellationToken);
-            var number = await reader.NumberOfAsync(commit, cancellationToken);
-            var files = await reader.ContentsAsync(project.ProjectId, commit.Files, cancellationToken);
-            var version = isLive ? $"Live v{number}" : $"v{number}";
-            var view = new ImportSourceView(ProjectSource, $"{project.Name} · {version}", project.Name, version, null, files.Count);
-            var configNames = (app?.Config.Keys ?? Enumerable.Empty<string>()).Order(StringComparer.Ordinal).ToList();
-            var secretNames = (app?.SecretNames ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-            return await PreviewAsync(tenantId, userId, new Source(files, configNames, secretNames, view), cancellationToken);
-        }
-
         public async Task<ImportFileContent> GetFileAsync(string tenantId, string userId, string previewId, string path, CancellationToken cancellationToken = default)
         {
             var preview = await LoadPreviewAsync(previews, tenantId, userId, previewId, cancellationToken);
@@ -80,31 +49,6 @@ namespace Functions.DomainService.TenantApp.Transfer
             return new ImportFileContent(path, draft.Files.GetValueOrDefault(path), incomingText, draft.Base.GetValueOrDefault(path));
         }
 
-        public async Task<IReadOnlyList<TransferProjectView>> ListProjectsAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
-        {
-            WorkspaceService.RequireUser(userId);
-            return [.. (await directory.ListOpenableAsync(userId, cancellationToken)).Where(p => p.ProjectId != tenantId)];
-        }
-
-        public async Task<TransferVersionsView> ListVersionsAsync(string tenantId, string userId, string projectId, CancellationToken cancellationToken = default)
-        {
-            WorkspaceService.RequireUser(userId);
-            var project = await RequireOpenableAsync(tenantId, userId, projectId, cancellationToken);
-            var versions = await reader.NewestAsync(project.ProjectId, MaxVersions, cancellationToken);
-            var liveId = (await directory.GetFunctionAppAsync(project.ProjectId, cancellationToken))?.DeployedCommitId;
-            TransferVersionView? live = null;
-            if (liveId is not null)
-            {
-                live = versions.FirstOrDefault(v => v.CommitId == liveId);
-                if (live is null)
-                {
-                    var commit = await reader.GetCommitAsync(project.ProjectId, liveId, cancellationToken);
-                    live = new TransferVersionView(commit.Id, await reader.NumberOfAsync(commit, cancellationToken), commit.Message, commit.AuthorEmail, commit.CreatedAt);
-                }
-            }
-            return new TransferVersionsView(live, versions);
-        }
-
         /// <summary>The preview of the caller in this project, or 404 when it is unknown, someone else's or expired.</summary>
         internal static async Task<ImportPreviewEntity> LoadPreviewAsync(IImportPreviewRepository store, string tenantId, string userId, string previewId, CancellationToken cancellationToken)
         {
@@ -113,15 +57,6 @@ namespace Functions.DomainService.TenantApp.Transfer
             if (preview is null || preview.UserId != userId || preview.ExpiresAt <= DateTime.UtcNow)
                 throw FunctionAppException.NotFound("This import review has expired or does not exist. Start the import again.");
             return preview;
-        }
-
-        /// <summary>Another project the caller created or is a confirmed member of; 400 for this project, 404 otherwise.</summary>
-        private async Task<TransferProjectView> RequireOpenableAsync(string tenantId, string userId, string? projectId, CancellationToken cancellationToken)
-        {
-            if (!FunctionAppTenantIds.IsValid(projectId)) throw FunctionAppException.NotFound(NoSuchProject);
-            if (projectId == tenantId) throw FunctionAppException.BadRequest("Pick another project. To go back to a version of this project, use History.");
-            var openable = await directory.ListOpenableAsync(userId, cancellationToken);
-            return openable.FirstOrDefault(p => p.ProjectId == projectId) ?? throw FunctionAppException.NotFound(NoSuchProject);
         }
 
         private async Task<ImportPreview> PreviewAsync(string tenantId, string userId, Source source, CancellationToken cancellationToken)
