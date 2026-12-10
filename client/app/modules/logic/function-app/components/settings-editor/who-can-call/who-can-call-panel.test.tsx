@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   inIam: new Set<string>(),
   canPutOnRole: true,
   systemOnly: undefined as string | undefined,
+  orgs: [{ itemId: "org-a", name: "Sales org" }] as { itemId: string; name: string }[],
 }));
 
 vi.mock("@/modules/logic/function-app/services/function-access.service", () => ({
@@ -30,7 +31,7 @@ vi.mock("@blocks-idp/iam/services/permission.service", () => ({
   },
 }));
 vi.mock("@/modules/logic/workflow/services/iam.service", () => ({
-  iamService: { getOrganizations: async () => ({ organizations: [{ itemId: "org-a", name: "Sales org" }] }) },
+  iamService: { getOrganizations: async () => ({ organizations: h.orgs }) },
 }));
 vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => ({
   useGrantScope: () => ({ canPutOnRole: () => h.canPutOnRole, roleEditBlock: () => undefined }),
@@ -49,7 +50,7 @@ const NO_RIGHTS_TEXT = "You can’t create IAM permissions.";
 const SYSTEM_ONLY = "System only";
 const PRIVATE = "Private";
 const STATUS = "access-status";
-const ROLES_COUNT = "roles-count";
+const ROLES_CHIPS = "roles-chips";
 const REMOVE_ADMIN = "Remove Admin";
 const PERMISSION_ID = "perm-default";
 const NOT_IN_IAM = "Permission not in IAM yet";
@@ -103,6 +104,7 @@ describe("Who can call: Public / Private", () => {
     h.inIam = new Set([RESOURCE]);
     h.canPutOnRole = true;
     h.systemOnly = undefined;
+    h.orgs = [{ itemId: "org-a", name: "Sales org" }];
     h.getPanel.mockResolvedValue(panel());
     h.searchRoles.mockResolvedValue({ items: [{ slug: "finance", name: "Finance", hasAccess: false }], total: 1, page: 0, pageSize: 20 });
     h.setRoles.mockResolvedValue({ success: true });
@@ -251,13 +253,13 @@ describe("Who can call: Public / Private", () => {
     renderWith({ visibility: "private", access: { resource: OLD_NAME } });
     await waitFor(() => expect(screen.getByTestId(STATUS)).toHaveTextContent("In IAM"));
     expect(screen.getByTestId("permission-name")).toHaveTextContent(OLD_NAME);
-    expect(await screen.findByTestId(ROLES_COUNT)).toHaveTextContent("1 of 148 roles in this organization have access.");
+    expect(await screen.findByTestId(ROLES_CHIPS)).toHaveTextContent("Admin");
   });
 
   it("adds a role found by search through IAM's role assign", async () => {
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
-    await screen.findByTestId(ROLES_COUNT);
-    fireEvent.change(screen.getByLabelText("Add role: search roles"), { target: { value: "fin" } });
+    await screen.findByTestId(ROLES_CHIPS);
+    fireEvent.change(screen.getByLabelText("Add a role…"), { target: { value: "fin" } });
     fireEvent.click(await screen.findByRole("button", { name: /Finance/ }));
     await waitFor(() =>
       expect(h.setRoles).toHaveBeenCalledWith({ slug: "finance", organizationId: "default", addPermissions: [PERMISSION_ID], removePermissions: [] }),
@@ -281,8 +283,27 @@ describe("Who can call: Public / Private", () => {
 
   it("reads another organization's roles when the organization changes", async () => {
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
-    await screen.findByTestId(ROLES_COUNT);
+    await screen.findByTestId(ROLES_CHIPS);
     fireEvent.change(await screen.findByLabelText("Organization"), { target: { value: "org-a" } });
     await waitFor(() => expect(h.getPanel).toHaveBeenCalledWith("orders", "org-a"));
+  });
+
+  it("hides the organization picker when the project has only the default organization", async () => {
+    h.orgs = [];
+    renderWith({ visibility: "private", access: { resource: RESOURCE } });
+    await screen.findByTestId(ROLES_CHIPS);
+    expect(screen.queryByLabelText("Organization")).toBeNull();
+    expect(h.getPanel).toHaveBeenCalledWith("orders", "default");
+  });
+
+  it("shows the organization picker when the project has more organizations", async () => {
+    renderWith({ visibility: "private", access: { resource: RESOURCE } });
+    expect(await screen.findByLabelText("Organization")).toBeInTheDocument();
+  });
+
+  it("shows an empty state when no role has access", async () => {
+    h.getPanel.mockResolvedValue(panel({ rolesWithAccess: [], rolesWithAccessTotal: 0 }));
+    renderWith({ visibility: "private", access: { resource: RESOURCE } });
+    expect(await screen.findByText("No role has access yet.")).toBeInTheDocument();
   });
 });

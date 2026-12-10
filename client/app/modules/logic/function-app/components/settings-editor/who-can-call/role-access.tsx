@@ -52,10 +52,10 @@ const AddRole = ({ functionId, organizationId, disabled, onAdd }: Readonly<IAddR
   const total = roles.data?.pages[0]?.total ?? 0;
   return (
     <div className="se-field">
-      <div className="se-row se-input">
+      <div className="se-role-search">
         <Search size={13} aria-hidden />
         <input
-          className="se-tag-input"
+          className="se-input"
           aria-label={t("WHO_CAN_CALL.ADD_ROLE_SEARCH")}
           placeholder={t("WHO_CAN_CALL.ADD_ROLE_SEARCH")}
           value={search}
@@ -78,7 +78,7 @@ const AddRole = ({ functionId, organizationId, disabled, onAdd }: Readonly<IAddR
               </li>
             ))}
           </ul>
-          <span className="se-hint">
+          <span className="se-hint se-role-note">
             {items.length === 0 && !roles.isFetching ? t("WHO_CAN_CALL.NO_ROLES_MATCH") : t("WHO_CAN_CALL.ROLES_MATCH", { shown: items.length, total })}
           </span>
         </>
@@ -112,10 +112,8 @@ export const RoleAccess = ({ functionId, organizationId, panel }: Readonly<IRole
 
   return (
     <div className="se-field">
-      <span className="se-hint" data-testid="roles-count">
-        {t("WHO_CAN_CALL.ROLES_COUNT", { count: panel.rolesWithAccessTotal, total: panel.roleTotal })}
-      </span>
-      <div className="se-chips">
+      <div className="se-chips" data-testid="roles-chips">
+        {panel.rolesWithAccessTotal === 0 && <span className="se-hint">{t("WHO_CAN_CALL.ROLES_EMPTY")}</span>}
         {panel.rolesWithAccess.map((role) => (
           <span key={role.slug} className="se-tag" title={role.slug}>
             <span>{role.name}</span>
@@ -137,7 +135,7 @@ export const RoleAccess = ({ functionId, organizationId, panel }: Readonly<IRole
       <AddRole functionId={functionId} organizationId={organizationId} disabled={readOnly !== undefined || change.isPending} onAdd={(role) => apply(role.slug, true)} />
       {readOnly && <span className="se-hint se-warn" data-testid="roles-read-only">{readOnly}</span>}
       {failed && <span className="se-hint se-err">{failed}</span>}
-      <span className="se-hint">{t("WHO_CAN_CALL.ROLE_NOTE")}</span>
+      <span className="se-hint se-role-note">{t("WHO_CAN_CALL.ROLE_NOTE")}</span>
     </div>
   );
 };

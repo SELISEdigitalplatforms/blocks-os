@@ -24,12 +24,11 @@ interface IWhoCanCallProps {
   onChange: (patch: Partial<IFunctionSettings>) => void;
 }
 
-const OrganizationPicker = ({ value, onChange }: Readonly<{ value: string; onChange: (value: string) => void }>) => {
+/** Compact picker for the block header. Only rendered when the project has more than the default organization. */
+const OrganizationPicker = ({ value, options, onChange }: Readonly<{ value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const organizations = useOrganizationOptions();
-  const options = organizations.data ?? [{ value: DEFAULT_ORGANIZATION, label: DEFAULT_ORGANIZATION }];
   return (
-    <div className="se-row">
+    <div className="se-org-pick">
       <label htmlFor="se-access-org" className="se-hint">
         {t("WHO_CAN_CALL.ORGANIZATION")}
       </label>
@@ -48,13 +47,16 @@ const OrganizationPicker = ({ value, onChange }: Readonly<{ value: string; onCha
 const RolesWithAccess = ({ functionId, resource }: Readonly<{ functionId: string; resource: string }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [organizationId, setOrganizationId] = useState(DEFAULT_ORGANIZATION);
+  const organizations = useOrganizationOptions();
+  const options = organizations.data ?? [];
+  const multiOrg = options.length > 1;
   const query = useFunctionAccessPanel(functionId, organizationId, resource);
   const panel = query.data?.resource === resource ? query.data : undefined;
   return (
     <>
-      <div className="se-row justify-between flex-wrap">
+      <div className="se-row se-roles-head">
         <span className="se-label">{t("WHO_CAN_CALL.ROLES_TITLE")}</span>
-        <OrganizationPicker value={organizationId} onChange={setOrganizationId} />
+        {multiOrg && <OrganizationPicker value={organizationId} options={options} onChange={setOrganizationId} />}
       </div>
       {query.isError && <span className="se-hint se-err">{t("WHO_CAN_CALL.STATUS_ERROR")}</span>}
       {!query.isError && !panel && <span className="se-hint">{t("WHO_CAN_CALL.STATUS_LOADING")}</span>}

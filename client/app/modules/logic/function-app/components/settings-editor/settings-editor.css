@@ -857,3 +857,44 @@ button.se-pill:hover {
   flex-direction: column;
   gap: 2px;
 }
+
+/* "Roles with access": header row, role search, notes. */
+.se-roles-head {
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.se-org-pick {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.se-org-pick .se-select {
+  width: auto;
+  min-width: 100px;
+  max-width: 200px;
+}
+
+.se-role-search {
+  position: relative;
+}
+
+.se-role-search svg {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--vs-ph);
+  pointer-events: none;
+}
+
+.se-role-search .se-input {
+  padding-left: 28px;
+}
+
+.se-role-note {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
