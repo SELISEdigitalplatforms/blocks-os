@@ -19,6 +19,7 @@ env:
   # ========================================
   ENVIRONMENT: "prod" # dev, stg, uat, prod
   CLUSTER_NAME: "aks-blocksos-core-prd-chn-01"
+  NPD_CLUSTER_NAME: "rke2-blocksos-npd" # core-npd on HostUp, gets the same images as core-prd
 
   # ========================================
   # Quality Checks
@@ -270,8 +271,9 @@ jobs:
       DOCKERHUB_ORG: ${{ secrets.DOCKERHUB_ORG }}
       SELISE_GITHUB_PAT: ${{ secrets.SELISE_GITHUB_PAT }}
 
-  # Update AZ-HELM (values: clusters/<cluster>/<service>-<type>.values.yaml). AZ-HELM main only takes
-  # pull requests, so the image tags of all images go in one PR that is merged right away; Argo CD deploys.
+  # Update AZ-HELM (values: clusters/<cluster>/<service>-<type>.values.yaml) for core-prd and core-npd.
+  # AZ-HELM main only takes pull requests, so the image tags of all images on both clusters go in one PR
+  # that is merged right away; Argo CD deploys.
   update-gitops:
     needs: [initialization, build]
     runs-on: ubuntu-latest
@@ -298,24 +300,26 @@ jobs:
           IMAGES: ${{ needs.initialization.outputs.images }}
           SERVICE_NAME: ${{ needs.initialization.outputs.service_name }}
           ENVIRONMENT: ${{ needs.initialization.outputs.environment }}
-          CLUSTER: ${{ needs.initialization.outputs.cluster_name }}
+          CLUSTERS: ${{ needs.initialization.outputs.cluster_name }} ${{ env.NPD_CLUSTER_NAME }}
           DOCKERHUB_ORG: ${{ secrets.DOCKERHUB_ORG }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
           [ -n "$DOCKERHUB_ORG" ] || { echo "::error::DOCKERHUB_ORG is empty"; exit 1; }
-          for type in $(echo "$IMAGES" | jq -r '.[].type'); do
-            file="clusters/${CLUSTER}/${SERVICE_NAME}-${type}.values.yaml"
-            [ -f "$file" ] || { echo "::error::$file not found in AZ-HELM"; exit 1; }
-            yq eval -i ".image.repository = \"${DOCKERHUB_ORG}/${ENVIRONMENT}-${SERVICE_NAME}-${type}\" | .image.tag = \"${IMAGE_TAG}\"" "$file"
-            echo "- \`$file\` -> \`${IMAGE_TAG:0:8}\`" >> "$GITHUB_STEP_SUMMARY"
+          for CLUSTER in $CLUSTERS; do
+            for type in $(echo "$IMAGES" | jq -r '.[].type'); do
+              file="clusters/${CLUSTER}/${SERVICE_NAME}-${type}.values.yaml"
+              [ -f "$file" ] || { echo "::error::$file not found in AZ-HELM"; exit 1; }
+              yq eval -i ".image.repository = \"${DOCKERHUB_ORG}/${ENVIRONMENT}-${SERVICE_NAME}-${type}\" | .image.tag = \"${IMAGE_TAG}\"" "$file"
+              echo "- \`$file\` -> \`${IMAGE_TAG:0:8}\`" >> "$GITHUB_STEP_SUMMARY"
+            done
           done
           git status --short
 
       - name: Open and merge the AZ-HELM pull request
         env:
           GH_TOKEN: ${{ secrets.SELISE_GITHUB_PAT }}
-          CLUSTER: ${{ needs.initialization.outputs.cluster_name }}
+          CLUSTER: ${{ needs.initialization.outputs.cluster_name }} + ${{ env.NPD_CLUSTER_NAME }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
