@@ -446,7 +446,8 @@ namespace Localization.DomainService.Tests.Services.Assistant
             yield return new object[] { "fractional index", "{\"items\":[{\"i\":1.5,\"text\":\"T x\"}]}", TranslationBatchReasons.BadJson };
             yield return new object[] { "missing index", "{\"items\":[{\"text\":\"T x\"}]}", TranslationBatchReasons.BadJson };
             yield return new object[] { "entry not an object", "{\"items\":[\"T x\"]}", TranslationBatchReasons.BadJson };
-            yield return new object[] { "empty answer", "", TranslationBatchReasons.BadJson };
+            yield return new object[] { "empty answer", "", TranslationBatchReasons.NoContent };
+            yield return new object[] { "blank answer", "  ", TranslationBatchReasons.NoContent };
         }
 
         [Theory]
@@ -683,6 +684,7 @@ namespace Localization.DomainService.Tests.Services.Assistant
                 && r.GlossaryViolations.Count == 1 && r.GlossaryViolations[0].Kind == GlossaryViolationKinds.MissingTranslation);
             result.Results.Skip(3).Should().OnlyContain(r => r.GlossaryViolations.Count == 0);
             _model.SingleCalls.Should().BeEmpty("a correction problem never falls back");
+            result.Stats.CorrectionBatches.Should().Be(0, "a correction with no call left is not sent and not counted");
         }
 
         [Fact]

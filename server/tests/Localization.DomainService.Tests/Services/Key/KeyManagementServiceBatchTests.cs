@@ -172,6 +172,21 @@ namespace Localization.DomainService.Tests.Services.Key
         }
 
         [Fact]
+        public async Task C14_a_null_id_is_warned_as_not_found_and_not_queried()
+        {
+            var reads = StoredKeys(Key("k1"));
+
+            var result = await _service.TranslateBlocksLanguageKeys(new TranslateBlocksLanguageKeysEvent
+            {
+                MessageCoRelationId = "cor-1", ProjectKey = Tenant, DefaultLanguage = "l1", KeyIds = new List<string> { null!, "k1" }, OperationId = "op-1"
+            });
+
+            result.Succeeded.Should().BeTrue();
+            reads.Single().Should().Equal("k1");
+            _logger.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message == "TranslateBlocksLanguageKeys: Key with ID  not found");
+        }
+
+        [Fact]
         public async Task C14_P2_an_empty_id_list_makes_no_query_and_no_call()
         {
             var reads = StoredKeys(Key("k1"));
