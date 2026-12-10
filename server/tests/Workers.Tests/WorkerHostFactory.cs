@@ -102,6 +102,10 @@ public static class WorkerHostFactory
                 new Dictionary<string, string?> { [WorkerModules.SectionKey] = modules }));
         }
 
+        // The secret resolver is chosen by the test's own areas, never by a Functions__SecretResolver variable the machine happens to set.
+        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Functions:SecretResolver"] = null }));
+
         var host = builder
             .ConfigureServices(services => captured = services)
             .Build();
