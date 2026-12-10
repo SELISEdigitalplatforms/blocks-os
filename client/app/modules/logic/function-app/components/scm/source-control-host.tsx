@@ -9,6 +9,7 @@ import {
 } from "@/modules/logic/function-app/components/workbench/extensions";
 import { flushDrafts } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import { DeployDialogHost } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
+import { DeployWatcher } from "@/modules/logic/function-app/components/deploy-dialog/deploy-watcher";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import { useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -88,5 +89,10 @@ export const SourceControlHost = () => {
     [open],
   );
 
-  return <DeployDialogHost />;
+  return (
+    <>
+      <DeployDialogHost />
+      <DeployWatcher />
+    </>
+  );
 };
