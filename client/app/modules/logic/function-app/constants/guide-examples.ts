@@ -1,3 +1,4 @@
+import { guideKeyPart, guideText, withText } from "@/modules/logic/function-app/utils/guide-text";
 import type { IFunctionSettings, IMiddlewareSettings } from "@/modules/logic/function-app/types/settings.types";
 
 /**
@@ -34,14 +35,17 @@ export interface IExample {
   needs?: { kind: "config" | "secret"; name: string }[];
 }
 
-export const EXAMPLES: readonly IExample[] = [
+type ExampleWords = Pick<IExample, "title" | "summary" | "notes">;
+
+/** An example without its texts; `noteCount` says how many `GUIDE_EX.<ID>_NOTE_<n>` lines it has. */
+type ExampleDef = Omit<IExample, keyof ExampleWords> & { noteCount: number };
+
+const EXAMPLE_DEFS: readonly ExampleDef[] = [
   {
     id: "orders-api",
     kind: "function",
-    title: "REST API with validation",
-    summary: "Create and read orders over HTTP, and answer clearly when the input is wrong.",
     category: "web",
-    notes: ["Checks the input by hand, so it needs no package.", "Answers 400 with a code and a fix when something is missing."],
+    noteCount: 2,
     code: `interface NewOrder {
   sku?: string;
   qty?: number;
@@ -69,10 +73,8 @@ export default orders;
   {
     id: "stripe-webhook",
     kind: "function",
-    title: "Webhook with signature check",
-    summary: "Accept calls from another service only when their signature is right.",
     category: "web",
-    notes: ["Public, because the other service has no sign-in. The signature is the check.", "Set the secret WEBHOOK_SECRET first."],
+    noteCount: 2,
     needs: [{ kind: "secret", name: "WEBHOOK_SECRET" }],
     code: `import { createHmac, timingSafeEqual } from "node:crypto";
 
@@ -95,10 +97,8 @@ export default webhook;
   {
     id: "daily-report",
     kind: "function",
-    title: "Daily report on a schedule",
-    summary: "Count yesterday's orders every morning and keep the result.",
     category: "schedule",
-    notes: ["Runs every day at 06:00 UTC.", "Schedules are planned: a saved schedule does not run yet.", "Change the time in the settings (cron: minute hour day month weekday)."],
+    noteCount: 3,
     code: `const dailyReport: FnHandler = async (_input, ctx) => {
   const end = new Date();
   end.setUTCHours(0, 0, 0, 0);
@@ -116,10 +116,8 @@ export default dailyReport;
   {
     id: "on-user-signup",
     kind: "function",
-    title: "React to a Blocks action",
-    summary: "Run your code when something happens in Blocks, such as a new user signing up.",
     category: "event",
-    notes: ["Connect the action name in the settings to the event you want.", "The event arrives as the first argument.", "The event data and ctx.trigger.sender are untrusted input: check them. The function's access rules do not apply to action runs."],
+    noteCount: 3,
     code: `interface SignupEvent {
   userId: string;
   email?: string;
@@ -140,10 +138,8 @@ export default onSignup;
   {
     id: "send-mail-job",
     kind: "function",
-    title: "Background job with queue",
-    summary: "Answer the caller fast and do the slow work later, safely, even if it is tried twice.",
     category: "queue",
-    notes: ["The first function queues the job; the job function needs no trigger setting.", "The idempotency key stops a second job for the same order.", "This example makes the job function; queue it from another function with ctx.queue.add."],
+    noteCount: 3,
     code: `interface MailJob {
   orderId: string;
 }
@@ -167,10 +163,8 @@ export default sendMailJob;
   {
     id: "limited-search",
     kind: "function",
-    title: "Rate limit with cache",
-    summary: "Let each caller make a few calls a minute, and answer politely after that.",
     category: "web",
-    notes: ["Counts calls per caller address in the cache for 60 seconds.", "Change the number in LIMIT_PER_MINUTE."],
+    noteCount: 2,
     code: `const LIMIT_PER_MINUTE = 30;
 
 const limitedSearch: FnHandler = async (_input, ctx) => {
@@ -189,10 +183,8 @@ export default limitedSearch;
   {
     id: "chat-room",
     kind: "function",
-    title: "Live updates with WebSocket",
-    summary: "A chat room: everyone in the room sees each message at once.",
     category: "websocket",
-    notes: ["Each browser opens a socket; the function joins it to a channel.", "Messages go to the channel, and the platform relays them to every socket."],
+    noteCount: 2,
     code: `const chatRoom: FnHandler<FnWebSocketEvent> = async (event, ctx) => {
   const channel = \`room.\${ctx.request.params.room ?? "main"}\`;
   if (event.type === "open") {
@@ -213,10 +205,8 @@ export default chatRoom;
   {
     id: "require-sign-in",
     kind: "middleware",
-    title: "Sign-in check middleware",
-    summary: "Stop calls that have no signed-in user, for every function with the tag secured.",
     category: "middleware",
-    notes: ["Runs before your functions, so they can trust ctx.user.", "Give a function the tag secured to include it."],
+    noteCount: 2,
     code: `const requireSignIn: FnMiddleware = {
   before: (_input, ctx, next) => {
     if (!ctx.user) {
@@ -233,10 +223,8 @@ export default requireSignIn;
   {
     id: "who-am-i",
     kind: "function",
-    title: "Call a Blocks API",
-    summary: "Read the signed-in person's profile with their own token, and use it in your answer.",
     category: "web",
-    notes: ["ctx.blocks is a ready Blocks client: iam, data, mail, notifier, logic and more.", "It calls as the caller, with their token, so the caller must be signed in."],
+    noteCount: 2,
     code: `const whoAmI: FnHandler = async (_input, ctx) => {
   if (!ctx.auth.permissions.includes("profile::read")) {
     ctx.throwError(403, "PROFILE_FORBIDDEN", "You may not read profiles.", "Ask an admin for the profile::read permission.");
@@ -256,10 +244,8 @@ export default whoAmI;
   {
     id: "transfer-stock",
     kind: "function",
-    title: "Store data with ctx.db + transaction",
-    summary: "Move stock between two places so both changes happen, or neither does.",
     category: "web",
-    notes: ["Inside the transaction use only tx, never ctx.db.", "A transaction is cancelled after 10 seconds."],
+    noteCount: 2,
     code: `interface Transfer {
   sku: string;
   from: string;
@@ -286,6 +272,16 @@ export default transferStock;
     settings: { visibility: "private", triggers: ["http"], routes: [{ method: "POST", path: "/stock/transfer" }] },
   },
 ];
+
+/** The examples; title, summary and notes follow the shown language (`GUIDE_EX.<ID>_TITLE|SUMMARY|NOTE_<n>`). */
+export const EXAMPLES: readonly IExample[] = EXAMPLE_DEFS.map(({ noteCount, ...def }) => {
+  const key = guideKeyPart(def.id);
+  return withText<Omit<IExample, keyof ExampleWords>, ExampleWords>(def, {
+    title: () => guideText(`GUIDE_EX.${key}_TITLE`),
+    summary: () => guideText(`GUIDE_EX.${key}_SUMMARY`),
+    notes: () => Array.from({ length: noteCount }, (_, index) => guideText(`GUIDE_EX.${key}_NOTE_${index + 1}`)),
+  });
+});
 
 export const exampleById = (id: string): IExample | undefined => EXAMPLES.find((example) => example.id === id);
 
