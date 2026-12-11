@@ -19,6 +19,7 @@ import { PodCharts, TrafficCharts } from "@/modules/logic/function-app/pages/das
 import { PodDetailSheet } from "@/modules/logic/function-app/pages/dashboard-page/pod-detail-sheet";
 import { RANGE_KEYS, RangePicker } from "@/modules/logic/function-app/pages/dashboard-page/range-picker";
 import { UptimeCard } from "@/modules/logic/function-app/pages/dashboard-page/uptime-card";
+import { StorageBanner } from "@/modules/logic/function-app/components/limits/storage-notice";
 import { DailySummaryCard } from "@/modules/logic/function-app/pages/dashboard-page/daily-summary-card";
 import { DASH, PodsCard, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
@@ -160,6 +161,8 @@ export const DashboardPage = () => {
         />
 
         <StateBanner state={state} pause={live?.pause ?? status?.pause} />
+
+        <StorageBanner />
 
         <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} blocksApi={status?.blocksApi} />
 

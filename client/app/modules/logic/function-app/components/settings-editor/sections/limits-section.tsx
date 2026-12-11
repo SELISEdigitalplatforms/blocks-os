@@ -4,7 +4,9 @@ import { formatUiNumber } from "@/lib/ui-locale";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { ISettingsSectionProps } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
 import { useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import { useProjectLimits } from "@/modules/logic/function-app/hooks/use-project-limits";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
+import { formatBytes, openLimitsPage } from "@/modules/logic/function-app/utils/limits";
 
 /** The runtime's default body size (the caps come from the service rules). */
 export const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -59,6 +61,21 @@ const LimitField = ({ id, label, hint, unit, value, max, onSave }: Readonly<ILim
   );
 };
 
+/** The project's own limits next to the function's (largest body, call time limit), with a link to Limits & plan. */
+const ProjectMaxHint = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const calls = useProjectLimits().data?.calls;
+  if (!calls) return null;
+  return (
+    <p className="se-hint" data-testid="project-max-hint">
+      {t("LIMITS.FUNCTION_HINT", { max: formatBytes(calls.maxBodyBytes), seconds: formatUiNumber(calls.httpTimeoutSeconds) })}{" "}
+      <button type="button" className="se-link" onClick={openLimitsPage}>
+        {t("LIMITS.SEE_PAGE")}
+      </button>
+    </p>
+  );
+};
+
 /** Limits of one function: the largest request body (bytes) and how many calls a minute it takes. Empty = the default. */
 export const LimitsSection = ({ settings, onChange }: Readonly<Pick<ISettingsSectionProps, "settings" | "onChange">>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -68,6 +85,7 @@ export const LimitsSection = ({ settings, onChange }: Readonly<Pick<ISettingsSec
     <div className="se-section">
       <h2 className="se-title">{t("SETTINGS_TAB.LIMITS")}</h2>
       <p className="se-subtitle">{t("SETTINGS_TAB.LIMITS_HINT")}</p>
+      <ProjectMaxHint />
       <LimitField
         id="se-limit-body"
         label={t("SETTINGS_TAB.LIMIT_BODY")}

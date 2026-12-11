@@ -3,10 +3,12 @@ import { tStatic } from "@seliseblocks/genesis-os";
 import { CtxReferenceEditor } from "@/modules/logic/function-app/components/guide/ctx-reference-editor";
 import { ExamplePreviewEditor } from "@/modules/logic/function-app/components/guide/example-preview-editor";
 import { ExamplesEditor } from "@/modules/logic/function-app/components/guide/examples-editor";
+import { GuideLimitsEditor } from "@/modules/logic/function-app/components/guide/guide-limits-editor";
 import { GuideStartEditor } from "@/modules/logic/function-app/components/guide/guide-start-editor";
 import { GUIDE_EXAMPLES_TARGET, GUIDE_START_TARGET, GUIDE_TABS } from "@/modules/logic/function-app/components/guide/guide-tabs";
 import { GuideView } from "@/modules/logic/function-app/components/guide/guide-view";
 import { trackLastFile } from "@/modules/logic/function-app/components/guide/insert-at-cursor";
+import { StorageStatusItem } from "@/modules/logic/function-app/components/limits/storage-notice";
 import { AppLogPanel } from "@/modules/logic/function-app/components/app-log/app-log-panel";
 import { FailedItemsPanel } from "@/modules/logic/function-app/components/failed-items/failed-items-panel";
 import { ProblemsPanel } from "@/modules/logic/function-app/components/problems/problems-panel";
@@ -36,7 +38,7 @@ const showGuideAnd = (open: () => void) => () => {
 
 /**
  * Registers the Runs, Logs, Problems, Search and Guide features in the workbench: the Search, Runs and Guide side bar
- * views, the RUNS, LOGS and PROBLEMS panel tabs, the problems count in the status bar, the four guide editor kinds and
+ * views, the RUNS, LOGS and PROBLEMS panel tabs, the problems count and the storage notice in the status bar, the five guide editor kinds and
  * the Get started / Browse examples commands. Call it where the shell registers its own parts; returns what removes them.
  */
 export const registerRunsAndGuide = () => {
@@ -52,9 +54,11 @@ export const registerRunsAndGuide = () => {
     registerPanelTab({ id: "problems", order: 30, titleKey: "WORKBENCH.PANEL_PROBLEMS", component: ProblemsPanel }),
 
     registerStatusItem({ id: "problems", side: "right", order: 40, component: ProblemsStatusItem }),
+    registerStatusItem({ id: "storage", side: "right", order: 45, component: StorageStatusItem }),
 
     registerEditorKind({ id: GUIDE_TABS.START, title: () => tStatic(FUNCTION_APP_MODULE, "GUIDE.START_TAB"), component: GuideStartEditor }),
     registerEditorKind({ id: GUIDE_TABS.REFERENCE, title: () => tStatic(FUNCTION_APP_MODULE, "GUIDE.REFERENCE_TAB"), component: CtxReferenceEditor }),
+    registerEditorKind({ id: GUIDE_TABS.LIMITS, title: () => tStatic(FUNCTION_APP_MODULE, "LIMITS.GUIDE_TAB"), component: GuideLimitsEditor }),
     registerEditorKind({ id: GUIDE_TABS.EXAMPLES, title: () => tStatic(FUNCTION_APP_MODULE, "GUIDE.EXAMPLES"), component: ExamplesEditor }),
     registerEditorKind({
       id: GUIDE_TABS.PREVIEW,

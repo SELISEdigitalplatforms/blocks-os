@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Braces, ChevronDown, ChevronRight, Check } from "lucide-react";
+import { Braces, ChevronDown, ChevronRight, Check, Gauge } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
-import { GUIDE_EXAMPLES_TARGET, GUIDE_REFERENCE_TARGET, GUIDE_START_TARGET, GUIDE_TABS } from "@/modules/logic/function-app/components/guide/guide-tabs";
+import { GUIDE_EXAMPLES_TARGET, GUIDE_LIMITS_TARGET, GUIDE_REFERENCE_TARGET, GUIDE_START_TARGET, GUIDE_TABS } from "@/modules/logic/function-app/components/guide/guide-tabs";
 import { useGuideStore } from "@/modules/logic/function-app/components/guide/guide-store";
 import { ExampleIcon } from "@/modules/logic/function-app/components/guide/example-icons";
 import { openEditor } from "@/modules/logic/function-app/components/workbench/extensions";
@@ -99,6 +99,12 @@ export const GuideView = () => {
                 <span className="wbx-item-text">{group.title}</span>
               </button>
             ))}
+          {open.reference && (
+            <button type="button" className="wbx-item" onClick={() => openEditor(GUIDE_TABS.LIMITS, GUIDE_LIMITS_TARGET)}>
+              <Gauge className="h-3.5 w-3.5 shrink-0" />
+              <span className="wbx-item-text">{t("LIMITS.GUIDE_TAB")}</span>
+            </button>
+          )}
           <Section title={t("GUIDE.EXAMPLES")} note={String(EXAMPLES.length)} open={open.examples} onToggle={() => toggle("examples")} />
           {open.examples && (
             <>

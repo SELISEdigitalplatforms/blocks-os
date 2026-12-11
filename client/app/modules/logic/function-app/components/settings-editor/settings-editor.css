@@ -898,3 +898,42 @@ button.se-pill:hover {
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
+
+/* Limits & plan: label / value rows and the storage bar. */
+.se-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.se-limits-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr;
+  gap: 12px;
+}
+
+.se-limits-row dd {
+  margin: 0;
+}
+
+.se-meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--vs-border);
+}
+
+.se-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--vs-ok);
+}
+
+.se-meter[data-level="warn"] > span {
+  background: var(--vs-warn);
+}
+
+.se-meter[data-level="over"] > span {
+  background: var(--vs-err);
+}

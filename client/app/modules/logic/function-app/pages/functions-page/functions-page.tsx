@@ -15,13 +15,14 @@ import { LoadProgress, WorkbenchSkeleton } from "@/modules/logic/function-app/co
 import { Workbench } from "@/modules/logic/function-app/components/workbench/workbench";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { useEditorChunkStatus } from "@/modules/logic/function-app/utils/editor-chunk";
+import { LIMITS_QUERY_VALUE, openLimitsPage } from "@/modules/logic/function-app/utils/limits";
 import { loadProgressOf } from "@/modules/logic/function-app/utils/load-progress";
 import { functionFile, functionIds, middlewareNames } from "@/modules/logic/function-app/utils/workspace";
 
 /**
  * The Functions page: OS page header (status, Dashboard · More (Playground, History, Import, Export) · Deploy) and the workbench filling the
  * rest. With no functions or middleware yet it shows the "create your first function" state instead. `?file=<path>`
- * opens that file and `?runId=<id>` shows that run (older links to the list, middleware or packages pages land here too).
+ * opens that file, `?runId=<id>` shows that run, `?settings=limits` opens Limits & plan (older links to the list, middleware or packages pages land here too).
  * Until the file list and the editor chunk have arrived (both load at the same time) a skeleton of the workbench and a
  * progress bar stand in; an error or an empty workspace never waits for the editor.
  */
@@ -31,6 +32,7 @@ export const FunctionsPage = () => {
   const [fileParam] = useQueryState("file", parseAsString);
   const [runParam] = useQueryState("runId", parseAsString);
   const [panelParam] = useQueryState("panel", parseAsString);
+  const [settingsParam, setSettingsParam] = useQueryState("settings", parseAsString);
   const [created, setCreated] = useState<string | null>(null);
   const [isNewOpen, setIsNewOpen] = useState(false);
   useEffect(() => registerCommand(WORKBENCH_COMMANDS.NEW_FUNCTION, () => setIsNewOpen(true)), []);
@@ -50,6 +52,13 @@ export const FunctionsPage = () => {
   useEffect(() => {
     if (panelParam === "logs" && showsWorkbench) runCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, "logs");
   }, [panelParam, showsWorkbench]);
+
+  // `?settings=limits` (the dashboard's storage banner, the deploy list) opens Settings › Limits & plan.
+  useEffect(() => {
+    if (settingsParam !== LIMITS_QUERY_VALUE || !showsWorkbench) return;
+    openLimitsPage();
+    setSettingsParam(null).catch(() => undefined);
+  }, [settingsParam, setSettingsParam, showsWorkbench]);
 
   const body = () => {
     if (isError) return <LoadError className="flex-1" title={t("LIST.ERROR_TITLE")} description={t("LIST.ERROR_TEXT")} onRetry={() => refetch()} />;

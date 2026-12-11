@@ -104,6 +104,11 @@
 .wal-cold {
   color: var(--vs-warn);
 }
+.wal-limits {
+  margin-left: 8px;
+  color: var(--vs-link);
+  text-decoration: underline;
+}
 .wal-more {
   margin: 4px 10px;
 }

@@ -76,7 +76,8 @@ namespace Functions.DomainService.TenantApp.Playground
         public DateTime UpdatedAt { get; set; }
     }
 
-    public sealed record SavedItems(IReadOnlyList<Folder> Folders, IReadOnlyList<SavedRequest> Requests);
+    /// <param name="MaxRequests">Most saved requests a project may keep; the console shows "count / max".</param>
+    public sealed record SavedItems(IReadOnlyList<Folder> Folders, IReadOnlyList<SavedRequest> Requests, int MaxRequests = PlaygroundLimits.MaxRequests);
 
     public sealed record FolderBody(string? Name, int ExpectedVersion);
 

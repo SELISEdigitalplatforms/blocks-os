@@ -91,6 +91,8 @@ export const FN_SERVICE_PATHS = {
   /** The rules the service builds with, and the SDK types (same for every project). */
   RULES: "/rules",
   SDK_TYPES: "/sdk-types",
+  /** The plan and limits that apply to the selected project (read-only). */
+  LIMITS: "/limits",
 } as const;
 
 /** The one Settings tab of the workbench: its tab target (the pages inside are chosen in `settings-nav-store`). */

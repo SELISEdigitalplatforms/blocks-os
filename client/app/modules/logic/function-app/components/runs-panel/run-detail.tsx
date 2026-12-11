@@ -10,6 +10,7 @@ import { useRun } from "@/modules/logic/function-app/hooks/use-monitor";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { parseErrorLocation } from "@/modules/logic/function-app/utils/code-scan";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
+import { isLimitError, openLimitsPage } from "@/modules/logic/function-app/utils/limits";
 import { functionPathIn, presentFiles } from "@/modules/logic/function-app/utils/workspace";
 import { formatAbsoluteTime, formatDuration, formatRelativeTime } from "@/modules/logic/lib/format";
 
@@ -63,6 +64,7 @@ export const RunDetail = ({ row }: Readonly<{ row: IRunRow }>) => {
   const errors = errorsOf(rows);
   const dropped = droppedOf(rows);
   const again = useRunAgain(row);
+  const limitHit = isLimitError(row.errorCode) || errors.some((error) => isLimitError(error.code));
 
   const paths = presentFiles(workspace).map((file) => file.path);
   const place = parseErrorLocation(locationSource(rows).join("\n"), paths);
@@ -78,6 +80,14 @@ export const RunDetail = ({ row }: Readonly<{ row: IRunRow }>) => {
         <span title={formatAbsoluteTime(row.endedAt)}>{t(TITLE_KEY[row.status], { time })}</span>
       </div>
       {row.status === "failed" && <p style={{ margin: "6px 0 2px" }}>{plainSentence(row.errorCode, rows)}</p>}
+      {limitHit && (
+        <p className="wbx-small" style={{ margin: "2px 0" }}>
+          {t("LIMITS.HIT")}{" "}
+          <button type="button" className="wbx-link" onClick={openLimitsPage}>
+            {t("LIMITS.SEE_PAGE")}
+          </button>
+        </p>
+      )}
       <p className="wbx-muted wbx-small" style={{ margin: "2px 0 0" }}>
         {t("RUNS_PANEL.TOOK", { time: formatDuration(row.durationMs) })} · {triggerName(row.trigger)} · {row.functionId}
         {row.errorCode && (
