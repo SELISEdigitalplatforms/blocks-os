@@ -19,6 +19,7 @@ import {
   expectReview,
   isPost,
   openImportDialog,
+  recordToast,
   waitForImportedWorkflow,
   workflowsNamed,
 } from "../../support/workflow-transfer";
@@ -126,12 +127,17 @@ test.describe("workflow — export and import (blocks-os-net-react#284)", () => 
         };
         await page.route(/\/Workflow\/ImportApply$/, hold);
         const importButton = dialog.getByRole("button", { name: "Import", exact: true });
+        // The console keeps one toast at a time (use-toast TOAST_LIMIT 1) and a fast job's "Your import finished"
+        // replaces "Import started" within about half a second (diag-sched-import-r1), so record it from the click on.
+        const importStarted = await recordToast(page, "Import started");
         const applying = applyImport(page, dialog);
         await expect(importButton).toBeDisabled();
         release();
         const { api: fromApply } = await applying;
         await page.unroute(/\/Workflow\/ImportApply$/, hold);
-        await expect(page.getByText("Import started", { exact: true }).first()).toBeVisible();
+        await expect
+          .poll(importStarted, { message: "the Import started toast was shown" })
+          .toBe(true);
 
         const finishedToast = expectFinishedToastOrBlocked(
           page,
@@ -178,7 +184,11 @@ test.describe("workflow — export and import (blocks-os-net-react#284)", () => 
 
         await openWorkflowList(page);
         await list.searchBy(prefix);
+        // Selection is per search (workflows.tsx selectionScope): a click before the debounced search reaches the URL
+        // is dropped when it does (targeted-r2: "Export selected (0)"). Wait for the filtered list: the header + A + B.
+        await expect(page).toHaveURL(new RegExp(`[?&]search=${prefix}(&|$)`), { timeout: 15_000 });
         await waitForRowsLoaded(page);
+        await expect(page.getByRole("row")).toHaveCount(3, { timeout: 30_000 });
         await expect(rowNamed(page, names.a)).toHaveCount(1, { timeout: 30_000 });
         await expect(rowNamed(page, names.b)).toHaveCount(1);
         for (const name of [names.a, names.b]) {
@@ -255,7 +265,18 @@ test.describe("workflow — export and import (blocks-os-net-react#284)", () => 
           await attempt(`delete ${workflow.workflowId}`, () => deleteWorkflowAt(page, workflow));
         }
         if (created.length === 0) {
-          await attempt(`delete ${names.a}`, () => deleteWorkflowNamed(page, names.a));
+          // An import that ran but failed before step 2 recorded it: delete by the ids GetAll reports for the exact
+          // name (r1-full-baseline: the list-menu path never finished and left the workflow behind).
+          await attempt(`delete ${names.a}`, async () => {
+            if (!api) return deleteWorkflowNamed(page, names.a);
+            for (const { itemId } of await workflowsNamed(api, names.a)) {
+              await deleteWorkflowAt(page, {
+                name: names.a,
+                workflowId: itemId,
+                url: `${sharedProjectBase()}/workflow/${itemId}`,
+              });
+            }
+          });
         }
         if (problems.length > 0 && !primaryFailure) {
           throw new Error(`Cleanup failed:\n${problems.join("\n")}`);

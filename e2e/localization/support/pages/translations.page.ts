@@ -734,7 +734,10 @@ export class TranslationsPage {
   }
 
   async removeUploadedFile() {
-    const removeItemButton = this.page.getByRole("button", { name: "remove item" });
+    // Drift 496cf731 (SPEC31 items 1-3): the chosen file is a card with a "Remove <file name>" button.
+    const removeItemButton = this.page
+      .getByTestId("import-chosen-file")
+      .getByRole("button", { name: /^Remove / });
     await removeItemButton.click();
   }
 

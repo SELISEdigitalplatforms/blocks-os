@@ -884,7 +884,9 @@ test.describe("Glossary — keys card, delete and new-key suggestion (SPEC1 step
         page.on("request", onRequest);
         try {
           await glossary.openGlossaryDetail(names.many);
-          const manyRows = page.getByRole("row").filter({ hasText: names.manyPrefix });
+          // The card lists the module's keys by key name: k1 and k2 come before the many keys, so the first
+          // page holds 10 rows of the module (2 + 8 many keys), not 10 many keys.
+          const manyRows = page.getByRole("row").filter({ hasText: names.module });
           await expect(manyRows).toHaveCount(10, { timeout: 20_000 });
           await expect(page.getByText("252 keys total", { exact: true })).toBeVisible();
           expect(keyGets).toHaveLength(1);
