@@ -400,7 +400,7 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     name: "ctx.schedule.runAt",
     group: G.messaging,
     tag: TAG.MESSAGING,
-    meaning: "Runs a function once at a time you choose. Repeating schedules (every day, every hour) are set in the function's settings, not here. On the free plan, schedules run when the app is awake.",
+    meaning: "Runs a function once at a time you choose. Repeating schedules (every day, every hour) are planned and do not run yet; this one-time run does.",
     signature: ["ctx.schedule.runAt(time: Date | number | string, functionId: string, payload?: unknown, options?: { idempotencyKey?: string }): Promise<FnQueued>"],
     members: ["runAt"],
     limits: [
