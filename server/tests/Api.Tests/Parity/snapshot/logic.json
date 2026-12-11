@@ -1220,13 +1220,6 @@
   {
     "area": "logic",
     "method": "POST",
-    "template": "api/functionapp/playground/saved/requests/{requestId}/examples",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
-  },
-  {
-    "area": "logic",
-    "method": "POST",
     "template": "api/functionapp/playground/action",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppPlaygroundController.cs (FunctionAppPlaygroundController) - Playground: saved requests / run one function (docs/function-app.md)"
