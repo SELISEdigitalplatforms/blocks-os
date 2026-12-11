@@ -1,8 +1,7 @@
 import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
 import { fnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import type { IFnRules } from "@/modules/logic/function-app/types/fn-rules.types";
-import { parseFunctionSettings } from "@/modules/logic/function-app/utils/settings-files";
-import { functionIdOfSettings } from "@/modules/logic/function-app/utils/workspace";
+import { functionIdOf } from "@/modules/logic/function-app/utils/workspace";
 
 /**
  * Workflow actions of a workspace (`.blocks/actions.json`) and the typed `blocks-actions.d.ts` the editor shows for
@@ -79,15 +78,12 @@ export const parseActions = (text: string | null | undefined, rules: ActionRules
     });
 };
 
-/** Ids of the functions with the `action` trigger: the targets of `ctx.send.function`. */
+/**
+ * Ids of every function of the workspace (its code file `functions/.../<id>.ts`): the targets of `ctx.send.function`.
+ * Background jobs need no setting (user decision 2026-12-11): any function can be one.
+ */
 export const functionTargetsOf = (snapshot: ReadonlyMap<string, string>): string[] =>
-  [...snapshot.entries()]
-    .flatMap(([path, content]) => {
-      const id = functionIdOfSettings(path);
-      const triggers: unknown = parseFunctionSettings(content).triggers;
-      return id && Array.isArray(triggers) && triggers.includes("action") ? [id] : [];
-    })
-    .sort((a, b) => a.localeCompare(b));
+  [...new Set([...snapshot.keys()].flatMap((path) => functionIdOf(path) ?? []))].sort((a, b) => a.localeCompare(b));
 
 const fieldsOf = (payload: IActionDeclaration["payload"]) =>
   Object.entries(payload)
@@ -100,7 +96,7 @@ const fieldsOf = (payload: IActionDeclaration["payload"]) =>
  */
 export const actionTypesFile = (actions: readonly IActionDeclaration[], functionTargets: readonly string[]): string =>
   [
-    '// Generated from .blocks/actions.json and the functions with the "action" trigger. Do not edit.',
+    "// Generated from .blocks/actions.json and the functions of the workspace. Do not edit.",
     "declare module '@seliseblocks/client/functions' {",
     "  interface FnWorkflowActions {",
     ...actions.map((action) => `    ${JSON.stringify(action.name)}: { ${fieldsOf(action.payload)} };`),

@@ -132,6 +132,7 @@ export function ActionsPage() {
           className="w-64"
         />
       </div>
+      <p className="text-xs text-muted-foreground">{t("ACTIONS_PAGE.UNTRUSTED_NOTE")}</p>
       {visibleGroups.length === 0 && (
         <p className="text-sm text-muted-foreground">{t("ACTIONS_PAGE.NO_MATCH")}</p>
       )}

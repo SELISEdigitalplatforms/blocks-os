@@ -216,4 +216,24 @@ describe("ActionsPage", () => {
       expect(switchOf(USER_CREATED, "Function").getAttribute(ARIA_CHECKED)).toBe(UNCHECKED),
     );
   });
+
+  it("offers only the switches blocks-functions honours for a function action, and says why", async () => {
+    vi.mocked(http.get).mockResolvedValue([
+      makeAction({ name: "fn.order.created", label: "Order created", service: "function", webhook: true }),
+    ]);
+    renderPage();
+
+    const workflow = await screen.findByRole("switch", { name: "Order created - Workflow" });
+    expect(workflow.hasAttribute("disabled")).toBe(false);
+    const webhook = screen.getByRole("switch", { name: /Order created - Webhook \(Not available/ });
+    expect(webhook.hasAttribute("disabled")).toBe(true);
+    expect(webhook.getAttribute(ARIA_CHECKED)).toBe(UNCHECKED);
+  });
+
+  it("says that action data and sender are untrusted and access rules do not apply", async () => {
+    renderPage();
+
+    expect(await screen.findByText(/untrusted input/)).toBeTruthy();
+    expect(screen.getByText(/do not apply when an action runs it/)).toBeTruthy();
+  });
 });

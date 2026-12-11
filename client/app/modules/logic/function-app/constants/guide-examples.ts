@@ -119,7 +119,7 @@ export default dailyReport;
     title: "React to a Blocks action",
     summary: "Run your code when something happens in Blocks, such as a new user signing up.",
     category: "event",
-    notes: ["Connect the action name in the settings to the event you want.", "The event arrives as the first argument."],
+    notes: ["Connect the action name in the settings to the event you want.", "The event arrives as the first argument.", "The event data and ctx.trigger.sender are untrusted input: check them. The function's access rules do not apply to action runs."],
     code: `interface SignupEvent {
   userId: string;
   email?: string;
@@ -135,7 +135,7 @@ const onSignup: FnHandler<SignupEvent> = async (event, ctx) => {
 };
 export default onSignup;
 `,
-    settings: { visibility: "private", triggers: ["action"], actions: ["user-signed-up"] },
+    settings: { visibility: "private", triggers: ["action"], actions: ["iam.user.created"] },
   },
   {
     id: "send-mail-job",
@@ -143,7 +143,7 @@ export default onSignup;
     title: "Background job with queue",
     summary: "Answer the caller fast and do the slow work later, safely, even if it is tried twice.",
     category: "queue",
-    notes: ["The first function queues the job; the job function has the action trigger.", "The idempotency key stops a second job for the same order.", "This example makes the job function; queue it from another function with ctx.queue.add."],
+    notes: ["The first function queues the job; the job function needs no trigger setting.", "The idempotency key stops a second job for the same order.", "This example makes the job function; queue it from another function with ctx.queue.add."],
     code: `interface MailJob {
   orderId: string;
 }
@@ -162,7 +162,7 @@ const sendMailJob: FnHandler<MailJob> = async (job, ctx) => {
 };
 export default sendMailJob;
 `,
-    settings: { visibility: "private", triggers: ["action"] },
+    settings: { visibility: "private" },
   },
   {
     id: "limited-search",
