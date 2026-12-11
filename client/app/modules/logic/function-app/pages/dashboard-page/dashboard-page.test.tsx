@@ -4,7 +4,8 @@ import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import { createServiceMock, settingsFixture, sseBody, workspaceFixture } from "@/modules/logic/function-app/test-utils/function-app-fixtures";
 import type { IDeployEntry, ITenantLive } from "@/modules/logic/function-app/types/function-app.types";
-import { functionLoad, podUsage } from "@/modules/logic/function-app/utils/dashboard";
+import { podUsage } from "@/modules/logic/function-app/utils/dashboard";
+import { FnServiceError } from "@/modules/logic/function-app/services/fn-service.client";
 
 const service = vi.hoisted(() => ({ current: {} as ReturnType<typeof createServiceMock> }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
@@ -241,6 +242,99 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("button", { name: "Roll back" })).toBeNull();
   });
 
+  const totals = (count: number, errors: number, p50Ms: number, p95Ms: number) => ({ count, errors, coldStarts: 0, avgMs: 12, maxMs: 300, p50Ms, p95Ms });
+
+  it("Range numbers: runs, success rate, failed runs and p50/p95 of the range, per function most runs first", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getStatsSummary.mockResolvedValue({
+      from: "",
+      to: "",
+      total: totals(1200, 6, 25, 250),
+      functions: [{ functionId: "orders", ...totals(1000, 1, 25, 100) }, { functionId: "mail", ...totals(200, 5, 50, 250) }],
+    });
+    renderPage();
+    expect(within(await screen.findByTestId("kpi-runs")).getByText("1,200")).toBeVisible();
+    expect(within(screen.getByTestId("kpi-success")).getByText("99.5%")).toBeVisible();
+    expect(within(screen.getByTestId("kpi-errors")).getByText("6")).toBeVisible();
+    expect(within(screen.getByTestId("kpi-p95")).getByText("250 ms")).toBeVisible();
+    const rows = screen.getAllByRole("button", { name: /Open the details of/ });
+    expect(rows.map((row) => row.textContent)).toEqual(["orders", "mail"]);
+  });
+
+  it("A function row opens its detail with its latest runs", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getStatsSummary.mockResolvedValue({ from: "", to: "", total: totals(5, 0, 10, 10), functions: [{ functionId: "orders", ...totals(5, 0, 10, 10) }] });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Open the details of orders" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Latest runs")).toBeVisible();
+    await waitFor(() => expect(service.current.getRuns).toHaveBeenCalledWith(expect.objectContaining({ functionId: "orders" })));
+    expect(within(sheet).getByRole("link", { name: "Open the function" })).toBeVisible();
+  });
+
+  it("An older service without the summary route: totals from the minute stats, no per-function rows", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getStatsSummary.mockRejectedValue(new FnServiceError(404, "FN_NOT_FOUND", "not found"));
+    service.current.getStats.mockResolvedValue([
+      { minute: "2026-12-02T09:59:00Z", count: 7, errors: 1, coldStarts: 0, avgMs: 10, maxMs: 10, p50Ms: 10, p95Ms: 25, bytesIn: 0, bytesOut: 0, logsDropped: 0 },
+    ]);
+    renderPage();
+    expect(within(await screen.findByTestId("kpi-runs")).getByText("7")).toBeVisible();
+    expect(screen.getByText(/Numbers per function are not available yet/)).toBeVisible();
+  });
+
+  it("No calls in the last minute: p95 and errors show a dash, not 0 ms / 0%", async () => {
+    service.current.openStream.mockResolvedValue(
+      sseBody([{ event: "live", data: live({ traffic: { requestsPerSecond: 0, p50Ms: 0, p95Ms: 0, errorPercent: 0, coldStarts: 0, windowSeconds: 60 } }) }]),
+    );
+    renderPage();
+    expect(await screen.findByText("0/s")).toBeVisible();
+    expect(screen.queryByText("0 ms")).toBeNull();
+    expect(screen.getAllByText("no calls in the last minute").length).toBeGreaterThan(0);
+  });
+
+  it("Events never show a raw user id: another user is 'a team member'", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getAudit.mockResolvedValue({
+      items: [{ id: "a1", type: "settings.changed", at: "2026-12-02T09:00:00Z", actor: "blocks|9f1c2d", deployId: null, source: "os", details: {} }],
+      totalCount: 1,
+    });
+    renderPage();
+    expect(await screen.findByText("settings.changed · a team member")).toBeVisible();
+    expect(screen.queryByText(/blocks\|9f1c2d/)).toBeNull();
+  });
+
+  it("30 days: reads the daily summary for the older days and caps instance charts at 7 days", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/?range=30d"]}>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Runs per day (UTC)")).toBeVisible();
+    await waitFor(() => expect(service.current.getDailyStats).toHaveBeenCalled());
+    expect(service.current.getPodStats).toHaveBeenCalledWith(10080);
+    expect(service.current.getUptime).toHaveBeenCalledWith(10080);
+  });
+
+  it("Pause reads the monitor numbers again at once", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.pause.mockResolvedValue(undefined);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(service.current.pause).toHaveBeenCalled());
+    await waitFor(() => expect(service.current.getUptime.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it("Refresh reads the numbers again and shows when they were updated", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    renderPage();
+    expect(await screen.findByText(/^Updated \d/)).toBeVisible();
+    const before = service.current.getStats.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(service.current.getStats.mock.calls.length).toBeGreaterThan(before));
+  });
+
   it("falls back to reading the live view when the stream cannot be opened", async () => {
     service.current.openStream.mockRejectedValue(new Error("stream 502"));
     service.current.getLive.mockResolvedValue(live({ state: "sleeping", pods: [] }));
@@ -256,7 +350,4 @@ describe("dashboard numbers", () => {
     expect(podUsage(live({ pods: [] }), plan).cpuPercent).toBeNull();
   });
 
-  it("a function without calls has no latency or error share (not 0%)", () => {
-    expect(functionLoad([], 30)).toEqual({ perMinute: 0, p95Ms: null, errorPercent: null });
-  });
 });

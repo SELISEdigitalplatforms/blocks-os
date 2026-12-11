@@ -42,23 +42,6 @@ export const podUsage = (live: ITenantLive | null, plan: ITenantPlan | undefined
   };
 };
 
-export interface IFunctionLoad {
-  perMinute: number;
-  p95Ms: number | null;
-  errorPercent: number | null;
-}
-
-/** One function's load over the given minutes: average calls per minute, worst p95, error share. */
-export const functionLoad = (points: readonly IMinutePoint[], minutes: number): IFunctionLoad => {
-  const count = points.reduce((sum, point) => sum + point.count, 0);
-  const errors = points.reduce((sum, point) => sum + point.errors, 0);
-  return {
-    perMinute: Math.round(count / Math.max(1, minutes)),
-    p95Ms: count ? Math.max(...points.filter((point) => point.count > 0).map((point) => point.p95Ms)) : null,
-    errorPercent: count ? Math.round((errors / count) * 1000) / 10 : null,
-  };
-};
-
 /** The minute with the most calls, for "peak 2,410 at 13:51". */
 export const peakMinute = (points: readonly IMinutePoint[]) =>
   points.reduce<IMinutePoint | null>((best, point) => (best === null || point.count > best.count ? point : best), null);
@@ -111,7 +94,7 @@ export const uptimeOf = (since: string | null, now: number): { unit: UptimeUnit;
   return { unit: "days", count: Math.floor(minutes / (60 * 24)) };
 };
 
-export type RangeId = "1h" | "6h" | "24h" | "7d";
+export type RangeId = "1h" | "6h" | "24h" | "7d" | "30d";
 
 /** The time ranges of the dashboard picker; the first is the default. */
 export const RANGES: readonly { id: RangeId; minutes: number }[] = [
@@ -119,7 +102,14 @@ export const RANGES: readonly { id: RangeId; minutes: number }[] = [
   { id: "6h", minutes: 360 },
   { id: "24h", minutes: 1440 },
   { id: "7d", minutes: 10080 },
+  { id: "30d", minutes: 43200 },
 ];
+
+/** Minute stats, instance samples and uptime are kept 7 days; a longer range reads its older days from the daily summary. */
+export const DETAIL_MAX_MINUTES = 10080;
+
+/** The minutes the minute-level charts (traffic, instances, uptime) can show for a range: at most 7 days. */
+export const detailMinutes = (rangeMinutes: number) => Math.min(rangeMinutes, DETAIL_MAX_MINUTES);
 
 /** The range of the `range` search param; an unknown or missing value is the default (1 h). */
 export const parseRange = (value: string | null | undefined) => RANGES.find((range) => range.id === value) ?? RANGES[0];

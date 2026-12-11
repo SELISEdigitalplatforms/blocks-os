@@ -8,9 +8,10 @@ export const RANGE_KEYS: Record<RangeId, string> = {
   "6h": "DASHBOARD.RANGE_6H",
   "24h": "DASHBOARD.RANGE_24H",
   "7d": "DASHBOARD.RANGE_7D",
+  "30d": "DASHBOARD.RANGE_30D",
 };
 
-/** 1 h · 6 h · 24 h · 7 d: the time range of every history chart. */
+/** 1 h · 6 h · 24 h · 7 d · 30 d: the time range of the numbers and charts (30 d: older days from the daily summary). */
 export const RangePicker = ({ value, onChange }: Readonly<{ value: RangeId; onChange: (id: RangeId) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   return (

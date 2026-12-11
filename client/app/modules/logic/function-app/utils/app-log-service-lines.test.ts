@@ -14,7 +14,7 @@ describe("serviceLinesOf", () => {
     );
     expect(lines.map((line) => [line.kind, line.level, line.message])).toEqual([
       ["app", "warn", "deploy failed"],
-      ["app", "info", "tenant paused (u1)"],
+      ["app", "info", "tenant paused (a team member)"],
     ]);
   });
 

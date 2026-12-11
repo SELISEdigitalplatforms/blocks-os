@@ -5,10 +5,13 @@ import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui-kits/table/table";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useDailyStats } from "@/modules/logic/function-app/hooks/use-monitor";
+import { useDailyStats, useRecentDayStats } from "@/modules/logic/function-app/hooks/use-monitor";
 import { DASH } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
-import { DAILY_RANGES, dailyRows, type DailyRange, type IDailyRow } from "@/modules/logic/function-app/utils/daily-summary";
+import { DAILY_RANGES, dailyRows, recentDayRows, type DailyRange, type IDailyRow } from "@/modules/logic/function-app/utils/daily-summary";
 import { formatDuration } from "@/modules/logic/lib/format";
+
+/** How often today's row (from the minute stats) is read again. */
+const RECENT_REFRESH_MS = 60_000;
 
 /** Select value for "all functions" (a function id never has this form). */
 const ALL = "__all__";
@@ -30,7 +33,10 @@ const DailyTable = ({ rows, oneFunction }: Readonly<{ rows: IDailyRow[]; oneFunc
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.day}>
-            <TableCell className="font-mono text-xs">{row.day}</TableCell>
+            <TableCell className="font-mono text-xs">
+              <span>{row.day}</span>
+              {row.live && <span className="ml-2 font-sans text-low-emphasis">{t("DAILY.SO_FAR")}</span>}
+            </TableCell>
             <TableCell className="text-sm">{row.calls}</TableCell>
             <TableCell className="text-sm">{row.errors}</TableCell>
             <TableCell className="text-sm">{formatDuration(row.avgMs)}</TableCell>
@@ -69,7 +75,10 @@ export const DailySummaryCard = ({ functionIds }: Readonly<{ functionIds: string
   const [range, setRange] = useState<DailyRange>(DAILY_RANGES[0]);
   const [functionId, setFunctionId] = useState<string | null>(null);
   const daily = useDailyStats(range, functionId);
-  const rows = dailyRows(daily.data?.items ?? [], functionId !== null);
+  const recent = useRecentDayStats(functionId, { refetchInterval: RECENT_REFRESH_MS });
+  const summarised = dailyRows(daily.data?.items ?? [], functionId !== null);
+  // Today (and yesterday until it is summarised after 00:30 UTC) come from the minute stats, so the newest days are never missing.
+  const rows = [...recentDayRows(recent.data ?? [], new Set(summarised.map((row) => row.day)), functionId !== null), ...summarised];
   const retention = daily.data?.runsRetentionDays;
   let state: "loading" | "failed" | "ready" = "ready";
   if (daily.isLoading) state = "loading";

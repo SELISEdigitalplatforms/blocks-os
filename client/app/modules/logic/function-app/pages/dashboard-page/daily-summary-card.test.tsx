@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import type { IRunDailyStats } from "@/modules/logic/function-app/types/function-app.types";
 
-const service = vi.hoisted(() => ({ getDailyStats: vi.fn() }));
+const service = vi.hoisted(() => ({ getDailyStats: vi.fn(), getStats: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({ functionBeService: service }));
 
 import { DailySummaryCard } from "@/modules/logic/function-app/pages/dashboard-page/daily-summary-card";
@@ -22,6 +22,19 @@ describe("Daily summary card", () => {
   beforeEach(() => {
     service.getDailyStats.mockReset();
     service.getDailyStats.mockResolvedValue(answer);
+    service.getStats.mockReset();
+    service.getStats.mockResolvedValue([]);
+  });
+
+  it("today is shown from the minute stats before the daily summary has it (marked so far)", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    service.getStats.mockResolvedValue([
+      { minute: `${today}T00:01:00.000Z`, count: 5, errors: 1, coldStarts: 0, avgMs: 10, maxMs: 10, p50Ms: 10, p95Ms: 20, bytesIn: 0, bytesOut: 0, logsDropped: 0 },
+    ]);
+    renderWithProviders(<DailySummaryCard functionIds={["orders"]} />);
+    expect(await screen.findByText(today)).toBeInTheDocument();
+    expect(screen.getByText("so far")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
   });
 
   it("shows the days older runs leave behind and says how long single runs are kept", async () => {

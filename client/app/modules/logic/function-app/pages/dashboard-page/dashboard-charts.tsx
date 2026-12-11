@@ -28,7 +28,7 @@ export interface IPanelState {
   onRetry: () => void;
 }
 
-interface ISeries {
+export interface ISeries {
   key: string;
   label: string;
   color: string;
@@ -103,7 +103,7 @@ interface ILineProps {
 }
 
 /** Lines over time. No animation, so a reduced-motion setting is always respected. */
-const TimeLines = ({ rows, series, rangeMinutes, limit, step, title, allowDecimals = true }: Readonly<ILineProps>) => {
+export const TimeLines = ({ rows, series, rangeMinutes, limit, step, title, allowDecimals = true }: Readonly<ILineProps>) => {
   const config: ChartConfig = Object.fromEntries(series.map((item) => [item.key, { label: item.label, color: item.color }]));
   return (
     <ChartContainer config={config} className="h-48 w-full" aria-label={title}>

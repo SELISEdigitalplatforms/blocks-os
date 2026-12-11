@@ -6,6 +6,7 @@ import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/const
 import type { ILivePod, IFunctionRun, ITenantLive, TenantState } from "@/modules/logic/function-app/types/function-app.types";
 import { uptimeOf, type IPodUsage, type UptimeUnit } from "@/modules/logic/function-app/utils/dashboard";
 import { instanceLabel } from "@/modules/logic/function-app/utils/instance-label";
+import { HelpTip } from "@/modules/logic/function-app/pages/dashboard-page/help-tip";
 
 /** A run's result as an OS badge: HTTP status and succeeded / failed. */
 export const RunOutcome = ({ run }: Readonly<{ run: Pick<IFunctionRun, "status" | "httpStatus"> }>) => {
@@ -18,11 +19,23 @@ export const RunOutcome = ({ run }: Readonly<{ run: Pick<IFunctionRun, "status" 
   );
 };
 
-/** One number of the dashboard: label, value and a short line under it. */
-export const StatCard = ({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) => (
-  <Card>
+interface IStatCardProps {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  /** What the number means (an (i) next to the label). */
+  help?: string;
+  testId?: string;
+}
+
+/** One number of the dashboard: label (with its help), value and a short line under it. */
+export const StatCard = ({ label, value, hint, help, testId }: Readonly<IStatCardProps>) => (
+  <Card data-testid={testId}>
     <CardContent className="flex flex-col gap-1 p-4">
-      <span className="text-xs font-medium text-medium-emphasis">{label}</span>
+      <span className="flex items-center gap-1.5 text-xs font-medium text-medium-emphasis">
+        <span>{label}</span>
+        {help && <HelpTip text={help} />}
+      </span>
       <span className="text-xl font-semibold tracking-tight">{value}</span>
       {hint && <span className="text-xs text-low-emphasis">{hint}</span>}
     </CardContent>
@@ -68,33 +81,66 @@ interface IStatGridProps {
   blocksApi?: boolean;
 }
 
-/** The eight numbers on top of the dashboard: state, uptime, CPU, memory, requests, p95, errors, waiting events. */
+/** Calls/s, p95 and error share of the last minute; with no calls p95 and errors are a dash, not "0 ms" / "0%". */
+const trafficValues = (traffic: ITenantLive["traffic"] | null) => {
+  if (!traffic) return { rate: DASH, p95: DASH, p50: undefined, errors: DASH };
+  if (traffic.requestsPerSecond <= 0) return { rate: "0/s", p95: DASH, p50: undefined, errors: DASH };
+  return { rate: `${traffic.requestsPerSecond}/s`, p95: `${traffic.p95Ms} ms`, p50: traffic.p50Ms, errors: `${traffic.errorPercent}%` };
+};
+
+/** Running instances: "1/2" ready of all, with their names; a dash while sleeping or paused. */
+const instancesHint = (pods: readonly ILivePod[], stopped: boolean, none: string) => {
+  if (stopped || pods.length === 0) return none;
+  return pods.map((pod) => instanceLabel(pod.name)).join(", ");
+};
+
+/** The live numbers on top of the dashboard: state, uptime, CPU, memory, calls/s, p95, errors and instances. */
 export const StatGrid = ({ state, live, usage, deployedCommit, planLabel, blocksApi }: Readonly<IStatGridProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const now = useMinuteClock();
-  const traffic = live?.traffic ?? null;
+  const traffic = trafficValues(live?.traffic ?? null);
   const stopped = state === "paused" || state === "sleeping";
   const uptime = stopped ? null : uptimeOf(usage.oldestStart, now);
   const blocksApiKey = blocksApi ? "DASHBOARD.BLOCKS_API_SET" : "DASHBOARD.BLOCKS_API_NOT_SET";
   const blocksApiLabel = blocksApi === undefined ? "" : t(blocksApiKey);
+  const noCalls = live?.traffic?.requestsPerSecond === 0;
+  const lastMinute = noCalls ? t("DASHBOARD.NO_CALLS_LAST_MINUTE") : t("DASHBOARD.LAST_MINUTE");
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <StatCard label={t("DASHBOARD.STATE")} value={state ? t(STATE_KEYS[state]) : DASH} hint={[shortId(deployedCommit), planLabel, blocksApiLabel].filter(Boolean).join(" · ")} />
+      <StatCard
+        label={t("DASHBOARD.STATE")}
+        help={t("DASHBOARD.HELP_STATE")}
+        value={state ? t(STATE_KEYS[state]) : DASH}
+        hint={[shortId(deployedCommit), planLabel, blocksApiLabel].filter(Boolean).join(" · ")}
+      />
       <StatCard
         label={t("OS_PAGES.UPTIME")}
+        help={t("DASHBOARD.HELP_UPTIME")}
         value={uptime ? t(UPTIME_KEYS[uptime.unit], { count: uptime.count }) : DASH}
         hint={stopped ? undefined : t("OS_PAGES.RESTARTS", { count: usage.restarts })}
       />
-      <StatCard label={t("DASHBOARD.CPU")} value={usage.cpuPercent === null ? DASH : `${usage.cpuPercent}%`} hint={t("OS_PAGES.LAST_5_MIN")} />
+      <StatCard label={t("DASHBOARD.CPU")} help={t("DASHBOARD.HELP_CPU")} value={usage.cpuPercent === null ? DASH : `${usage.cpuPercent}%`} hint={t("OS_PAGES.LAST_5_MIN")} />
       <StatCard
         label={t("DASHBOARD.MEMORY")}
+        help={t("DASHBOARD.HELP_MEMORY")}
         value={usage.memoryUsedMi === null ? DASH : `${Math.round(usage.memoryUsedMi)} MB`}
         hint={usage.memoryLimitMi ? t("DASHBOARD.OF_MB", { limit: usage.memoryLimitMi }) : undefined}
       />
-      <StatCard label={t(REQUESTS_KEY)} value={traffic ? `${traffic.requestsPerSecond}/s` : DASH} hint={t("DASHBOARD.LAST_MINUTE")} />
-      <StatCard label={t("DASHBOARD.P95")} value={traffic ? `${traffic.p95Ms} ms` : DASH} hint={traffic ? t("DASHBOARD.P50", { ms: traffic.p50Ms }) : undefined} />
-      <StatCard label={t("DASHBOARD.ERRORS")} value={traffic ? `${traffic.errorPercent}%` : DASH} hint={t("DASHBOARD.LAST_MINUTE")} />
-      <StatCard label={t("DASHBOARD.WAITING")} value={live?.backlog ?? DASH} hint={t("DASHBOARD.WAITING_HINT")} />
+      <StatCard label={t(REQUESTS_KEY)} help={t("DASHBOARD.HELP_CALLS_NOW")} value={traffic.rate} hint={lastMinute} />
+      <StatCard
+        label={t("DASHBOARD.P95")}
+        help={t("DASHBOARD.HELP_P95_NOW")}
+        value={traffic.p95}
+        hint={traffic.p50 === undefined ? lastMinute : t("DASHBOARD.P50", { ms: traffic.p50 })}
+      />
+      <StatCard label={t("DASHBOARD.ERRORS")} help={t("DASHBOARD.HELP_ERRORS_NOW")} value={traffic.errors} hint={lastMinute} />
+      <StatCard
+        testId="instances-stat"
+        label={t("DASHBOARD.PODS")}
+        help={t("DASHBOARD.HELP_INSTANCES")}
+        value={stopped ? "0" : `${usage.ready}/${usage.total}`}
+        hint={instancesHint(live?.pods ?? [], stopped, t("DASHBOARD.INSTANCES_NONE_HINT"))}
+      />
     </div>
   );
 };

@@ -39,6 +39,7 @@ describe("range", () => {
     expect(parseRange(null).minutes).toBe(60);
     expect(parseRange("9y").id).toBe("1h");
     expect(parseRange("7d").minutes).toBe(10080);
+    expect(parseRange("30d").minutes).toBe(43200);
   });
 
   it("long ranges refresh slower and have bigger steps", () => {

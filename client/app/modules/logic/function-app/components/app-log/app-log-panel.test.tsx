@@ -96,7 +96,7 @@ describe("AppLogPanel", () => {
     });
     renderPanel();
     expect(await screen.findByText("ScaledUp: replicas 0 -> 1")).toBeTruthy();
-    expect(await screen.findByText("tenant resumed (u1)")).toBeTruthy();
+    expect(await screen.findByText("tenant resumed (a team member)")).toBeTruthy();
   });
 
   it("AppendsLiveLines_AndSkipsALineItAlreadyHas", async () => {

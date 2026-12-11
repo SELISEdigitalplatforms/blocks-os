@@ -24,6 +24,7 @@ import type {
   ITenantStatus,
   IUptime,
 } from "@/modules/logic/function-app/types/function-app.types";
+import type { IStatsSummary } from "@/modules/logic/function-app/types/dashboard.types";
 
 /**
  * Calls of the blocks-functions user API (`fnRequest`), made from the console (OS BE never calls it): deploy and
@@ -108,6 +109,9 @@ export class FunctionBeService {
     const answer = await fnRequest<IRunDailyStats | null>(`${P.STATS_DAILY}${query({ from, to, functionId })}`);
     return { runsRetentionDays: answer?.runsRetentionDays ?? 0, items: answer?.items ?? [] };
   };
+
+  /** Totals of [from, to) for the project and each function that ran (at most 7 days; p50/p95 of the whole range). */
+  getStatsSummary = (from: string, to: string): Promise<IStatsSummary | null> => fnRequest(`${P.STATS_SUMMARY}${query({ from, to })}`);
 
   /** CPU, memory and readiness per pod for the last `minutes` (1..10080), with the plan limits. */
   getPodStats = (minutes: number): Promise<IPodStats | null> => fnRequest(`${P.POD_STATS}${query({ minutes })}`);

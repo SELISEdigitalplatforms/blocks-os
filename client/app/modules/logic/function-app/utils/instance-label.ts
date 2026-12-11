@@ -1,4 +1,5 @@
 import { tStatic } from "@seliseblocks/genesis-os";
+import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { currentTenant } from "@/modules/logic/function-app/services/fn-service.client";
 
@@ -46,6 +47,14 @@ export const podEventText = (event: Readonly<{ reason: string; message: string; 
   return event.pod ? `${text} · ${instanceLabel(event.pod)}` : text;
 };
 
-/** Who an audit entry is about: the user who asked, else the instance of a runtime event (the platform's own actions). */
-export const auditWho = (event: Readonly<{ actor: string | null; details: Readonly<Record<string, string>> }>): string =>
-  event.actor ?? instanceLabel(event.details.instance);
+/**
+ * Who an audit entry is about, in words: "you" for the signed-in user, "a team member" for anyone else (the entry holds a
+ * raw user id, which is never shown), else the instance of a runtime event (the platform's own actions).
+ */
+export const auditWho = (
+  event: Readonly<{ actor: string | null; details: Readonly<Record<string, string>> }>,
+  me: string | null = useAuthStore.getState().user?.sub ?? null,
+): string => {
+  if (!event.actor) return instanceLabel(event.details.instance);
+  return tStatic(FUNCTION_APP_MODULE, event.actor === me ? "DASHBOARD.WHO_YOU" : "DASHBOARD.WHO_TEAM_MEMBER");
+};

@@ -1,42 +1,50 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Pause, Play } from "lucide-react";
 import { PageHeader } from "@/components/page-header/page-header";
 import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
 import { Button } from "@/components/ui-kits/button/button";
-import { Card, CardContent } from "@/components/ui-kits/card/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui-kits/table/table";
 import { showErrorToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_CRUMBS, FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
+import { LimitsLink } from "@/modules/logic/function-app/components/limits/limits-link";
 import { LiveLogsCard } from "@/modules/logic/function-app/pages/dashboard-page/live-logs-card";
 import { DeploysCard } from "@/modules/logic/function-app/pages/dashboard-page/deploys-card";
 import { PauseNotice } from "@/modules/logic/function-app/pages/dashboard-page/pause-notice";
 import { ProjectSwitchesCard } from "@/modules/logic/function-app/pages/dashboard-page/project-switches-card";
 import { PodCharts, TrafficCharts } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-charts";
+import { DailyTrendChart } from "@/modules/logic/function-app/pages/dashboard-page/daily-trend-chart";
 import { PodDetailSheet } from "@/modules/logic/function-app/pages/dashboard-page/pod-detail-sheet";
 import { RANGE_KEYS, RangePicker } from "@/modules/logic/function-app/pages/dashboard-page/range-picker";
+import { RangeKpis } from "@/modules/logic/function-app/pages/dashboard-page/range-kpis";
+import { RefreshStatus } from "@/modules/logic/function-app/pages/dashboard-page/refresh-status";
+import { FunctionBreakdownCard } from "@/modules/logic/function-app/pages/dashboard-page/function-breakdown-card";
+import { FunctionDrillSheet } from "@/modules/logic/function-app/pages/dashboard-page/function-drill-sheet";
+import { EventsCard, RecentRunsCard } from "@/modules/logic/function-app/pages/dashboard-page/activity-cards";
+import { TitleWithHelp } from "@/modules/logic/function-app/pages/dashboard-page/help-tip";
 import { UptimeCard } from "@/modules/logic/function-app/pages/dashboard-page/uptime-card";
 import { StorageBanner } from "@/modules/logic/function-app/components/limits/storage-notice";
 import { DailySummaryCard } from "@/modules/logic/function-app/pages/dashboard-page/daily-summary-card";
 import { FailedEventsNote, useFailedEventsPath } from "@/modules/logic/function-app/pages/dashboard-page/failed-events-note";
-import { DASH, PodsCard, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
+import { PodsCard, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
+import { useFailedEventCount } from "@/modules/logic/function-app/hooks/use-events";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
-import { useAudit, useFunctionStats, usePodEvents, usePodStats, useRuns, useStats, useUptime } from "@/modules/logic/function-app/hooks/use-monitor";
+import { MONITOR_KEY, useAudit, usePodEvents, usePodStats, useRangeSummary, useRuns, useStats, useUptime } from "@/modules/logic/function-app/hooks/use-monitor";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import type { ITenantPause, TenantState } from "@/modules/logic/function-app/types/function-app.types";
-import { functionLoad, parseRange, podUsage, refreshMsFor, timeline, type RangeId } from "@/modules/logic/function-app/utils/dashboard";
+import { detailMinutes, parseRange, podUsage, refreshMsFor, timeline, type RangeId } from "@/modules/logic/function-app/utils/dashboard";
+import { dayRows, rangeStats } from "@/modules/logic/function-app/utils/range-stats";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { functionIds } from "@/modules/logic/function-app/utils/workspace";
-import { formatTimeOfDay } from "@/modules/logic/lib/format";
 import { rememberInstances } from "@/modules/logic/function-app/utils/instance-label";
 
-const WINDOW_MINUTES = 30;
 const REFRESH_MS = 30_000;
+const FAILED_EVENTS_REFRESH_MS = 60_000;
 
 const StateBanner = ({ state, pause }: Readonly<{ state: TenantState | undefined; pause: ITenantPause | undefined }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -67,16 +75,18 @@ const PauseResumeButton = ({ state, isPending, onToggle }: Readonly<{ state: Ten
   );
 };
 
-const eventTone = (event: { warn: boolean; muted?: boolean }): string => {
-  if (event.muted) return "text-low-emphasis";
-  return event.warn ? "text-warning-800" : "";
+/** Newest time (ms) any of the given answers came in; null before the first. */
+const newest = (...times: (number | null | undefined)[]) => {
+  const known = times.filter((time): time is number => typeof time === "number" && time > 0);
+  return known.length > 0 ? Math.max(...known) : null;
 };
 
-/** How the deployed functions are doing right now: state, pods, traffic, per function, events, recent runs. */
+/** How the deployed functions are doing: live numbers, the chosen range's numbers and trends, per function, events, runs. */
 export const DashboardPage = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const scoped = useScopedPath();
-  const { live, mode, failed } = useLive();
+  const queryClient = useQueryClient();
+  const { live, mode, failed, updatedAt: liveUpdatedAt } = useLive();
   rememberInstances(live?.pods ?? []);
   const statusQuery = useTenantStatus({ refetchInterval: REFRESH_MS });
   const status = statusQuery.data;
@@ -85,15 +95,20 @@ export const DashboardPage = () => {
   const [params, setParams] = useSearchParams();
   const range = parseRange(params.get("range"));
   const rangeRefresh = refreshMsFor(range.minutes);
+  const detail = detailMinutes(range.minutes);
+  const longRange = detail < range.minutes;
   const stats = useStats(range.minutes, null, { refetchInterval: rangeRefresh });
-  const podStats = usePodStats(range.minutes, { refetchInterval: rangeRefresh });
-  const uptime = useUptime(range.minutes, { refetchInterval: rangeRefresh });
+  const summary = useRangeSummary(range.minutes, { refetchInterval: rangeRefresh });
+  const podStats = usePodStats(detail, { refetchInterval: rangeRefresh });
+  const uptime = useUptime(detail, { refetchInterval: rangeRefresh });
   const [selectedPod, setSelectedPod] = useState<string | null>(null);
+  const [selectedFunction, setSelectedFunction] = useState<string | null>(null);
   const ids = functionIds(workspace);
-  const perFunction = useFunctionStats(ids, WINDOW_MINUTES, { refetchInterval: REFRESH_MS });
   const podEvents = usePodEvents(8, { refetchInterval: REFRESH_MS });
   const audit = useAudit(8, { refetchInterval: REFRESH_MS });
   const runs = useRuns({}, 8, { autoRefresh: true });
+  const failedEvents = useFailedEventCount({ refetchInterval: FAILED_EVENTS_REFRESH_MS });
+  const fetching = useIsFetching({ queryKey: MONITOR_KEY });
   const pauseResume = usePauseResume();
   const state = live?.state ?? status?.state;
   const usage = podUsage(live, status?.plan);
@@ -102,6 +117,10 @@ export const DashboardPage = () => {
   const planLabel = status?.plan ? t(planKey) : "";
   const events = timeline(podEvents.data?.items ?? [], audit.data?.items ?? []);
   const failedEventsPath = useFailedEventsPath();
+  const rangeLabel = t(RANGE_KEYS[range.id]);
+  const numbers = summary.data ? rangeStats(summary.data.summary, summary.data.daily, ids) : undefined;
+  const summaryState = { isLoading: summary.isLoading, isError: summary.isError, onRetry: () => summary.refetch() };
+  const statsState = { isLoading: stats.isLoading || summary.isLoading, isError: stats.isError || summary.isError, onRetry: () => queryClient.invalidateQueries({ queryKey: MONITOR_KEY }) };
 
   const changeRange = (id: RangeId) =>
     setParams(
@@ -114,9 +133,16 @@ export const DashboardPage = () => {
       { replace: true },
     );
 
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: MONITOR_KEY }).catch(() => undefined);
+    statusQuery.refetch().catch(() => undefined);
+  };
+
   const toggle = async (pause: boolean) => {
     try {
       await pauseResume.mutateAsync(pause);
+      // State, uptime and the instance charts change at once: read them again instead of waiting for the next refresh.
+      await queryClient.invalidateQueries({ queryKey: MONITOR_KEY });
     } catch (error) {
       showErrorToast({ errors: errorInfo(error).message ?? t("DASHBOARD.TOGGLE_FAILED") });
     }
@@ -153,7 +179,7 @@ export const DashboardPage = () => {
           }
           actions={
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <RangePicker value={range.id} onChange={changeRange} />
+              <RefreshStatus updatedAt={newest(liveUpdatedAt, summary.dataUpdatedAt, stats.dataUpdatedAt, statusQuery.dataUpdatedAt)} refreshing={fetching > 0} onRefresh={refresh} />
               <PauseResumeButton state={state} isPending={pauseResume.isPending} onToggle={toggle} />
               <Button variant="outline" asChild>
                 <Link to={scoped(FUNCTION_APP_ROUTES.LIST)}>{t("DETAIL.BACK")}</Link>
@@ -168,118 +194,76 @@ export const DashboardPage = () => {
 
         <FailedEventsNote />
 
-        <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} blocksApi={status?.blocksApi} />
+        <div className="flex flex-col gap-2">
+          <TitleWithHelp className="flex items-center gap-1.5 text-sm font-semibold" title={t("DASHBOARD.SECTION_NOW")} help={t("DASHBOARD.HELP_SECTION_NOW")} />
+          <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} blocksApi={status?.blocksApi} />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TitleWithHelp className="flex items-center gap-1.5 text-sm font-semibold" title={t("DASHBOARD.SECTION_RANGE", { range: rangeLabel })} help={t("DASHBOARD.HELP_SECTION_RANGE")} />
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs text-medium-emphasis">
+                <LimitsLink />
+              </span>
+              <RangePicker value={range.id} onChange={changeRange} />
+            </div>
+          </div>
+          <RangeKpis stats={numbers} state={summaryState} rangeMinutes={range.minutes} backlog={live?.backlog} failedEvents={failedEvents} eventsPath={failedEventsPath} />
+          {longRange && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.LONG_RANGE_NOTE")}</p>}
+        </div>
+
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {longRange ? (
+            <DailyTrendChart rows={dayRows(summary.data?.daily ?? [], stats.data ?? [], range.minutes, Math.max(stats.dataUpdatedAt, summary.dataUpdatedAt))} state={statsState} />
+          ) : (
+            <TrafficCharts
+              points={stats.data ?? []}
+              state={{ isLoading: stats.isLoading, isError: stats.isError, onRetry: () => stats.refetch() }}
+              rangeMinutes={range.minutes}
+              now={stats.dataUpdatedAt}
+            />
+          )}
+          <PodCharts
+            stats={podStats.data}
+            state={{ isLoading: podStats.isLoading, isError: podStats.isError, onRetry: () => podStats.refetch() }}
+            rangeMinutes={detail}
+          />
+        </div>
+
+        <FunctionBreakdownCard stats={numbers} partial={summary.data?.partial ?? false} state={summaryState} rangeLabel={rangeLabel} onOpen={setSelectedFunction} />
+        <FunctionDrillSheet
+          functionId={selectedFunction}
+          row={numbers?.functions.find((row) => row.functionId === selectedFunction)}
+          rangeMinutes={range.minutes}
+          rangeLabel={rangeLabel}
+          eventsPath={failedEventsPath}
+          onClose={() => setSelectedFunction(null)}
+        />
 
         <UptimeCard
           uptime={uptime.data}
           isLoading={uptime.isLoading}
           isError={uptime.isError}
           onRetry={() => uptime.refetch()}
-          rangeLabel={t(RANGE_KEYS[range.id])}
+          rangeLabel={t(RANGE_KEYS[longRange ? "7d" : range.id])}
         />
 
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          <PodCharts
-            stats={podStats.data}
-            state={{ isLoading: podStats.isLoading, isError: podStats.isError, onRetry: () => podStats.refetch() }}
-            rangeMinutes={range.minutes}
-          />
-          <TrafficCharts
-            points={stats.data ?? []}
-            state={{ isLoading: stats.isLoading, isError: stats.isError, onRetry: () => stats.refetch() }}
-            rangeMinutes={range.minutes}
-            now={stats.dataUpdatedAt}
-          />
+        <PodsCard pods={live?.pods ?? []} onSelect={setSelectedPod} />
+        <PodDetailSheet name={selectedPod} onClose={() => setSelectedPod(null)} />
+
+        <div className="grid items-start gap-4 xl:grid-cols-2">
+          <EventsCard events={events} failedEventsPath={failedEventsPath} />
+          <RecentRunsCard runs={runs.data?.runs ?? []} />
         </div>
 
         <DailySummaryCard functionIds={ids} />
 
         <LiveLogsCard />
 
-        <PodsCard pods={live?.pods ?? []} onSelect={setSelectedPod} />
-        <PodDetailSheet name={selectedPod} onClose={() => setSelectedPod(null)} />
-
         <div className="grid items-start gap-4 xl:grid-cols-2">
           <ProjectSwitchesCard />
           <DeploysCard />
-        </div>
-
-        <div className="grid items-start gap-4 xl:grid-cols-2">
-          <Card>
-            <CardContent className="flex flex-col gap-3 p-5">
-              <span className="text-base font-semibold">{t("DASHBOARD.PER_FUNCTION")}</span>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("TABLE.FUNCTION")}</TableHead>
-                    <TableHead>{t("DASHBOARD.PER_MIN")}</TableHead>
-                    <TableHead>{t("DASHBOARD.P95")}</TableHead>
-                    <TableHead>{t("DASHBOARD.ERRORS")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {perFunction.map((query, index) => {
-                    const load = functionLoad(query.data ?? [], WINDOW_MINUTES);
-                    const id = ids[index];
-                    return (
-                      <TableRow key={id}>
-                        <TableCell>
-                          <Link to={scoped(FUNCTION_APP_ROUTES.DETAIL(id))} className="font-mono text-sm hover:text-primary hover:underline">
-                            {id}
-                          </Link>
-                        </TableCell>
-                        <TableCell className="text-sm">{load.perMinute}</TableCell>
-                        <TableCell className="text-sm">{load.p95Ms === null ? DASH : `${load.p95Ms} ms`}</TableCell>
-                        <TableCell className="text-sm">{load.errorPercent === null ? DASH : `${load.errorPercent}%`}</TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-          <div className="flex flex-col gap-4">
-            <Card>
-              <CardContent className="flex flex-col gap-2 p-5">
-                <span className="text-base font-semibold">{t("DASHBOARD.EVENTS")}</span>
-                {events.length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_EVENTS")}</p>}
-                <ul className="flex flex-col gap-1.5 text-sm">
-                  {events.map((event) => (
-                    <li key={event.id} className="flex gap-3">
-                      <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(event.at).slice(0, 5)}</span>
-                      {event.failedEvents ? (
-                        <Link to={failedEventsPath} className={cn(eventTone(event), "hover:underline")}>
-                          {event.text}
-                        </Link>
-                      ) : (
-                        <span className={eventTone(event)}>{event.text}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex flex-col gap-2 p-5">
-                <span className="text-base font-semibold">{t("DASHBOARD.RECENT_RUNS")}</span>
-                {(runs.data?.runs ?? []).length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_RUNS")}</p>}
-                <ul className="flex flex-col gap-1.5 text-sm">
-                  {(runs.data?.runs ?? []).map((run) => (
-                    <li key={run.requestId} className="flex items-center gap-3">
-                      <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(run.at).slice(0, 8)}</span>
-                      <Link
-                        to={`${scoped(FUNCTION_APP_ROUTES.LIST)}?runId=${encodeURIComponent(run.requestId)}`}
-                        className="min-w-0 flex-1 truncate font-mono text-xs hover:text-primary hover:underline"
-                      >
-                        {run.functionId || run.requestId}
-                      </Link>
-                      <RunOutcome run={run} />
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          </div>
         </div>
       </section>
     </div>

@@ -2,10 +2,14 @@ import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import { nextCursor } from "@/modules/logic/function-app/components/runs-panel/run-model";
-import { lastDays } from "@/modules/logic/function-app/utils/daily-summary";
-import type { IFunctionRunFilters } from "@/modules/logic/function-app/types/function-app.types";
+import { lastDays, recentWindow } from "@/modules/logic/function-app/utils/daily-summary";
+import { rangeWindow } from "@/modules/logic/function-app/utils/range-stats";
+import { FnServiceError } from "@/modules/logic/function-app/services/fn-service.client";
+import type { IFunctionRunFilters, IMinutePoint, IRunDailyPoint } from "@/modules/logic/function-app/types/function-app.types";
+import type { IStatsSummary } from "@/modules/logic/function-app/types/dashboard.types";
 
-const MONITOR_KEY = [FUNCTION_APP_QUERY_KEY, "monitor"];
+/** Key of every monitor query (stats, instances, uptime, runs, events): invalidate this to read the dashboard again. */
+export const MONITOR_KEY = [FUNCTION_APP_QUERY_KEY, "monitor"];
 
 /** Floors to the minute, so the time window is a stable query key (no request per render). */
 export const minuteFloor = (ms: number) => new Date(Math.floor(ms / 60_000) * 60_000).toISOString();
@@ -33,10 +37,11 @@ export const useRun = (requestId: string | null | undefined) =>
 export const useStats = (minutes: number, functionId?: string | null, options?: { refetchInterval?: number | false; enabled?: boolean }) => {
   return useQuery({
     queryKey: [...MONITOR_KEY, "stats", minutes, functionId ?? ""],
-    // The window is taken when the request starts, so the key stays stable between renders.
+    // The window is taken when the request starts, so the key stays stable between renders. A range longer than 7 days
+    // reads the minute stats of its last 7 UTC days (the older days come from the daily summary).
     queryFn: () => {
-      const now = Date.now();
-      return functionBeService.getStats(minuteFloor(now - minutes * 60_000), minuteFloor(now + 60_000), functionId);
+      const { from, to } = rangeWindow(minutes, Date.now());
+      return functionBeService.getStats(from, to, functionId);
     },
     refetchInterval: options?.refetchInterval ?? false,
     enabled: options?.enabled ?? true,
@@ -53,6 +58,18 @@ export const useDailyStats = (days: number, functionId: string | null) =>
       return functionBeService.getDailyStats(from, to, functionId);
     },
     staleTime: 10 * 60_000,
+  });
+
+/** Minute stats since 00:00 UTC yesterday, of all functions or one: the days the daily summary may not have yet. */
+export const useRecentDayStats = (functionId: string | null, options?: { refetchInterval?: number | false }) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "recent-days", functionId ?? ""],
+    queryFn: () => {
+      const { from, to } = recentWindow(Date.now());
+      return functionBeService.getStats(from, to, functionId);
+    },
+    refetchInterval: options?.refetchInterval ?? false,
+    staleTime: 60_000,
   });
 
 /** CPU, memory and readiness per pod over the range. */
@@ -96,21 +113,59 @@ export const useAudit = (size = 10, options?: { refetchInterval?: number | false
     refetchInterval: options?.refetchInterval ?? false,
   });
 
-/** Most functions the dashboard reads per-function stats for (one request each). */
-export const MAX_FUNCTION_STATS = 20;
+/** A summary built from the minute points, for a service without `/stats/summary`: totals only, p95 = the worst minute. */
+const summaryFromMinutes = (from: string, to: string, points: readonly IMinutePoint[]): IStatsSummary => {
+  const count = points.reduce((sum, point) => sum + point.count, 0);
+  const totalMs = points.reduce((sum, point) => sum + point.avgMs * point.count, 0);
+  const p50Sum = points.reduce((sum, point) => sum + point.p50Ms * point.count, 0);
+  return {
+    from,
+    to,
+    total: {
+      count,
+      errors: points.reduce((sum, point) => sum + point.errors, 0),
+      coldStarts: points.reduce((sum, point) => sum + point.coldStarts, 0),
+      avgMs: count > 0 ? totalMs / count : 0,
+      maxMs: points.reduce((max, point) => Math.max(max, point.maxMs), 0),
+      p50Ms: count > 0 ? Math.round(p50Sum / count) : 0,
+      p95Ms: points.reduce((max, point) => (point.count > 0 ? Math.max(max, point.p95Ms) : max), 0),
+    },
+    functions: [],
+  };
+};
 
-/** The last `minutes` of minute stats for each function (the dashboard's per-function table). */
-export const useFunctionStats = (functionIds: string[], minutes: number, options?: { refetchInterval?: number | false }) =>
-  useQueries({
-    queries: functionIds.slice(0, MAX_FUNCTION_STATS).map((functionId) => ({
-      queryKey: [...MONITOR_KEY, "stats", minutes, functionId],
-      queryFn: () => {
-        const now = Date.now();
-        return functionBeService.getStats(minuteFloor(now - minutes * 60_000), minuteFloor(now + 60_000), functionId);
-      },
-      refetchInterval: options?.refetchInterval ?? false,
-      staleTime: 30_000,
-    })),
+export interface IRangeSummary {
+  summary: IStatsSummary;
+  /** Daily summary items of the days before the minute stats (only for ranges longer than 7 days). */
+  daily: IRunDailyPoint[];
+  /** The service has no per-function summary yet: totals come from the minute stats, no per-function rows. */
+  partial: boolean;
+}
+
+const readSummary = async (from: string, to: string): Promise<{ summary: IStatsSummary; partial: boolean }> => {
+  try {
+    const summary = await functionBeService.getStatsSummary(from, to);
+    if (summary) return { summary, partial: false };
+  } catch (error) {
+    if (!(error instanceof FnServiceError && error.status === 404)) throw error;
+  }
+  return { summary: summaryFromMinutes(from, to, await functionBeService.getStats(from, to)), partial: true };
+};
+
+/** The range's totals, project and per function (one request), plus the daily summary of days older than 7 days. */
+export const useRangeSummary = (minutes: number, options?: { refetchInterval?: number | false }) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "summary", minutes],
+    queryFn: async (): Promise<IRangeSummary> => {
+      const window = rangeWindow(minutes, Date.now());
+      const [{ summary, partial }, daily] = await Promise.all([
+        readSummary(window.from, window.to),
+        window.daily ? functionBeService.getDailyStats(window.daily.from, window.daily.to, null) : Promise.resolve(null),
+      ]);
+      return { summary, daily: daily?.items ?? [], partial };
+    },
+    refetchInterval: options?.refetchInterval ?? false,
+    staleTime: 30_000,
   });
 
 /** How often the Runs and Logs panels read again while they are live. */
