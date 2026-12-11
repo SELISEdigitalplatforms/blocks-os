@@ -92,7 +92,9 @@ export const LimitsPlanView = ({ limits }: Readonly<{ limits: IProjectLimits }>)
           { label: t("LIMITS.INSTANCE_COUNT"), value: instancesText(limits, t) },
           { label: t("LIMITS.SLEEP"), value: sleep.enabled ? t("LIMITS.SLEEP_ON", { minutes: n(sleep.idleMinutes) }) : t("LIMITS.SLEEP_OFF") },
         ]}
-      />
+      >
+        {sleep.enabled && <p className="se-hint">{t("LIMITS.SLEEP_HINT")}</p>}
+      </Block>
       <Block title={t("LIMITS.STORAGE")} rows={storage ? [{ label: t("LIMITS.STORAGE_QUOTA"), value: formatMegabytes(storage.quotaMb) }] : []}>
         {storage ? <StorageMeter storage={storage} t={t} /> : <p className="se-hint">{t("LIMITS.STORAGE_NONE")}</p>}
       </Block>
@@ -104,7 +106,9 @@ export const LimitsPlanView = ({ limits }: Readonly<{ limits: IProjectLimits }>)
           { label: t("LIMITS.DEPLOYS_KEPT"), value: t("LIMITS.DEPLOYS_KEPT_VALUE", { count: history.deployReportsKept }) },
           { label: t("LIMITS.SAVED_REQUESTS"), value: savedText(saved.data?.requests.length, saved.data?.maxRequests, t) },
         ]}
-      />
+      >
+        <p className="se-hint">{t("LIMITS.RUNS_HINT")}</p>
+      </Block>
       <Block
         title={t("LIMITS.CALLS")}
         rows={[
@@ -112,7 +116,9 @@ export const LimitsPlanView = ({ limits }: Readonly<{ limits: IProjectLimits }>)
           { label: t("LIMITS.BACKGROUND_TIMEOUT"), value: t("LIMITS.MINUTES", { count: calls.backgroundTimeoutMinutes }) },
           { label: t("LIMITS.BODY"), value: t("LIMITS.BODY_VALUE", { size: formatBytes(calls.defaultBodyBytes), max: formatBytes(calls.maxBodyBytes) }) },
         ]}
-      />
+      >
+        <p className="se-hint">{t("LIMITS.BACKGROUND_HINT")}</p>
+      </Block>
       <Block
         title={t("LIMITS.DATABASE")}
         rows={[

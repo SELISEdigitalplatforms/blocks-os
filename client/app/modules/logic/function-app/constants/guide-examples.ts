@@ -98,7 +98,7 @@ export default webhook;
     title: "Daily report on a schedule",
     summary: "Count yesterday's orders every morning and keep the result.",
     category: "schedule",
-    notes: ["Runs every day at 06:00 UTC.", "On the free plan, schedules run when the app is awake.", "Change the time in the settings (cron: minute hour day month weekday)."],
+    notes: ["Runs every day at 06:00 UTC.", "Schedules are planned: a saved schedule does not run yet.", "Change the time in the settings (cron: minute hour day month weekday)."],
     code: `const dailyReport: FnHandler = async (_input, ctx) => {
   const end = new Date();
   end.setUTCHours(0, 0, 0, 0);

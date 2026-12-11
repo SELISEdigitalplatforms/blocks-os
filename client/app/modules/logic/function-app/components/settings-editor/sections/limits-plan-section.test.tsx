@@ -30,6 +30,9 @@ describe("LimitsPlanSection", () => {
     expect(within(section("History")).getByText("Live, previous and the last 10")).toBeVisible();
     await waitFor(() => expect(within(section("History")).getByText("37 / 200")).toBeVisible());
     expect(within(section("Calls")).getByText("1 MB by default, up to 10 MB per function")).toBeVisible();
+    expect(within(section("Instances")).getByText(/Refused calls \(4xx\) do not keep it awake/)).toBeVisible();
+    expect(within(section("History")).getByText("Older single runs are deleted. The daily summary keeps the totals.")).toBeVisible();
+    expect(within(section("Calls")).getByText(/tried again, up to 5 times/)).toBeVisible();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -42,6 +45,7 @@ describe("LimitsPlanSection", () => {
     expect(within(section("Instances")).getByText("2 to 5")).toBeVisible();
     expect(within(section("Instances")).getByText("1 CPU cores, 2 GB memory")).toBeVisible();
     expect(within(section("Instances")).getByText("Off: instances keep running")).toBeVisible();
+    expect(within(section("Instances")).queryByText(/keep it awake/)).toBeNull();
   });
 
   it("OverQuota_ShowsAFullRedBarAndWhatStillWorks", async () => {
