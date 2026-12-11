@@ -1,0 +1,47 @@
+/* Failed items tab of the bottom panel. Same look as the runs panel (`--vs-*` variables). */
+.wbx-fail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.wbx-fail-error {
+  margin: 0;
+  padding: 4px 12px;
+  color: var(--vs-err, var(--vs-ui));
+}
+.wbx-fail-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.wbx-fail-table th,
+.wbx-fail-table td {
+  padding: 3px 10px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--vs-ui);
+}
+.wbx-fail-table th {
+  position: sticky;
+  top: 0;
+  background: var(--vs-panel, var(--vs-side));
+  color: var(--vs-ui2);
+  font-weight: 500;
+}
+.wbx-fail-table td.wbx-fail-reason {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--vs-ui2);
+}
+.wbx-fail-actions {
+  display: flex;
+  gap: 4px;
+}
+.wbx-fail-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  color: var(--vs-ui2);
+}

@@ -8,6 +8,7 @@ import { GUIDE_EXAMPLES_TARGET, GUIDE_START_TARGET, GUIDE_TABS } from "@/modules
 import { GuideView } from "@/modules/logic/function-app/components/guide/guide-view";
 import { trackLastFile } from "@/modules/logic/function-app/components/guide/insert-at-cursor";
 import { AppLogPanel } from "@/modules/logic/function-app/components/app-log/app-log-panel";
+import { FailedItemsPanel } from "@/modules/logic/function-app/components/failed-items/failed-items-panel";
 import { ProblemsPanel } from "@/modules/logic/function-app/components/problems/problems-panel";
 import { ProblemsStatusItem } from "@/modules/logic/function-app/components/problems/problems-status-item";
 import { RunsPanel } from "@/modules/logic/function-app/components/runs-panel/runs-panel";
@@ -46,6 +47,7 @@ export const registerRunsAndGuide = () => {
     registerView({ id: GUIDE_VIEW, order: 50, titleKey: "WORKBENCH.VIEW_GUIDE", icon: BookOpen, component: GuideView }),
 
     registerPanelTab({ id: "runs", order: 10, titleKey: "WORKBENCH.PANEL_RUNS", component: RunsPanel }),
+    registerPanelTab({ id: "failed-items", order: 15, titleKey: "WORKBENCH.PANEL_FAILED_ITEMS", component: FailedItemsPanel }),
     registerPanelTab({ id: "logs", order: 20, titleKey: "WORKBENCH.PANEL_LOGS", component: AppLogPanel }),
     registerPanelTab({ id: "problems", order: 30, titleKey: "WORKBENCH.PANEL_PROBLEMS", component: ProblemsPanel }),
 
