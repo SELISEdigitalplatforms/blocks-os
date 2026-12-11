@@ -36,6 +36,15 @@ export async function rowHasWorkflow(row: Locator): Promise<boolean> {
   return text.trim().length > 0;
 }
 
+/**
+ * The cell to click to open a workflow row: the first cell without the selection checkbox. Drift from 4300f126
+ * (#284 workflow export): the list gained a leading row-selection checkbox column whose cell stops the click, so
+ * clicking the row's first cell selects the row instead of opening the editor.
+ */
+export function workflowRowOpenCell(row: Locator): Locator {
+  return row.locator("td:not(:has([role='checkbox']))").first();
+}
+
 export async function pollRowHasWorkflow(
   row: Locator,
   attempts = 5,
@@ -155,7 +164,7 @@ export async function ensureOnWorkflowEditor(page: Page) {
 
   const firstRow = page.getByRole("row").nth(1);
   if (await pollRowHasWorkflow(firstRow)) {
-    await resilientClick(firstRow.locator("td").first());
+    await resilientClick(workflowRowOpenCell(firstRow));
     await expect(page).toHaveURL(/\/workflow\/[^/]+$/, { timeout: 15_000 });
     await expect(page.getByRole("tab", { name: "Editor" })).toBeVisible();
   }
@@ -186,7 +195,7 @@ export async function openFirstWorkflow(page: Page) {
     await page.getByRole("button", { name: "Create" }).click();
     await expect(page).toHaveURL(/\/workflow\/[^/]+$/, { timeout: 15_000 });
   } else {
-    await resilientClick(firstRow.locator("td").first());
+    await resilientClick(workflowRowOpenCell(firstRow));
     await expect(page).toHaveURL(/\/workflow\/[^/]+$/, { timeout: 15_000 });
   }
   await expect(page.getByRole("tab", { name: "Editor" })).toBeVisible();
