@@ -26,7 +26,7 @@ runs, logs, monitor data and deploy history.
 
 1. Write the code (`export default`) and commit.
    Use the current ctx names (the types such as `FnHandler` are global: no import line):
-   `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.requirePermission`,
+   `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.roles/permissions/hasRole/hasPermission`,
    `ctx.secrets.get`, `ctx.cache.get/set/delete/increment/setExpiry/getMany`, `ctx.db.collection/transaction/
    toObjectId/newObjectId`, `ctx.queue.add`, `ctx.schedule.runAt`, `ctx.channels.publish/subscribe`, `ctx.websocket`,
    `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
@@ -118,7 +118,8 @@ session). Rules:
   v7+ lockfile of at most 5 MB, stored as the next build's lockfile.
 - Once per deploy id (the last 20 are kept in `FunctionAppTenants.LiveDeployIds`): a repeat changes nothing. The live
   commit moves by compare-and-swap; the commit live before becomes `PreviousCommitId` (kept when the live one stays).
-- Function permissions are reconciled (also on a repeat) and the change is audited `deploy.live` / `rollback.live`.
+- The change is audited `deploy.live` / `rollback.live`. Function permissions are not touched (see "Function
+  permissions" below).
 
 ## Settings (`Functions:App`, logic area view)
 
@@ -239,26 +240,15 @@ a version or an add. The console runs them against the Function BE (OS BE stores
 
 - `access.resource` runs the Blocks `[ProtectedEndPoint]` check in the door (blocks-functions); the pod checks the
   resource of the **deployed** version. A call that cannot be checked answers 503 `FN_ACCESS_UNAVAILABLE`.
-- **On Save** of `.blocks/functions/<id>.json` (working copy, before the file is stored; a failure refuses the save
-  with 503 so a retry does both): when no permission has that `Resource`, OS writes one into the project's IAM
-  `Permissions` for `default` and every `Organizations` entry (match `Resource` + `OrganizationId`, never a second
-  copy). Same document as IAM's own create: `Name` = settings name or function id, `Type` Endpoint
-  (`a::b::c`, else FrontendAction, as IAM's validator demands), `ResourceGroup` `functions`, `Tags`
-  `function-app` + `function:<id>`, `Roles` empty (nobody can call until an admin gives a role or the permission),
-  `PermissionSeverity` None, `IsBuiltIn` false, UTC dates, `CreatedBy`/`LastUpdatedBy` = the user. The copy id is a
-  GUID made from organization + resource, so parallel saves insert the same id and Mongo refuses the second one.
-  A permission that already exists (also one made in IAM) is left as it is.
-- **Rename** (old → new resource on Save): the new copies get the old resource's `Roles` per organization; the old
-  permission is not touched (the deployed version still checks it).
-- **After a successful deploy or rollback** (`POST functionapp/live`, also on a repeat): resources of the live
-  functions get their missing copies; function-app permissions (tag `function-app` only) that neither the live
-  commit, the head nor any working copy names are archived like IAM archives (`IsArchived`, every copy, `Roles` kept,
-  role `Count` recounted). Never deleted. Saving a resource that is archived restores it with its roles; a resource a
-  save named while the archive ran is restored at once.
-- **New organizations:** IAM copies the active `default` permissions into a new organization
-  (`ExecuteOrganizationProvisioningAsync` → `CopyPermissionsFromDefault`), so function permissions appear there; an
-  organization added while a permission was archived gets its copy on the next save or deploy.
-- Every create, restore and archive is audited (`access.permission.created|restored|archived`).
+- **The console creates the permission, never the OS server.** "Who can call" = Public | Private. Private: the
+  console creates `fn::<id>::<8 random>` through IAM's own `permissions/create` (same API as the OS Permissions page,
+  so IAM checks `blocks-iam::iam::mutate-permissions`; type Endpoint, group `fn`), picks a new suffix on a duplicate
+  (3 tries), then saves `access.resource`. New functions start Private with their permission. Without IAM rights the
+  console says so and shows the status read-only; viewing never writes.
+- OS server writes no IAM permission: no create on Save, no reconcile or archive after a deploy or rollback. A
+  permission stays in IAM when its function is removed (an admin removes it in IAM).
+- Deploy review blocks a Private function whose permission IAM lacks (`FN_PERMISSION_MISSING`, link to Trigger).
+- Old shapes are shown as they are: `fn::<id>::call`, and old role/permission rules with a note and Create permission.
 - **Panel reads** (function::read; the resource comes from the caller's working copy, never from the request; only the
   request's project is read): `GET functions/{id}/access?organizationId=` → `{ resource, organizationId, registered,
   archived, permissionId, rolesWithAccess (≤100), rolesWithAccessTotal, roleTotal, directUserTotal }`;
@@ -268,10 +258,8 @@ a version or an add. The console runs them against the Function BE (OS BE stores
 - **Role changes** are made from the browser with IAM's own `POST iam/roles/assign-permissions` (IAM checks
   `blocks-iam::iam::mutate-roles` and the grant scope); OS never writes `Roles`. A caller without the right sees the
   roles read-only.
-- The IAM role page shows resource group `functions` as "Functions · from function app", each row with a link to the
-  function.
-- Not done by OS: IAM's archive also removes the resource from the sign-up default permissions; OS never adds it there
-  and does not touch that tenant setting.
+- The IAM role page shows the older resource group `functions` (permissions OS made before, `fn::<id>::call`) as
+  "Functions · from function app", each row with a link to the function. New ones are in group `fn`, without tags.
 
 ### Config and secret status
 
@@ -304,7 +292,7 @@ a version or an add. The console runs them against the Function BE (OS BE stores
 ## Stores
 
 Tenant DB (the request's project, `IDbContextProvider.GetCollection`): `FunctionAppTenants`.
-Project's IAM (written by OS only for function permissions, see above): `Permissions`, role `Count` in `Roles`.
+Project's IAM: read only (function permissions and roles for the "Who can call" panel); OS writes nothing there.
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
 `FunctionAppLockfiles`, `FunctionAppSavedRequests` and `FunctionAppAuditEvents` (OS audit, TTL 365 d on `ReceivedAt`).
 New workspaces start with the log-only default files `middleware/default.ts`, `lib/index.ts` and `init.ts`
