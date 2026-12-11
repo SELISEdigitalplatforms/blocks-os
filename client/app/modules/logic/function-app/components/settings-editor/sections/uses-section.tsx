@@ -1,10 +1,13 @@
+import { Link } from "react-router";
 import { AlertTriangle, Check, CircleX } from "lucide-react";
-import { useT } from "@seliseblocks/genesis-os";
+import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { showLogs } from "@/modules/logic/function-app/components/app-log/app-log-request";
 import { useSettingsNav, HOME_PAGE } from "@/modules/logic/function-app/components/settings-editor/settings-nav-store";
 import { useProjectConfig } from "@/modules/logic/function-app/hooks/use-project-config";
 import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
+import { useNotificationConfigs } from "@/modules/logic/function-app/hooks/use-notification-configs";
+import { notificationProblem, OS_NOTIFICATION_PATH, type NotificationProblem } from "@/modules/logic/function-app/utils/notify-scan";
 
 type UseState = "set" | "not-set" | "not-added" | "loading";
 
@@ -69,6 +72,57 @@ const UseGroup = ({ title, empty, items }: Readonly<IUseGroupProps>) => {
   );
 };
 
+const PROBLEM_KEY: Record<NotificationProblem, string> = {
+  unknown: "SETTINGS_TAB.NOTIFY_UNKNOWN",
+  "built-in": "SETTINGS_TAB.NOTIFY_BUILT_IN",
+  disabled: "SETTINGS_TAB.NOTIFY_DISABLED",
+};
+
+/** "Sends notifications": the configurations the code names in `ctx.notify`, each Ready / Not found / Built-in / Turned off. */
+const NotificationGroup = ({ names }: Readonly<{ names: readonly string[] }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const scoped = useScopedPath();
+  const { data: configs, isLoading, isError } = useNotificationConfigs({ enabled: names.length > 0 });
+  const title = t("SETTINGS_TAB.USES_NOTIFICATIONS");
+  return (
+    <section className="se-field" aria-label={title}>
+      <h3 className="se-label">{title}</h3>
+      {names.length === 0 && <span className="se-hint">{t("SETTINGS_TAB.USES_NO_NOTIFICATIONS")}</span>}
+      {names.map((name) => {
+        const problem = configs ? notificationProblem(name, configs) : null;
+        let mark = <span className="se-hint">…</span>;
+        if (isError) mark = <span className="se-hint">{t("SETTINGS_TAB.NOTIFY_STATUS_FAILED")}</span>;
+        else if (problem) {
+          mark = (
+            <span className={`se-row se-label ${problem === "disabled" ? "se-warn" : "se-err"}`}>
+              {problem === "disabled" ? <AlertTriangle size={13} aria-hidden /> : <CircleX size={13} aria-hidden />}
+              <span>{t(PROBLEM_KEY[problem])}</span>
+            </span>
+          );
+        } else if (!isLoading && configs) {
+          mark = (
+            <span className="se-row se-ok">
+              <Check size={13} aria-hidden />
+              <span>{t("SETTINGS_TAB.NOTIFY_READY")}</span>
+            </span>
+          );
+        }
+        return (
+          <div key={name} className="se-uses-row max-w-xl">
+            <code className="se-mono flex-1 truncate">{name}</code>
+            {mark}
+          </div>
+        );
+      })}
+      {names.length > 0 && (
+        <Link to={scoped(OS_NOTIFICATION_PATH)} className="se-link se-row w-fit">
+          {t("SETTINGS_TAB.OPEN_NOTIFICATIONS")}
+        </Link>
+      )}
+    </section>
+  );
+};
+
 /**
  * One function's "Uses" page (read only): the config values, secrets and packages its code reads, each Set / Not set /
  * Not added. The values are edited in Project · Config & secrets, its logs open in the bottom Logs panel.
@@ -96,6 +150,7 @@ export const UsesSection = ({ functionId }: Readonly<{ functionId: string }>) =>
       <UseGroup title={t("SETTINGS_TAB.USES_CONFIG")} empty={t("SETTINGS_TAB.USES_NO_CONFIG")} items={config} />
       <UseGroup title={t("SETTINGS_TAB.USES_SECRETS")} empty={t("SETTINGS_TAB.USES_NO_SECRETS")} items={secrets} />
       <UseGroup title={t("SETTINGS_TAB.USES_PACKAGES")} empty={t("SETTINGS_TAB.USES_NO_PACKAGES")} items={packageItems} />
+      <NotificationGroup names={uses?.notifications ?? []} />
       <p className="se-hint">{t("SETTINGS_TAB.RUNTIME_NAMES")}</p>
       <div className="se-row flex-wrap">
         <button type="button" className="se-btn" data-variant="secondary" onClick={() => go(HOME_PAGE)}>

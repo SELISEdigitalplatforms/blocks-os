@@ -1,13 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 
 const CREATE_ORDER = vi.hoisted(() => "create-order");
+const NAMES = vi.hoisted(() => ({ shipped: "order-shipped", quiet: "quiet", builtIn: "iam-user-updated" }));
 const USES_ROW = ".se-uses-row";
 const NOT_SET = "Not set";
 const SET = "Set";
 const logs = vi.hoisted(() => ({ showLogs: vi.fn() }));
 vi.mock("@/modules/logic/function-app/components/app-log/app-log-request", () => logs);
+vi.mock("@/modules/logic/function-app/hooks/use-notification-configs", () => ({
+  useNotificationConfigs: () => ({
+    data: [
+      { name: NAMES.shipped, isBuiltIn: false, isDisabled: false },
+      { name: NAMES.quiet, isBuiltIn: false, isDisabled: true },
+      { name: NAMES.builtIn, isBuiltIn: true, isDisabled: false },
+    ],
+    isLoading: false,
+    isError: false,
+  }),
+}));
 vi.mock("@/modules/logic/function-app/hooks/use-package-list", () => ({ usePackageList: () => ({ packages: { zod: "3.0.0" }, isLoading: false }) }));
 vi.mock("@/modules/logic/function-app/hooks/use-project-config", () => ({
   useProjectConfig: () => ({
@@ -18,6 +31,7 @@ vi.mock("@/modules/logic/function-app/hooks/use-project-config", () => ({
           config: [{ name: "MAIL_HOST" }, { name: "MAIL_FROM", from: "middleware/auth.ts" }],
           secrets: [{ name: "MONGO_URL" }],
           packages: ["zod", "dayjs"],
+          notifications: [NAMES.builtIn, "missing", NAMES.shipped, NAMES.quiet],
         },
       ],
     ]),
@@ -30,6 +44,14 @@ vi.mock("@/modules/logic/function-app/hooks/use-project-config", () => ({
 import { UsesSection } from "@/modules/logic/function-app/components/settings-editor/sections/uses-section";
 import { HOME_PAGE, useSettingsNav } from "@/modules/logic/function-app/components/settings-editor/settings-nav-store";
 
+/** The Notification link needs a router. */
+const renderUses = (functionId: string) =>
+  renderWithProviders(
+    <MemoryRouter>
+      <UsesSection functionId={functionId} />
+    </MemoryRouter>,
+  );
+
 describe("UsesSection", () => {
   beforeEach(() => {
     logs.showLogs.mockClear();
@@ -37,7 +59,7 @@ describe("UsesSection", () => {
   });
 
   it("ListsConfigSecretsAndPackages_WithSetNotSetNotAdded", () => {
-    renderWithProviders(<UsesSection functionId={CREATE_ORDER} />);
+    renderUses(CREATE_ORDER);
 
     const config = screen.getByRole("region", { name: "Config values" });
     expect(within(config).getByText("MAIL_HOST").closest(USES_ROW)).toHaveTextContent(SET);
@@ -49,8 +71,19 @@ describe("UsesSection", () => {
     expect(within(packages).getByText("dayjs").closest(USES_ROW)).toHaveTextContent("Not added");
   });
 
+  it("ListsTheNotificationsItSends_WithReadyNotFoundBuiltInTurnedOff_AndTheNotificationLink", () => {
+    renderUses(CREATE_ORDER);
+
+    const sends = screen.getByRole("region", { name: "Sends notifications" });
+    expect(within(sends).getByText(NAMES.shipped).closest(USES_ROW)).toHaveTextContent("Ready");
+    expect(within(sends).getByText("missing").closest(USES_ROW)).toHaveTextContent("Not found");
+    expect(within(sends).getByText(NAMES.builtIn).closest(USES_ROW)).toHaveTextContent("Built-in: not allowed");
+    expect(within(sends).getByText(NAMES.quiet).closest(USES_ROW)).toHaveTextContent("Turned off");
+    expect(within(sends).getByRole("link", { name: "Open Secrets & Configs › Notification" }).getAttribute("href")).toContain("secret-management/notification");
+  });
+
   it("EditInProject_GoesToConfigAndSecrets", () => {
-    renderWithProviders(<UsesSection functionId={CREATE_ORDER} />);
+    renderUses(CREATE_ORDER);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit in Project · Config & secrets" }));
 
@@ -58,7 +91,7 @@ describe("UsesSection", () => {
   });
 
   it("ShowLogs_FiltersTheBottomPanelToThisFunction", () => {
-    renderWithProviders(<UsesSection functionId={CREATE_ORDER} />);
+    renderUses(CREATE_ORDER);
 
     fireEvent.click(screen.getByRole("button", { name: "Show create-order logs" }));
 
@@ -71,5 +104,6 @@ describe("UsesSection", () => {
     expect(screen.getByText("No config values.")).toBeInTheDocument();
     expect(screen.getByText("No secrets.")).toBeInTheDocument();
     expect(screen.getByText("No packages.")).toBeInTheDocument();
+    expect(screen.getByText("No notifications.")).toBeInTheDocument();
   });
 });

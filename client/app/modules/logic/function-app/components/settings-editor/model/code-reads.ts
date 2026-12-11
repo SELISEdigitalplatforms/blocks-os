@@ -1,4 +1,5 @@
 import { configNamesIn, packagesIn, secretNamesIn } from "@/modules/logic/function-app/utils/code-scan";
+import { notificationNamesIn } from "@/modules/logic/function-app/utils/notify-scan";
 
 /**
  * What a function reads and who imports a lib file, found by text in the working copy files. A hint for the screens:
@@ -78,6 +79,13 @@ export const codeReads = (path: string, files: ReadonlyMap<string, string>): ICo
 export const packagesOf = (paths: readonly string[], files: ReadonlyMap<string, string>): string[] => {
   const names = new Set<string>();
   paths.forEach((path) => reachableFiles(path, files).forEach(([, code]) => packagesIn(code).forEach((name) => names.add(name))));
+  return sortedNames(names);
+};
+
+/** Notification configurations the files send with `ctx.notify` (literal names), their own and those of what they import. */
+export const notificationsOf = (paths: readonly string[], files: ReadonlyMap<string, string>): string[] => {
+  const names = new Set<string>();
+  paths.forEach((path) => reachableFiles(path, files).forEach(([, code]) => notificationNamesIn(code).forEach((name) => names.add(name))));
   return sortedNames(names);
 };
 

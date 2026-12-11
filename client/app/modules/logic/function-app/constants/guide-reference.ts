@@ -464,6 +464,38 @@ try {
     errors: ["FN_SEND_INVALID", "FN_SEND_LIMIT"],
   },
   {
+    id: "ctx.notify",
+    covers: ["notify"],
+    sdkTypes: ["FnNotifyRequest", "FnNotifyResult", "FnNotifySubscriptionFilter"],
+    name: "ctx.notify",
+    group: G.messaging,
+    tag: TAG.MESSAGING,
+    meaning:
+      "Sends one Blocks notification. Step 1: create the notification in Secrets & Configs, Notification, Add notification. Its settings decide who receives it and on which channels (in-app, push, offline). Step 2: call ctx.notify with its name. The fields are the Blocks (Genesis) notification fields, nothing else. name: the notification configuration of this project. namedUserIds: the users the event is about (the record owner, the affected user); \"Affected users only\" and \"Also notify the users named by the sending service\" use them; at most 500. organizationId: the organization of the send (a function sends without a user token, so this one is used). payload: the event data, any object (sent as JSON) or a JSON string, at most 256 KB as JSON text. subscriptionFilters: { context, actionName, value }, carried with the notification so a client page can match it; they do not choose who receives it. responseKey, responseValue: carried with the notification so a page can match job results and progress. await means Blocks accepted it, not that it was delivered. Built-in notifications cannot be sent from functions. A notification the project turned off sends nothing and answers { accepted: false, reason: \"disabled\" }. The run log gets one line: notify <name> → accepted, disabled or error.",
+    signature: [
+      "ctx.notify(request: FnNotifyRequest): Promise<FnNotifyResult>",
+      "FnNotifyRequest = { name: string; namedUserIds?: string[]; organizationId?: string; payload?: unknown; subscriptionFilters?: FnNotifySubscriptionFilter[]; responseKey?: string; responseValue?: string }",
+      "FnNotifySubscriptionFilter = { context?: string; actionName?: string; value?: string }",
+      "FnNotifyResult = { accepted: boolean; reason?: 'disabled' }",
+    ],
+    members: ["name", "namedUserIds", "organizationId", "payload", "subscriptionFilters", "responseKey", "responseValue", "accepted", "reason", "context", "actionName", "value"],
+    limits: [
+      { label: "Payload", value: "an object or a JSON string, up to 256 KB as JSON text" },
+      { label: "Named users", value: "up to 500 user ids" },
+      { label: "Per second", value: "50 notifications per second per instance (burst 100)" },
+      { label: "Configurations", value: "your own only; built-in configurations are refused" },
+    ],
+    example: `// Secrets & Configs > Notification > Add notification: "order-shipped"
+const result = await ctx.notify({
+  name: "order-shipped",
+  namedUserIds: [order.ownerId],
+  organizationId: order.organizationId,
+  payload: { orderId: order.id, title: "Your order is on its way" },
+});
+if (!result.accepted) ctx.log.info("order-shipped is turned off");`,
+    errors: ["FN_NOTIFY_INVALID", "FN_NOTIFY_UNKNOWN", "FN_NOTIFY_BUILT_IN", "FN_NOTIFY_LIMIT", "FN_NOTIFY_UNAVAILABLE"],
+  },
+  {
     id: "ctx.websocket",
     covers: ["websocket"],
     sdkTypes: ["FnWebSocket"],

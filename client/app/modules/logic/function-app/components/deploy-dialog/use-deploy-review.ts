@@ -6,6 +6,8 @@ import { changeCount, isSourceFile } from "@/modules/logic/function-app/utils/wo
 import { missingValues, versionNumbers, versionsSinceLive } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { useDiffSummary, useVersionFiles, useVersions, VERSIONS_PAGE } from "@/modules/logic/function-app/components/scm/use-scm";
 import { useConfigStatus } from "@/modules/logic/function-app/hooks/use-config-status";
+import { useNotificationConfigs } from "@/modules/logic/function-app/hooks/use-notification-configs";
+import { notificationNamesIn, notificationWarnings } from "@/modules/logic/function-app/utils/notify-scan";
 
 /** A saved version with its number ("v13"), from the loaded list or read on its own. */
 export const useVersionInfo = (commitId: string | null | undefined) => {
@@ -30,6 +32,18 @@ const useMissingValues = (commitId: string | null) => {
   return missingValues(status, names, secrets);
 };
 
+/** Notification names the version sends with `ctx.notify` that will not send: unknown, built-in or turned off (a warning). */
+const useNotificationWarnings = (commitId: string | null) => {
+  const { data: files } = useVersionFiles(commitId);
+  const names = useMemo(() => {
+    const found = new Set<string>();
+    (files ?? []).filter((file) => isSourceFile(file.path) && file.newContent).forEach((file) => notificationNamesIn(file.newContent as string).forEach((name) => found.add(name)));
+    return [...found].sort((a, b) => a.localeCompare(b));
+  }, [files]);
+  const { data: configs } = useNotificationConfigs({ enabled: names.length > 0 });
+  return useMemo(() => (configs ? notificationWarnings(names, configs) : []), [configs, names]);
+};
+
 /** Everything the deploy review shows for the picked version. */
 export const useDeployReview = (commitId: string | null) => {
   const { data: versions, isLoading, isError } = useVersions(VERSIONS_PAGE);
@@ -40,6 +54,7 @@ export const useDeployReview = (commitId: string | null) => {
   const liveId = settings?.deployedCommitId ?? null;
   const { data: files } = useDiffSummary({ from: selected?.parentId, to: commitId }, { enabled: !!selected });
   const missing = useMissingValues(commitId);
+  const notifications = useNotificationWarnings(commitId);
   return {
     versions: list,
     numbers: versionNumbers(list, versions?.totalCount ?? 0),
@@ -51,5 +66,6 @@ export const useDeployReview = (commitId: string | null) => {
     files: files ?? [],
     unsaved: changeCount(copy),
     missing,
+    notifications,
   };
 };
