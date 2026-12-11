@@ -1,0 +1,40 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
+
+const seen: { props: Record<string, unknown> | null } = { props: null };
+vi.mock("@monaco-editor/react", () => ({
+  default: (props: Record<string, unknown>) => {
+    seen.props = props;
+    return <div data-testid="monaco" />;
+  },
+  DiffEditor: () => null,
+}));
+vi.mock("@/modules/logic/function-app/components/problems/monaco-bridge", () => ({ installSdkTypes: vi.fn() }));
+
+import { forgetFormatters } from "@/modules/logic/function-app/components/workspace-editor/format";
+import { WorkspaceEditor } from "@/modules/logic/function-app/components/workspace-editor/workspace-editor";
+
+const fakeMonaco = () => ({
+  languages: { registerDocumentFormattingEditProvider: vi.fn(), registerDocumentRangeFormattingEditProvider: vi.fn(), registerCodeActionProvider: vi.fn() },
+  editor: { registerCommand: vi.fn() },
+});
+
+describe("WorkspaceEditor formatting setup", () => {
+  beforeEach(() => forgetFormatters());
+
+  it("TwoSpaceOptions_NoFormatOnTypeOrPaste_AndFormattersRegisteredBeforeMount", () => {
+    renderWithProviders(<WorkspaceEditor path="functions/a.ts" language="typescript" value="" />);
+    const options = seen.props?.options as Record<string, unknown>;
+    expect(options).toMatchObject({ tabSize: 2, insertSpaces: true, detectIndentation: false, formatOnType: false, formatOnPaste: false });
+
+    const monaco = fakeMonaco();
+    (seen.props?.beforeMount as (m: unknown) => void)(monaco);
+    expect(monaco.languages.registerDocumentFormattingEditProvider).toHaveBeenCalledWith("typescript", expect.anything());
+    expect(monaco.languages.registerDocumentFormattingEditProvider).toHaveBeenCalledWith("json", expect.anything());
+  });
+
+  it("ReadOnlyEditor_PassesReadOnlyToMonaco_WhichHidesTheFormatActions", () => {
+    renderWithProviders(<WorkspaceEditor path="package.json" language="json" value="{}" readOnly />);
+    expect(seen.props?.options).toMatchObject({ readOnly: true });
+  });
+});

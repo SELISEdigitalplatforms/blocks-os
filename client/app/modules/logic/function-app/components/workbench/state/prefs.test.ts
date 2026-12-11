@@ -56,6 +56,15 @@ describe("stored prefs", () => {
     expect(readPrefs(USER)).toEqual({ ...DEFAULT_PREFS, panelHidden: true });
   });
 
+  it("FormatOnSave_IsOffByDefault_AndKeptPerPerson_AndBadValuesFallBack", () => {
+    expect(DEFAULT_PREFS.formatOnSave).toBe(false);
+    writePrefs(USER, { ...DEFAULT_PREFS, formatOnSave: true });
+    expect(readPrefs(USER).formatOnSave).toBe(true);
+    expect(readPrefs("someone-else").formatOnSave).toBe(false);
+    globalThis.localStorage.setItem(prefsKey(USER), JSON.stringify({ formatOnSave: "yes" }));
+    expect(readPrefs(USER).formatOnSave).toBe(false);
+  });
+
   it("BrokenJson_GivesDefaults", () => {
     globalThis.localStorage.setItem(prefsKey(USER), "{not json");
     expect(readPrefs(USER)).toEqual(DEFAULT_PREFS);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Editor, { DiffEditor, type Monaco, type OnMount } from "@monaco-editor/react";
 import { useTheme } from "@seliseblocks/genesis-os/hooks";
 import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
+import { INDENT_SIZE, registerFormatters } from "@/modules/logic/function-app/components/workspace-editor/format";
 import { installSdkTypes } from "@/modules/logic/function-app/components/problems/monaco-bridge";
 
 let configured = false;
@@ -37,7 +38,11 @@ const BASE_OPTIONS = {
   automaticLayout: true,
   fontSize: 13,
   lineHeight: 20,
-  tabSize: 2,
+  tabSize: INDENT_SIZE,
+  insertSpaces: true,
+  detectIndentation: false,
+  formatOnType: false,
+  formatOnPaste: false,
   stickyScroll: { enabled: true },
   bracketPairColorization: { enabled: true },
 } as const;
@@ -192,6 +197,7 @@ export const WorkspaceEditor = ({
       beforeMount={(monaco) => {
         configureTypeScript(monaco);
         registerQuickFix(monaco);
+        registerFormatters(monaco);
         beforeMount?.(monaco);
       }}
       onMount={(editor, monaco) => {

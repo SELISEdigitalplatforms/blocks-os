@@ -20,10 +20,11 @@ import {
 } from "@/components/ui-kits/select/select";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { authorName, versionNumbers } from "@/modules/logic/function-app/components/scm/scm-logic";
+import { versionNumbers } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { scmErrorMessage } from "@/modules/logic/function-app/components/scm/scm-errors";
 import { useVersions, VERSIONS_PAGE } from "@/modules/logic/function-app/components/scm/use-scm";
 import { useLastLiveDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
+import { useDeployerName } from "@/modules/logic/function-app/hooks/use-deployer-name";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
@@ -64,6 +65,7 @@ const useLiveText = () => {
   const { data: settings } = useFunctionAppSettings();
   const { data: versions } = useVersions(VERSIONS_PAGE);
   const last = useLastLiveDeploy();
+  const who = useDeployerName(last?.requestedBy, last?.commitId);
   const live = settings?.deployedCommitId ?? null;
   if (!live) return null;
   const number = versionNumbers(versions?.items ?? [], versions?.totalCount ?? 0).get(live);
@@ -74,9 +76,7 @@ const useLiveText = () => {
           when: formatRelativeTime(last.finishedAt ?? last.requestedAt),
         })
       : null,
-    last?.requestedBy
-      ? t("TRANSFER.BY", { name: authorName(last.requestedBy, last.requestedBy) })
-      : null,
+    who ? t("TRANSFER.BY", { name: who }) : null,
   ];
   return parts.filter(Boolean).join(" · ");
 };

@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
-import { Gauge, KeyRound, List, Package, Palette, ScrollText } from "lucide-react";
+import { Code, Gauge, KeyRound, List, Package, Palette, ScrollText } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { AllFunctionsSection } from "@/modules/logic/function-app/components/settings-editor/sections/all-functions-section";
 import { ConfigSection } from "@/modules/logic/function-app/components/settings-editor/sections/config-section";
+import { EditorSection } from "@/modules/logic/function-app/components/settings-editor/sections/editor-section";
 import { LimitsPlanSection } from "@/modules/logic/function-app/components/settings-editor/sections/limits-plan-section";
 import { LiveLogsSection } from "@/modules/logic/function-app/components/settings-editor/sections/live-logs-section";
 import { PackagesSection } from "@/modules/logic/function-app/components/settings-editor/sections/packages-section";
 import { ThemeSection } from "@/modules/logic/function-app/components/settings-editor/sections/theme-section";
 import { SettingsLayout, type ISettingsMenuGroup } from "@/modules/logic/function-app/components/settings-editor/settings-layout";
 import { useSettingsNav, type ProjectPage, type SettingsPage } from "@/modules/logic/function-app/components/settings-editor/settings-nav-store";
+import { useWorkbenchPrefs } from "@/modules/logic/function-app/components/workbench/state/prefs-store";
 import { useWorkbenchTheme } from "@/modules/logic/function-app/components/workbench/state/use-workbench-theme";
 import { useAppModel } from "@/modules/logic/function-app/hooks/use-app-model";
 import { usePackageList } from "@/modules/logic/function-app/hooks/use-package-list";
@@ -19,7 +21,9 @@ import { useProjectLimits } from "@/modules/logic/function-app/hooks/use-project
 import type { StorageLevel } from "@/modules/logic/function-app/types/limits.types";
 import { storageLevel } from "@/modules/logic/function-app/utils/limits";
 
-type ProjectId = ProjectPage | "functions" | "theme";
+const PLAIN = "plain" as const;
+
+type ProjectId = ProjectPage | "functions" | "theme" | "editor";
 
 const idOf = (page: SettingsPage): ProjectId => {
   if (page.kind === "project") return page.page;
@@ -27,7 +31,7 @@ const idOf = (page: SettingsPage): ProjectId => {
 };
 
 const pageOf = (id: string): SettingsPage => {
-  if (id === "functions" || id === "theme") return { kind: id };
+  if (id === "functions" || id === "theme" || id === "editor") return { kind: id };
   return { kind: "project", page: id as ProjectPage };
 };
 
@@ -44,6 +48,7 @@ const BODY: Record<ProjectId, () => ReactNode> = {
   limits: () => <LimitsPlanSection />,
   functions: () => <AllFunctionsSection />,
   theme: () => <ThemeSection />,
+  editor: () => <EditorSection />,
 };
 
 /**
@@ -58,8 +63,10 @@ export const ProjectSettings = () => {
   const project = useProjectConfig();
   const { packages, snapshot } = usePackageList();
   const { theme } = useWorkbenchTheme();
+  const formatOnSave = useWorkbenchPrefs((state) => state.prefs.formatOnSave);
   const storageStatus = STORAGE_STATUS[storageLevel(useProjectLimits().data?.storage)];
   const projectLabel = t("SETTINGS_TAB.GROUP_PROJECT");
+  const youLabel = t("SETTINGS_TAB.GROUP_YOU");
   const notSet = project.missingConfig.length + project.missingSecrets.length;
   const notAdded = [...packageUsage(snapshot).keys()].filter((name) => !Object.hasOwn(packages, name)).length;
 
@@ -96,13 +103,21 @@ export const ProjectSettings = () => {
     {
       id: "functions",
       label: t("SETTINGS_TAB.GROUP_FUNCTIONS"),
-      items: [{ id: "functions", label: t("SETTINGS_TAB.ALL_FUNCTIONS"), icon: List, status: { text: String(functions.length), tone: "plain" }, keywords: ["function", "trigger", "access", "who can call", "route", "schedule"] }],
+      items: [{ id: "functions", label: t("SETTINGS_TAB.ALL_FUNCTIONS"), icon: List, status: { text: String(functions.length), tone: PLAIN }, keywords: ["function", "trigger", "access", "who can call", "route", "schedule"] }],
     },
     {
       id: "you",
-      label: t("SETTINGS_TAB.GROUP_YOU"),
+      label: youLabel,
       note: t("SETTINGS_TAB.GROUP_YOU_NOTE"),
-      items: [{ id: "theme", label: t("SETTINGS_TAB.THEME"), icon: Palette, status: { text: theme.label, tone: "plain" }, keywords: ["color", "dark", "light", "editor"] }],
+      items: [{ id: "theme", label: t("SETTINGS_TAB.THEME"), icon: Palette, status: { text: theme.label, tone: PLAIN }, keywords: ["color", "dark", "light", "editor"] },
+        {
+          id: "editor",
+          label: t("SETTINGS_TAB.EDITOR"),
+          icon: Code,
+          status: { text: formatOnSave ? t("SETTINGS_TAB.FORMAT_ON_SAVE_ON") : t("SETTINGS_TAB.FORMAT_ON_SAVE_OFF"), tone: PLAIN },
+          keywords: ["format", "formatter", "prettier", "save", "indent", "code"],
+        },
+      ],
     },
   ];
 
@@ -113,7 +128,8 @@ export const ProjectSettings = () => {
     logs: [projectLabel, t("LIVE_LOGS.TITLE")],
     limits: [projectLabel, t("LIMITS.TITLE")],
     functions: [t("SETTINGS_TAB.GROUP_FUNCTIONS")],
-    theme: [t("SETTINGS_TAB.GROUP_YOU"), t("SETTINGS_TAB.THEME")],
+    theme: [youLabel, t("SETTINGS_TAB.THEME")],
+    editor: [youLabel, t("SETTINGS_TAB.EDITOR")],
   };
 
   return (

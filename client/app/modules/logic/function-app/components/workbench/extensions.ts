@@ -148,6 +148,10 @@ export const WORKBENCH_COMMANDS = {
   SHOW_PANEL_TAB: "workbench.showPanelTab",
   SHOW_VIEW: "workbench.showView",
   PICK_THEME: "workbench.pickTheme",
+  /** Formats the file in the active editor (Shift+Alt+F). Does nothing in a read-only editor. */
+  FORMAT_DOCUMENT: "editor.formatDocument",
+  /** Formats the selection in the active editor (Ctrl+K Ctrl+F). */
+  FORMAT_SELECTION: "editor.formatSelection",
   /** Opens the Settings tab (no argument: home; a function id object or a file path: that function). */
   OPEN_SETTINGS: "functions.openSettings",
   /** Brings code in (a zip). Only a feature that offers it registers this; the header shows Import then. */

@@ -11,7 +11,8 @@ export type SettingsPage =
   | { kind: "project"; page: ProjectPage }
   | { kind: "functions" }
   | { kind: "function"; functionId: string; section: FunctionSettingsSection }
-  | { kind: "theme" };
+  | { kind: "theme" }
+  | { kind: "editor" };
 
 /** The home view: Config & secrets. */
 export const HOME_PAGE: SettingsPage = { kind: "project", page: "config" };

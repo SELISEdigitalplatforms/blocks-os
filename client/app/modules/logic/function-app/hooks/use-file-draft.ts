@@ -61,14 +61,18 @@ export const useFileDraft = (path: string | null) => {
     setConflict({ theirs, version: latest.version });
   };
 
-  /** Saves the draft. Returns false when nothing was saved (stale version → conflict, or an error thrown). */
-  const saveDraft = async (expectedVersion?: number): Promise<boolean> => {
+  /**
+   * Saves the draft, or `content` when given (the formatted text, which the draft state has not caught up with yet).
+   * Returns false when nothing was saved (stale version → conflict, or an error thrown).
+   */
+  const saveDraft = async (expectedVersion?: number, content?: string): Promise<boolean> => {
     if (!path || !workspace) return false;
+    const text = content ?? draft;
     try {
-      const result = await save.mutateAsync({ path, content: draft, expectedVersion: expectedVersion ?? workspace.version });
+      const result = await save.mutateAsync({ path, content: text, expectedVersion: expectedVersion ?? workspace.version });
       setFindings(result.findings ?? []);
       setConflict(null);
-      forget(draft);
+      forget(text);
       return true;
     } catch (error) {
       if (!isStaleVersion(error)) throw error;

@@ -23,6 +23,7 @@ import {
   SOURCE_CONTROL_VIEW,
   ThemeStatusItem,
 } from "@/modules/logic/function-app/components/workbench/builtins/status-items";
+import { FORMAT_ACTIONS, runEditorAction } from "@/modules/logic/function-app/components/workbench/editors/active-editor";
 import { placeholder } from "@/modules/logic/function-app/components/workbench/parts/placeholder";
 import { useWorkbenchPrefs } from "@/modules/logic/function-app/components/workbench/state/prefs-store";
 import { EXPLORER_VIEW, RUNS_PANEL_TAB, useWorkbenchUi } from "@/modules/logic/function-app/components/workbench/state/ui-store";
@@ -94,6 +95,8 @@ export const registerBuiltins = () => {
       if (typeof id === "string") useWorkbenchUi.getState().setActiveView(id);
       useWorkbenchPrefs.getState().update({ sideCollapsed: false });
     }, FALLBACK),
+    registerCommand(WORKBENCH_COMMANDS.FORMAT_DOCUMENT, () => runEditorAction(FORMAT_ACTIONS.DOCUMENT)),
+    registerCommand(WORKBENCH_COMMANDS.FORMAT_SELECTION, () => runEditorAction(FORMAT_ACTIONS.SELECTION)),
     registerCommand(WORKBENCH_COMMANDS.PICK_THEME, () => useWorkbenchUi.getState().setThemePickerOpen(true), FALLBACK),
   ];
   return () => removers.forEach((remove) => remove());
