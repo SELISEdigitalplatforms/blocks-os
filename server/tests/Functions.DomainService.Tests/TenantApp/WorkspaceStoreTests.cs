@@ -126,6 +126,18 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public async Task History_CountsTheFilesOfEachVersion()
+        {
+            await SeedAsync();
+
+            var (items, _) = await _commits.GetHistoryAsync(_tenant, 0, 20, null);
+            var full = await _commits.GetAsync(_tenant, items[0].Id);
+
+            full.FileCount.Should().BeGreaterThan(0);
+            items[0].FileCount.Should().Be(full.FileCount);
+        }
+
+        [Fact]
         public async Task CommitWithoutChanges_IsRefused()
         {
             await SeedAsync();

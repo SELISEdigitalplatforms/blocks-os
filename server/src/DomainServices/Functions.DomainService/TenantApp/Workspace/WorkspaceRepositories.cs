@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Blocks.Genesis;
 using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
 namespace Functions.DomainService.TenantApp.Workspace
@@ -153,10 +155,23 @@ namespace Functions.DomainService.TenantApp.Workspace
             var commits = await CommitsAsync(tenantId, cancellationToken);
             var total = await commits.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
             var items = await commits.Find(filter)
-                .Project<WorkspaceCommitEntity>(Builders<WorkspaceCommitEntity>.Projection.Exclude(c => c.Files))
+                .Project<WorkspaceCommitEntity>(HistoryProjection.Value)
                 .SortByDescending(c => c.CreatedAt).Skip(page * size).Limit(size).ToListAsync(cancellationToken);
             return (items, total);
         }
+
+        /// <summary>A commit without its file list, but with the file count (a history row shows "N files").</summary>
+        private static readonly Lazy<ProjectionDefinition<WorkspaceCommitEntity>> HistoryProjection = new(() =>
+        {
+            var map = BsonClassMap.LookupClassMap(typeof(WorkspaceCommitEntity));
+            var files = "$" + map.GetMemberMap(nameof(WorkspaceCommitEntity.Files)).ElementName;
+            var count = new BsonDocument(map.GetMemberMap(nameof(WorkspaceCommitEntity.FileCount)).ElementName,
+                new BsonDocument("$size", new BsonDocument("$ifNull", new BsonArray { files, new BsonArray() })));
+            return Builders<WorkspaceCommitEntity>.Projection.Combine(
+                Builders<WorkspaceCommitEntity>.Projection.Include(c => c.TenantId).Include(c => c.ParentId).Include(c => c.MergeBaseId)
+                    .Include(c => c.AuthorId).Include(c => c.AuthorEmail).Include(c => c.Message).Include(c => c.CreatedAt),
+                count);
+        });
 
         public async Task<IReadOnlyList<WorkspaceCommitEntity>> GetWithPathAsync(string tenantId, string path, int limit, CancellationToken cancellationToken = default)
             => await (await CommitsAsync(tenantId, cancellationToken)).Find(c => c.TenantId == tenantId)
