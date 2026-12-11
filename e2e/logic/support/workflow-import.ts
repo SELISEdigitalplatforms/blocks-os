@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { ConfirmationModalComponent } from "../po/components/confirmation-modal.component";
 import { WorkflowEditorPage } from "../po/pages/workflow-editor.page";
 import { WorkflowListPage } from "../po/pages/workflow-list.page";
-import { sharedProjectBase } from "./console-api";
+import { sharedProjectBase, type ConsoleApi } from "./console-api";
 import type { WorkflowImportFile } from "./filter-fixtures";
 import { openWorkflowList, waitForRowsLoaded } from "./workflow-helpers";
 import {
@@ -93,4 +93,45 @@ export async function deleteWorkflowNamed(page: Page, name: string): Promise<voi
   await expect(page.getByText("Workflow deleted successfully").first()).toBeVisible({
     timeout: 15_000,
   });
+}
+
+/**
+ * Give one node of a saved workflow pin data again, through the editor's own save call (Workflow/Get, then
+ * Workflow/Update with the same nodes), and reload the editor. Drift from 4300f126 (#284 workflow import): the
+ * import never carries pinData (WorkflowLegacyReader and WorkflowImportApplyHandler remove it), so a fixture that
+ * needs a pinned trigger sets it after the import.
+ */
+export async function pinNodeData(
+  page: Page,
+  api: Pick<ConsoleApi, "get" | "put">,
+  workflow: ImportedWorkflow,
+  nodeName: string,
+  items: unknown[],
+): Promise<void> {
+  const read = await api.get(
+    `/api/logic/Workflow/Get?WorkflowId=${encodeURIComponent(workflow.workflowId)}`,
+  );
+  expect(read.ok(), `Workflow/Get answered HTTP ${read.status()}`).toBeTruthy();
+  const { data } = (await read.json()) as {
+    data?: { name?: string; nodes?: Record<string, unknown>[]; edges?: unknown[] };
+  };
+  const nodes = data?.nodes ?? [];
+  expect(
+    nodes.filter((node) => node.name === nodeName),
+    `one node named ${nodeName}`,
+  ).toHaveLength(1);
+  const update = await api.put("/api/logic/Workflow/Update", {
+    itemId: workflow.workflowId,
+    name: data?.name,
+    edges: data?.edges,
+    nodes: nodes.map((node) => (node.name === nodeName ? { ...node, pinData: items } : node)),
+  });
+  expect(update.ok(), `Workflow/Update answered HTTP ${update.status()}`).toBeTruthy();
+  const answer = (await update.json()) as { isSuccess?: boolean; errors?: unknown };
+  expect(
+    answer.isSuccess,
+    `Workflow/Update (errors: ${JSON.stringify(answer.errors ?? null)})`,
+  ).toBe(true);
+  await page.goto(workflow.url, { waitUntil: "domcontentloaded" });
+  await expect(new WorkflowEditorPage(page).editorTab).toBeVisible({ timeout: 30_000 });
 }
