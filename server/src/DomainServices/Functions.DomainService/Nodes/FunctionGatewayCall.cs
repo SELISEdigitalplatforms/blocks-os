@@ -12,7 +12,20 @@ namespace Functions.DomainService.Nodes
     /// </summary>
     public sealed record FunctionCallRequest(
         Uri Url, string Method, IReadOnlyDictionary<string, string> Headers, string? JsonBody, string? BearerToken, string ProjectKey, int TimeoutSeconds,
-        string? IdempotencyKey = null);
+        string? IdempotencyKey = null, EventHop? Hop = null);
+
+    /// <summary>
+    /// The send depth a workflow run carries from the function that started it, signed with the sender key
+    /// (<see cref="Functions.DomainService.TenantApp.Actions.IFunctionSenderSigner"/>); the pod accepts it only with a valid signature.
+    /// </summary>
+    public sealed record EventHop(int Hop, string Signature)
+    {
+        /// <summary>Genesis baggage key the blocks-functions service sets on a <c>fn.*</c> action.</summary>
+        public const string BaggageKey = "fn.hop";
+        public const string Header = "x-fn-event-hop";
+        public const string SignatureHeader = "x-fn-event-hop-sig";
+        public const int Max = 100;
+    }
 
     /// <summary>The function did not answer within the step's wait time.</summary>
     public sealed class FunctionCallTimeoutException(int seconds) : Exception(FunctionCallResponse.Timeout(seconds));
@@ -143,6 +156,11 @@ namespace Functions.DomainService.Nodes
             if (!string.IsNullOrWhiteSpace(call.IdempotencyKey))
                 request.Headers.TryAddWithoutValidation(IdempotencyKeyHeader, call.IdempotencyKey);
             request.Headers.TryAddWithoutValidation(FunctionCallRequestBuilder.KeyHeader, call.ProjectKey);
+            if (call.Hop is not null)
+            {
+                request.Headers.TryAddWithoutValidation(EventHop.Header, call.Hop.Hop.ToString(CultureInfo.InvariantCulture));
+                request.Headers.TryAddWithoutValidation(EventHop.SignatureHeader, call.Hop.Signature);
+            }
             if (!string.IsNullOrWhiteSpace(call.BearerToken))
                 request.Headers.TryAddWithoutValidation(FunctionCallRequestBuilder.AuthorizationHeader, "Bearer " + call.BearerToken);
             return request;

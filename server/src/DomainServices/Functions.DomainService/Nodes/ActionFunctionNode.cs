@@ -1,3 +1,6 @@
+using Functions.DomainService.TenantApp.Actions;
+using OpenTelemetry;
+using System.Globalization;
 using System.Diagnostics;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Tenants;
@@ -38,18 +41,20 @@ namespace Functions.DomainService.Nodes
         private readonly IOptions<FunctionAppOptions> _options;
         private readonly IFunctionAppTenantRepository _tenants;
         private readonly Func<TimeSpan, CancellationToken, Task>? _delay;
+        private readonly IFunctionSenderSigner? _signer;
 
         public ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options,
-            IFunctionAppTenantRepository tenants)
-            : this(httpClientFactory, auth, options, tenants, null)
+            IFunctionAppTenantRepository tenants, IFunctionSenderSigner signer)
+            : this(httpClientFactory, auth, options, tenants, null, signer)
         {
         }
 
         /// <summary>Tests pass their own pause between tries; the service container uses the public constructor.</summary>
         internal ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options,
-            IFunctionAppTenantRepository tenants, Func<TimeSpan, CancellationToken, Task>? delay)
+            IFunctionAppTenantRepository tenants, Func<TimeSpan, CancellationToken, Task>? delay, IFunctionSenderSigner? signer = null)
         {
             _delay = delay;
+            _signer = signer;
             _tenants = tenants;
             _httpClientFactory = httpClientFactory;
             _auth = auth;
@@ -177,7 +182,21 @@ namespace Functions.DomainService.Nodes
             var headers = FunctionCallRequestBuilder.Headers(FillAll(parameters.Headers, item, context));
             var body = FunctionCallRequestBuilder.SendsBody(target.Method, parameters.InputMode) ? BodyOf(parameters, item, context) : null;
             var key = FunctionGatewayCall.IdempotencyKeyOf(context.WorkflowExecutionId, context.NodeId, itemIndex);
-            return new FunctionCallRequest(url, target.Method, headers, body, token, context.TenantId, timeoutSeconds, key);
+            return new FunctionCallRequest(url, target.Method, headers, body, token, context.TenantId, timeoutSeconds, key, HopOf(context.TenantId));
+        }
+
+        /// <summary>
+        /// The send depth this run carries (Genesis <c>Baggage</c> <c>fn.hop</c>, set by a function that started the workflow
+        /// and carried by every message of the run), signed so the function's pod trusts it: a function → workflow →
+        /// function loop is refused at the fifth send. No depth (not started by a function) or no key: none.
+        /// </summary>
+        private EventHop? HopOf(string tenantId)
+        {
+            var text = Baggage.GetBaggage(EventHop.BaggageKey);
+            if (_signer is not { Enabled: true } || !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var hop) || hop < 1 || hop > EventHop.Max)
+                return null;
+            var signature = _signer.SignHop(tenantId, hop);
+            return signature is null ? null : new EventHop(hop, signature);
         }
 
         private string? BodyOf(ActionFunctionParameters parameters, WorkflowItemExecutionEntity item, NodeExecutionContext context)

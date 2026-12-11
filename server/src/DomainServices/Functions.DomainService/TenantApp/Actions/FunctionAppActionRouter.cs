@@ -19,9 +19,12 @@ namespace Functions.DomainService.TenantApp.Actions
 
     /// <summary>
     /// One inbox item (contract inbox.ts; every stream field is text). <paramref name="Type"/> defaults to an action.
-    /// <paramref name="Sender"/>: who sent an Action (<see cref="ActionSenderJson"/>), else null.
+    /// <paramref name="Sender"/>: who sent an Action (<see cref="ActionSenderJson"/>), else null. <paramref name="Grant"/> and
+    /// <paramref name="SenderSig"/>: the delegation grant of that sender for this item and the signature of the sender with
+    /// it (<see cref="IFunctionSenderSigner"/>); the run acts for the sender only with both.
     /// </summary>
-    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action, string? Sender = null);
+    public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action, string? Sender = null,
+        string? Grant = null, string? SenderSig = null);
 
     /// <summary>
     /// An Action goes to the tenant inbox: one item per subscribed function of the live commit. Nothing deployed =
@@ -41,17 +44,19 @@ namespace Functions.DomainService.TenantApp.Actions
         private readonly IWorkspaceCommitRepository _commits;
         private readonly IWorkspaceBlobRepository _blobs;
         private readonly IActionInboxDelivery _inbox;
+        private readonly ActionRouterDelegation _delegation;
         private readonly ILogger<FunctionAppActionRouter> _logger;
         // A commit never changes, so its subscriptions are cached by commit id.
         private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> _subscriptions = new(StringComparer.Ordinal);
 
         public FunctionAppActionRouter(IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits,
-            IWorkspaceBlobRepository blobs, IActionInboxDelivery inbox, ILogger<FunctionAppActionRouter> logger)
+            IWorkspaceBlobRepository blobs, IActionInboxDelivery inbox, ActionRouterDelegation delegation, ILogger<FunctionAppActionRouter> logger)
         {
             _tenants = tenants;
             _commits = commits;
             _blobs = blobs;
             _inbox = inbox;
+            _delegation = delegation;
             _logger = logger;
         }
 
@@ -76,8 +81,10 @@ namespace Functions.DomainService.TenantApp.Actions
             var written = 0;
             foreach (var functionId in functions)
             {
-                var item = new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey), Sender: sender);
+                var item = await _delegation.WithUserAsync(tenantId,
+                    new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey), Sender: sender));
                 if (await _inbox.DeliverAsync(tenantId, item, cancellationToken) == InboxDeliveryResult.Written) written++;
+                else await _delegation.ReleaseAsync(item);
             }
             _logger.LogInformation("Action {Action} ({EventId}) put in the inbox of tenant {TenantId} for {Written} of {Count} functions",
                 action.Action, action.Id, tenantId, written, functions.Count);

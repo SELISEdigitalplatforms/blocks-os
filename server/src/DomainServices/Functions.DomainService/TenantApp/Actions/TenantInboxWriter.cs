@@ -51,6 +51,11 @@ namespace Functions.DomainService.TenantApp.Actions
                 new("requestId", item.RequestId),
             ];
             if (item.Sender is not null) fields.Add(new("sender", item.Sender));
+            if (item.Grant is not null && item.SenderSig is not null)
+            {
+                fields.Add(new("grant", item.Grant));
+                fields.Add(new("senderSig", item.SenderSig));
+            }
             return redis.Database().StreamAddAsync(FunctionAppConstants.InboxStream(tenantId), [.. fields]);
         }
 
