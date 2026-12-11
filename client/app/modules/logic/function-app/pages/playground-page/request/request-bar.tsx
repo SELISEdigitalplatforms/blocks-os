@@ -1,5 +1,5 @@
 import { useT } from "@seliseblocks/genesis-os";
-import { Braces, Loader2, Save, Send, Square } from "lucide-react";
+import { Braces, ClipboardPaste, Loader2, Save, Send, Square, Terminal } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui-kits/select/select";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
@@ -15,10 +15,12 @@ interface IRequestBarProps {
   onStop: () => void;
   onSave: () => void;
   onCode: () => void;
+  onCopyCurl: () => void;
+  onImportCurl: () => void;
 }
 
-/** Method, address (`/orders/:id?x={{v}}`), Send / Stop, Save, and Copy as code. */
-export const RequestBar = ({ draft, sending, canSend, onChange, onSend, onStop, onSave, onCode }: Readonly<IRequestBarProps>) => {
+/** Method, address (`/orders/:id?x={{v}}`), Send / Stop, Save, Copy as code, Copy as curl and Import from curl. */
+export const RequestBar = ({ draft, sending, canSend, onChange, onSend, onStop, onSave, onCode, onCopyCurl, onImportCurl }: Readonly<IRequestBarProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const prefix = useCallAddress("");
   const changeAddress = (text: string) => {
@@ -71,6 +73,12 @@ export const RequestBar = ({ draft, sending, canSend, onChange, onSend, onStop, 
       </Button>
       <Button variant="outline" size="icon" aria-label={t("PG.COPY_AS_CODE")} title={t("PG.COPY_AS_CODE")} onClick={onCode}>
         <Braces className="h-4 w-4" />
+      </Button>
+      <Button variant="outline" size="icon" aria-label={t("PG.COPY_AS_CURL")} title={t("PG.COPY_AS_CURL")} onClick={onCopyCurl}>
+        <Terminal className="h-4 w-4" />
+      </Button>
+      <Button variant="outline" size="icon" aria-label={t("PG.IMPORT_CURL")} title={t("PG.IMPORT_CURL")} onClick={onImportCurl}>
+        <ClipboardPaste className="h-4 w-4" />
       </Button>
     </div>
   );

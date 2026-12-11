@@ -12,7 +12,6 @@ const playground = vi.hoisted(() => ({
   runSchedule: vi.fn(),
   createRequest: vi.fn(),
   updateRequest: vi.fn(),
-  addExample: vi.fn(),
   createFolder: vi.fn(),
   deleteFolder: vi.fn(),
   deleteRequest: vi.fn(),
@@ -63,6 +62,7 @@ const CREATE_ORDER = /create-order/;
 const SEND = "Send";
 const ORDER_PATH = "/orders/:id";
 const SEND_ANYWAY = "Send anyway";
+const BEARER_TOKEN = "Bearer token";
 const files = [
   { path: "functions/create-order.ts", content: "x" },
   { path: ".blocks/functions/create-order.json", content: JSON.stringify({ routes: [{ method: "POST", path: "/orders" }] }) },
@@ -159,7 +159,7 @@ describe("PlaygroundPage", () => {
     renderPage();
     await openFunction(/get-order/, ORDER_PATH);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
-    fireEvent.click(await screen.findByText("Bearer token"));
+    fireEvent.click(await screen.findByText(BEARER_TOKEN));
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: SECRET } });
     fireEvent.click(screen.getByRole("button", { name: SEND }));
 
@@ -192,6 +192,63 @@ describe("PlaygroundPage", () => {
     fireEvent.click(screen.getByRole("button", { name: SEND }));
     expect(await screen.findByText("Call failed")).toBeVisible();
     expect(screen.getByText("Nothing ran, so no data changed.")).toBeVisible();
+  });
+
+  it("Copy as curl never puts the token in the clipboard", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderPage();
+    await openFunction(/get-order/, ORDER_PATH);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
+    fireEvent.click(await screen.findByText(BEARER_TOKEN));
+    fireEvent.change(screen.getByLabelText("Token"), { target: { value: SECRET } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy as curl (no token)" }));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toMatch(/^curl -X GET /);
+    expect(writeText.mock.calls[0][0]).not.toContain(SECRET);
+  });
+
+  it("Import from curl says what is wrong, then opens the request in a new tab without the sign-in parts", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Import from curl" }));
+    const box = screen.getByLabelText("Import from curl", { selector: "textarea" });
+    fireEvent.change(box, { target: { value: "wget https://example.test/a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText("The command must start with curl.")).toBeVisible();
+
+    const tabCount = () => within(screen.getByRole("tablist", { name: "Open requests", hidden: true })).getAllByRole("tab", { hidden: true }).length;
+    const before = tabCount();
+    fireEvent.change(box, { target: { value: `curl -X POST https://example.test/api/fn/orders -H 'Authorization: Bearer ${SECRET}' -H 'x-tag: pg' -d '{"a":1}'` } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    await waitFor(() => expect(tabCount()).toBe(before + 1));
+    expect(screen.getByLabelText("Address")).toHaveValue("/orders");
+    expect(JSON.stringify({ ...globalThis.localStorage, ...globalThis.sessionStorage })).not.toContain(SECRET);
+  });
+
+  it("Save stores only the request: no tests, settings, token or answer", async () => {
+    playground.send.mockResolvedValue(answer(200));
+    playground.createRequest.mockResolvedValue({ id: "s1", version: 1 });
+    renderPage();
+    await openFunction(/get-order/, ORDER_PATH);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
+    fireEvent.click(await screen.findByText(BEARER_TOKEN));
+    fireEvent.change(screen.getByLabelText("Token"), { target: { value: SECRET } });
+    fireEvent.click(screen.getByRole("button", { name: SEND }));
+    await waitFor(() => expect(playground.send).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByText(/as an example/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Request name"), { target: { value: "One order" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(playground.createRequest).toHaveBeenCalledTimes(1));
+    const saved = playground.createRequest.mock.calls[0][0];
+    expect(saved).not.toHaveProperty("tests");
+    expect(saved).not.toHaveProperty("settings");
+    expect(saved).not.toHaveProperty("examples");
+    expect(JSON.stringify(saved)).not.toContain(SECRET);
   });
 
   it("the Auth tab offers only Key only and Bearer token (no cookie sign-in), Bearer first by default", async () => {

@@ -14,24 +14,18 @@ namespace Functions.DomainService.TenantApp.Playground
     /// <summary>Limits of the Playground store.</summary>
     public static class PlaygroundLimits
     {
-        public const int MaxRequests = 500;
-        public const int MaxFolders = 100;
+        public const int MaxRequests = 200;
+        public const int MaxFolders = 50;
         public const int MaxNameChars = 120;
         public const int MaxPathChars = 2048;
         public const int MaxBodyBytes = 256 * 1024;
-        public const int MaxExampleBodyBytes = 64 * 1024;
-        public const int MaxExamples = 5;
         public const int MaxListItems = 50;
-        public const int MaxTests = 30;
         public const int MaxKeyChars = 256;
         public const int MaxValueBytes = 8 * 1024;
-        public const int MinTimeoutMs = 1000;
-        public const int MaxTimeoutMs = 120_000;
-        public const int DefaultTimeoutMs = 30_000;
     }
 
     /// <summary>
-    /// Checks and cleans a saved request before it is stored. Secrets are never stored: auth headers and bearer values are
+    /// Checks and cleans a saved request before it is stored. Secrets are never stored: auth headers, cookies, the project key and bearer values are
     /// dropped silently (not an error); everything else that is wrong answers 400 with a plain message.
     /// </summary>
     public static class PlaygroundRules
@@ -43,12 +37,9 @@ namespace Functions.DomainService.TenantApp.Playground
         private static readonly HashSet<string> Methods = new(StringComparer.Ordinal) { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD" };
         private static readonly HashSet<string> BodyModes = new(StringComparer.Ordinal) { "none", "json", "form", "urlencoded", "text" };
         private static readonly HashSet<string> AuthModes = new(StringComparer.Ordinal) { "cookie", "none", "bearer" };
-        private static readonly HashSet<string> TestKinds = new(StringComparer.Ordinal) { "status", "exists", "equals", "time" };
 
         private static readonly HashSet<string> SecretRequestHeaders = new(StringComparer.OrdinalIgnoreCase)
-            { "Authorization", "Proxy-Authorization", "Cookie", "x-blocks-key" };
-        private static readonly HashSet<string> SecretExampleHeaders = new(StringComparer.OrdinalIgnoreCase)
-            { "set-cookie", "authorization", "cookie" };
+            { "Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "x-blocks-key" };
 
         public static string CleanName(string? name)
         {
@@ -76,27 +67,6 @@ namespace Functions.DomainService.TenantApp.Playground
             input.Params = CleanList(input.Params, "params", dropSecretNames: false);
             input.Headers = CleanList(input.Headers, "headers", dropSecretNames: true);
             input.FormFields = CleanList(input.FormFields, "form fields", dropSecretNames: false);
-            CleanTests(input);
-            CleanSettings(input);
-        }
-
-        /// <summary>Checks a saved answer and drops its cookie and auth headers.</summary>
-        public static SavedExample CleanExample(SavedExample? example, DateTime now)
-        {
-            if (example is null) throw FunctionAppException.BadRequest("The example is missing.");
-            var body = example.Body ?? string.Empty;
-            if (Bytes(body) > PlaygroundLimits.MaxExampleBodyBytes) throw FunctionAppException.BadRequest("An example body is at most 64 KB.");
-            if (example.Status is < 100 or > 599) throw FunctionAppException.BadRequest("The example status must be between 100 and 599.");
-            var headers = (example.Headers ?? [])
-                .Where(h => h is not null && !SecretExampleHeaders.Contains(h.Name ?? string.Empty))
-                .ToList();
-            RequireListSize(headers.Count, "example headers");
-            CheckKeyValues(headers);
-            return new SavedExample
-            {
-                Name = CleanName(example.Name), Status = example.Status, Body = body, Headers = headers,
-                DurationMs = Math.Max(0, example.DurationMs), SavedAt = now,
-            };
         }
 
         private static int Bytes(string text) => Encoding.UTF8.GetByteCount(text);
@@ -126,7 +96,7 @@ namespace Functions.DomainService.TenantApp.Playground
         {
             var value = item.Value ?? string.Empty;
             return value.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase)
-                || (checkName && SecretRequestHeaders.Contains(item.Name ?? string.Empty));
+                || (checkName && SecretRequestHeaders.Contains((item.Name ?? string.Empty).Trim()));
         }
 
         private static void CheckKeyValues(List<KeyValue> items)
@@ -138,22 +108,6 @@ namespace Functions.DomainService.TenantApp.Playground
                 if (item.Name.Length > PlaygroundLimits.MaxKeyChars) throw FunctionAppException.BadRequest($"A name is at most {PlaygroundLimits.MaxKeyChars} characters.");
                 if (Bytes(item.Value) > PlaygroundLimits.MaxValueBytes) throw FunctionAppException.BadRequest("A value is at most 8 KB.");
             }
-        }
-
-        private static void CleanTests(SavedRequestInput input)
-        {
-            input.Tests = (input.Tests ?? []).Where(t => t is not null).ToList();
-            if (input.Tests.Count > PlaygroundLimits.MaxTests) throw FunctionAppException.BadRequest($"At most {PlaygroundLimits.MaxTests} tests.");
-            foreach (var test in input.Tests) RequireOneOf(test.Kind, TestKinds, "test kind");
-        }
-
-        private static void CleanSettings(SavedRequestInput input)
-        {
-            input.Settings ??= new PlaygroundSettings();
-            // 0 = no call time limit; any other value must be inside the range.
-            var timeout = input.Settings.TimeoutMs;
-            if (timeout != 0 && timeout is < PlaygroundLimits.MinTimeoutMs or > PlaygroundLimits.MaxTimeoutMs)
-                throw FunctionAppException.BadRequest($"timeoutMs must be between {PlaygroundLimits.MinTimeoutMs} and {PlaygroundLimits.MaxTimeoutMs}.");
         }
     }
 }

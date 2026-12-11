@@ -21,30 +21,6 @@ namespace Functions.DomainService.TenantApp.Playground
         public bool Enabled { get; set; } = true;
     }
 
-    public sealed class PlaygroundTest
-    {
-        public string Kind { get; set; } = string.Empty;
-        public string? Path { get; set; }
-        public string? Value { get; set; }
-    }
-
-    public sealed class PlaygroundSettings
-    {
-        public int TimeoutMs { get; set; } = PlaygroundLimits.DefaultTimeoutMs;
-        public bool FollowRedirects { get; set; } = true;
-    }
-
-    /// <summary>A saved answer of a request (the newest few are kept).</summary>
-    public sealed class SavedExample
-    {
-        public string Name { get; set; } = string.Empty;
-        public int Status { get; set; }
-        public string Body { get; set; } = string.Empty;
-        public List<KeyValue> Headers { get; set; } = [];
-        public int DurationMs { get; set; }
-        public DateTime SavedAt { get; set; }
-    }
-
     [BsonIgnoreExtraElements]
     public sealed class Folder
     {
@@ -59,7 +35,10 @@ namespace Functions.DomainService.TenantApp.Playground
         public DateTime UpdatedAt { get; set; }
     }
 
-    /// <summary>What the client sends to save a request. Never holds a token: authMode is only a mode.</summary>
+    /// <summary>
+    /// What the client sends to save a request: only what a curl command holds (method, address, query, headers, body) plus name and
+    /// folder. Never a token, a response, tests or history; authMode is only a mode.
+    /// </summary>
     public class SavedRequestInput
     {
         public string Name { get; set; } = string.Empty;
@@ -76,8 +55,6 @@ namespace Functions.DomainService.TenantApp.Playground
         public string AuthMode { get; set; } = "none";
         public string? ActionName { get; set; }
         public int? ScheduleIndex { get; set; }
-        public List<PlaygroundTest> Tests { get; set; } = [];
-        public PlaygroundSettings Settings { get; set; } = new();
     }
 
     /// <summary>The body of a request update: the request plus the version the client saw.</summary>
@@ -93,7 +70,6 @@ namespace Functions.DomainService.TenantApp.Playground
         [JsonIgnore] public string TenantId { get; set; } = string.Empty;
         [JsonIgnore] public string DocType { get; set; } = SavedDocTypes.Request;
         public int Version { get; set; } = 1;
-        public List<SavedExample> Examples { get; set; } = [];
         public string CreatedBy { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
         public string UpdatedBy { get; set; } = string.Empty;
@@ -103,8 +79,6 @@ namespace Functions.DomainService.TenantApp.Playground
     public sealed record SavedItems(IReadOnlyList<Folder> Folders, IReadOnlyList<SavedRequest> Requests);
 
     public sealed record FolderBody(string? Name, int ExpectedVersion);
-
-    public sealed record ExampleBody(SavedExample? Example, int ExpectedVersion);
 
     public sealed record PlaygroundActionBody(string? FunctionId, string? Action, string? Payload);
 

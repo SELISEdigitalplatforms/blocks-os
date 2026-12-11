@@ -1,25 +1,10 @@
-import type { AuthMode, BodyMode, RequestKind, TestKind } from "@/modules/logic/function-app/utils/playground/model";
+import type { AuthMode, BodyMode, RequestKind } from "@/modules/logic/function-app/utils/playground/model";
 
 /** Saved requests of the project (`/functionapp/playground/saved`), shared with the team. Never holds a token. */
 export interface ISavedKeyValue {
   name: string;
   value: string;
   enabled: boolean;
-}
-
-export interface ISavedTest {
-  kind: TestKind;
-  path: string | null;
-  value: string | null;
-}
-
-export interface ISavedExample {
-  name: string;
-  status: number;
-  body: string;
-  headers: ISavedKeyValue[];
-  durationMs: number;
-  savedAt?: string;
 }
 
 export interface ISavedRequestInput {
@@ -37,14 +22,11 @@ export interface ISavedRequestInput {
   authMode: AuthMode;
   actionName: string | null;
   scheduleIndex: number | null;
-  tests: ISavedTest[];
-  settings: { timeoutMs: number; followRedirects: boolean };
 }
 
 export interface ISavedRequest extends ISavedRequestInput {
   id: string;
   version: number;
-  examples: ISavedExample[];
   createdBy: string;
   createdAt: string;
   updatedBy: string;

@@ -1,8 +1,9 @@
 import { useNavigate } from "react-router";
 import { useProjectStore, useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES, FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
+import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { getProxyPublicHost } from "@/modules/logic/proxy/constants/proxy.constant";
-import { CodeDialog, ConfirmLiveCallDialog, SaveRequestDialog } from "@/modules/logic/function-app/pages/playground-page/dialogs/playground-dialogs";
+import { CodeDialog, ConfirmLiveCallDialog, CurlImportDialog, SaveRequestDialog } from "@/modules/logic/function-app/pages/playground-page/dialogs/playground-dialogs";
 import { RequestTabs } from "@/modules/logic/function-app/pages/playground-page/parts/request-tabs";
 import { SplitPane } from "@/modules/logic/function-app/pages/playground-page/parts/split-pane";
 import { InboxBuilder } from "@/modules/logic/function-app/pages/playground-page/request/inbox-builder";
@@ -12,7 +13,7 @@ import { WebSocketClient } from "@/modules/logic/function-app/pages/playground-p
 import { ResponsePanel } from "@/modules/logic/function-app/pages/playground-page/response/response-panel";
 import type { PlaygroundPageModel } from "@/modules/logic/function-app/pages/playground-page/use-playground-page";
 import { buildCall } from "@/modules/logic/function-app/utils/playground/build-call";
-import { localId, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
+import { localId, newDraft, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 import { hideToken, snippetFor, type SnippetLanguage } from "@/modules/logic/function-app/utils/playground/snippets";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 
@@ -27,7 +28,7 @@ const PickProjectNote = () => {
 };
 
 /** Request builder of the active tab: HTTP, Action / schedule, or WebSocket. */
-const RequestArea = ({ model }: Readonly<{ model: PlaygroundPageModel }>) => {
+const RequestArea = ({ model, onCopyCurl }: Readonly<{ model: PlaygroundPageModel; onCopyCurl: () => void }>) => {
   const { active, tabs, runner } = model;
   const change = (patch: Partial<IRequestDraft>) => tabs.update(active.id, patch);
   const sending = runner.runs[active.id]?.phase === "sending";
@@ -53,6 +54,8 @@ const RequestArea = ({ model }: Readonly<{ model: PlaygroundPageModel }>) => {
         onStop={() => runner.stop(active.id)}
         onSave={() => model.setDialog("save")}
         onCode={() => model.setDialog("code")}
+        onCopyCurl={onCopyCurl}
+        onImportCurl={() => model.setDialog("curl")}
       />
       <RequestBuilder
         draft={active}
@@ -73,6 +76,7 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const project = useProjectStore().selectedProject;
+  const { t } = useT(FUNCTION_APP_MODULE);
   const { active, tabs, runner } = model;
   const run = runner.runs[active.id];
   const openRun = (requestId: string) => navigate(`${scoped(FUNCTION_APP_ROUTES.LIST)}?runId=${encodeURIComponent(requestId)}`);
@@ -92,6 +96,23 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
     });
   };
 
+  /** The open request as one curl command; never with a token. */
+  const copyCurl = async () => {
+    try {
+      await navigator.clipboard.writeText(codeFor("curl", false));
+      showSuccessToast({ description: t("PG.COPIED") });
+    } catch {
+      showErrorToast({ errors: t("PG.COPY_FAILED") });
+    }
+  };
+
+  const importCurl = (patch: Partial<IRequestDraft>, removed: string[]) => {
+    tabs.open(newDraft(patch));
+    model.setBuilderTab(patch.bodyMode && patch.bodyMode !== "none" ? "body" : "params");
+    model.setDialog(null);
+    showSuccessToast({ description: removed.length > 0 ? t("PG.CURL_IMPORTED_STRIPPED", { names: removed.join(", ") }) : t("PG.CURL_IMPORTED") });
+  };
+
   const bottom = (
     <ResponsePanel
       key={active.id}
@@ -99,7 +120,6 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
       onStop={() => runner.stop(active.id)}
       onRetry={() => model.send(active)}
       onOpenRun={openRun}
-      onSaveExample={active.kind === "http" ? () => model.saveExample() : null}
       onEditTests={() => model.setBuilderTab("tests")}
       onAddToken={() => {
         tabs.update(active.id, { authMode: "bearer" });
@@ -132,7 +152,7 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
           />
         </div>
       ) : (
-        <SplitPane userId={userId} top={<RequestArea model={model} />} bottom={bottom} />
+        <SplitPane userId={userId} top={<RequestArea model={model} onCopyCurl={copyCurl} />} bottom={bottom} />
       )}
       {model.dialog === "save" && (
         <SaveRequestDialog
@@ -140,12 +160,12 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
           initialName={active.name || active.path || active.functionId || ""}
           initialFolderId={active.folderId}
           folders={model.saved.data?.folders ?? []}
-          answerStatus={run?.answer?.status ?? null}
           saving={model.savedActions.saveRequest.isPending}
           onClose={() => model.setDialog(null)}
           onSave={(choice) => model.saveActive(choice).catch(() => undefined)}
         />
       )}
+      {model.dialog === "curl" && <CurlImportDialog open onImport={importCurl} onClose={() => model.setDialog(null)} />}
       {model.dialog === "code" && <CodeDialog open codeFor={codeFor} hasToken={active.authMode === "bearer" && !!active.token.trim()} onClose={() => model.setDialog(null)} />}
       {model.pendingSend && <ConfirmLiveCallDialog open onConfirm={model.confirmSend} onCancel={() => model.setPendingSend(null)} />}
     </div>

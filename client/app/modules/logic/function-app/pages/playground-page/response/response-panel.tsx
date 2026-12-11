@@ -43,13 +43,12 @@ interface IResponsePanelProps {
   onStop: () => void;
   onRetry: () => void;
   onOpenRun: (requestId: string) => void;
-  onSaveExample: (() => void) | null;
   onEditTests: () => void;
   onAddToken: () => void;
 }
 
 /** The answer of the last run of this tab: status, time, size, warm or woke up, and Body / Headers / Logs / Timeline / Tests. */
-export const ResponsePanel = ({ run, onStop, onRetry, onOpenRun, onSaveExample, onEditTests, onAddToken }: Readonly<IResponsePanelProps>) => {
+export const ResponsePanel = ({ run, onStop, onRetry, onOpenRun, onEditTests, onAddToken }: Readonly<IResponsePanelProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [tab, setTab] = useState<ResponseTab>("body");
   const requestId = run?.answer?.requestId ?? run?.runRequestId ?? null;
@@ -76,11 +75,6 @@ export const ResponsePanel = ({ run, onStop, onRetry, onOpenRun, onSaveExample, 
         {answer && <span className="text-medium-emphasis">{formatBytes(answer.bytes)}</span>}
         {(answer || record) && <WakeBadge coldStart={coldStart} wakeMs={wakeMs} />}
         <div className="ml-auto flex items-center gap-4">
-          {onSaveExample && answer && (
-            <button type="button" className="font-semibold text-primary hover:underline" onClick={onSaveExample}>
-              {t("PG.SAVE_AS_EXAMPLE")}
-            </button>
-          )}
           {requestId && (
             <button type="button" className="flex items-center gap-1 font-semibold text-primary hover:underline" onClick={() => onOpenRun(requestId)}>
               <span>{t("PG.OPEN_IN_RUNS")}</span>

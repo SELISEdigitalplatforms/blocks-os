@@ -10,7 +10,6 @@ namespace Functions.DomainService.TenantApp.Playground
         Task<SavedRequest> CreateRequestAsync(string tenantId, string userId, SavedRequestInput input, CancellationToken cancellationToken = default);
         Task<SavedRequest> UpdateRequestAsync(string tenantId, string userId, string requestId, SavedRequestUpdate input, CancellationToken cancellationToken = default);
         Task DeleteRequestAsync(string tenantId, string requestId, int expectedVersion, CancellationToken cancellationToken = default);
-        Task<SavedRequest> AddExampleAsync(string tenantId, string userId, string requestId, SavedExample? example, int expectedVersion, CancellationToken cancellationToken = default);
     }
 
     /// <inheritdoc cref="ISavedRequestService"/>
@@ -29,7 +28,7 @@ namespace Functions.DomainService.TenantApp.Playground
         {
             var clean = PlaygroundRules.CleanName(name);
             if (await repository.CountFoldersAsync(tenantId, cancellationToken) >= PlaygroundLimits.MaxFolders)
-                throw FunctionAppException.Conflict($"Folder limit reached ({PlaygroundLimits.MaxFolders} per project).");
+                throw FunctionAppException.Conflict($"This project has {PlaygroundLimits.MaxFolders} folders. Delete some to add more.");
             var now = Now();
             var folder = new Folder
             {
@@ -66,7 +65,7 @@ namespace Functions.DomainService.TenantApp.Playground
             PlaygroundRules.Clean(input);
             await RequireFolderAsync(tenantId, input.FolderId, cancellationToken);
             if (await repository.CountRequestsAsync(tenantId, cancellationToken) >= PlaygroundLimits.MaxRequests)
-                throw FunctionAppException.Conflict($"Request limit reached ({PlaygroundLimits.MaxRequests} per project).");
+                throw FunctionAppException.Conflict($"This project has {PlaygroundLimits.MaxRequests} saved requests. Delete some to save more.");
             var now = Now();
             var request = new SavedRequest { Id = NewId(), TenantId = tenantId, Version = 1, CreatedBy = userId, CreatedAt = now, UpdatedBy = userId, UpdatedAt = now };
             Copy(input, request);
@@ -88,14 +87,6 @@ namespace Functions.DomainService.TenantApp.Playground
         {
             await GetCurrentAsync(tenantId, requestId, expectedVersion, cancellationToken);
             if (!await repository.DeleteRequestAsync(tenantId, requestId, expectedVersion, cancellationToken)) throw FunctionAppException.Conflict(Moved);
-        }
-
-        public async Task<SavedRequest> AddExampleAsync(string tenantId, string userId, string requestId, SavedExample? example, int expectedVersion, CancellationToken cancellationToken = default)
-        {
-            var clean = PlaygroundRules.CleanExample(example, Now());
-            var request = await GetCurrentAsync(tenantId, requestId, expectedVersion, cancellationToken);
-            request.Examples = [clean, .. request.Examples.Take(PlaygroundLimits.MaxExamples - 1)];
-            return await SaveAsync(request, userId, expectedVersion, cancellationToken);
         }
 
         private async Task<SavedRequest> GetCurrentAsync(string tenantId, string requestId, int expectedVersion, CancellationToken cancellationToken)
@@ -137,8 +128,6 @@ namespace Functions.DomainService.TenantApp.Playground
             to.AuthMode = from.AuthMode;
             to.ActionName = from.ActionName;
             to.ScheduleIndex = from.ScheduleIndex;
-            to.Tests = from.Tests;
-            to.Settings = from.Settings;
         }
 
         private DateTime Now() => _clock.GetUtcNow().UtcDateTime;

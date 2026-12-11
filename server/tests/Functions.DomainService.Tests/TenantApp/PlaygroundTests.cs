@@ -179,24 +179,6 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task Example_DropsSetCookie_KeepsNewestFive_AndFirstIsTheNewest()
-        {
-            var request = await _saved.CreateRequestAsync(Tenant, User, Input());
-            for (var i = 1; i <= 6; i++)
-            {
-                var example = new SavedExample
-                {
-                    Name = "e" + i, Status = 200, Body = "{}",
-                    Headers = [new KeyValue { Name = "Set-Cookie", Value = "a=b" }, new KeyValue { Name = "content-type", Value = "json" }],
-                };
-                request = await _saved.AddExampleAsync(Tenant, User, request.Id, example, request.Version);
-            }
-
-            request.Examples.Select(e => e.Name).Should().Equal("e6", "e5", "e4", "e3", "e2");
-            request.Examples.SelectMany(e => e.Headers).Select(h => h.Name).Should().OnlyContain(n => n == "content-type");
-        }
-
-        [Fact]
         public async Task TooLargeBody_Answers400()
         {
             var input = Input();
@@ -206,39 +188,61 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task BadKindOrTimeout_Answers400()
+        public async Task BadKind_Answers400()
         {
             var kind = Input();
             kind.Kind = "grpc";
-            var timeout = Input();
-            timeout.Settings.TimeoutMs = 10;
 
             (await StatusOf(() => _saved.CreateRequestAsync(Tenant, User, kind))).Should().Be(400);
-            (await StatusOf(() => _saved.CreateRequestAsync(Tenant, User, timeout))).Should().Be(400);
         }
 
-        [Theory]
-        [InlineData(0)]
-        [InlineData(1000)]
-        [InlineData(120_000)]
-        public async Task TimeoutZeroOrInRange_IsSaved(int timeoutMs)
+        [Fact]
+        public async Task Body_AtTheLimit_IsSaved_AndOneByteMoreIsRejected_CountedInBytes()
         {
-            var input = Input();
-            input.Settings.TimeoutMs = timeoutMs;
+            var atLimit = Input();
+            atLimit.Body = new string('a', PlaygroundLimits.MaxBodyBytes);
+            await _saved.CreateRequestAsync(Tenant, User, atLimit);
 
-            await _saved.CreateRequestAsync(Tenant, User, input);
+            // 3-byte characters: fewer characters than the limit, more bytes
+            var tooManyBytes = Input();
+            tooManyBytes.Body = new string('\u20ac', (PlaygroundLimits.MaxBodyBytes / 3) + 1);
+            (await StatusOf(() => _saved.CreateRequestAsync(Tenant, User, tooManyBytes))).Should().Be(400);
         }
 
-        [Theory]
-        [InlineData(-1)]
-        [InlineData(999)]
-        [InlineData(120_001)]
-        public async Task TimeoutOutOfRange_Answers400(int timeoutMs)
+        [Fact]
+        public async Task RequestLimit_Is200_AndTheMessageSaysWhatToDo()
+        {
+            PlaygroundLimits.MaxRequests.Should().Be(200);
+            for (var i = 0; i < PlaygroundLimits.MaxRequests; i++) _repository.Requests.Add(new SavedRequest { Id = "r" + i, TenantId = Tenant });
+
+            var thrown = await FluentActions.Awaiting(() => _saved.CreateRequestAsync(Tenant, User, Input())).Should().ThrowAsync<FunctionAppException>();
+            thrown.Which.Message.Should().Be("This project has 200 saved requests. Delete some to save more.");
+        }
+
+        [Fact]
+        public async Task Save_DropsSecretHeaders_IgnoringCaseAndSpaces_AndSetCookie()
         {
             var input = Input();
-            input.Settings.TimeoutMs = timeoutMs;
+            input.Headers =
+            [
+                new KeyValue { Name = " AUTHORIZATION ", Value = "abc" },
+                new KeyValue { Name = "Set-Cookie", Value = "a=b" },
+                new KeyValue { Name = "X-BLOCKS-KEY", Value = "k" },
+                new KeyValue { Name = "Accept", Value = "*/*" },
+            ];
 
-            (await StatusOf(() => _saved.CreateRequestAsync(Tenant, User, input))).Should().Be(400);
+            var saved = await _saved.CreateRequestAsync(Tenant, User, input);
+
+            saved.Headers.Select(h => h.Name).Should().Equal("Accept");
+        }
+
+        [Fact]
+        public async Task Update_AlsoDropsSecretHeaders()
+        {
+            var created = await _saved.CreateRequestAsync(Tenant, User, Input());
+            var update = new SavedRequestUpdate { Name = "x", Path = "/x", ExpectedVersion = 1, Headers = [new KeyValue { Name = "cookie", Value = "s=1" }] };
+
+            (await _saved.UpdateRequestAsync(Tenant, User, created.Id, update)).Headers.Should().BeEmpty();
         }
 
         // ---------------------------------------------------------------- run one function

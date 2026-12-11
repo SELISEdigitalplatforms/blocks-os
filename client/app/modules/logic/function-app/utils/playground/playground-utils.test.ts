@@ -182,8 +182,19 @@ describe("history and saved requests keep no sign-in data", () => {
     expect(JSON.stringify(input)).not.toContain(SECRET);
   });
 
-  it("a saved request sends timeoutMs 0 (no call time limit)", () => {
-    expect(toSavedInput(newDraft(), "Order", null).settings.timeoutMs).toBe(0);
+  it("a saved request holds only the request: no tests, settings, token or answer", () => {
+    const withExtras = { ...sent, tests: [{ id: "t", kind: "status" as const, path: "", value: "200" }], settings: { timeoutMs: 5000, followRedirects: false } };
+    const input = toSavedInput(withExtras, "Order", "f1");
+    expect(Object.keys(input).sort((a, b) => a.localeCompare(b))).toEqual(
+      ["actionName", "authMode", "body", "bodyMode", "folderId", "formFields", "functionId", "headers", "kind", "method", "name", "params", "path", "scheduleIndex"].sort((a, b) => a.localeCompare(b)),
+    );
+  });
+
+  it("an old saved request with tests, settings and examples still opens", () => {
+    const old = { id: "s1", version: 3, name: "n", folderId: null, kind: "http", functionId: null, method: "GET", path: "/x", params: [], headers: [], bodyMode: "none", body: "", formFields: [], authMode: "none", tests: [{ kind: "status" }], settings: { timeoutMs: 1, followRedirects: false }, examples: [{ name: "e" }] };
+    const draft = draftOfSaved(old as unknown as Parameters<typeof draftOfSaved>[0]);
+    expect(draft.path).toBe("/x");
+    expect(draft.tests).toEqual([]);
   });
 });
 

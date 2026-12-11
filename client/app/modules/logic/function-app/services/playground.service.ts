@@ -2,7 +2,6 @@ import { api } from "@/lib/http-client";
 import { FUNCTION_APP_ENDPOINTS as E, FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
 import type {
   IPlaygroundRunAnswer,
-  ISavedExample,
   ISavedFolder,
   ISavedRequest,
   ISavedRequestInput,
@@ -120,9 +119,6 @@ export class PlaygroundService {
 
   deleteRequest = (requestId: string, expectedVersion: number): Promise<void> =>
     this.http.delete(`${E.PLAYGROUND_SAVED}/requests/${encodeURIComponent(requestId)}?expectedVersion=${expectedVersion}`);
-
-  addExample = (requestId: string, example: ISavedExample, expectedVersion: number): Promise<ISavedRequest> =>
-    this.http.post(`${E.PLAYGROUND_SAVED}/requests/${encodeURIComponent(requestId)}/examples`, { example, expectedVersion });
 
   // Runs without HTTP: through the project's inbox, to one function only
   sendAction = (functionId: string, action: string, payload: string): Promise<IPlaygroundRunAnswer> =>

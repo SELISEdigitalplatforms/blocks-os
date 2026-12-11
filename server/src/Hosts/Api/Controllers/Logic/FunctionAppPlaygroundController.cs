@@ -58,13 +58,6 @@ namespace Api.Controllers.Logic
             return NoContent();
         }
 
-        /// <summary>Adds an example answer first; the newest 5 are kept.</summary>
-        [HttpPost("saved/requests/{requestId}/examples")]
-        [ProtectedEndPoint(Manage)]
-        [RequestSizeLimit(MaxBodyBytes)]
-        public Task<SavedRequest> AddExample(string requestId, [FromBody] ExampleBody body)
-            => saved.AddExampleAsync(TenantId(), UserId(), requestId, body.Example, body.ExpectedVersion, HttpContext.RequestAborted);
-
         /// <summary>Puts an Action in the inbox of ONE function of the deployed version; answers <c>{ requestId }</c>.</summary>
         [HttpPost("action")]
         [ProtectedEndPoint(Manage)]
