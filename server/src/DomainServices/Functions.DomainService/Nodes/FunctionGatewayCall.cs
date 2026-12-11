@@ -15,15 +15,15 @@ namespace Functions.DomainService.Nodes
         string? IdempotencyKey = null, EventHop? Hop = null);
 
     /// <summary>
-    /// The send depth a workflow run carries from the function that started it, signed with the sender key
-    /// (<see cref="Functions.DomainService.TenantApp.Actions.IFunctionSenderSigner"/>); the pod accepts it only with a valid signature.
+    /// The send depth a workflow run carries from the function that started it (Genesis <c>Baggage</c> <c>fn.hop</c>). Not
+    /// signed: the pod only adds it to the run's count (a call without it starts at 0), so a forged value can only make the
+    /// caller's own run reach the limit sooner. A step cannot set the header itself (<c>x-fn-*</c> headers are refused).
     /// </summary>
-    public sealed record EventHop(int Hop, string Signature)
+    public sealed record EventHop(int Hop)
     {
         /// <summary>Genesis baggage key the blocks-functions service sets on a <c>fn.*</c> action.</summary>
         public const string BaggageKey = "fn.hop";
         public const string Header = "x-fn-event-hop";
-        public const string SignatureHeader = "x-fn-event-hop-sig";
         public const int Max = 100;
     }
 
@@ -157,10 +157,7 @@ namespace Functions.DomainService.Nodes
                 request.Headers.TryAddWithoutValidation(IdempotencyKeyHeader, call.IdempotencyKey);
             request.Headers.TryAddWithoutValidation(FunctionCallRequestBuilder.KeyHeader, call.ProjectKey);
             if (call.Hop is not null)
-            {
                 request.Headers.TryAddWithoutValidation(EventHop.Header, call.Hop.Hop.ToString(CultureInfo.InvariantCulture));
-                request.Headers.TryAddWithoutValidation(EventHop.SignatureHeader, call.Hop.Signature);
-            }
             if (!string.IsNullOrWhiteSpace(call.BearerToken))
                 request.Headers.TryAddWithoutValidation(FunctionCallRequestBuilder.AuthorizationHeader, "Bearer " + call.BearerToken);
             return request;

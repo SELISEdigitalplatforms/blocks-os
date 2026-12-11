@@ -19,12 +19,12 @@ namespace Functions.DomainService.TenantApp.Actions
 
     /// <summary>
     /// One inbox item (contract inbox.ts; every stream field is text). <paramref name="Type"/> defaults to an action.
-    /// <paramref name="Sender"/>: who sent an Action (<see cref="ActionSenderJson"/>), else null. <paramref name="Grant"/> and
-    /// <paramref name="SenderSig"/>: the delegation grant of that sender for this item and the signature of the sender with
-    /// it (<see cref="IFunctionSenderSigner"/>); the run acts for the sender only with both.
+    /// <paramref name="Sender"/>: who sent an Action (<see cref="ActionSenderJson"/>), else null: <c>ctx.trigger.sender</c> only,
+    /// never who the run acts for. <paramref name="Grant"/>: the item's own delegation grant (field <c>DelegationGrant</c>);
+    /// the pod reads who the run acts for from its record only.
     /// </summary>
     public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action, string? Sender = null,
-        string? Grant = null, string? SenderSig = null);
+        string? Grant = null);
 
     /// <summary>
     /// An Action goes to the tenant inbox: one item per subscribed function of the live commit. Nothing deployed =
@@ -81,7 +81,7 @@ namespace Functions.DomainService.TenantApp.Actions
             var written = 0;
             foreach (var functionId in functions)
             {
-                var item = await _delegation.WithUserAsync(tenantId,
+                var item = await _delegation.WithUserAsync(
                     new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey), Sender: sender));
                 if (await _inbox.DeliverAsync(tenantId, item, cancellationToken) == InboxDeliveryResult.Written) written++;
                 else await _delegation.ReleaseAsync(item);

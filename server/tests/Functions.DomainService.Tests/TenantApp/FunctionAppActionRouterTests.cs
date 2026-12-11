@@ -30,7 +30,6 @@ namespace Functions.DomainService.Tests.TenantApp
 
         private readonly Mock<IDelegationGrantFactory> _grants = new();
         private readonly Mock<IDelegationGrantStore> _grantStore = new();
-        private IFunctionSenderSigner _signer = new FunctionSenderSigner((System.Security.Cryptography.ECDsa?)null);
 
         private FunctionAppActionRouter Router(out Mock<IActionInboxDelivery> inbox, string? deployedCommitId = "c1", string otherSettings = """{ "triggers": ["http"], "actions": ["order.created"] }""")
         {
@@ -54,7 +53,7 @@ namespace Functions.DomainService.Tests.TenantApp
                 ["h2"] = otherSettings,
             });
             inbox = new Mock<IActionInboxDelivery>();
-            var delegation = new ActionRouterDelegation(_grants.Object, _grantStore.Object, _signer, NullLogger<ActionRouterDelegation>.Instance);
+            var delegation = new ActionRouterDelegation(_grants.Object, _grantStore.Object, NullLogger<ActionRouterDelegation>.Instance);
             return new FunctionAppActionRouter(_tenants.Object, commits.Object, blobs.Object, inbox.Object, delegation, NullLogger<FunctionAppActionRouter>.Instance);
         }
 
@@ -141,17 +140,18 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task WithTheSenderKey_EachItemGetsAChainedGrant_AndTheSenderSignedForIt()
+        public async Task EachItemGetsANewGrantOfItsOwn_WithNoSignature()
         {
-            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
-            _signer = new FunctionSenderSigner(key);
-            _grants.Setup(g => g.CreateForSendAsync(null)).ReturnsAsync(Grant);
+            var made = 0;
+            _grants.Setup(g => g.CreateForSendAsync(null)).ReturnsAsync(() => $"dg_{(++made).ToString("x64", System.Globalization.CultureInfo.InvariantCulture)}");
+            var router = Router(out var inbox, otherSettings: NotifySettings);
+            var written = new List<InboxItem>();
+            inbox.Setup(i => i.DeliverAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>())).Callback<string, InboxItem, CancellationToken>((_, item, _) => written.Add(item)).ReturnsAsync(InboxDeliveryResult.Written);
 
-            var written = await RouteWithUserAsync(InboxDeliveryResult.Written);
+            await router.RouteAsync(Tenant, Action());
 
-            written!.Grant.Should().Be(Grant);
-            var input = System.Text.Encoding.UTF8.GetBytes(FunctionSenderSigner.SenderInput(Tenant, Grant, written.Sender!));
-            key.VerifyData(input, Convert.FromBase64String(written.SenderSig!), System.Security.Cryptography.HashAlgorithmName.SHA256).Should().BeTrue();
+            written.Should().HaveCount(2);
+            written.Select(i => i.Grant).Should().OnlyHaveUniqueItems().And.NotContainNulls();
             _grantStore.Verify(s => s.DeleteAsync(It.IsAny<string>()), Times.Never);
         }
 
@@ -160,8 +160,6 @@ namespace Functions.DomainService.Tests.TenantApp
         [InlineData(InboxDeliveryResult.InboxFull)]
         public async Task AnItemThatWasNotWritten_HasItsGrantRemovedAtOnce(InboxDeliveryResult result)
         {
-            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
-            _signer = new FunctionSenderSigner(key);
             _grants.Setup(g => g.CreateForSendAsync(null)).ReturnsAsync(Grant);
 
             await RouteWithUserAsync(result);
@@ -170,13 +168,14 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task WithoutTheSenderKey_NoGrantIsMade_AndTheItemCarriesNone()
+        public async Task NoCallerOnTheMessage_NoGrant_AndTheItemCarriesNone()
         {
+            _grants.Setup(g => g.CreateForSendAsync(null)).ReturnsAsync((string?)null);
+
             var written = await RouteWithUserAsync(InboxDeliveryResult.Written);
 
             written!.Grant.Should().BeNull();
-            written.SenderSig.Should().BeNull();
-            _grants.Verify(g => g.CreateForSendAsync(It.IsAny<TimeSpan?>()), Times.Never);
+            _grantStore.Verify(s => s.DeleteAsync(It.IsAny<string>()), Times.Never);
         }
     }
 }

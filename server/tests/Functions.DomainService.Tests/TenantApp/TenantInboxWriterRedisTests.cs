@@ -62,6 +62,17 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public async Task TheItemsGrant_GoesUnderTheGenesisName_WithNoSignature()
+        {
+            const string grant = "dg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            await Writer("xadd-only").WriteAsync(Tenant, Item with { Grant = grant });
+
+            var entry = (await _admin!.GetDatabase().StreamRangeAsync(FunctionAppConstants.InboxStream(Tenant))).Single();
+            entry.Values.Should().Contain(v => v.Name == "DelegationGrant" && v.Value == grant);
+            entry.Values.Select(v => v.Name.ToString()).Should().NotContain(["grant", "senderSig"]);
+        }
+
+        [Fact]
         public async Task WithTheAclChange_EachKeyIsClaimedOnce_AndReleasedAfterAFailure()
         {
             var writer = Writer("writer");

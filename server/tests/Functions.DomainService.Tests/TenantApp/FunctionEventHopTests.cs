@@ -1,8 +1,6 @@
-using System.Security.Cryptography;
-using System.Text;
 using FluentAssertions;
 using Functions.DomainService.Nodes;
-using Functions.DomainService.TenantApp.Actions;
+using OpenTelemetry;
 
 namespace Functions.DomainService.Tests.TenantApp
 {
@@ -15,12 +13,12 @@ namespace Functions.DomainService.Tests.TenantApp
             new(new Uri("https://fn.example.com/api/fn/orders"), "POST", new Dictionary<string, string>(), "{}", "token", Tenant, 30, "e:n:0", hop);
 
         [Fact]
-        public void TheSignedDepth_GoesAsTwoPlatformHeaders()
+        public void TheDepth_GoesAsOnePlatformHeader_WithoutASignature()
         {
-            using var request = FunctionGatewayCall.Build(Call(new EventHop(2, "sig")));
+            using var request = FunctionGatewayCall.Build(Call(new EventHop(2)));
 
             request.Headers.GetValues(EventHop.Header).Should().Equal("2");
-            request.Headers.GetValues(EventHop.SignatureHeader).Should().Equal("sig");
+            request.Headers.Contains(EventHop.Header + "-sig").Should().BeFalse();
         }
 
         [Fact]
@@ -31,21 +29,31 @@ namespace Functions.DomainService.Tests.TenantApp
             request.Headers.Contains(EventHop.Header).Should().BeFalse();
         }
 
-        [Fact]
-        public void TheDepthIsSignedForTheTenant_WithTheSenderKey()
+        [Theory]
+        [InlineData("3", 3)]
+        [InlineData("100", 100)]
+        [InlineData("0", null)]
+        [InlineData("101", null)]
+        [InlineData("-1", null)]
+        [InlineData("x", null)]
+        [InlineData(null, null)]
+        public void TheDepth_ComesFromTheRunsGenesisBaggage(string? baggage, int? expected)
         {
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            var signer = new FunctionSenderSigner(key);
+            var before = Baggage.Current;
+            try
+            {
+                Baggage.Current = baggage is null ? default : Baggage.Create(new Dictionary<string, string> { [EventHop.BaggageKey] = baggage });
 
-            var signature = Convert.FromBase64String(signer.SignHop(Tenant, 3)!);
-
-            key.VerifyData(Encoding.UTF8.GetBytes(FunctionSenderSigner.HopInput(Tenant, 3)), signature, HashAlgorithmName.SHA256).Should().BeTrue();
-            key.VerifyData(Encoding.UTF8.GetBytes(FunctionSenderSigner.HopInput("OTHER", 3)), signature, HashAlgorithmName.SHA256).Should().BeFalse();
-            new FunctionSenderSigner((ECDsa?)null).SignHop(Tenant, 3).Should().BeNull();
+                (ActionFunctionNode.HopOf()?.Hop).Should().Be(expected);
+            }
+            finally
+            {
+                Baggage.Current = before;
+            }
         }
 
         [Fact]
-        public void AStepCannotSetTheHopHeadersItself()
+        public void AStepCannotSetTheHopHeaderItself()
         {
             var set = () => FunctionCallRequestBuilder.Headers(new Dictionary<string, string> { [EventHop.Header] = "0" });
 

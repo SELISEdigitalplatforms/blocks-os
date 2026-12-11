@@ -96,12 +96,12 @@ saved; a failed signal is logged and the saved change stands (pods read their se
 - **Playground "send Action"** behaves like a real one: the Function switch must be on (409 with the reason), only the
   declared payload fields are kept, the sender is the signed-in user, and a full inbox answers 503.
 - **The user of an Action run (Genesis delegation):** on the consumer's own flow `IDelegationGrantFactory.CreateForSendAsync`
-  chains the Action message's grant, one grant per inbox item (`ActionRouterDelegation`); the item gets `grant` and
-  `senderSig` (the `sender` JSON signed with the sender key, `FunctionSenderSigner`, input
-  `blocks-fn-sender/v1|tenant|grant|sender`, ECDSA P-256 SHA-256, IEEE P1363, base64). The pod checks it with the public
-  key from its bootstrap: valid = the run acts for that user (`ctx.user`, `ctx.blocks` through the service's token
-  exchange); else no user. No user on the message, no key or no grant = no fields. An item that was not written
-  (duplicate, full inbox, failure) has its grant removed at once. The grant id is never logged.
+  makes a new grant for each inbox item (`ActionRouterDelegation`): a user grant chained from the Action message's grant,
+  or a client grant for a `client_credentials` sender; no caller on the message = no grant (Genesis logs it). The item
+  carries it as `DelegationGrant` (Genesis name). The pod asks the blocks-functions service who the grant names (the
+  service reads the grant record and checks it belongs to the pod's tenant); the item's `sender` is only
+  `ctx.trigger.sender`, never who the run acts for. Nothing is signed. An item that was not written (duplicate, full
+  inbox, failure) has its grant removed at once; the pod removes it when the run ends. The grant id is never logged.
 - **Around a deploy:** routing follows `DeployedCommitId`, which moves only when the console records the deploy
   (`POST functionapp/live`). The console tries that call again after 1 s, 3 s and 10 s on a network error, 5xx, 409 or
   429 (a 400/404 is final); the dashboard catches up a missed one on its next load.
@@ -128,10 +128,10 @@ Names only; values come from the environment or the vault.
 |---|---|
 | `Redis:WriterConnectionString` | the tenant pods' Redis login for Actions and change signals (secret; no fallback) |
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
-| `SenderSigningKey` | EC P-256 private key (PKCS#8 PEM, secret) that signs inbox senders and the step's send depth; the same key as blocks-functions `FunctionsSenderSigningKey`. Empty = Action runs get no user, steps pass no depth |
 | `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
 
-Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`.
+Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`. Removed 2026-12-11:
+`SenderSigningKey` (the user comes from the Genesis grant record; nothing is signed).
 
 ## Workflow function step (node type `function`, v3)
 
@@ -144,9 +144,10 @@ Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot),
 - Bearer token = the delegated token of the user who started the run (`IWorkflowAuthService`); runs without a signed-in
   user (schedule, Action, email, anonymous webhook) send none. The token is never logged.
 - **Loop limit:** a run started by a function's `ctx.send.workflow` carries the send depth in Genesis `Baggage`
-  `fn.hop` (every message of the run keeps it). The step sends it as `x-fn-event-hop` with `x-fn-event-hop-sig` (signed
-  with `SenderSigningKey`, input `blocks-fn-hop/v1|tenant|hop`); the pod accepts it only with a valid signature and
-  refuses the fifth send, so a function → workflow → function loop stops. No depth or no key = no headers.
+  `fn.hop` (every message of the run keeps it). The step sends it as `x-fn-event-hop` (not signed); the pod starts the
+  function's run at that depth and refuses the fifth send, so a function → workflow → function loop stops. A forged
+  value can only make the caller's own run stop sooner (a call without it starts at 0), and a step cannot set `x-fn-*`
+  headers itself. No depth = no header.
 - "Wait up to" `timeoutSeconds`: default 60, 1 to 120 (the runtime answers 504 `FN_TIMEOUT` after 120 s). No answer in
   time, or 504 `FN_TIMEOUT`: "The function did not answer within N s. For longer work, start it in the function with
   ctx.queue.add(...) and answer at once."
