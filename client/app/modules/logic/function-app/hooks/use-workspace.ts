@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient }
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
 import { scmService } from "@/modules/logic/function-app/components/scm/scm.service";
-import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
+import type { IWorkingCopy, IWorkspaceFileContent } from "@/modules/logic/function-app/types/function-app.types";
 
 export const WORKSPACE_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "workspace"];
 const FILE_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "file"];
@@ -34,6 +34,16 @@ export const useWorkspaceFile = (
     // The hash is the SHA-256 of the content: a file under a known hash (or in a commit) never changes.
     staleTime: options?.commitId || options?.hash ? Infinity : 0,
   });
+
+/** The text of a working-copy file under a hash, from the cache when it is there (the editors share the entry). */
+export const fetchWorkspaceFileText = async (queryClient: QueryClient, path: string, hash: string | null) => {
+  const key = [...FILE_QUERY_KEY, path, "wc", hash ?? ""];
+  const cached = hash ? queryClient.getQueryData<IWorkspaceFileContent>(key) : undefined;
+  if (cached) return cached.content;
+  const file = await functionAppService.getFile(path);
+  if (hash) queryClient.setQueryData(key, file);
+  return file.content;
+};
 
 /** No ids: base commit vs working copy. With ids: `from` → `to` (both commits; immutable, so cached). */
 export const useWorkspaceDiff = (from?: string | null, to?: string | null, options?: { enabled?: boolean }) =>

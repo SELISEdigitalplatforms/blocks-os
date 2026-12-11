@@ -163,6 +163,7 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
             value={draft.draft}
             onChange={draft.setDraft}
             readOnly={readOnly}
+            navigation
             ariaLabel={path}
             theme={monacoThemeName(theme.id)}
             options={EDITOR_OPTIONS}
