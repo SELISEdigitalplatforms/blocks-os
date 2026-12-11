@@ -205,4 +205,44 @@ describe("Deploy steps stay reachable", () => {
     expect(await screen.findByText(/is live/)).toBeVisible();
     expect(service.current.recordLive).not.toHaveBeenCalled();
   });
+
+  it("Dashboard_TrimmedDeploy_SaysReportRemoved_InTheRowAndInItsSteps_WithoutRecordingIt", async () => {
+    answerList(entry({ status: "succeeded", stage: "done", trimmed: true, canRollback: false }));
+    service.current.getSettings.mockResolvedValue(settingsFixture({ liveDeployId: "d1" }));
+    const summary = record({ status: "succeeded", stage: "done", trimmed: true });
+    service.current.getDeploy.mockResolvedValue(summary);
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: summary }]));
+    renderAll(<DeploysCard />);
+
+    expect(await screen.findByText("Report removed (older than the last 10)")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Steps/ }));
+    expect(await screen.findByTestId("report-removed")).toBeVisible();
+    // The dialog that follows the deploy shows the note and no steps (the card and this test each mount a host; the other one has no record).
+    const dialog = screen.getByTestId("report-removed").closest('[role="dialog"]') as HTMLElement;
+    expect(within(dialog).queryByText("Code check")).toBeNull();
+    expect(service.current.recordLive).not.toHaveBeenCalled();
+  });
+
+  it("Dashboard_PreviousVersionTrimmed_RollbackIsDisabled_WithTheReason", async () => {
+    const previous = "b52e0d3ccc";
+    service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: C13, previousCommitId: previous, liveDeployId: "d2" }));
+    answerList(
+      entry({ deployId: "d2", status: "succeeded", stage: "done" }),
+      entry({ deployId: "d1", commitId: previous, status: "succeeded", stage: "done", trimmed: true, canRollback: false }),
+    );
+    renderAll(<DeploysCard />);
+
+    const button = await screen.findByRole("button", { name: "Roll back" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Only the last 10 deploys can be rolled back to.");
+  });
+
+  it("Dashboard_PreviousVersionKept_RollbackStaysEnabled", async () => {
+    const previous = "b52e0d3ccc";
+    service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: C13, previousCommitId: previous, liveDeployId: "d2" }));
+    answerList(entry({ deployId: "d2", status: "succeeded", stage: "done" }), entry({ deployId: "d1", commitId: previous, status: "succeeded", stage: "done" }));
+    renderAll(<DeploysCard />);
+
+    expect(await screen.findByRole("button", { name: "Roll back" })).toBeEnabled();
+  });
 });

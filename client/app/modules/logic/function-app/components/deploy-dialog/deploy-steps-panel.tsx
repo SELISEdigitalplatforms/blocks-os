@@ -8,6 +8,7 @@ import { progressOf } from "@/modules/logic/function-app/components/deploy-dialo
 import { useElapsed } from "@/modules/logic/function-app/hooks/use-elapsed";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import { DeployStepsList } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
+import { ReportRemoved } from "@/modules/logic/function-app/components/deploy-dialog/report-removed";
 import { useDeployProgress } from "@/modules/logic/function-app/hooks/use-deploy-progress";
 import { useVersionName } from "@/modules/logic/function-app/hooks/use-deploy-status";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -51,11 +52,17 @@ export const DeployStepsPanel = ({ deployId, commitId, onOpenFull, onClose }: Re
         <p className="text-sm font-semibold">{title}</p>
         <span className="text-xs text-medium-emphasis">{formatDuration(took)}</span>
       </div>
-      <progress className="sr-only" value={shown} max={100} aria-label={title} />
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-        <div className={`h-full rounded-full transition-all ${BAR_COLOR[outcome]}`} style={{ width: `${shown}%` }} />
-      </div>
-      <DeployStepsList steps={steps} grouped />
+      {record?.trimmed ? (
+        <ReportRemoved />
+      ) : (
+        <>
+          <progress className="sr-only" value={shown} max={100} aria-label={title} />
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+            <div className={`h-full rounded-full transition-all ${BAR_COLOR[outcome]}`} style={{ width: `${shown}%` }} />
+          </div>
+          <DeployStepsList steps={steps} grouped />
+        </>
+      )}
       {isMissing && <p role="alert" className="text-xs text-error">{t("SCM.DEPLOY_NOT_FOUND")}</p>}
       {problem && (
         <ul className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">

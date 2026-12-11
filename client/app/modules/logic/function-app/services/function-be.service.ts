@@ -51,7 +51,8 @@ export class FunctionBeService {
       const text = await response.text();
       return text.trim() ? text : null;
     } catch (error) {
-      if (error instanceof FnServiceError && error.status === 404) return null;
+      // 404: this deploy has no lockfile. 410: it was removed (older than the last 10 deploys).
+      if (error instanceof FnServiceError && (error.status === 404 || error.status === 410)) return null;
       throw error;
     }
   };
@@ -189,6 +190,8 @@ export const deployEntryOf = (item: IFnDeployList["items"][number]): IDeployEntr
   errorCode: item.errorCode ?? null,
   finishedAt: item.stage === "done" ? item.updatedAt : null,
   nodeVersion: item.nodeVersion ?? null,
+  trimmed: item.trimmed ?? false,
+  canRollback: item.canRollback ?? true,
 });
 
 export const functionBeService = new FunctionBeService();

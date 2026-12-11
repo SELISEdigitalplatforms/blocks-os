@@ -40,6 +40,7 @@ const DeployRow = ({ deploy }: Readonly<{ deploy: IDeployEntry }>) => {
         {deploy.status}
       </Badge>
       {deploy.commitId && <span className="font-mono text-xs text-low-emphasis">{shortId(deploy.commitId)}</span>}
+      {deploy.trimmed && <span className="text-xs text-low-emphasis">{t("DEPLOY.REPORT_REMOVED")}</span>}
       <span className="text-xs text-low-emphasis">
         {deploy.nodeVersion ? t("DASHBOARD.NODE_VERSION", { version: deploy.nodeVersion }) : ""}
       </span>
@@ -60,7 +61,7 @@ const DeployRow = ({ deploy }: Readonly<{ deploy: IDeployEntry }>) => {
 };
 
 /** The Rollback button with its confirm dialog; the card shows it only when a rollback can start. */
-const RollbackButton = ({ onStarted }: Readonly<{ onStarted: (deployId: string) => void }>) => {
+const RollbackButton = ({ onStarted, unavailable }: Readonly<{ onStarted: (deployId: string) => void; unavailable: boolean }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [open, setOpen] = useState(false);
   const rollback = useRollback();
@@ -79,7 +80,14 @@ const RollbackButton = ({ onStarted }: Readonly<{ onStarted: (deployId: string) 
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button variant="outline" size="sm" className="gap-1.5" disabled={rollback.isPending} onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1.5"
+        disabled={rollback.isPending || unavailable}
+        title={unavailable ? t("DASHBOARD.ROLLBACK_UNAVAILABLE") : undefined}
+        onClick={() => setOpen(true)}
+      >
         {rollback.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
         <span>{t("DASHBOARD.ROLLBACK")}</span>
       </Button>
@@ -114,13 +122,16 @@ export const DeploysCard = () => {
   const running = items.some(isRunning);
   useLiveCatchUp(items, settings?.liveDeployId, !!settings && !!deploys && !running);
   const canRollback = !!settings?.previousCommitId && !running;
+  // The service keeps only the last 10 deploys in full: when every deploy of the previous version is trimmed, there is nothing to return to.
+  const previous = items.filter((deploy) => deploy.kind === "deploy" && deploy.status === "succeeded" && deploy.commitId === settings?.previousCommitId);
+  const rollbackUnavailable = previous.length > 0 && previous.every((deploy) => deploy.canRollback === false);
 
   return (
     <Card>
       <CardContent className="flex flex-col gap-3 p-5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-base font-semibold">{t("DASHBOARD.DEPLOYS")}</span>
-          {canRollback && <RollbackButton onStarted={setRollbackId} />}
+          {canRollback && <RollbackButton onStarted={setRollbackId} unavailable={rollbackUnavailable} />}
         </div>
         {isError && <p className="text-xs text-error">{t("DASHBOARD.DEPLOYS_FAILED")}</p>}
         {!isError && items.length === 0 && <p className="text-xs text-medium-emphasis">{t("DASHBOARD.NO_DEPLOYS")}</p>}

@@ -106,6 +106,10 @@ export interface IDeployEntry {
   finishedAt: string | null;
   /** Node.js version of the build, e.g. "26.1.0"; none for older deploys. A rollback holds the version it returned to. */
   nodeVersion?: string | null;
+  /** The service removed the report (older than the last 10 deploys): only this summary is left. */
+  trimmed?: boolean;
+  /** The service says this version can be rolled back to (absent on an older service). */
+  canRollback?: boolean;
 }
 
 /** `GET .../deploys` of the Function BE. */
@@ -123,6 +127,8 @@ export interface IFnDeployList {
     createdAt: string;
     updatedAt: string;
     errorCode?: string;
+    trimmed?: boolean;
+    canRollback?: boolean;
   }[];
 }
 
@@ -169,6 +175,8 @@ export interface IDeployRecord {
   rollout?: { result: "succeeded" | "rolled-back" | "failed"; reason?: string };
   error?: IDeployProblem;
   warnings: IDeployProblem[];
+  /** Only the summary is kept (older than the last 10 deploys): no report, rollout or warnings. */
+  trimmed?: boolean;
 }
 
 export type TenantState = "running" | "sleeping" | "starting" | "paused" | "failed" | "none";

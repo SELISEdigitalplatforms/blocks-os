@@ -5,6 +5,7 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/co
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
 import { DeployProblems } from "@/modules/logic/function-app/components/deploy-dialog/deploy-problems";
+import { ReportRemoved } from "@/modules/logic/function-app/components/deploy-dialog/report-removed";
 import { DeployStepsList, STEP_KEYS } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
 import { useVersionInfo } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
 import { authorName } from "@/modules/logic/function-app/components/scm/scm-logic";
@@ -104,12 +105,18 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
         )}
       </div>
 
-      <ProgressLine steps={steps} outcome={outcome} />
+      {record?.trimmed ? (
+        <ReportRemoved />
+      ) : (
+        <>
+          <ProgressLine steps={steps} outcome={outcome} />
 
-      <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">{t("DEPLOY.STEPS")}</p>
-        <DeployStepsList steps={steps} />
-      </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium">{t("DEPLOY.STEPS")}</p>
+            <DeployStepsList steps={steps} />
+          </div>
+        </>
+      )}
 
       {isMissing && <p role="alert" className="text-sm text-error">{t("SCM.DEPLOY_NOT_FOUND")}</p>}
       {outcome === "failed" && <DeployProblems record={record} onClose={onClose} />}
