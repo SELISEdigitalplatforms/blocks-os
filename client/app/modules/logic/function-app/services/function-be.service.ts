@@ -18,6 +18,7 @@ import type {
   IPodDetail,
   IPodEvent,
   IPodStats,
+  IRunDailyStats,
   IRunLogTail,
   ITenantLive,
   ITenantStatus,
@@ -95,6 +96,12 @@ export class FunctionBeService {
   getStats = async (from: string, to: string, functionId?: string | null): Promise<IMinutePoint[]> => {
     const answer = await fnRequest<{ items?: IMinutePoint[] } | null>(`${P.STATS}${query({ from, to, functionId })}`);
     return answer?.items ?? [];
+  };
+
+  /** Daily run summary (one item per function per UTC day, newest first); `from` and `to` are UTC days (`YYYY-MM-DD`). */
+  getDailyStats = async (from: string, to: string, functionId?: string | null): Promise<IRunDailyStats> => {
+    const answer = await fnRequest<IRunDailyStats | null>(`${P.STATS_DAILY}${query({ from, to, functionId })}`);
+    return { runsRetentionDays: answer?.runsRetentionDays ?? 0, items: answer?.items ?? [] };
   };
 
   /** CPU, memory and readiness per pod for the last `minutes` (1..10080), with the plan limits. */

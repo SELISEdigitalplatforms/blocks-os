@@ -325,6 +325,28 @@ export interface IFunctionRun {
 /** Answer of the run list: newest first, no log lines. */
 export interface IFunctionRunList {
   runs: Omit<IFunctionRun, "logs">[];
+  /** Days the project keeps single runs (absent from an older service). */
+  retentionDays?: number;
+}
+
+/** One function on one UTC day of the daily run summary (kept 365 days). */
+export interface IRunDailyPoint {
+  /** UTC day, `YYYY-MM-DD`. */
+  day: string;
+  functionId: string;
+  calls: number;
+  errors: number;
+  avgMs: number;
+  p95Ms: number;
+  topErrors: { code: string; count: number }[];
+  triggers: Record<string, number>;
+}
+
+/** Answer of the daily run summary: newest day first. */
+export interface IRunDailyStats {
+  /** Days the project keeps single runs; older days exist only in this summary. */
+  runsRetentionDays: number;
+  items: IRunDailyPoint[];
 }
 
 /** Answer of one run: its rows, oldest first. */

@@ -19,6 +19,7 @@ import { PodCharts, TrafficCharts } from "@/modules/logic/function-app/pages/das
 import { PodDetailSheet } from "@/modules/logic/function-app/pages/dashboard-page/pod-detail-sheet";
 import { RANGE_KEYS, RangePicker } from "@/modules/logic/function-app/pages/dashboard-page/range-picker";
 import { UptimeCard } from "@/modules/logic/function-app/pages/dashboard-page/uptime-card";
+import { DailySummaryCard } from "@/modules/logic/function-app/pages/dashboard-page/daily-summary-card";
 import { DASH, PodsCard, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -183,6 +184,8 @@ export const DashboardPage = () => {
             now={stats.dataUpdatedAt}
           />
         </div>
+
+        <DailySummaryCard functionIds={ids} />
 
         <LiveLogsCard />
 

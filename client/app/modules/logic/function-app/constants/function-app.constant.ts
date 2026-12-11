@@ -82,6 +82,7 @@ export const FN_SERVICE_PATHS = {
   RUN_LOGS: (requestId: string) => `/runs/${encodeURIComponent(requestId)}/logs`,
   FUNCTION_LOG_STREAM: (functionId: string) => `/functions/${encodeURIComponent(functionId)}/logs/stream`,
   STATS: "/stats",
+  STATS_DAILY: "/stats/daily",
   POD_STATS: "/pod-stats",
   UPTIME: "/uptime",
   POD: (name: string) => `/pods/${encodeURIComponent(name)}`,

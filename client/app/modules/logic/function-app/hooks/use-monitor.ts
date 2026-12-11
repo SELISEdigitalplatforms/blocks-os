@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
 import { nextCursor } from "@/modules/logic/function-app/components/runs-panel/run-model";
+import { lastDays } from "@/modules/logic/function-app/utils/daily-summary";
 import type { IFunctionRunFilters } from "@/modules/logic/function-app/types/function-app.types";
 
 const MONITOR_KEY = [FUNCTION_APP_QUERY_KEY, "monitor"];
@@ -20,7 +21,7 @@ export const useRuns = (filters: Pick<IFunctionRunFilters, "functionId" | "statu
     refetchInterval: options?.autoRefresh ? 5_000 : false,
   });
 
-/** One run with its error rows and stored log lines. 404 = unknown or older than 90 days (the screen says so). */
+/** One run with its error rows and stored log lines. 404 = unknown or older than the project's run retention (the screen says so). */
 export const useRun = (requestId: string | null | undefined) =>
   useQuery({
     queryKey: [...RUNS_KEY, "one", requestId],
@@ -42,6 +43,17 @@ export const useStats = (minutes: number, functionId?: string | null, options?: 
     staleTime: 30_000,
   });
 };
+
+/** The daily run summary of the last `days` UTC days (today included), of all functions or one. */
+export const useDailyStats = (days: number, functionId: string | null) =>
+  useQuery({
+    queryKey: [...MONITOR_KEY, "daily", days, functionId ?? ""],
+    queryFn: () => {
+      const { from, to } = lastDays(Date.now(), days);
+      return functionBeService.getDailyStats(from, to, functionId);
+    },
+    staleTime: 10 * 60_000,
+  });
 
 /** CPU, memory and readiness per pod over the range. */
 export const usePodStats = (minutes: number, options?: { refetchInterval?: number | false }) =>

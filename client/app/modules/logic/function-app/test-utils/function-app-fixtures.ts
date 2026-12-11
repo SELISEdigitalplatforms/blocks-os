@@ -31,6 +31,7 @@ export const createServiceMock = () => ({
   getRuns: vi.fn().mockResolvedValue({ runs: [] }),
   getRun: vi.fn(),
   getStats: vi.fn().mockResolvedValue([]),
+  getDailyStats: vi.fn().mockResolvedValue({ runsRetentionDays: 7, items: [] }),
   getPodStats: vi.fn().mockResolvedValue(null),
   getUptime: vi.fn().mockResolvedValue(null),
   getPod: vi.fn(),
