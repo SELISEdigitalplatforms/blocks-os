@@ -8,6 +8,7 @@ import { useEventTimeline } from "@/modules/logic/function-app/hooks/use-events"
 import type { IEventStep } from "@/modules/logic/function-app/types/events.types";
 import { formatBytes } from "@/modules/logic/function-app/pages/playground-page/parts/common";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
+import { auditWho } from "@/modules/logic/function-app/utils/instance-label";
 import { formatAbsoluteTime, formatDuration } from "@/modules/logic/lib/format";
 
 /** Shows one run of the event in the RUNS panel. */
@@ -22,7 +23,7 @@ const StepLine = ({ step }: Readonly<{ step: IEventStep }>) => {
     <li className="wbx-ev-step" data-kind={step.kind} data-status={step.status}>
       <span className="wbx-ev-time">{formatAbsoluteTime(step.at)}</span>
       <span>
-        {t(stepKey(step), { attempt: (step.attempt ?? 0) + 1, by: step.by ?? "" })}
+        {t(stepKey(step), { attempt: (step.attempt ?? 0) + 1, by: step.by ? auditWho({ actor: step.by, details: {} }) : "" })}
         {step.kind === "try" && (
           <>
             {" · "}
