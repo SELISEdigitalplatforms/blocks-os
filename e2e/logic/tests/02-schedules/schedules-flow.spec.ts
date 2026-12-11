@@ -101,6 +101,13 @@ test.describe("flow: Schedules menu", () => {
     });
 
     await test.step("Sidebar: clicking Schedules lands on the Schedules page with heading visible", async () => {
+      // Opening the collapsed "Logic" group (revealLink above) already opens the group's first page, Schedules
+      // (genesis-os sidebar; diag-sched-r3 2026-12-11). Go back to Overview so the Schedules click below is what
+      // navigates.
+      if (/\/schedule$/.test(new URL(page.url()).pathname)) {
+        await sidebar.clickLink("Overview");
+        await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
+      }
       const dashboardUrl = page.url();
       await sidebar.clickLink("Schedules");
       await expect(page).not.toHaveURL(dashboardUrl);
