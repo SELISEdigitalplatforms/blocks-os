@@ -39,6 +39,7 @@ namespace Workers.Tests.LogicHost
         private readonly List<WorkflowExecutionEntity> _created = [];
         private readonly List<(ConsumerMessage<AddExcuationNodeEvent> Message, string? Grant)> _sent = [];
         private readonly ActionWorkflowTriggerService _sut;
+        private readonly InstantTime _time = new();
 
         public ActionWorkflowTriggerTests()
         {
@@ -68,7 +69,8 @@ namespace Workers.Tests.LogicHost
                 executionService,
                 _actions.Object,
                 _guard.Object,
-                Mock.Of<ILogger<ActionWorkflowTriggerService>>());
+                Mock.Of<ILogger<ActionWorkflowTriggerService>>(),
+                _time);
         }
 
         public void Dispose()
@@ -143,6 +145,34 @@ namespace Workers.Tests.LogicHost
             _created.Should().OnlyContain(e => e.ExecutionMode == WorkflowExecutionMode.Production);
             _created.Should().OnlyContain(e => e.TriggerMetadata.TriggerType == "blocksEvent");
             _sent.Select(s => s.Message.Payload.NodeId).Should().BeEquivalentTo("trigger-wf-1", "trigger-wf-2");
+        }
+
+        [Fact]
+        public async Task A_read_that_fails_for_a_moment_is_tried_again_and_the_workflow_still_starts()
+        {
+            Published(Pair("wf-1"));
+            _actions.SetupSequence(a => a.FindAsync(ActionName, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TimeoutException("mongo"))
+                .ThrowsAsync(new TimeoutException("mongo"))
+                .ReturnsAsync(new ActionDefinition { Name = ActionName, Label = "User created", Service = "iam", Workflow = true });
+
+            await _sut.StartAsync(Action());
+
+            _created.Select(e => e.WorkflowId).Should().Equal("wf-1");
+            _time.Waits.Should().Equal(ActionWorkflowTriggerService.RetryDelays[0], ActionWorkflowTriggerService.RetryDelays[1]);
+        }
+
+        [Fact]
+        public async Task A_read_that_keeps_failing_is_tried_four_times_then_thrown_and_nothing_starts()
+        {
+            Published(Pair("wf-1"));
+            _actions.Setup(a => a.FindAsync(ActionName, It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException("mongo"));
+
+            var start = () => _sut.StartAsync(Action());
+
+            await start.Should().ThrowAsync<TimeoutException>();
+            _actions.Verify(a => a.FindAsync(ActionName, It.IsAny<CancellationToken>()), Times.Exactly(4));
+            _created.Should().BeEmpty();
         }
 
         [Fact]
@@ -392,6 +422,31 @@ namespace Workers.Tests.LogicHost
 
             (await guard.TryClaimAsync(Tenant, "wf-1", "evt_1")).Should().BeNull();
             _deleted.Should().ContainSingle();
+        }
+    }
+
+    /// <summary>Delays end at once; the asked waits are recorded.</summary>
+    internal sealed class InstantTime : TimeProvider
+    {
+        public List<TimeSpan> Waits { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Waits.Add(dueTime);
+            ThreadPool.QueueUserWorkItem(_ => callback(state));
+            return new NoTimer();
+        }
+
+        private sealed class NoTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+                // Nothing to stop: the callback already ran.
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 }
