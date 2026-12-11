@@ -11,17 +11,14 @@ import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { formatRelativeTime } from "@/modules/logic/lib/format";
 import type { IActiveDeploy, IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
 
-/** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st (the place of a deploy in the build line). */
-export const ordinal = (position: number): string => {
-  const lastTwo = position % 100;
-  if (lastTwo >= 11 && lastTwo <= 13) return `${position}th`;
-  const suffix = ["th", "st", "nd", "rd"][position % 10] ?? "th";
-  return `${position}${suffix}`;
-};
+type Translate = (key: string, options?: Record<string, string | number>) => string;
+
+/** The place of a deploy in the build line ("#3"): a translation key, so each language writes it its own way. */
+export const linePlace = (position: number, t: Translate): string => t("DEPLOY.LINE_PLACE", { place: position });
 
 /** The place in line while a deploy waits for a build slot; null otherwise. */
-export const waitingPlace = (record: Pick<IDeployRecord, "status" | "queuePosition"> | null | undefined): string | null =>
-  record?.status === "queued" && record.queuePosition ? ordinal(record.queuePosition) : null;
+export const waitingPlace = (record: Pick<IDeployRecord, "status" | "queuePosition"> | null | undefined, t: Translate): string | null =>
+  record?.status === "queued" && record.queuePosition ? linePlace(record.queuePosition, t) : null;
 
 /** The service lets a deploy be cancelled while it waits or builds; never while the new version is switched in. */
 export const isCancellable = (record: Pick<IDeployRecord, "status" | "stage"> | null | undefined) =>
@@ -30,7 +27,7 @@ export const isCancellable = (record: Pick<IDeployRecord, "status" | "stage"> | 
 /** "Waiting for a build slot (3rd in line)" while the deploy waits; nothing otherwise. */
 export const WaitingNote = ({ record }: Readonly<{ record: IDeployRecord | null | undefined }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const place = waitingPlace(record);
+  const place = waitingPlace(record, t);
   if (!place) return null;
   return (
     <output aria-live="polite" className="text-xs text-medium-emphasis" data-testid="deploy-waiting">
@@ -66,11 +63,9 @@ export const CancelDeployButton = ({ record }: Readonly<{ record: IDeployRecord 
   );
 };
 
-type Translate = (key: string, options?: Record<string, string | number>) => string;
-
 /** Where the running deploy is, in words: its place in line, or "step 4 of 9". */
 const stepText = (active: IActiveDeploy, record: IDeployRecord | null | undefined, t: Translate) => {
-  const place = waitingPlace(record ?? active);
+  const place = waitingPlace(record ?? active, t);
   if (place) return t("DEPLOY.WAITING_SLOT_INLINE", { place });
   const steps = deploySteps(record ?? { ...active, tenantId: "", updatedAt: active.createdAt, warnings: [] });
   const at = steps.findIndex((step) => step.state === "running");

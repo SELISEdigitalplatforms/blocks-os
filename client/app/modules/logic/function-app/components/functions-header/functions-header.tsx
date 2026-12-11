@@ -11,7 +11,7 @@ import { FunctionsStatusLine } from "@/modules/logic/function-app/components/fun
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { DeployStepsPopover } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-panel";
 import { useDeployLimit } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
-import { ordinal } from "@/modules/logic/function-app/components/deploy-dialog/deploy-queue";
+import { linePlace } from "@/modules/logic/function-app/components/deploy-dialog/deploy-queue";
 import { useDeployStatus, type IDeployStatus } from "@/modules/logic/function-app/hooks/use-deploy-status";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
@@ -82,7 +82,7 @@ const DeployButton = ({ canDeploy }: Readonly<{ canDeploy: boolean }>) => {
       </>
     );
   }
-  const place = running.status === "queued" && running.queuePosition ? ordinal(running.queuePosition) : null;
+  const place = running.status === "queued" && running.queuePosition ? linePlace(running.queuePosition, t) : null;
   const name = status.versionName(running.commitId);
   const label = place ? t("HEADER.WAITING_SLOT", { name, place }) : t("HEADER.DEPLOYING_STEP", { name, index: status.index, total: status.total });
   // A second deploy is refused while this one runs: the tip says so.

@@ -272,7 +272,7 @@ describe("DeployDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
 
     const notice = await screen.findByTestId("deploy-busy");
-    await waitFor(() => expect(notice).toHaveTextContent(/A deploy is already running for this project \(v12, waiting for a build slot, 3rd in line, started .+ by nadia\)\. Wait for it to finish or cancel it\./));
+    await waitFor(() => expect(notice).toHaveTextContent(/A deploy is already running for this project \(v12, waiting for a build slot, #3 in line, started .+ by nadia\)\. Wait for it to finish or cancel it\./));
     fireEvent.click(within(notice).getByRole("button", { name: "Open the running deploy" }));
     expect(useDeployDialog.getState().request).toEqual({ deployId: "d7", commitId: C12, readOnly: true });
   });
@@ -292,7 +292,7 @@ describe("DeployDialog", () => {
     service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ deployId: "d9", status: "queued", stage: "queued", queuePosition: 2 }) }]));
     renderDialog({ runningDeployId: "d9" });
 
-    expect(await screen.findByText("Waiting for a build slot (2nd in line)")).toBeVisible();
+    expect(await screen.findByText("Waiting for a build slot (#2 in line)")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel deploy" }));
     await waitFor(() => expect(service.current.cancelDeploy).toHaveBeenCalledWith("d9"));
   });
