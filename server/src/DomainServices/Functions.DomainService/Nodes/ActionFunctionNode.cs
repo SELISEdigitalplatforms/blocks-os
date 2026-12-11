@@ -37,10 +37,19 @@ namespace Functions.DomainService.Nodes
         private readonly IWorkflowAuthService _auth;
         private readonly IOptions<FunctionAppOptions> _options;
         private readonly IFunctionAppTenantRepository _tenants;
+        private readonly Func<TimeSpan, CancellationToken, Task>? _delay;
 
         public ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options,
             IFunctionAppTenantRepository tenants)
+            : this(httpClientFactory, auth, options, tenants, null)
         {
+        }
+
+        /// <summary>Tests pass their own pause between tries; the service container uses the public constructor.</summary>
+        internal ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options,
+            IFunctionAppTenantRepository tenants, Func<TimeSpan, CancellationToken, Task>? delay)
+        {
+            _delay = delay;
             _tenants = tenants;
             _httpClientFactory = httpClientFactory;
             _auth = auth;
@@ -68,7 +77,7 @@ namespace Functions.DomainService.Nodes
                 return NodeExecutionResult.Failed(ex.Message);
             }
 
-            var token = context.IterationCount > 0 ? await UserTokenAsync(context) : null;
+            var tokenHolder = new TokenHolder(context.IterationCount > 0 ? await UserTokenAsync(context) : null);
             var client = _httpClientFactory.CreateClient(FunctionGatewayCall.HttpClientName);
             var requestLog = PerItemRequestLog.ForHttp(context.Log, context.IterationCount);
             var outputItems = new List<NodeOutputItem>();
@@ -79,7 +88,7 @@ namespace Functions.DomainService.Nodes
                 FunctionCallRequest call;
                 try
                 {
-                    call = Prepare(parameters, item, context, token, timeoutSeconds);
+                    call = Prepare(parameters, item, context, tokenHolder.Value, timeoutSeconds, i);
                 }
                 catch (Exception ex) when (ex is FunctionCallSetupException or InvalidFilledJsonException)
                 {
@@ -87,7 +96,7 @@ namespace Functions.DomainService.Nodes
                     requestLog.Failed(i, "InvalidSetting");
                     return NodeExecutionResult.Failed($"{ex.Message} (item {i + 1})", outputItems);
                 }
-                await CallAsync(client, call, item, context, i, requestLog, outputItems);
+                await CallAsync(client, call, item, context, i, requestLog, outputItems, tokenHolder);
             }
             return FailIfAnyItemFailed(NodeExecutionResult.Successful(outputItems));
         }
@@ -108,19 +117,40 @@ namespace Functions.DomainService.Nodes
             }
         }
 
-        private static async Task CallAsync(HttpClient client, FunctionCallRequest call, WorkflowItemExecutionEntity item, NodeExecutionContext context,
-            int index, PerItemRequestLog requestLog, List<NodeOutputItem> outputItems)
+        /// <summary>The run's user token. A refreshed one (after FN_ACCESS_CHANGED) is kept for the next items.</summary>
+        private sealed class TokenHolder(string? value)
+        {
+            public string? Value { get; set; } = value;
+        }
+
+        /// <summary>
+        /// A new delegated token for the run's grant: the cached one is dropped and the grant is exchanged again. Null when IAM
+        /// refuses (the grant is gone or the user lost access).
+        /// </summary>
+        private async Task<string?> RefreshedTokenAsync(NodeExecutionContext context, TokenHolder holder)
+        {
+            _auth.InvalidateDelegatedToken();
+            context.Log.Info(ExecutionLogStages.NodeExecuting, "The user's access changed during the run; asking for a new token.");
+            var fresh = await UserTokenAsync(context);
+            // No new token: the old one stays, so later items fail the same way instead of running without a user.
+            if (fresh is not null) holder.Value = fresh;
+            return fresh;
+        }
+
+        private async Task CallAsync(HttpClient client, FunctionCallRequest call, WorkflowItemExecutionEntity item, NodeExecutionContext context,
+            int index, PerItemRequestLog requestLog, List<NodeOutputItem> outputItems, TokenHolder tokenHolder)
         {
             try
             {
                 requestLog.Sending(index);
                 var stopwatch = Stopwatch.StartNew();
-                var answer = await FunctionGatewayCall.SendAsync(client, call, context.CancellationToken);
+                var answer = await FunctionGatewayCall.SendWithRetriesAsync(client, call, WorkflowOutboundGuard.MaxResponseBytes,
+                    _ => RefreshedTokenAsync(context, tokenHolder), _delay, context.CancellationToken);
                 requestLog.Response(index, answer.Status, stopwatch.ElapsedMilliseconds);
                 if (FunctionCallResponse.IsSuccess(answer.Status))
                     outputItems.Add(OutputItem(item, context, answer));
                 else
-                    AppendErrorOutputItem(outputItems, item, context.Parameters, FunctionCallResponse.ErrorMessage(answer, call.BearerToken is not null, call.TimeoutSeconds));
+                    AppendErrorOutputItem(outputItems, item, context.Parameters, FunctionCallResponse.ErrorMessage(answer, call.BearerToken is not null));
             }
             catch (FunctionCallTimeoutException ex)
             {
@@ -138,7 +168,7 @@ namespace Functions.DomainService.Nodes
         }
 
         private FunctionCallRequest Prepare(ActionFunctionParameters parameters, WorkflowItemExecutionEntity item, NodeExecutionContext context,
-            string? token, int timeoutSeconds)
+            string? token, int timeoutSeconds, int itemIndex)
         {
             var target = FunctionCallRequestBuilder.Target(
                 Fill(parameters.FunctionId, item, context), parameters.Route, parameters.Method, FillAll(parameters.PathParameters, item, context));
@@ -146,7 +176,8 @@ namespace Functions.DomainService.Nodes
                 _options.Value.Gateway.BaseUrl, target, FunctionCallRequestBuilder.Query(FillAll(parameters.QueryParameters, item, context)));
             var headers = FunctionCallRequestBuilder.Headers(FillAll(parameters.Headers, item, context));
             var body = FunctionCallRequestBuilder.SendsBody(target.Method, parameters.InputMode) ? BodyOf(parameters, item, context) : null;
-            return new FunctionCallRequest(url, target.Method, headers, body, token, context.TenantId, timeoutSeconds);
+            var key = FunctionGatewayCall.IdempotencyKeyOf(context.WorkflowExecutionId, context.NodeId, itemIndex);
+            return new FunctionCallRequest(url, target.Method, headers, body, token, context.TenantId, timeoutSeconds, key);
         }
 
         private string? BodyOf(ActionFunctionParameters parameters, WorkflowItemExecutionEntity item, NodeExecutionContext context)
