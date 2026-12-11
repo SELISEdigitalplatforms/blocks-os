@@ -62,6 +62,43 @@ add to `fn:{t}:in` and `fn:{t}:changes`). There is **no fallback** to the Blocks
 (`FN_UNAVAILABLE`) naming the key. Every settings or config change adds `{ type: "" }` to `fn:{t}:changes` after it is
 saved; a failed signal is logged and the saved change stands (pods read their settings again when they start).
 
+## Actions to the inbox (contract)
+
+- **Path:** Genesis sends a Blocks action to the queue of each switch that is on (`blocks_logic_action_workflow_listener`,
+  `..._function_listener`, webhook). The worker's one `BlocksActionConsumer` picks the side by the source queue
+  (`MessageContext.Queue`): workflow queue = workflows only, function queue = functions only, unknown = both.
+- **Function side** (`TenantApp/Actions/`): tenant from the message context; event id ≤256, action name by the one
+  rule below, data ≤64 KB; the Function switch is read again (off = dropped); then one item per function of the
+  **live commit** (`DeployedCommitId`) whose settings have the `action` trigger and list the name.
+- **Item** on `fn:{t}:in`: `type=action`, `functionId`, `payload` (`{ id, action, time, organizationId, data }`),
+  `attempt=0`, `enqueuedAt`, `idempotencyKey=action.<sha256(eventId)[..32]>.<functionId>`, `requestId`, `sender`
+  (identity facts of the message context, no token; left out when over the pod limits).
+- **Untrusted input:** action data and sender come from whoever caused the event. Functions must check them. A
+  function's access rules ("Who can call", `access`) do not apply to action runs (the console says so on the Actions
+  page and the Trigger page).
+- **Delivery** (`ActionInboxDelivery`), per item, one failing item never stops the others:
+  1. cap: `XLEN fn:{t}:in` ≥ 50,000 (`FunctionAppConstants.InboxMaxLength`) → dropped, warning, counter `fn_inbox_dropped_full`;
+  2. write once: `SET fn:{t}:idem:q:<idempotencyKey> 1 NX EX 86400` → taken = skipped (`fn_inbox_duplicate_skipped`);
+  3. `XADD`; a failure is tried again after 200 ms, 1 s, 3 s (`fn_inbox_write_retried`); after the last try the
+     marker is deleted (a later delivery may write) and the item is dropped with an error log and `fn_inbox_write_failed`.
+  Counters are on meter `Blocks.Os.FunctionInbox` (names only, no tenant data); no exporter is set up yet.
+- **Why not rethrow to the bus:** Genesis `Consumer` logs and swallows a consumer's exception, and its Service Bus
+  worker dead-letters a message whose handler threw. A throw never brings a redelivery, so OS retries locally.
+- **Writer login:** XLEN and SET/DEL are used only when the writer login allows them; a `NOPERM` answer skips the cap or
+  the marker (one warning per process) and the write still happens (the pods dedupe on `idempotencyKey`). The ACL change
+  is in `devops-handoff.md`.
+- **One Action name rule** (`ActionNameRules`, console `utils/action-name.ts`): `fn.` + a declared name by the
+  blocks-functions rule (`actions.namePattern` / `actions.maxNameLength` of `GET /manage/rules`:
+  `^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*){0,4}$`, ≤100), or a Blocks action `^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*){1,4}$`
+  (≤100). Checked at settings save (`actions[]`), for `.blocks/actions.json` names (without `fn.`), and in the trigger.
+- **Background jobs** (`ctx.queue.add`, `ctx.send.function`) need no setting: every function can run them (user
+  decision 2026-12-11). The `action` trigger is only for Blocks Actions.
+- **Playground "send Action"** behaves like a real one: the Function switch must be on (409 with the reason), only the
+  declared payload fields are kept, the sender is the signed-in user, and a full inbox answers 503.
+- **Around a deploy:** routing follows `DeployedCommitId`, which moves only when the console records the deploy
+  (`POST functionapp/live`). The console tries that call again after 1 s, 3 s and 10 s on a network error, 5xx, 409 or
+  429 (a 400/404 is final); the dashboard catches up a missed one on its next load.
+
 ## Deploy result
 
 `POST functionapp/live` (function::manage) `{ deployId, kind: deploy|rollback, commitId, lockfile? }` → the settings
@@ -168,7 +205,7 @@ a version or an add. The console runs them against the Function BE (OS BE stores
   (`http`, `action`, `schedule`, `websocket`), `routes` (≤50 × `{ method: GET|POST|PUT|PATCH|DELETE|HEAD, path ≤256 }`),
   `schedules` (≤5 × `{ cron: 5 fields, payload? }`), `tags` (≤20 × ≤64 chars), `skipMiddleware` (≤100 names),
   `bodyLimitBytes` and `rateLimitPerMinute` (positive whole numbers), `schema` (any), `actions` (OS-only, ≤100
-  Action names),
+  Action names by the one Action name rule, see "Actions to the inbox"),
   `allowImpersonatedToken` (true|false), `invalidToken` (`refuse`|`anonymous`; `anonymous` only with
   visibility `public`: a malformed, expired or other-project token makes the call anonymous instead of 401/403),
   `access` (private only: `{ roles?, permissions?, roleMatch?, permissionMatch?, combine? }`, or

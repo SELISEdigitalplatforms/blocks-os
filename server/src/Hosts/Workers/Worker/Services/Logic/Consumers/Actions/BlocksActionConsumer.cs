@@ -6,10 +6,12 @@ namespace Logic.Worker.Consumers.Actions
 {
     /// <summary>
     /// Consumes <see cref="BlocksAction"/> from both logic action queues (<see cref="ActionConstants.WorkflowQueue"/> and
-    /// <see cref="ActionConstants.FunctionQueue"/>). Genesis routes a message to its consumer by type name only and does
-    /// not say which queue it came from, so one host can have only one <see cref="BlocksAction"/> consumer: this one runs
-    /// both targets, each of which re-reads its own switch and skips what an earlier delivery of the same event id already
-    /// started. The tenant is the message's (<see cref="BlocksContext"/>), never the data's.
+    /// <see cref="ActionConstants.FunctionQueue"/>). Genesis routes a message to its consumer by type name only, so one host
+    /// has one <see cref="BlocksAction"/> consumer. Genesis sends an action to the queue of each switch that is on, so
+    /// the source queue (<see cref="MessageContext.Queue"/>) picks the side: a workflow queue message starts workflows
+    /// only, a function queue message goes to the function inbox only; an unknown queue (an older Genesis, a direct
+    /// dispatch) runs both, each of which re-reads its own switch and skips what an earlier delivery already started.
+    /// The tenant is the message's (<see cref="BlocksContext"/>), never the data's.
     /// </summary>
     public class BlocksActionConsumer : IConsumer<BlocksAction>
     {
@@ -31,18 +33,30 @@ namespace Logic.Worker.Consumers.Actions
         {
             ArgumentNullException.ThrowIfNull(context);
             _logger.LogInformation("BlocksActionConsumer: received action {Action} ({EventId})", context.Action, context.Id);
+            var targets = TargetsOf(MessageContext.Queue);
 
-            try
+            if (targets.Workflows)
             {
-                await _workflows.StartAsync(context);
-            }
-            catch (Exception ex)
-            {
-                // The functions still run when the workflow side fails.
-                _logger.LogError(ex, "Action {Action} ({EventId}) failed for workflows", context.Action, context.Id);
+                try
+                {
+                    await _workflows.StartAsync(context);
+                }
+                catch (Exception ex)
+                {
+                    // The functions still run when the workflow side fails.
+                    _logger.LogError(ex, "Action {Action} ({EventId}) failed for workflows", context.Action, context.Id);
+                }
             }
 
-            await _functions.StartAsync(context);
+            if (targets.Functions) await _functions.StartAsync(context);
         }
+
+        /// <summary>Which sides a message from <paramref name="queue"/> runs (both when the queue is unknown).</summary>
+        internal static (bool Workflows, bool Functions) TargetsOf(string? queue) => queue switch
+        {
+            ActionConstants.WorkflowQueue => (true, false),
+            ActionConstants.FunctionQueue => (false, true),
+            _ => (true, true),
+        };
     }
 }

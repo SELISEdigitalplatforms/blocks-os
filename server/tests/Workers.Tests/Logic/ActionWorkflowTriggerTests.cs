@@ -331,6 +331,13 @@ namespace Workers.Tests.LogicHost
 
             functions.Verify(f => f.StartAsync(It.IsAny<BlocksAction>()), Times.Once);
         }
+
+        [Theory]
+        [InlineData(ActionConstants.WorkflowQueue, true, false)]
+        [InlineData(ActionConstants.FunctionQueue, false, true)]
+        [InlineData(null, true, true)]
+        public void The_source_queue_picks_the_side_so_an_action_on_both_queues_is_handled_once_per_side(string? queue, bool workflows, bool functions)
+            => BlocksActionConsumer.TargetsOf(queue).Should().Be((workflows, functions));
     }
 
     /// <summary>

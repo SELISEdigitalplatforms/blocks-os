@@ -532,6 +532,11 @@ blocks-functions repo (step 10, section `Functions:App`).
 - From the vault or environment (never in git): `Functions:App:Redis:WriterConnectionString` (the tenant pods' Redis,
   a login that may only add to `fn:{t}:in` and `fn:{t}:changes`; required by Api and worker: there is no fallback to the
   Blocks Redis; empty = Actions and playground sends fail with 503, change signals are skipped and logged), `Npm:RegistryUrl`.
+- **ACL change asked (2026-12-11, inbox cap and write-once):** add to the writer login, keys stay inside `fn:{*}:`:
+  `+xlen` on `fn:{*}:in` and `+set +del` on `fn:{*}:idem:q:*`. Example (keep the login's other rules):
+  `ACL SETUSER <writer> +xadd +xlen +set +del %R~fn:{*}:in %W~fn:{*}:in %W~fn:{*}:changes %RW~fn:{*}:idem:q:*`.
+  Until then OS logs one warning per process ("may not run XLEN/SET") and writes without the 50,000 cap and without
+  the write-once marker (the pods still dedupe).
 - OS BE and the Function BE share nothing at run time: no HTTP, no bus, no Redis keys. The Function BE reads the OS
   data (`FunctionAppTenants` and the workspace collections, all in the tenant DB) read-only from Mongo (`docs/function-app.md`
   "What the Function BE reads").

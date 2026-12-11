@@ -81,6 +81,7 @@ namespace Functions.DomainService.TenantApp
 
             // Actions to the tenant inbox (used by the Worker's Action trigger).
             services.AddSingleton<ITenantInboxWriter, TenantInboxWriter>();
+            services.AddSingleton<IActionInboxDelivery, ActionInboxDelivery>();
             services.AddSingleton<IFunctionAppActionRouter, FunctionAppActionRouter>();
 
             // Playground: saved requests of the team, and runs of one function through the inbox.
