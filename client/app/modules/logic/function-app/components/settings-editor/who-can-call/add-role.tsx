@@ -1,4 +1,3 @@
-/* eslint-disable jsx-a11y/prefer-tag-over-role -- a custom combobox listbox (name, slug and state per row): a native <select> cannot render it */
 import { useId, useState, type KeyboardEvent, type UIEvent } from "react";
 import { Search } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
@@ -117,7 +116,7 @@ export const AddRole = ({
           }}
         />
       </div>
-      <ul
+      <ul /* NOSONAR custom combobox listbox (name, slug and state per row): a native <select> cannot render it */
         id={listId}
         role="listbox"
         aria-label={t(ADD_ROLE_KEY)}
@@ -127,7 +126,7 @@ export const AddRole = ({
         data-testid="role-results"
       >
         {items.map((role, index) => (
-          <li
+          <li /* NOSONAR option of the custom listbox above */
             key={role.slug}
             id={optionId(index)}
             role="option"
