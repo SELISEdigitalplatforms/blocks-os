@@ -12,7 +12,7 @@ import {
   scheduleExportFile,
   searchSchedules,
 } from "../../support/schedule-transfer";
-import { expectFinishedToastOrBlocked, isPost } from "../../support/workflow-transfer";
+import { expectFinishedToastOrBlocked, isPost, recordToast } from "../../support/workflow-transfer";
 import {
   ClipboardComponent,
   ConfirmationModalComponent,
@@ -839,6 +839,8 @@ test.describe("flow: Schedules menu", () => {
         await gotoScheduleNew(form, page);
         await form.fillRequiredFields(name, "https://example.com/hook", "0 9 * * *");
         await form.selectTimezone("dhaka", "Asia/Dhaka");
+        // The create form starts with no header row (scheduleFormDefaultValues.webhook.headers is []).
+        await form.clickAddHeader();
         await form.fillHeaderKey("X-Api-Key");
         await form.fillHeaderValue("abc123");
         await form.writeJsonPayload(`{"t":"{{$VAR.${missingSecret}}}"}`);
@@ -938,8 +940,13 @@ test.describe("flow: Schedules menu", () => {
         await row.getByRole("button", { name: "Check values" }).click();
         await row.getByRole("textbox", { name: "webhook.url" }).fill("https://example.com/hook2");
 
+        // The console keeps one toast at a time (use-toast TOAST_LIMIT 1) and a fast job's "Your import finished"
+        // replaces "Import started" within about half a second (diag-sched-import-r1), so record it from the click on.
+        const importStarted = await recordToast(page, "Import started");
         await applyScheduleImport(page, dialog);
-        await expect(page.getByText("Import started", { exact: true }).first()).toBeVisible();
+        await expect
+          .poll(importStarted, { message: "the Import started toast was shown" })
+          .toBe(true);
         const finishedToast = expectFinishedToastOrBlocked(
           page,
           "Your import finished",
@@ -1047,9 +1054,21 @@ test.describe("flow: Schedules menu", () => {
             "PreviewScheduleImport",
             "ApplyScheduleImport",
           ]) {
-            const response = await anonymous.post(`${api!.origin}${SCHEDULER_API}/${action}`, {
-              data: {},
-            });
+            // ReadScheduleImportFile takes a multipart `file` (DataTransferRequestSizeLimit(Multipart = true), 4300f126):
+            // a JSON body is refused with 415 before the sign-in check, so send the form the dialog sends.
+            const body =
+              action === "ReadScheduleImportFile"
+                ? {
+                    multipart: {
+                      file: {
+                        name: "e2e.json",
+                        mimeType: "application/json",
+                        buffer: Buffer.from("{}"),
+                      },
+                    },
+                  }
+                : { data: {} };
+            const response = await anonymous.post(`${api!.origin}${SCHEDULER_API}/${action}`, body);
             expect(response.status(), `${action} without sign-in`).toBe(401);
           }
         } finally {
