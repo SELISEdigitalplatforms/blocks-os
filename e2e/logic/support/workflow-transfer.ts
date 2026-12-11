@@ -161,3 +161,33 @@ export async function expectFinishedToastOrBlocked(
   }
   return seen;
 }
+
+/**
+ * Start recording whether a toast with `text` is shown, from now on, however briefly. The console keeps one toast
+ * at a time (client use-toast TOAST_LIMIT 1), and a fast import job's "Your import finished" toast replaces
+ * "Import started" within about half a second (diag-sched-import-r1 2026-12-11), too fast for a polling
+ * toBeVisible. Resolve the returned check with expect.poll.
+ */
+export async function recordToast(page: Page, text: string): Promise<() => Promise<boolean>> {
+  const flag = `__e2eToastSeen_${text.replace(/\W+/g, "_")}`;
+  await page.evaluate(
+    ({ flag, text }) => {
+      const w = window as unknown as Record<string, boolean>;
+      w[flag] = false;
+      const seen = () =>
+        Array.from(document.querySelectorAll("ol li")).some((toast) =>
+          (toast.textContent ?? "").includes(text),
+        );
+      const observer = new MutationObserver(() => {
+        if (seen()) {
+          w[flag] = true;
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    },
+    { flag, text },
+  );
+  return () =>
+    page.evaluate((flag) => (window as unknown as Record<string, boolean>)[flag] === true, flag);
+}
