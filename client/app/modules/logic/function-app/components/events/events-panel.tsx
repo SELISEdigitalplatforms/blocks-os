@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { ConfirmDialog } from "@/components/confirm-dialog/confirm-dialog";
 import "@/modules/logic/function-app/components/runs-panel/features.css";
@@ -6,13 +6,15 @@ import "@/modules/logic/function-app/components/app-log/app-log.css";
 import "@/modules/logic/function-app/components/events/events.css";
 import { EventDetail } from "@/modules/logic/function-app/components/events/event-detail";
 import { EVENT_STATUSES, sourceKey, statusKey, STATUS_PILL } from "@/modules/logic/function-app/components/events/event-model";
+import { FunctionSelect } from "@/modules/logic/function-app/components/events/function-select";
+import { InboxLists } from "@/modules/logic/function-app/components/events/inbox-lists";
+import { InboxSummary } from "@/modules/logic/function-app/components/events/inbox-summary";
 import { useEventsUi } from "@/modules/logic/function-app/components/events/events-store";
 import { Sash } from "@/modules/logic/function-app/components/workbench/parts/sash";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useEvents } from "@/modules/logic/function-app/hooks/use-events";
-import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
+import { useInbox } from "@/modules/logic/function-app/hooks/use-inbox";
 import type { EventStatus, IEventFilter, IEventItem } from "@/modules/logic/function-app/types/events.types";
-import { functionIds } from "@/modules/logic/function-app/utils/workspace";
 import { formatAbsoluteTime, formatRelativeTime } from "@/modules/logic/lib/format";
 
 const FALLBACK_KEEP_DAYS = 7;
@@ -39,8 +41,6 @@ const EventRow = ({ item, selected, onSelect }: Readonly<{ item: IEventItem; sel
 /** Filter controls: status and function (the list covers the last 7 days). */
 const EventFilters = ({ filter, onChange }: Readonly<{ filter: IEventFilter; onChange: (next: Partial<IEventFilter>) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
-  const { data: workspace } = useWorkspace();
-  const functions = useMemo(() => functionIds(workspace), [workspace]);
   return (
     <>
       <select aria-label={t("EVENTS.FILTER_STATUS")} value={filter.status} onChange={(event) => onChange({ status: event.target.value as EventStatus | "" })}>
@@ -51,14 +51,7 @@ const EventFilters = ({ filter, onChange }: Readonly<{ filter: IEventFilter; onC
           </option>
         ))}
       </select>
-      <select aria-label={t("EVENTS.FILTER_FUNCTION")} value={filter.functionId} onChange={(event) => onChange({ functionId: event.target.value })}>
-        <option value="">{t("EVENTS.ALL_FUNCTIONS")}</option>
-        {functions.map((id) => (
-          <option key={id} value={id}>
-            {id}
-          </option>
-        ))}
-      </select>
+      <FunctionSelect value={filter.functionId} onChange={(functionId) => onChange({ functionId })} />
     </>
   );
 };
@@ -66,11 +59,11 @@ const EventFilters = ({ filter, onChange }: Readonly<{ filter: IEventFilter; onC
 const emptyKey = (filter: IEventFilter) => (filter.status || filter.functionId ? "EVENTS.EMPTY_FILTER" : "EVENTS.EMPTY");
 
 /**
- * EVENTS tab of the bottom panel: background events (Actions, sends, queue items, schedule fires), one row per event over
+ * The failed-events view of the EVENTS tab: background events (Actions, sends, queue items, schedule fires), one row per event over
  * all its tries, newest activity first, with the chosen event's timeline beside them. Failed events can run again or be
  * deleted (manage right; after a 403 the actions are taken away and the panel says why).
  */
-export const EventsPanel = () => {
+const EventsView = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const filter = useEventsUi((state) => state.filter);
   const setFilter = useEventsUi((state) => state.setFilter);
@@ -169,6 +162,40 @@ export const EventsPanel = () => {
         isPending={events.busy}
         destructive
       />
+    </div>
+  );
+};
+
+/**
+ * EVENTS tab of the bottom panel. Top: the summary (Waiting, Retrying, Parked, Failed, Dead sends for the project or
+ * the chosen function, the oldest waiting age and a notice when waiting is slow or growing). Below: the list of the
+ * chosen tile; Failed is the events list with its timeline.
+ */
+export const EventsPanel = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const filter = useEventsUi((state) => state.filter);
+  const setFilter = useEventsUi((state) => state.setFilter);
+  const view = useEventsUi((state) => state.view);
+  const setView = useEventsUi((state) => state.setView);
+  const inbox = useInbox(filter.functionId);
+  return (
+    <div className="wbx-ev-root">
+      <InboxSummary inbox={inbox} view={view} onView={setView} keepDays={FALLBACK_KEEP_DAYS} />
+      <div className="wbx-ev-body">
+        {view === "failed" ? (
+          <EventsView />
+        ) : (
+          <>
+            <div className="wal-bar">
+              <FunctionSelect value={filter.functionId} onChange={(functionId) => setFilter({ functionId })} />
+              <button type="button" className="wbx-btn" onClick={() => inbox.refresh()}>
+                {t("EVENTS.REFRESH")}
+              </button>
+            </div>
+            <InboxLists inbox={inbox} view={view} />
+          </>
+        )}
+      </div>
     </div>
   );
 };

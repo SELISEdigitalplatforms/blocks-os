@@ -14,6 +14,8 @@ vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
 }));
 const service = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), replay: vi.fn(), remove: vi.fn(), clearFailed: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/events.service", () => ({ eventsService: service }));
+const inbox = vi.hoisted(() => ({ overview: vi.fn() }));
+vi.mock("@/modules/logic/function-app/services/inbox.service", () => ({ inboxService: inbox }));
 const command = vi.hoisted(() => vi.fn());
 vi.mock("@/modules/logic/function-app/components/workbench/extensions", () => ({
   runCommand: command,
@@ -80,7 +82,18 @@ describe("EventsPanel", () => {
     vi.clearAllMocks();
     workspace.current = createServiceMock();
     workspace.current.getWorkspace.mockResolvedValue(workspaceFixture());
-    useEventsUi.setState({ filter: { status: "", functionId: "" }, selectedEventId: null });
+    useEventsUi.setState({ filter: { status: "", functionId: "" }, view: "failed", selectedEventId: null });
+    inbox.overview.mockResolvedValue({
+      at: "2026-12-11T12:00:00Z",
+      counts: Object.fromEntries(["queued", "retrying", "parked", "failed", "deadSends", "scheduled"].map((name) => [name, { count: 0, atLeast: false }])),
+      windowMinutes: 30,
+      maxTries: 5,
+      parkedKeepHours: 24,
+      waiting: [],
+      retrying: [],
+      parked: [],
+      deadSends: [],
+    });
     service.replay.mockResolvedValue(undefined);
   });
 
