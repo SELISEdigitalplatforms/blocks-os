@@ -43,6 +43,8 @@ const C12 = "c12aaaaaaa";
 const PERMISSION_MISSING = "permission-missing";
 const DEPLOY_V13 = "Deploy v13";
 const DEPLOY_AGAIN = "Deploy again";
+const LIVE_V13 = "v13 is live";
+const SUCCEEDED: Partial<IDeployRecord> = { status: "succeeded", stage: "done" };
 
 const version = (id: string, message: string, parentId: string | null): IWorkspaceCommit => ({
   id,
@@ -133,11 +135,11 @@ describe("DeployDialog", () => {
   });
 
   it("Deploy_FollowsTheStepsToLive", async () => {
-    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ status: "succeeded", stage: "done" }) }]));
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record(SUCCEEDED) }]));
     renderDialog();
     fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
 
-    expect(await screen.findByText("v13 is live")).toBeVisible();
+    expect(await screen.findByText(LIVE_V13)).toBeVisible();
     expect(service.current.deploy).toHaveBeenCalledWith(C13);
     expect(screen.getByText("All 9 steps done")).toBeVisible();
   });
@@ -147,7 +149,7 @@ describe("DeployDialog", () => {
     const lockfile = '{ "lockfileVersion": 3, "packages": {} }';
     service.current.getDeployLockfile.mockResolvedValue(lockfile);
     service.current.recordLive.mockResolvedValue(settingsFixture({ deployedCommitId: C13 }));
-    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ status: "succeeded", stage: "done" }) }]));
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record(SUCCEEDED) }]));
     renderDialog();
     fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
 
@@ -216,11 +218,48 @@ describe("DeployDialog", () => {
     expect(screen.getByRole("button", { name: DEPLOY_AGAIN })).toBeVisible();
   });
 
+  it("StartRefused_FunctionInUse_NamesTheWorkflowAndStep_AndStaysOnReview", async () => {
+    const text = "Published workflows call functions this version removes: Send invoice (step Charge) -> checkout. Keep those functions (same ids), or change the workflows first.";
+    service.current.deploy.mockRejectedValue(new FnServiceError(409, "FN_DEPLOY_FUNCTION_IN_USE", text, "Keep the functions (and their ids), or change those workflows first."));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Send invoice (step Charge) -> checkout");
+    expect(screen.getByRole("button", { name: DEPLOY_AGAIN })).toBeVisible();
+  });
+
+  it("StartRefused_WorkflowsUnreadable_ShowsTheRetryText", async () => {
+    service.current.deploy.mockRejectedValue(new FnServiceError(503, "FN_DEPLOY_WORKFLOWS_UNAVAILABLE", "The published workflows could not be checked.", "Try again in a moment."));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    expect(await screen.findByText("The published workflows could not be checked.")).toBeVisible();
+  });
+
+  it("Warnings_OfARunningOrLiveDeploy_AreListedWithoutBlockingIt", async () => {
+    const warning = { code: "FN_DEPLOY_STEP_WARNING", message: "Workflow Send invoice step Charge calls checkout; it is now Private: runs without a signed-in user will get 401.", fix: "Check the step." };
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ ...SUCCEEDED, warnings: [warning] }) }]));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    expect(await screen.findByText(LIVE_V13)).toBeVisible();
+    expect(screen.getByTestId("deploy-warnings")).toHaveTextContent("it is now Private: runs without a signed-in user will get 401.");
+  });
+
+  it("NoWarnings_ShowNoWarningBox", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record(SUCCEEDED) }]));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    expect(await screen.findByText(LIVE_V13)).toBeVisible();
+    expect(screen.queryByTestId("deploy-warnings")).toBeNull();
+  });
+
   it("FollowsARunningDeploy_WithoutStartingAnother", async () => {
     service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ deployId: "d9", status: "succeeded", stage: "done" }) }]));
     renderDialog({ runningDeployId: "d9" });
 
-    expect(await screen.findByText("v13 is live")).toBeVisible();
+    expect(await screen.findByText(LIVE_V13)).toBeVisible();
     expect(service.current.deploy).not.toHaveBeenCalled();
     expect(service.current.openStream).toHaveBeenCalledWith("/deploys/d9/events", expect.anything(), null);
   });

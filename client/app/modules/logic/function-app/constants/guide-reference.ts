@@ -90,7 +90,7 @@ export default hello;`,
     name: "ctx.request",
     group: G.request,
     tag: "Request",
-    meaning: "The web request that started the run: method, path, route params, query, headers and the caller's address. Platform headers (key, authorization, proxy and trace headers) are hidden.",
+    meaning: "The web request that started the run: method, path, route params, query, headers and the caller's address. Platform headers (key, authorization, proxy and trace headers) are hidden. A workflow function step sends the header Idempotency-Key (executionId:nodeId:itemIndex), the same on every retry of that call: use ctx.request.headers[\"idempotency-key\"] with ctx.cache so the work is not done twice. The platform does not remove duplicates by it.",
     signature: [
       "ctx.request.method: string",
       "ctx.request.path: string",
@@ -110,7 +110,11 @@ export default hello;`,
     example: `const { orderId } = ctx.request.params; // route /orders/:orderId
 const { id } = ctx.request.params; // route /start/:id? -- the key is missing when the caller left it out
 const page = Number(ctx.request.query.page ?? "1");
-const body = await ctx.request.json<{ qty: number }>();`,
+const body = await ctx.request.json<{ qty: number }>();
+
+// Called from a workflow step: do the work once, even when the step retries.
+const key = ctx.request.headers["idempotency-key"];
+if (key && (await ctx.cache.increment(\`done:\${key}\`, 1, 3600)) > 1) return { repeated: true };`,
     errors: ["FN_BODY_TOO_LARGE", "FN_ROUTE_NOT_FOUND"],
   },
   {

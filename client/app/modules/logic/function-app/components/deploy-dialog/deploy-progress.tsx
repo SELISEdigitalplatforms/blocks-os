@@ -4,7 +4,7 @@ import { Button } from "@/components/ui-kits/button/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import { DeployProblems } from "@/modules/logic/function-app/components/deploy-dialog/deploy-problems";
+import { DeployProblems, DeployWarnings } from "@/modules/logic/function-app/components/deploy-dialog/deploy-problems";
 import { ReportRemoved } from "@/modules/logic/function-app/components/deploy-dialog/report-removed";
 import { DeployStepsList, STEP_KEYS } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
 import { useVersionInfo } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
@@ -124,6 +124,7 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
 
       {isMissing && <p role="alert" className="text-sm text-error">{t("SCM.DEPLOY_NOT_FOUND")}</p>}
       {outcome === "failed" && <DeployProblems record={record} onClose={onClose} />}
+      {outcome !== "failed" && <DeployWarnings record={record} onClose={onClose} />}
       {outcome === "succeeded" && <p className="text-xs text-medium-emphasis">{t("SCM.SUCCESS_NOTE")}</p>}
       {outcome === "running" && <CancelDeployButton record={record} />}
 

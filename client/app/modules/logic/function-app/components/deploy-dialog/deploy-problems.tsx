@@ -80,6 +80,28 @@ const MoreNote = ({ count }: Readonly<{ count: number }>) => {
   return count > 0 ? <li className="text-xs">{t("SCM.MORE_PROBLEMS", { count })}</li> : null;
 };
 
+/**
+ * What the service noted about a deploy that goes on (or went live): for example workflow steps that call a function this
+ * version changes. Warnings only; a failed deploy lists them under its errors.
+ */
+export const DeployWarnings = ({ record, onClose }: Readonly<{ record: IDeployRecord | null; onClose: () => void }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const warnings = (record?.warnings ?? []).map((item) => ({ code: item.code, where: "", message: item.message, fix: item.fix }));
+  if (warnings.length === 0) return null;
+  const { shown, hidden } = shownFindings(warnings, MAX_SHOWN_PROBLEMS);
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800" data-testid="deploy-warnings">
+      <h4 className="text-xs font-semibold uppercase">{t("SCM.WARNINGS", { count: warnings.length })}</h4>
+      <ul className="flex flex-col gap-2.5">
+        {shown.map((finding) => (
+          <FindingRow key={finding.key} finding={finding} tone="warning" onClose={onClose} />
+        ))}
+        <MoreNote count={hidden} />
+      </ul>
+    </div>
+  );
+};
+
 /** Every error of a failed deploy, grouped by the step it belongs to, then its warnings. */
 export const DeployProblems = ({ record, onClose }: Readonly<{ record: IDeployRecord | null; onClose: () => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);

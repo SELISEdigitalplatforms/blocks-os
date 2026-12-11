@@ -43,4 +43,12 @@ describe("ctx reference", () => {
     const groups = new Set(CTX_GROUPS.map((group) => group.id));
     expect(CTX_ITEMS.filter((item) => !groups.has(item.group))).toEqual([]);
   });
+
+  it("TheRequestItemExplainsTheWorkflowIdempotencyKey_WithAnExampleThatUsesTheCache", () => {
+    const item = itemById("ctx.request");
+    expect(item?.meaning).toContain("Idempotency-Key (executionId:nodeId:itemIndex)");
+    expect(item?.meaning).toContain("ctx.cache");
+    expect(item?.example).toContain('ctx.request.headers["idempotency-key"]');
+    expect(item?.example).toContain("ctx.cache.increment");
+  });
 });
