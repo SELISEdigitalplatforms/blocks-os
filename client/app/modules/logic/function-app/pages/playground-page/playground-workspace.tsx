@@ -66,6 +66,8 @@ const RequestArea = ({ model, onCopyCurl }: Readonly<{ model: PlaygroundPageMode
         variables={model.variables}
         onVariables={model.changeVariables}
         missing={model.missing}
+        tenantKey={model.tenantKey}
+        values={model.values}
       />
     </div>
   );

@@ -12,12 +12,12 @@ const SECRET = "secret-token-123";
 const ORDERS = "/orders/:id";
 const row = (name: string, value: string, enabled = true): IKeyValue => ({ id: name, name, value, enabled });
 const values = variableValues([
-  { id: "1", name: "orderId", initial: "o-1", current: "" },
-  { id: "2", name: "include", initial: "items", current: "items,totals" },
+  { id: "1", name: "orderId", value: "o-1" },
+  { id: "2", name: "include", value: "items,totals" },
 ]);
 
 describe("variables", () => {
-  it("fills {{name}} with the current value, else the starting value, and leaves unknown names", () => {
+  it("fills {{name}} with its value and leaves unknown names", () => {
     expect(substitute("/o/{{orderId}}?i={{ include }}&x={{nope}}", values)).toBe("/o/o-1?i=items,totals&x={{nope}}");
     expect(missingVariables(["{{nope}} {{orderId}}"], values)).toEqual(["nope"]);
   });
