@@ -16,6 +16,7 @@ export const createServiceMock = () => ({
   getDeployLockfile: vi.fn().mockResolvedValue(null),
   recordLive: vi.fn(),
   rollback: vi.fn(),
+  cancelDeploy: vi.fn().mockResolvedValue(null),
   pause: vi.fn(),
   resume: vi.fn(),
   getStatus: vi.fn(),

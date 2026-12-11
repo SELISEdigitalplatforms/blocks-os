@@ -104,6 +104,7 @@ export const LimitsPlanView = ({ limits }: Readonly<{ limits: IProjectLimits }>)
           { label: t("LIMITS.RUNS_KEPT"), value: t("LIMITS.DAYS", { count: history.runDays }) },
           { label: t("LIMITS.DAILY_KEPT"), value: t("LIMITS.DAYS", { count: history.dailySummaryDays }) },
           { label: t("LIMITS.DEPLOYS_KEPT"), value: t("LIMITS.DEPLOYS_KEPT_VALUE", { count: history.deployReportsKept }) },
+          ...(history.buildsPerHour ? [{ label: t("LIMITS.BUILDS_PER_HOUR"), value: n(history.buildsPerHour) }] : []),
           { label: t("LIMITS.SAVED_REQUESTS"), value: savedText(saved.data?.requests.length, saved.data?.maxRequests, t) },
         ]}
       >

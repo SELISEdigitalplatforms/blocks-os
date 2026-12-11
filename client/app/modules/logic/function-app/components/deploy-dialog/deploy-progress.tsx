@@ -13,6 +13,7 @@ import { showVersions } from "@/modules/logic/function-app/components/scm/scm-op
 import { deploySteps, type DeployOutcome, type IDeployStep } from "@/modules/logic/function-app/utils/deploy-steps";
 import { useElapsed } from "@/modules/logic/function-app/hooks/use-elapsed";
 import { formatDuration } from "@/modules/logic/lib/format";
+import { CancelDeployButton, WaitingNote } from "@/modules/logic/function-app/components/deploy-dialog/deploy-queue";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
 
 /** How far the deploy got: steps done (or the step it stopped at) out of all steps. */
@@ -22,7 +23,7 @@ export const progressOf = (steps: readonly IDeployStep[]) => {
   return { done, at, percent: Math.round((done / Math.max(1, steps.length)) * 100) };
 };
 
-const BAR_COLOR: Record<DeployOutcome, string> = { running: "bg-primary", succeeded: "bg-success", failed: "bg-error" };
+const BAR_COLOR: Record<DeployOutcome, string> = { running: "bg-primary", succeeded: "bg-success", failed: "bg-error", cancelled: "bg-muted-foreground" };
 
 const ProgressLine = ({ steps, outcome }: Readonly<{ steps: IDeployStep[]; outcome: DeployOutcome }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -72,11 +73,13 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
   const title = () => {
     if (outcome === "succeeded") return t("SCM.LIVE_NOW", { name });
     if (outcome === "failed") return t("SCM.DEPLOY_FAILED");
+    if (outcome === "cancelled") return t("DEPLOY.CANCELLED_TITLE");
     return t("SCM.DEPLOYING", { name });
   };
   const description = () => {
     if (outcome === "succeeded") return t("SCM.TOOK", { time: formatDuration(took) });
     if (outcome === "running") return t("SCM.KEEPS_RUNNING");
+    if (outcome === "cancelled") return t("DEPLOY.CANCELLED_NOTE");
     if (!previousLive) return t("SCM.FAILED_NOTHING_LIVE");
     return t("SCM.FAILED_STILL_LIVE", { name: previous.number ? `v${previous.number}` : shortId(previousLive) });
   };
@@ -110,6 +113,7 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
       ) : (
         <>
           <ProgressLine steps={steps} outcome={outcome} />
+          <WaitingNote record={record} />
 
           <div className="flex flex-col gap-2">
             <p className="text-sm font-medium">{t("DEPLOY.STEPS")}</p>
@@ -121,6 +125,7 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
       {isMissing && <p role="alert" className="text-sm text-error">{t("SCM.DEPLOY_NOT_FOUND")}</p>}
       {outcome === "failed" && <DeployProblems record={record} onClose={onClose} />}
       {outcome === "succeeded" && <p className="text-xs text-medium-emphasis">{t("SCM.SUCCESS_NOTE")}</p>}
+      {outcome === "running" && <CancelDeployButton record={record} />}
 
       <DialogFooter className="items-center">
         {outcome !== "running" && id && (
@@ -128,7 +133,7 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
             {t("SCM.VIEW_VERSION")}
           </button>
         )}
-        {outcome === "failed" && (
+        {(outcome === "failed" || outcome === "cancelled") && (
           <Button variant="outline" className="gap-1.5" onClick={onDeployAgain}>
             <Rocket className="h-4 w-4" />
             <span>{t("SCM.DEPLOY_AGAIN")}</span>

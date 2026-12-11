@@ -72,6 +72,20 @@ describe("fn-service client", () => {
     expect(errorInfo(await fnRequest("/rollback", { method: "POST" }).catch((error: unknown) => error))).toMatchObject({ status: 409, message: "Another change is running." });
   });
 
+  it("DeployRefusals_KeepTheRunningDeployAndTheRetryTime", async () => {
+    const active = { deployId: "d7", kind: "deploy", status: "running", stage: "building", createdAt: "2026-12-11T10:00:00Z" };
+    fetchMock.mockResolvedValueOnce(json(409, { code: "FN_DEPLOY_IN_PROGRESS", message: "A deploy is already running for this project.", activeDeploy: active }));
+    const busy = (await fnRequest("/deploys", { method: "POST", body: { commitId: "c1" } }).catch((error: unknown) => error)) as FnServiceError;
+    expect(busy.activeDeploy).toEqual(active);
+    expect(errorInfo(busy)).toMatchObject({ status: 409, code: "FN_DEPLOY_IN_PROGRESS", message: "A deploy is already running for this project." });
+
+    const limited = new Response(JSON.stringify({ code: "FN_DEPLOY_RATE_LIMIT", message: "This project has reached 20 builds in the last hour." }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "120" } });
+    fetchMock.mockResolvedValueOnce(limited);
+    const error = (await fnRequest("/deploys", { method: "POST", body: { commitId: "c1" } }).catch((error: unknown) => error)) as FnServiceError;
+    expect(error.retryAfterSeconds).toBe(120);
+    expect(errorInfo(error).message).toBe("This project has reached 20 builds in the last hour.");
+  });
+
   it("NoAnswer_IsStatus0_WithAClearText", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
 

@@ -15,7 +15,8 @@ export interface IProjectLimits {
   sleep: { enabled: boolean; idleMinutes: number };
   /** null: the service has no storage quota yet. */
   storage: IProjectStorage | null;
-  history: { runDays: number; dailySummaryDays: number; deployReportsKept: number };
+  /** `buildsPerHour`: builds the project may start in any 60 minutes (absent on an older service). */
+  history: { runDays: number; dailySummaryDays: number; deployReportsKept: number; buildsPerHour?: number };
   calls: { httpTimeoutSeconds: number; backgroundTimeoutMinutes: number; defaultBodyBytes: number; maxBodyBytes: number };
   database: {
     queryTimeoutMs: number;

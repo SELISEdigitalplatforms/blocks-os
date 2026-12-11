@@ -79,6 +79,8 @@ const ROLLOUT_STAGES = new Set(["rolling-out", "pruning"]);
 const stepState = (record: IDeployRecord, key: DeployStepKey, index: number, failedIndex: number): StepState => {
   if (failedIndex >= 0) return stepStateAroundFailure(index, failedIndex);
   if (record.status === "succeeded") return "done";
+  // Cancelled while it waited or built: what had not finished never ran.
+  if (record.status === "cancelled") return record.report ? cancelledAfterBuild(key) : "skipped";
   const rollingOut = ROLLOUT_STAGES.has(record.stage);
   if (key === "switchTraffic") return rollingOut ? "running" : "waiting";
   if (record.report || rollingOut || record.stage === "done") return "done";
@@ -87,15 +89,18 @@ const stepState = (record: IDeployRecord, key: DeployStepKey, index: number, fai
   return "waiting";
 };
 
+const cancelledAfterBuild = (key: DeployStepKey): StepState => (key === "switchTraffic" ? "skipped" : "done");
+
 const stepStateAroundFailure = (index: number, failedIndex: number): StepState => {
   if (index < failedIndex) return "done";
   return index === failedIndex ? "failed" : "skipped";
 };
 
-export type DeployOutcome = "running" | "succeeded" | "failed";
+export type DeployOutcome = "running" | "succeeded" | "failed" | "cancelled";
 
 export const deployOutcome = (record: IDeployRecord | null | undefined): DeployOutcome => {
   if (record?.status === "succeeded") return "succeeded";
+  if (record?.status === "cancelled") return "cancelled";
   if (record?.status === "failed" || record?.status === "superseded") return "failed";
   return "running";
 };

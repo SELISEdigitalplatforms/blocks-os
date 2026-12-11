@@ -70,6 +70,15 @@ export const useStartDeploy = () => {
   });
 };
 
+/** Cancels a deploy that waits or builds; the lists read again (the record ends `cancelled` within seconds). */
+export const useCancelDeploy = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (deployId: string) => functionBeService.cancelDeploy(deployId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: DEPLOYS_QUERY_KEY }),
+  });
+};
+
 export const useRollback = () => {
   const queryClient = useQueryClient();
   return useMutation({

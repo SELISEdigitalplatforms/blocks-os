@@ -3,6 +3,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 import { createServiceMock, settingsFixture, sseBody, workspaceFixture } from "@/modules/logic/function-app/test-utils/function-app-fixtures";
+import { FnServiceError } from "@/modules/logic/function-app/services/fn-service.client";
+import { useDeployDialog, useDeployLimit } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import type { IDeployRecord, IWorkspaceCommit } from "@/modules/logic/function-app/types/function-app.types";
 
 const service = vi.hoisted(() => ({ current: {} as ReturnType<typeof createServiceMock> }));
@@ -40,6 +42,7 @@ const C13 = "c13aaaaaaa";
 const C12 = "c12aaaaaaa";
 const PERMISSION_MISSING = "permission-missing";
 const DEPLOY_V13 = "Deploy v13";
+const DEPLOY_AGAIN = "Deploy again";
 
 const version = (id: string, message: string, parentId: string | null): IWorkspaceCommit => ({
   id,
@@ -172,7 +175,7 @@ describe("DeployDialog", () => {
     expect(screen.getByText("update axios to 1.7.4")).toBeVisible();
     expect(screen.getByRole("button", { name: "Open Packages" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Deploy again" }));
+    fireEvent.click(screen.getByRole("button", { name: DEPLOY_AGAIN }));
     await waitFor(() => expect(service.current.deploy).toHaveBeenCalledTimes(2));
   });
 
@@ -210,7 +213,7 @@ describe("DeployDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
 
     expect(await screen.findByText("A deploy is already running.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Deploy again" })).toBeVisible();
+    expect(screen.getByRole("button", { name: DEPLOY_AGAIN })).toBeVisible();
   });
 
   it("FollowsARunningDeploy_WithoutStartingAnother", async () => {
@@ -220,6 +223,49 @@ describe("DeployDialog", () => {
     expect(await screen.findByText("v13 is live")).toBeVisible();
     expect(service.current.deploy).not.toHaveBeenCalled();
     expect(service.current.openStream).toHaveBeenCalledWith("/deploys/d9/events", expect.anything(), null);
+  });
+
+  it("StartRefused_AnotherDeployRuns_NamesItsVersionPlaceAndAuthor_AndOpensIt", async () => {
+    const active = { deployId: "d7", kind: "deploy" as const, commitId: C12, status: "queued" as const, stage: "queued" as const, queuePosition: 3, createdAt: new Date(Date.now() - 90_000).toISOString(), requestedBy: "u1" };
+    service.current.getDeploy.mockResolvedValue(record({ ...active, tenantId: "t1" }));
+    service.current.deploy.mockRejectedValue(new FnServiceError(409, "FN_DEPLOY_IN_PROGRESS", "A deploy is already running for this project.", "Wait for it to finish or cancel it.", { activeDeploy: active }));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    const notice = await screen.findByTestId("deploy-busy");
+    await waitFor(() => expect(notice).toHaveTextContent(/A deploy is already running for this project \(v12, waiting for a build slot, 3rd in line, started .+ by nadia\)\. Wait for it to finish or cancel it\./));
+    fireEvent.click(within(notice).getByRole("button", { name: "Open the running deploy" }));
+    expect(useDeployDialog.getState().request).toEqual({ deployId: "d7", commitId: C12, readOnly: true });
+  });
+
+  it("StartRefused_BuildsPerHourReached_ShowsTheServerText_AndKeepsTheLimitForTheDeployButton", async () => {
+    const text = "This project has reached 20 builds in the last hour. Try again at 11:00 (UTC).";
+    service.current.deploy.mockRejectedValue(new FnServiceError(429, "FN_DEPLOY_RATE_LIMIT", text, "Try again after the Retry-After seconds.", { retryAfterSeconds: 600 }));
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: DEPLOY_V13 }));
+
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(useDeployLimit.getState()).toMatchObject({ message: text, until: expect.any(Number) as number });
+    expect((useDeployLimit.getState().until ?? 0) - Date.now()).toBeGreaterThan(590_000);
+  });
+
+  it("WaitingForABuildSlot_ShowsItsPlace_AndCanBeCancelled", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ deployId: "d9", status: "queued", stage: "queued", queuePosition: 2 }) }]));
+    renderDialog({ runningDeployId: "d9" });
+
+    expect(await screen.findByText("Waiting for a build slot (2nd in line)")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel deploy" }));
+    await waitFor(() => expect(service.current.cancelDeploy).toHaveBeenCalledWith("d9"));
+  });
+
+  it("Cancelled_SaysNothingChanged_AndOffersToDeployAgain", async () => {
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "stage", data: record({ deployId: "d9", status: "cancelled", stage: "done" }) }]));
+    renderDialog({ runningDeployId: "d9" });
+
+    expect(await screen.findByText("Deploy cancelled")).toBeVisible();
+    expect(screen.getByText("Nothing was changed; the live version keeps running.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel deploy" })).toBeNull();
+    expect(screen.getByRole("button", { name: DEPLOY_AGAIN })).toBeVisible();
   });
 
   describe("function permissions", () => {

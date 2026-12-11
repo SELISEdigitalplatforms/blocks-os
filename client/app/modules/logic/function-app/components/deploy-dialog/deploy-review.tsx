@@ -14,6 +14,8 @@ import { showVersions } from "@/modules/logic/function-app/components/scm/scm-op
 import { useScmStore } from "@/modules/logic/function-app/components/scm/scm-store";
 import { useDeployReview } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
 import { useDeployAccessCheck, type IDeployAccessCheck } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-access-check";
+import { DeployBusyNotice } from "@/modules/logic/function-app/components/deploy-dialog/deploy-queue";
+import type { IActiveDeploy } from "@/modules/logic/function-app/types/function-app.types";
 import type { IMissingValue } from "@/modules/logic/function-app/components/scm/scm.types";
 import { OS_NOTIFICATION_PATH, type INotificationWarning, type NotificationProblem } from "@/modules/logic/function-app/utils/notify-scan";
 
@@ -118,10 +120,13 @@ interface IDeployReviewProps {
   onClose: () => void;
   isStarting: boolean;
   startError: string | null;
+  /** The deploy that blocked this one (409 FN_DEPLOY_IN_PROGRESS), with a way to open it. */
+  busy?: IActiveDeploy | null;
+  onOpenRunning?: (active: IActiveDeploy) => void;
 }
 
 /** Step 1 of a deploy: pick a saved version, see what goes live, unsaved changes and values that are not set. */
-export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isStarting, startError }: Readonly<IDeployReviewProps>) => {
+export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isStarting, startError, busy = null, onOpenRunning = () => undefined }: Readonly<IDeployReviewProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const askForMessage = useScmStore((state) => state.askForMessage);
   const review = useDeployReview(commitId);
@@ -225,6 +230,8 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
 
       <AccessCheck check={access} onClose={onClose} />
 
+      {busy && <DeployBusyNotice active={busy} onOpen={onOpenRunning} />}
+
       {startError && (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
           {startError}
@@ -237,7 +244,7 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
         </Button>
         <Button className="gap-1.5" disabled={!commitId || isStarting || blocked} onClick={onDeploy}>
           {isStarting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
-          <span>{startError ? t("SCM.DEPLOY_AGAIN") : t("SCM.DEPLOY_VERSION", { number: number ?? "" })}</span>
+          <span>{startError || busy ? t("SCM.DEPLOY_AGAIN") : t("SCM.DEPLOY_VERSION", { number: number ?? "" })}</span>
         </Button>
       </DialogFooter>
     </>

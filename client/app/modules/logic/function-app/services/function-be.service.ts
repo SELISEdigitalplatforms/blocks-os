@@ -58,6 +58,11 @@ export class FunctionBeService {
     }
   };
 
+  /** Asks the service to cancel a deploy that waits for a build slot or builds (manage right); it ends within seconds. */
+  cancelDeploy = async (deployId: string): Promise<void> => {
+    await fnRequest(P.DEPLOY_CANCEL(deployId), { method: "POST" });
+  };
+
   rollback = async (): Promise<IDeployEntry> => {
     const accepted = await fnRequest<{ deployId: string }>(P.ROLLBACK, { method: "POST" });
     return acceptedEntry(accepted.deployId, "rollback", null);
@@ -199,6 +204,7 @@ export const deployEntryOf = (item: IFnDeployList["items"][number]): IDeployEntr
   nodeVersion: item.nodeVersion ?? null,
   trimmed: item.trimmed ?? false,
   canRollback: item.canRollback ?? true,
+  queuePosition: item.queuePosition ?? null,
 });
 
 export const functionBeService = new FunctionBeService();

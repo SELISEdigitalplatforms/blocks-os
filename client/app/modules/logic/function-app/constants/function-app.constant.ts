@@ -69,6 +69,7 @@ export const FUNCTION_APP_ROUTES = {
 export const FN_SERVICE_PATHS = {
   DEPLOYS: "/deploys",
   DEPLOY: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}`,
+  DEPLOY_CANCEL: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/cancel`,
   DEPLOY_LOCKFILE: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/lockfile`,
   DEPLOY_EVENTS: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/events`,
   ROLLBACK: "/rollback",

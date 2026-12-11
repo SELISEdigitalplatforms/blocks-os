@@ -2,6 +2,7 @@ import { tStatic, useProjectStore } from "@seliseblocks/genesis-os";
 import { api, getRuntimeEnv } from "@/lib/http-client";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { TENANT_KEY_NAME } from "@/modules/logic/function-app/utils/tenant-key";
+import type { IActiveDeploy } from "@/modules/logic/function-app/types/function-app.types";
 
 /**
  * The blocks-functions user API, called straight from the console (OS BE never calls it):
@@ -25,18 +26,36 @@ const KNOWN_CODES = new Set([
 
 const translate = (key: string) => tStatic(FUNCTION_APP_MODULE, `FN_SERVICE.${key}`);
 
+/** Extra parts of a refusal: the deploy that blocks a new one (409), and when to try again (429, seconds). */
+export interface IFnErrorExtras {
+  activeDeploy?: IActiveDeploy;
+  retryAfterSeconds?: number;
+}
+
 /** A refused or failed call, shaped like the console's `HttpError` (`status` + `errors`) so `errorInfo` reads it. */
 export class FnServiceError extends Error {
   readonly status: number;
   readonly errors: { code: string | null; message: string; fix?: string };
+  readonly activeDeploy?: IActiveDeploy;
+  readonly retryAfterSeconds?: number;
 
-  constructor(status: number, code: string | null, message: string, fix?: string) {
+  constructor(status: number, code: string | null, message: string, fix?: string, extras: IFnErrorExtras = {}) {
     super(message);
     this.name = "FnServiceError";
     this.status = status;
     this.errors = { code, message, ...(fix ? { fix } : {}) };
+    this.activeDeploy = extras.activeDeploy;
+    this.retryAfterSeconds = extras.retryAfterSeconds;
   }
 }
+
+const isActiveDeploy = (value: unknown): value is IActiveDeploy =>
+  typeof value === "object" && value !== null && typeof (value as { deployId?: unknown }).deployId === "string";
+
+const retryAfterOf = (response: Response): number | undefined => {
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+};
 
 const sameOrigin = () => {
   const origin = globalThis.location?.origin;
@@ -56,7 +75,7 @@ export const tenantBase = (tenantId = currentTenant()): string => {
 
 /** The error of a non-2xx answer: a known code gets the console's text, anything else the service's message. */
 export const errorOf = async (response: Response): Promise<FnServiceError> => {
-  let body: { code?: unknown; message?: unknown; fix?: unknown } = {};
+  let body: { code?: unknown; message?: unknown; fix?: unknown; activeDeploy?: unknown } = {};
   try {
     body = (await response.json()) as typeof body;
   } catch {
@@ -65,7 +84,8 @@ export const errorOf = async (response: Response): Promise<FnServiceError> => {
   const code = typeof body.code === "string" ? body.code : null;
   const serverText = typeof body.message === "string" && body.message ? body.message : null;
   const message = code && KNOWN_CODES.has(code) ? translate(code) : (serverText ?? translate("FAILED"));
-  return new FnServiceError(response.status, code, message, typeof body.fix === "string" ? body.fix : undefined);
+  const extras: IFnErrorExtras = { retryAfterSeconds: retryAfterOf(response), ...(isActiveDeploy(body.activeDeploy) ? { activeDeploy: body.activeDeploy } : {}) };
+  return new FnServiceError(response.status, code, message, typeof body.fix === "string" ? body.fix : undefined, extras);
 };
 
 /** Renews the console session (same lock and refresh the console's own client uses). */

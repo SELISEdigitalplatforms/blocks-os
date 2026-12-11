@@ -110,6 +110,8 @@ export interface IDeployEntry {
   trimmed?: boolean;
   /** The service says this version can be rolled back to (absent on an older service). */
   canRollback?: boolean;
+  /** While it waits for a build slot: its place in line, 1 = next. */
+  queuePosition?: number | null;
 }
 
 /** `GET .../deploys` of the Function BE. */
@@ -129,6 +131,7 @@ export interface IFnDeployList {
     errorCode?: string;
     trimmed?: boolean;
     canRollback?: boolean;
+    queuePosition?: number;
   }[];
 }
 
@@ -151,7 +154,8 @@ export interface IBuildReport {
   warnings: IBuildFinding[];
 }
 
-export type DeployStatusValue = "queued" | "running" | "succeeded" | "failed" | "superseded";
+/** `cancelled`: a user stopped it while it waited or built. `superseded` only on old records. */
+export type DeployStatusValue = "queued" | "running" | "succeeded" | "failed" | "superseded" | "cancelled";
 export type DeployStageValue = "queued" | "building" | "rolling-out" | "pruning" | "done";
 
 export interface IDeployProblem {
@@ -175,8 +179,26 @@ export interface IDeployRecord {
   rollout?: { result: "succeeded" | "rolled-back" | "failed"; reason?: string };
   error?: IDeployProblem;
   warnings: IDeployProblem[];
+  /** Who asked (user id); absent on older deploys. */
+  requestedBy?: string;
+  /** While it waits for a build slot (all of the platform busy): its place in line, 1 = next. */
+  queuePosition?: number;
+  /** Who cancelled it (user id). */
+  cancelledBy?: string;
   /** Only the summary is kept (older than the last 10 deploys): no report, rollout or warnings. */
   trimmed?: boolean;
+}
+
+/** The deploy or rollback that runs for the project, sent with a 409 FN_DEPLOY_IN_PROGRESS. */
+export interface IActiveDeploy {
+  deployId: string;
+  kind: "deploy" | "rollback";
+  commitId?: string;
+  status: DeployStatusValue;
+  stage: DeployStageValue;
+  queuePosition?: number;
+  createdAt: string;
+  requestedBy?: string;
 }
 
 export type TenantState = "running" | "sleeping" | "starting" | "paused" | "failed" | "none";
