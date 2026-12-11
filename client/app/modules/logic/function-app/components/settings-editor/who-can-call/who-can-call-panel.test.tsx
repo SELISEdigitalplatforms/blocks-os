@@ -50,6 +50,9 @@ const NO_RIGHTS_TEXT = "You can’t create IAM permissions.";
 const SYSTEM_ONLY = "System only";
 const PRIVATE = "Private";
 const STATUS = "access-status";
+const ADD_ROLE = "Add a role…";
+const FINANCE = /Finance/;
+const EXPANDED = "aria-expanded";
 const ROLES_CHIPS = "roles-chips";
 const REMOVE_ADMIN = "Remove Admin";
 const PERMISSION_ID = "perm-default";
@@ -259,11 +262,67 @@ describe("Who can call: Public / Private", () => {
   it("adds a role found by search through IAM's role assign", async () => {
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
     await screen.findByTestId(ROLES_CHIPS);
-    fireEvent.change(screen.getByLabelText("Add a role…"), { target: { value: "fin" } });
-    fireEvent.click(await screen.findByRole("button", { name: /Finance/ }));
+    fireEvent.change(screen.getByRole("combobox", { name: ADD_ROLE }), { target: { value: "fin" } });
+    fireEvent.click(await screen.findByRole("option", { name: FINANCE }));
     await waitFor(() =>
       expect(h.setRoles).toHaveBeenCalledWith({ slug: "finance", organizationId: "default", addPermissions: [PERMISSION_ID], removePermissions: [] }),
     );
+  });
+
+  it("lists the available roles when the field is focused, before any typing", async () => {
+    h.searchRoles.mockResolvedValue({
+      items: [
+        { slug: "admin", name: "Admin", hasAccess: true },
+        { slug: "finance", name: "Finance", hasAccess: false },
+      ],
+      total: 2,
+      page: 0,
+      pageSize: 20,
+    });
+    renderWith({ visibility: "private", access: { resource: RESOURCE } });
+    await screen.findByTestId(ROLES_CHIPS);
+    const box = screen.getByRole("combobox", { name: ADD_ROLE });
+    expect(box).toHaveAttribute(EXPANDED, "false");
+    fireEvent.focus(box);
+    expect(await screen.findByRole("option", { name: FINANCE })).toBeVisible();
+    expect(box).toHaveAttribute(EXPANDED, "true");
+    expect(h.searchRoles).toHaveBeenCalledWith(expect.objectContaining({ search: "", page: 0 }));
+    expect(screen.getByRole("option", { name: /Admin/ })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("picks a role with the arrow keys and Enter, skipping roles that already have access", async () => {
+    h.searchRoles.mockResolvedValue({
+      items: [
+        { slug: "admin", name: "Admin", hasAccess: true },
+        { slug: "finance", name: "Finance", hasAccess: false },
+      ],
+      total: 2,
+      page: 0,
+      pageSize: 20,
+    });
+    renderWith({ visibility: "private", access: { resource: RESOURCE } });
+    await screen.findByTestId(ROLES_CHIPS);
+    const box = screen.getByRole("combobox", { name: ADD_ROLE });
+    fireEvent.focus(box);
+    await screen.findByRole("option", { name: FINANCE });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(box).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: FINANCE }).id);
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() =>
+      expect(h.setRoles).toHaveBeenCalledWith({ slug: "finance", organizationId: "default", addPermissions: [PERMISSION_ID], removePermissions: [] }),
+    );
+  });
+
+  it("closes the role list on Escape and never adds a role that already has access", async () => {
+    h.searchRoles.mockResolvedValue({ items: [{ slug: "admin", name: "Admin", hasAccess: true }], total: 1, page: 0, pageSize: 20 });
+    renderWith({ visibility: "private", access: { resource: RESOURCE } });
+    await screen.findByTestId(ROLES_CHIPS);
+    const box = screen.getByRole("combobox", { name: ADD_ROLE });
+    fireEvent.focus(box);
+    fireEvent.click(await screen.findByRole("option", { name: /Admin/ }));
+    expect(h.setRoles).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(box).toHaveAttribute(EXPANDED, "false");
   });
 
   it("removes a role through IAM's role assign", async () => {

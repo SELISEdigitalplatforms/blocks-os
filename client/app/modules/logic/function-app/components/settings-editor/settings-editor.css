@@ -618,6 +618,23 @@
   background: var(--vs-hover);
 }
 
+.se-results [role="option"] {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.se-results [role="option"]:hover,
+.se-results [role="option"][data-active="true"] {
+  background: var(--vs-hover);
+}
+
+.se-results [role="option"][aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .se-peek {
   display: flex;
   flex-direction: column;
