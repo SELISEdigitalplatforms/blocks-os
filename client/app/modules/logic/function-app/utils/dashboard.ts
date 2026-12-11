@@ -70,9 +70,13 @@ export interface ITimelineEvent {
   warn: boolean;
   /** Expected (a health check failing during start or sleep): grey, not a warning. */
   muted?: boolean;
+  /** Many background events failed: the line opens the Events tab (Failed). */
+  failedEvents?: boolean;
 }
 
-const PROBLEM_KINDS: ReadonlySet<string> = new Set(["oom-killed", "restart", "evicted", "image-pull-error", "probe-failed"]);
+/** The service's alert when more than 50 background events failed in an hour. */
+const FAILED_EVENTS_KIND = "dead-letters";
+const PROBLEM_KINDS: ReadonlySet<string> = new Set(["oom-killed", "restart", "evicted", "image-pull-error", "probe-failed", FAILED_EVENTS_KIND]);
 
 /** Pod events and audit events in one list, newest first. */
 export const timeline = (podEvents: readonly IPodEvent[], audit: readonly IAuditEvent[], limit = 8): ITimelineEvent[] =>
@@ -83,6 +87,7 @@ export const timeline = (podEvents: readonly IPodEvent[], audit: readonly IAudit
       text: podEventText(event),
       warn: PROBLEM_KINDS.has(event.kind) && !event.normal,
       ...(event.normal ? { muted: true } : {}),
+      ...(event.kind === FAILED_EVENTS_KIND ? { failedEvents: true } : {}),
     })),
     ...audit.map((event) => ({
       id: `audit-${event.id}`,

@@ -21,6 +21,7 @@ import { RANGE_KEYS, RangePicker } from "@/modules/logic/function-app/pages/dash
 import { UptimeCard } from "@/modules/logic/function-app/pages/dashboard-page/uptime-card";
 import { StorageBanner } from "@/modules/logic/function-app/components/limits/storage-notice";
 import { DailySummaryCard } from "@/modules/logic/function-app/pages/dashboard-page/daily-summary-card";
+import { FailedEventsNote, useFailedEventsPath } from "@/modules/logic/function-app/pages/dashboard-page/failed-events-note";
 import { DASH, PodsCard, RunOutcome, StatGrid } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-parts";
 import { usePauseResume, useTenantStatus } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -100,6 +101,7 @@ export const DashboardPage = () => {
   const planKey = status?.plan?.plan === "free" ? "DASHBOARD.PLAN_FREE" : "DASHBOARD.PLAN_SUBSCRIBED";
   const planLabel = status?.plan ? t(planKey) : "";
   const events = timeline(podEvents.data?.items ?? [], audit.data?.items ?? []);
+  const failedEventsPath = useFailedEventsPath();
 
   const changeRange = (id: RangeId) =>
     setParams(
@@ -163,6 +165,8 @@ export const DashboardPage = () => {
         <StateBanner state={state} pause={live?.pause ?? status?.pause} />
 
         <StorageBanner />
+
+        <FailedEventsNote />
 
         <StatGrid state={state} live={live} usage={usage} deployedCommit={settings?.deployedCommitId} planLabel={planLabel} blocksApi={status?.blocksApi} />
 
@@ -243,7 +247,13 @@ export const DashboardPage = () => {
                   {events.map((event) => (
                     <li key={event.id} className="flex gap-3">
                       <span className="shrink-0 font-mono text-xs text-low-emphasis">{formatTimeOfDay(event.at).slice(0, 5)}</span>
-                      <span className={eventTone(event)}>{event.text}</span>
+                      {event.failedEvents ? (
+                        <Link to={failedEventsPath} className={cn(eventTone(event), "hover:underline")}>
+                          {event.text}
+                        </Link>
+                      ) : (
+                        <span className={eventTone(event)}>{event.text}</span>
+                      )}
                     </li>
                   ))}
                 </ul>

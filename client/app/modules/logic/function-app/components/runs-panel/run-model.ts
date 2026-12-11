@@ -21,6 +21,8 @@ export interface IRunRow {
   errorCode: string | null;
   httpStatus: number | null;
   coldStart: boolean;
+  /** Background runs: the event this try belongs to. */
+  eventId: string | null;
 }
 
 export const statusOf = (run: Pick<IFunctionRun, "status">): RunStatus => (run.status === "ok" ? "succeeded" : "failed");
@@ -43,6 +45,7 @@ export const toRunRows = (runs: readonly Omit<IFunctionRun, "logs">[]): IRunRow[
     errorCode: run.errorCode ?? null,
     httpStatus: run.httpStatus ?? null,
     coldStart: run.coldStart,
+    eventId: run.eventId ?? null,
   }));
 };
 

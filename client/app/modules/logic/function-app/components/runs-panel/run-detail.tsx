@@ -1,8 +1,9 @@
-import { Code2, Play, RotateCcw } from "lucide-react";
+import { Code2, ListTree, Play, RotateCcw } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { RunLogLines, StatusPill } from "@/modules/logic/function-app/components/runs-panel/run-parts";
 import { droppedOf, errorsOf, linesOf, locationSource, plainSentence, triggerName, type IRunRow } from "@/modules/logic/function-app/components/runs-panel/run-model";
+import { openEvents } from "@/modules/logic/function-app/components/events/events-store";
 import { revealInFile } from "@/modules/logic/function-app/components/problems/reveal";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useRunAgain } from "@/modules/logic/function-app/hooks/use-run-again";
@@ -114,6 +115,12 @@ export const RunDetail = ({ row }: Readonly<{ row: IRunRow }>) => {
           <Play className="h-3.5 w-3.5" />
           <span>{t("RUNS_PANEL.OPEN_IN_PLAYGROUND")}</span>
         </button>
+        {row.eventId && (
+          <button type="button" className="wbx-btn" onClick={() => openEvents({ eventId: row.eventId ?? undefined })}>
+            <ListTree className="h-3.5 w-3.5" />
+            <span>{t("RUNS_PANEL.OPEN_EVENT")}</span>
+          </button>
+        )}
       </div>
       <RunStored state={storedState(stored)} errors={errors} lines={lines} dropped={dropped} failed={row.status === "failed"} />
     </div>

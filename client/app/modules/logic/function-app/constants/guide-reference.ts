@@ -377,7 +377,7 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     name: "ctx.queue.add",
     group: G.messaging,
     tag: TAG.MESSAGING,
-    meaning: "Starts a function in the background, as a job. It runs at least once: a failed run is tried again with growing pauses (5 runs), then goes to the dead-letter stream. Make the job safe to run twice, or send an idempotency key.",
+    meaning: "Starts a function in the background, as a job. It runs at least once: a failed run is tried again with growing pauses (5 runs), then it shows as Failed in the Events tab (kept 7 days), where you can run it again. Make the job safe to run twice, or send an idempotency key.",
     signature: [
       "ctx.queue.add(functionId: string, payload?: unknown, options?: FnQueueOptions): Promise<FnQueued>",
       "FnQueueOptions = { delaySeconds?: number; idempotencyKey?: string }",
@@ -400,7 +400,7 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     name: "ctx.schedule.runAt",
     group: G.messaging,
     tag: TAG.MESSAGING,
-    meaning: "Runs a function once at a time you choose. Repeating schedules (every day, every hour) are planned and do not run yet; this one-time run does.",
+    meaning: "Runs a function once at a time you choose. Repeating schedules (every day, every hour) are set in the function's settings, not here. On the free plan, schedules run when the app is awake.",
     signature: ["ctx.schedule.runAt(time: Date | number | string, functionId: string, payload?: unknown, options?: { idempotencyKey?: string }): Promise<FnQueued>"],
     members: ["runAt"],
     limits: [

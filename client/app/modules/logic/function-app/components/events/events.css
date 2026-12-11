@@ -1,0 +1,38 @@
+/* EVENTS tab of the bottom panel. Same look as the runs panel (`--vs-*` variables). */
+.wbx-ev-error {
+  margin: 0;
+  padding: 4px 12px;
+  color: var(--vs-err, var(--vs-ui));
+}
+.wbx-ev-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  color: var(--vs-ui2);
+}
+.wbx-ev-steps {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wbx-ev-step {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+  color: var(--vs-ui);
+}
+.wbx-ev-step[data-kind="failed"],
+.wbx-ev-step[data-status="error"] {
+  color: var(--vs-err);
+}
+.wbx-ev-time {
+  flex: none;
+  color: var(--vs-ui2);
+  font-variant-numeric: tabular-nums;
+}
+.wbx-ev-message {
+  display: block;
+  color: var(--vs-ui2);
+  overflow-wrap: anywhere;
+}

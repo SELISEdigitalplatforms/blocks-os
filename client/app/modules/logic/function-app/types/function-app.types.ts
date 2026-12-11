@@ -320,6 +320,9 @@ export interface IFunctionRun {
   logs?: IFunctionRunLog[];
   /** Log lines that did not fit the per-run buffer. */
   logsDropped?: number;
+  /** Background runs: the event the try belongs to (opens it in Events) and its try number (0 = first). */
+  eventId?: string;
+  attempt?: number;
 }
 
 /** Answer of the run list: newest first, no log lines. */
