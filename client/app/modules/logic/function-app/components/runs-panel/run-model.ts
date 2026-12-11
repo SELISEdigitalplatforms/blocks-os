@@ -1,3 +1,5 @@
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { errorHelp } from "@/modules/logic/function-app/constants/guide-errors";
 import type { IFunctionRun, IFunctionRunLog } from "@/modules/logic/function-app/types/function-app.types";
 
@@ -59,16 +61,17 @@ export const statusParam = (filter: RunFilter) => (filter === "failed" ? "error"
 export const nextCursor = (runs: readonly Pick<IFunctionRun, "at">[], pageSize: number): string | undefined =>
   runs.length >= pageSize ? runs.at(-1)?.at : undefined;
 
-/** Plain names for the trigger kinds. */
-const TRIGGER_NAMES: Readonly<Record<string, string>> = {
-  http: "Web request",
-  action: "Blocks action",
-  queue: "Background job",
-  schedule: "Schedule",
-  websocket: "Live connection",
+/** Translation keys of the plain names of the trigger kinds. */
+const TRIGGER_KEYS: Readonly<Record<string, string>> = {
+  http: "RUNS_PANEL.TRIGGER_HTTP",
+  action: "RUNS_PANEL.TRIGGER_ACTION",
+  queue: "RUNS_PANEL.TRIGGER_QUEUE",
+  schedule: "RUNS_PANEL.TRIGGER_SCHEDULE",
+  websocket: "RUNS_PANEL.TRIGGER_WEBSOCKET",
 };
 
-export const triggerName = (trigger: string) => TRIGGER_NAMES[trigger] ?? trigger;
+/** The plain name of a trigger kind in the shown language; an unknown kind is shown as it is. */
+export const triggerName = (trigger: string) => (TRIGGER_KEYS[trigger] ? tStatic(FUNCTION_APP_MODULE, TRIGGER_KEYS[trigger]) : trigger);
 
 /** Every stored error of a run (the run row and the late error rows). */
 export const errorsOf = (rows: readonly IFunctionRun[]) => rows.flatMap((row) => row.errors ?? []);

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Monaco } from "@monaco-editor/react";
 import { useQueryClient } from "@tanstack/react-query";
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { showErrorToast } from "@/hooks/use-toast";
 import {
   acquireWorkspaceModels,
@@ -37,11 +39,11 @@ export const useWorkspaceModels = (monaco: Monaco | null) => {
       read: (path, hash) => fetchWorkspaceFileText(queryClient, path, hash),
       save: async (path, content) => {
         const version = queryClient.getQueryData<IWorkingCopy>(WORKSPACE_QUERY_KEY)?.version;
-        if (version === undefined) throw new Error("The working copy is not loaded.");
+        if (version === undefined) throw new Error(tStatic(FUNCTION_APP_MODULE, "WORKBENCH.MODEL_NOT_LOADED"));
         await saveRef.current({ path, content, expectedVersion: version });
       },
       onSaveError: (path, error) =>
-        showErrorToast({ errors: `${path}: ${errorInfo(error).message ?? "could not be saved"}` }),
+        showErrorToast({ errors: tStatic(FUNCTION_APP_MODULE, "WORKBENCH.MODEL_SAVE_ERROR", { path, reason: errorInfo(error).message ?? tStatic(FUNCTION_APP_MODULE, "WORKBENCH.MODEL_SAVE_FAILED") }) }),
     }),
     [queryClient],
   );

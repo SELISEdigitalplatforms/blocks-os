@@ -150,7 +150,7 @@ export const PlaygroundWorkspace = ({ model, tenantKey, userId }: Readonly<{ mod
             tenantKey={tenantKey}
             values={model.values}
             onChange={(patch) => tabs.update(active.id, patch)}
-            onClosed={(summary) => model.remember({ id: localId("h"), at: summary.openedAt, request: active, status: 0, label: "closed", durationMs: Date.now() - summary.openedAt })}
+            onClosed={(summary) => model.remember({ id: localId("h"), at: summary.openedAt, request: active, status: 0, label: t("PG.HISTORY_CLOSED"), durationMs: Date.now() - summary.openedAt })}
           />
         </div>
       ) : (

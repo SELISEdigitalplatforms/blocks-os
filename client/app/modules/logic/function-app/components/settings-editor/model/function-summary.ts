@@ -1,3 +1,5 @@
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { callerModeOf, resourceOf, type CallerMode } from "@/modules/logic/function-app/components/settings-editor/model/function-access";
 import { routeMethodsOf, routePathOf, triggersOf } from "@/modules/logic/function-app/components/settings-editor/model/function-settings";
 import type { IFunctionSettings } from "@/modules/logic/function-app/types/settings.types";
@@ -18,10 +20,10 @@ export const triggerLines = (id: string, settings: IFunctionSettings): ITriggerL
     lines.push({ kind: "web", text: `${(methods.length ? methods : ["POST"]).join(", ")} ${path}` });
   }
   if (triggers.includes("schedule")) {
-    (settings.schedules ?? []).forEach((schedule) => lines.push({ kind: "schedule", text: `Schedule ${schedule.cron}` }));
+    (settings.schedules ?? []).forEach((schedule) => lines.push({ kind: "schedule", text: tStatic(FUNCTION_APP_MODULE, "SETTINGS_TAB.TRIGGER_LINE_SCHEDULE", { cron: schedule.cron }) }));
   }
   if (triggers.includes("action")) {
-    (settings.actions ?? []).forEach((action) => lines.push({ kind: "action", text: `Action ${action}` }));
+    (settings.actions ?? []).forEach((action) => lines.push({ kind: "action", text: tStatic(FUNCTION_APP_MODULE, "SETTINGS_TAB.TRIGGER_LINE_ACTION", { name: action }) }));
   }
   return lines;
 };

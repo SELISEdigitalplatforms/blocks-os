@@ -1,3 +1,5 @@
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { Monaco } from "@monaco-editor/react";
 import { typescriptApi, type MonacoTextModel } from "@/modules/logic/lib/monaco-loader";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
@@ -103,11 +105,15 @@ interface IRenameWorker {
   ) => Promise<IRenameLocation[] | undefined>;
 }
 
+/** Why a rename is refused, in the shown language (read when the rename is asked for). */
 export const RENAME_REJECT = {
-  LIBRARY: "Only symbols of your own project files can be renamed, not the SDK or libraries.",
-  UNKNOWN_FILE:
-    "This symbol is used in a file that is not part of the project, so it cannot be renamed.",
-} as const;
+  get LIBRARY() {
+    return tStatic(FUNCTION_APP_MODULE, "WORKBENCH.RENAME_LIBRARY");
+  },
+  get UNKNOWN_FILE() {
+    return tStatic(FUNCTION_APP_MODULE, "WORKBENCH.RENAME_UNKNOWN_FILE");
+  },
+};
 
 type Position = { lineNumber: number; column: number };
 

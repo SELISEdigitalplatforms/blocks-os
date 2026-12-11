@@ -1,4 +1,6 @@
 import { PermissionSeverityLevel, type CreatePermissionPayload } from "@blocks-idp/iam/models/permission";
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { permissionService } from "@blocks-idp/iam/services/permission.service";
 import { isErrorWithErrors } from "@/lib/error";
 
@@ -95,11 +97,11 @@ const createOnce = async (functionId: string, resource: string): Promise<"create
   } catch (error) {
     if (!isErrorWithErrors(error)) throw error;
     if (mentionsAlreadyExists(error.errors)) return "exists";
-    throw new PermissionCreateError("IAM refused the permission.", statusOf(error), error.errors);
+    throw new PermissionCreateError(tStatic(FUNCTION_APP_MODULE, "WHO_CAN_CALL.PERMISSION_REFUSED"), statusOf(error), error.errors);
   }
   if (answer?.isSuccess) return "created";
   if (mentionsAlreadyExists(answer?.errors)) return "exists";
-  throw new PermissionCreateError("IAM refused the permission.", null, answer?.errors ?? null);
+  throw new PermissionCreateError(tStatic(FUNCTION_APP_MODULE, "WHO_CAN_CALL.PERMISSION_REFUSED"), null, answer?.errors ?? null);
 };
 
 /**
@@ -116,7 +118,7 @@ export const createFunctionPermission = async (functionId: string, existing?: st
     const resource = newPermissionResource(functionId);
     if ((await createOnce(functionId, resource)) === "created") return resource;
   }
-  throw new PermissionCreateError("Every permission name tried is taken.", null, null);
+  throw new PermissionCreateError(tStatic(FUNCTION_APP_MODULE, "WHO_CAN_CALL.PERMISSION_NAMES_TAKEN"), null, null);
 };
 
 export interface IFoundPermission {

@@ -1,3 +1,5 @@
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { FunctionStatus } from "@/modules/logic/functions/types/function.types";
 import type { IFunctionAppSettings, IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
 import type { IFunctionEntry } from "@/modules/logic/function-app/types/settings.types";
@@ -85,9 +87,9 @@ export const invokedBy = (entry: IFunctionEntry, actions: readonly string[]) =>
   entry.triggers
     .map((trigger) => {
       if (trigger === "http") return "HTTP";
-      if (trigger === "action") return actions.length ? `Action · ${actions.join(", ")}` : "Action";
-      if (trigger === "schedule") return "Schedule";
-      return "WebSocket";
+      if (trigger === "action") return actions.length ? tStatic(FUNCTION_APP_MODULE, "LIST.INVOKED_ACTION_NAMES", { names: actions.join(", ") }) : tStatic(FUNCTION_APP_MODULE, "LIST.INVOKED_ACTION");
+      if (trigger === "schedule") return tStatic(FUNCTION_APP_MODULE, "LIST.INVOKED_SCHEDULE");
+      return tStatic(FUNCTION_APP_MODULE, "LIST.INVOKED_WEBSOCKET");
     })
     .join(" · ");
 

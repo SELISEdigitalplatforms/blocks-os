@@ -1,3 +1,5 @@
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { Snapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import type { IFunctionSchedule } from "@/modules/logic/function-app/types/settings.types";
 import { parseFunctionSettings, toFunctionEntry } from "@/modules/logic/function-app/utils/settings-files";
@@ -95,7 +97,7 @@ const schemaOf = (value: unknown): JsonSchema | null => (value && typeof value =
 
 const typeText = (schema: JsonSchema) => {
   const type = Array.isArray(schema.type) ? schema.type.join(" | ") : String(schema.type ?? "any");
-  return typeof schema.minItems === "number" ? `${type} (at least ${schema.minItems})` : type;
+  return typeof schema.minItems === "number" ? tStatic(FUNCTION_APP_MODULE, "PG.SCHEMA_AT_LEAST", { type, min: schema.minItems }) : type;
 };
 
 /** "Expected input": `name: type` lines from the function's JSON Schema, nested by two spaces; empty without schema. */

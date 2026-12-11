@@ -1,5 +1,6 @@
 /** "Import from curl": a pasted curl command becomes a request draft. Sign-in data (Authorization, Cookie, user:password) is never imported. */
-import { FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE, FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
 import { HTTP_METHODS, localId, splitAddress, withoutSecrets, type BodyMode, type IKeyValue, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 
 export const MAX_CURL_CHARS = 1_000_000;
@@ -195,7 +196,7 @@ const bodyOf = (parsed: IParsed, headers: IKeyValue[], removed: string[]): IBody
       const eq = entry.indexOf("=");
       const name = eq < 0 ? entry : entry.slice(0, eq);
       const value = eq < 0 ? "" : entry.slice(eq + 1);
-      if (value.startsWith("@") || value.startsWith("<")) removed.push(`file ${value.slice(1)}`);
+      if (value.startsWith("@") || value.startsWith("<")) removed.push(tStatic(FUNCTION_APP_MODULE, "PG.CURL_FILE", { name: value.slice(1) }));
       return { id: localId("kv"), name, value: value.startsWith("@") || value.startsWith("<") ? "" : value, enabled: true };
     });
     return { bodyMode: "form", body: "", formFields: formFields.filter((row) => row.name.trim() !== "") };

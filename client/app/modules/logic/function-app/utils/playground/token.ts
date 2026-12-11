@@ -1,5 +1,8 @@
 /** The Auth tab token: cleaning what is pasted, and a read-only look at a JWT payload (no signature check). */
 
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+
 const VARIABLE_ONLY = /^\{\{\s*([A-Za-z_][\w.-]{0,63})\s*\}\}$/;
 const BEARER_PREFIX = /^bearer\s+/i;
 const SECOND = 1000;
@@ -53,9 +56,9 @@ export const decodeJwt = (token: string): IJwtSummary | null => {
 /** `5 min`, `2 h`, `3 d`: the gap between two moments, rounded down. */
 export const shortSpan = (span: number): string => {
   const abs = Math.abs(span);
-  if (abs >= DAY) return `${Math.floor(abs / DAY)} d`;
-  if (abs >= HOUR) return `${Math.floor(abs / HOUR)} h`;
-  return `${Math.max(1, Math.floor(abs / MINUTE))} min`;
+  if (abs >= DAY) return tStatic(FUNCTION_APP_MODULE, "PG.SPAN_DAYS", { count: Math.floor(abs / DAY) });
+  if (abs >= HOUR) return tStatic(FUNCTION_APP_MODULE, "PG.SPAN_HOURS", { count: Math.floor(abs / HOUR) });
+  return tStatic(FUNCTION_APP_MODULE, "PG.SPAN_MINUTES", { count: Math.max(1, Math.floor(abs / MINUTE)) });
 };
 
 /** Seconds left before the token ends (negative = already ended), or null when it has no end. */
