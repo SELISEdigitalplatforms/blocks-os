@@ -3,6 +3,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { IAppLogLine } from "@/modules/logic/function-app/types/app-log.types";
 import { callOf } from "@/modules/logic/function-app/utils/app-log";
+import { isLimitError, openLimitsPage } from "@/modules/logic/function-app/utils/limits";
 import { formatTimeOfDay } from "@/modules/logic/lib/format";
 
 /** Text of a call line: `GET /api/fn/hello 200 12 ms`. */
@@ -32,6 +33,11 @@ export const AppLogRow = memo(({ line, onOpenRun }: Readonly<{ line: IAppLogLine
           line.message
         )}
         {call?.coldStart && <span className="wal-cold"> {t("APP_LOG.COLD")}</span>}
+        {!call && isLimitError(line.message) && (
+          <button type="button" className="wal-call wal-limits" onClick={openLimitsPage}>
+            {t("LIMITS.SEE_PAGE")}
+          </button>
+        )}
       </span>
     </div>
   );

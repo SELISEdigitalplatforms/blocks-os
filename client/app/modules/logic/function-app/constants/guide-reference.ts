@@ -275,8 +275,8 @@ return { orders: isAdmin ? all : mine };`,
     name: "ctx.trigger",
     group: G.run,
     tag: TAG.RUN,
-    meaning: "What started the run: a web request, a Blocks action, a background job, a schedule or a live connection. For retries, attempt counts up from 0.",
-    signature: ["ctx.trigger.type: 'http' | 'action' | 'queue' | 'schedule' | 'websocket'", "ctx.trigger.messageId?: string", "ctx.trigger.attempt?: number", "ctx.trigger.sender?: { tenantId, userId, organizationId, roles, permissions, email, isAuthenticated, impersonated, applicationDomain } (Blocks Actions only; no token)"],
+    meaning: "What started the run: a web request, a Blocks action, a background job, a schedule or a live connection. For retries, attempt counts up from 0. For a Blocks action, the data and the sender are untrusted input: check them in your code. The function's access rules (Who can call) do not apply to action runs.",
+    signature: ["ctx.trigger.type: 'http' | 'action' | 'queue' | 'schedule' | 'websocket'", "ctx.trigger.messageId?: string", "ctx.trigger.attempt?: number", "ctx.trigger.sender?: { tenantId, userId, organizationId, roles, permissions, email, isAuthenticated, impersonated, applicationDomain } (Blocks Actions only; no token; untrusted input)"],
     members: ["type", "messageId", "attempt", "sender"],
     example: `if (ctx.trigger.type === "queue" && (ctx.trigger.attempt ?? 0) > 2) {
   ctx.log.warn("third retry", { messageId: ctx.trigger.messageId });
@@ -377,14 +377,14 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     name: "ctx.queue.add",
     group: G.messaging,
     tag: TAG.MESSAGING,
-    meaning: "Starts a function in the background, as a job. It runs at least once: a failed run is tried again with growing pauses (5 runs), then goes to the dead-letter stream. Make the job safe to run twice, or send an idempotency key.",
+    meaning: "Starts a function in the background, as a job. It runs at least once: a failed run is tried again with growing pauses (5 runs), then it shows as Failed in the Events tab (kept 7 days), where you can run it again. Make the job safe to run twice, or send an idempotency key.",
     signature: [
       "ctx.queue.add(functionId: string, payload?: unknown, options?: FnQueueOptions): Promise<FnQueued>",
       "FnQueueOptions = { delaySeconds?: number; idempotencyKey?: string }",
     ],
     members: ["add", "delaySeconds", "idempotencyKey"],
     limits: [
-      { label: "Target", value: "a function with the action trigger" },
+      { label: "Target", value: "any function of this app (no setting needed)" },
       { label: "Payload", value: "up to 256 KB" },
       { label: "Delay", value: "up to 30 days" },
       { label: "Idempotency key", value: "same key = added once within 24 hours" },
@@ -400,7 +400,7 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     name: "ctx.schedule.runAt",
     group: G.messaging,
     tag: TAG.MESSAGING,
-    meaning: "Runs a function once at a time you choose. Repeating schedules (every day, every hour) are set in the function's settings, not here. On the free plan, schedules run when the app is awake.",
+    meaning: "Runs a function once at a time you choose. Repeating schedules (every day, every hour) are planned and do not run yet; this one-time run does.",
     signature: ["ctx.schedule.runAt(time: Date | number | string, functionId: string, payload?: unknown, options?: { idempotencyKey?: string }): Promise<FnQueued>"],
     members: ["runAt"],
     limits: [
@@ -438,7 +438,7 @@ if (hits > 30) ctx.throwError(429, "SLOW_DOWN", "Too many calls.", "Wait a minut
     name: "ctx.send",
     group: G.messaging,
     tag: TAG.MESSAGING,
-    meaning: "Starts workflows and other functions in the background. await waits until the send was accepted, not until the work finished. ctx.send.workflow.<name>(data): declare the action once in .blocks/actions.json (name and fields); a deploy registers the Blocks action fn.<name>, and a workflow uses it as its trigger. Flow: your function, the pod, Function BE checks, the Blocks bus, the workflow starts. await means the Function BE accepted it. ctx.send.function.<functionId>(data): the target function needs the action trigger. Flow: your function, the tenant Redis queue, the target runs in the background as a new run. await means it is queued. The platform checks the name (it must be declared in this deployed version; a wrong name or field is a type error and the deploy stops), the size, the rates and the depth. A deploy that removes an action a published workflow uses is stopped. A refused send throws, so you can catch it with try/catch; if you do not, the error is stored with the run. Use a workflow for a business process with steps, approvals or other services. Use ctx.send.function for code of this app that should run on its own. Use ctx.queue.add for a retried job of this same function, with a delay or an idempotency key.",
+    meaning: "Starts workflows and other functions in the background. await waits until the send was accepted, not until the work finished. ctx.send.workflow.<name>(data): declare the action once in .blocks/actions.json (name and fields); a deploy registers the Blocks action fn.<name>, and a workflow uses it as its trigger. Flow: your function, the pod, Function BE checks, the Blocks bus, the workflow starts. await means the Function BE accepted it. ctx.send.function.<functionId>(data): any function of this app can be the target; it needs no setting. Flow: your function, the tenant Redis queue, the target runs in the background as a new run. await means it is queued. The platform checks the name (it must be declared in this deployed version; a wrong name or field is a type error and the deploy stops), the size, the rates and the depth. A deploy that removes an action a published workflow uses is stopped. A refused send throws, so you can catch it with try/catch; if you do not, the error is stored with the run. Use a workflow for a business process with steps, approvals or other services. Use ctx.send.function for code of this app that should run on its own. Use ctx.queue.add for a retried job of this same function, with a delay or an idempotency key.",
     signature: [
       "ctx.send.workflow.<action>(data): Promise<FnSent>",
       "ctx.send.function.<functionId>(data): Promise<FnSent>",
@@ -462,6 +462,38 @@ try {
   ctx.log.warn("send refused", { error: String(error) }); // FN_SEND_INVALID or FN_SEND_LIMIT
 }`,
     errors: ["FN_SEND_INVALID", "FN_SEND_LIMIT"],
+  },
+  {
+    id: "ctx.notify",
+    covers: ["notify"],
+    sdkTypes: ["FnNotifyRequest", "FnNotifyResult", "FnNotifySubscriptionFilter"],
+    name: "ctx.notify",
+    group: G.messaging,
+    tag: TAG.MESSAGING,
+    meaning:
+      "Sends one Blocks notification. Step 1: create the notification in Secrets & Configs, Notification, Add notification. Its settings decide who receives it and on which channels (in-app, push, offline). Step 2: call ctx.notify with its name. The fields are the Blocks (Genesis) notification fields, nothing else. name: the notification configuration of this project. namedUserIds: the users the event is about (the record owner, the affected user); \"Affected users only\" and \"Also notify the users named by the sending service\" use them; at most 500. organizationId: the organization of the send (a function sends without a user token, so this one is used). payload: the event data, any object (sent as JSON) or a JSON string, at most 256 KB as JSON text. subscriptionFilters: { context, actionName, value }, carried with the notification so a client page can match it; they do not choose who receives it. responseKey, responseValue: carried with the notification so a page can match job results and progress. await means Blocks accepted it, not that it was delivered. Built-in notifications cannot be sent from functions. A notification the project turned off sends nothing and answers { accepted: false, reason: \"disabled\" }. The run log gets one line: notify <name> → accepted, disabled or error.",
+    signature: [
+      "ctx.notify(request: FnNotifyRequest): Promise<FnNotifyResult>",
+      "FnNotifyRequest = { name: string; namedUserIds?: string[]; organizationId?: string; payload?: unknown; subscriptionFilters?: FnNotifySubscriptionFilter[]; responseKey?: string; responseValue?: string }",
+      "FnNotifySubscriptionFilter = { context?: string; actionName?: string; value?: string }",
+      "FnNotifyResult = { accepted: boolean; reason?: 'disabled' }",
+    ],
+    members: ["name", "namedUserIds", "organizationId", "payload", "subscriptionFilters", "responseKey", "responseValue", "accepted", "reason", "context", "actionName", "value"],
+    limits: [
+      { label: "Payload", value: "an object or a JSON string, up to 256 KB as JSON text" },
+      { label: "Named users", value: "up to 500 user ids" },
+      { label: "Per second", value: "50 notifications per second per instance (burst 100)" },
+      { label: "Configurations", value: "your own only; built-in configurations are refused" },
+    ],
+    example: `// Secrets & Configs > Notification > Add notification: "order-shipped"
+const result = await ctx.notify({
+  name: "order-shipped",
+  namedUserIds: [order.ownerId],
+  organizationId: order.organizationId,
+  payload: { orderId: order.id, title: "Your order is on its way" },
+});
+if (!result.accepted) ctx.log.info("order-shipped is turned off");`,
+    errors: ["FN_NOTIFY_INVALID", "FN_NOTIFY_UNKNOWN", "FN_NOTIFY_BUILT_IN", "FN_NOTIFY_LIMIT", "FN_NOTIFY_UNAVAILABLE"],
   },
   {
     id: "ctx.websocket",

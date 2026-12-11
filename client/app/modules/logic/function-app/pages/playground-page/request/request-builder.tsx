@@ -9,6 +9,7 @@ import { ParamsTab } from "@/modules/logic/function-app/pages/playground-page/re
 import { SettingsTab } from "@/modules/logic/function-app/pages/playground-page/request/settings-tab";
 import { TestsTab } from "@/modules/logic/function-app/pages/playground-page/request/tests-tab";
 import { VariablesTab } from "@/modules/logic/function-app/pages/playground-page/request/variables-tab";
+import { variableUsage } from "@/modules/logic/function-app/utils/playground/build-call";
 import { activeRows, hasBody, routeParams, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 import type { IPlaygroundVariable } from "@/modules/logic/function-app/utils/playground/variables";
 
@@ -23,12 +24,14 @@ interface IRequestBuilderProps {
   variables: IPlaygroundVariable[];
   onVariables: (variables: IPlaygroundVariable[]) => void;
   missing: string[];
+  tenantKey: string;
+  values: ReadonlyMap<string, string>;
 }
 
 const Count = ({ value }: Readonly<{ value: number }>) => (value > 0 ? <span className="ml-1 text-[11px] text-low-emphasis">{value}</span> : null);
 
 /** The HTTP request tabs: Params, Headers, Body, Auth, Variables, Tests, Settings. */
-export const RequestBuilder = ({ draft, schema, tab, onTab, onChange, variables, onVariables, missing }: Readonly<IRequestBuilderProps>) => {
+export const RequestBuilder = ({ draft, schema, tab, onTab, onChange, variables, onVariables, missing, tenantKey, values }: Readonly<IRequestBuilderProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const bodySet = hasBody(draft.method) && draft.bodyMode !== "none";
   return (
@@ -71,10 +74,10 @@ export const RequestBuilder = ({ draft, schema, tab, onTab, onChange, variables,
         <BodyTab draft={draft} schema={schema} onChange={onChange} />
       </TabsContent>
       <TabsContent value="auth">
-        <AuthTab draft={draft} onChange={onChange} />
+        <AuthTab draft={draft} onChange={onChange} tenantKey={tenantKey} values={values} />
       </TabsContent>
       <TabsContent value="variables">
-        <VariablesTab variables={variables} onChange={onVariables} missing={missing} />
+        <VariablesTab variables={variables} onChange={onVariables} missing={missing} usage={variableUsage(draft)} />
       </TabsContent>
       <TabsContent value="tests">
         <TestsTab tests={draft.tests} onChange={(tests) => onChange({ tests })} />

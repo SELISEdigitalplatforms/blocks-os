@@ -1,5 +1,5 @@
 import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
-import { functionReads, packagesOf, type IFunctionReads } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
+import { functionReads, notificationsOf, packagesOf, type IFunctionReads } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
 import type { IFunctionEntry, IMiddlewareEntry } from "@/modules/logic/function-app/types/settings.types";
 import { runsFor, sortMiddleware } from "@/modules/logic/function-app/utils/middleware-match";
 import { functionPathIn, middlewareFile } from "@/modules/logic/function-app/utils/workspace";
@@ -14,6 +14,8 @@ export const sharedCodePaths = (fn: IFunctionEntry, middleware: readonly IMiddle
 export interface IFunctionUses extends IFunctionReads {
   /** npm packages the function's code (and the shared files that run for it) imports. */
   packages: string[];
+  /** Notification configurations it sends with `ctx.notify` (literal names; its code and the shared files that run for it). */
+  notifications: string[];
 }
 
 /** What one function reads at run time: config names, secret names and npm packages. */
@@ -25,7 +27,8 @@ export const functionUses = (
 ): IFunctionUses => {
   const codePath = functionPathIn(copy, fn.id);
   const shared = sharedCodePaths(fn, middleware);
-  return { ...functionReads(codePath, shared, files), packages: packagesOf([codePath, ...shared], files) };
+  const paths = [codePath, ...shared];
+  return { ...functionReads(codePath, shared, files), packages: packagesOf(paths, files), notifications: notificationsOf(paths, files) };
 };
 
 export interface IProjectUses {

@@ -12,7 +12,9 @@ namespace Functions.DomainService.TenantApp.Playground
 {
     /// <summary>
     /// Playground runs of ONE function through the tenant inbox: send an Action to it, or run one of its schedules now.
-    /// Only the function named in the call gets the item; other subscribers are not touched.
+    /// Only the function named in the call gets the item; other subscribers are not touched. A sent Action behaves like
+    /// a real one: the action's Function switch must be on, only its declared payload fields are kept (as Genesis
+    /// <c>ActionPublisher</c> and the function relay do) and the sender is the signed-in user (identity facts, no token).
     /// </summary>
     public interface IPlaygroundRunService
     {
@@ -23,7 +25,7 @@ namespace Functions.DomainService.TenantApp.Playground
     /// <inheritdoc cref="IPlaygroundRunService"/>
     public sealed class PlaygroundRunService(
         IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits, IWorkspaceBlobRepository blobs,
-        ITenantInboxWriter inbox, IFunctionAppAuditWriter audit) : IPlaygroundRunService
+        ITenantInboxWriter inbox, IFunctionAppAuditWriter audit, IActionsRepository actions) : IPlaygroundRunService
     {
         private const string NothingDeployed = "Nothing is deployed yet; deploy first.";
         private const string ActionSentAudit = "playground.action.sent";
@@ -38,11 +40,16 @@ namespace Functions.DomainService.TenantApp.Playground
             if (!WorkspaceSettings.ActionsOf(settings).Contains(action, StringComparer.Ordinal))
                 throw FunctionAppException.BadRequest("The function has no action trigger that lists this action.");
 
+            var data = CheckedPayload(body.Payload);
+            var definition = await actions.FindAsync(action, cancellationToken);
+            if (definition is not { Function: true })
+                throw FunctionAppException.Conflict($"The Functions switch of {action} is off on the Actions page, so a real {action} never reaches functions. Turn it on there to send it.");
+
             var payload = ActionTriggerData.ToJson(new BlocksAction
             {
-                Id = Guid.NewGuid().ToString("N"), Action = action, Time = DateTime.UtcNow, DataJson = CheckedPayload(body.Payload),
+                Id = Guid.NewGuid().ToString("N"), Action = action, Time = DateTime.UtcNow, DataJson = DeclaredFieldsOf(data, definition.Payload),
             });
-            var sent = await WriteAsync(tenantId, body.FunctionId!, InboxItemTypes.Action, payload, cancellationToken);
+            var sent = await WriteAsync(tenantId, body.FunctionId!, InboxItemTypes.Action, payload, cancellationToken, ActionSenderJson.Of(BlocksContext.GetContext()));
             await audit.WriteAsync(tenantId, ActionSentAudit, userId,
                 new Dictionary<string, string> { [FunctionIdKey] = body.FunctionId!, ["action"] = action }, cancellationToken);
             return sent;
@@ -79,11 +86,30 @@ namespace Functions.DomainService.TenantApp.Playground
             return contents.GetValueOrDefault(file.Hash);
         }
 
-        private async Task<PlaygroundSent> WriteAsync(string tenantId, string functionId, string type, string payload, CancellationToken cancellationToken)
+        private async Task<PlaygroundSent> WriteAsync(string tenantId, string functionId, string type, string payload, CancellationToken cancellationToken, string? sender = null)
         {
+            if (!await inbox.HasRoomAsync(tenantId, cancellationToken))
+                throw FunctionAppException.Unavailable("The function inbox is full: the pods are far behind. Try again later.");
             var requestId = "pg-" + Guid.NewGuid().ToString("N");
-            await inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, "playground." + requestId, requestId, type), cancellationToken);
+            await inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, "playground." + requestId, requestId, type, sender), cancellationToken);
             return new PlaygroundSent(requestId);
+        }
+
+        /// <summary>Only the top-level fields the action declares (the first of a repeated name wins); none declared = <c>{}</c>.</summary>
+        internal static string DeclaredFieldsOf(string data, IReadOnlyDictionary<string, string>? declared)
+        {
+            if (declared is null || declared.Count == 0) return "{}";
+            using var document = JsonDocument.Parse(data);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return "{}";
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                writer.WriteStartObject();
+                foreach (var property in document.RootElement.EnumerateObject().Where(p => declared.ContainsKey(p.Name)).DistinctBy(p => p.Name, StringComparer.Ordinal))
+                    property.WriteTo(writer);
+                writer.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
 
         /// <summary>The payload as a JSON object text (empty = <c>{}</c>); refuses other JSON and big payloads.</summary>

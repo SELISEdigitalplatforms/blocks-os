@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, Play, Plus, Sigma, Trash2 } from "lucide-react";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+import { formatUiNumber } from "@/lib/ui-locale";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { useSavedRequests } from "@/modules/logic/function-app/hooks/use-saved-requests";
 import { KindBadge } from "@/modules/logic/function-app/pages/playground-page/parts/common";
 import type { ISavedFolder, ISavedRequest } from "@/modules/logic/function-app/types/playground.types";
 import type { ICollectionEntry, IDeployedFunction } from "@/modules/logic/function-app/utils/playground/collections";
+import { STORAGE_WARN_PERCENT } from "@/modules/logic/function-app/utils/limits";
 import { badgeOf } from "@/modules/logic/function-app/utils/playground/model";
 
 const ROW = "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-muted";
@@ -163,6 +166,19 @@ const NewFolder = ({ onCreate }: Readonly<{ onCreate: (name: string) => void }>)
 };
 
 /** "My saved requests": folders and requests saved by the team of this project. */
+/** "37 / 200": saved requests of the project against the OS cap (from the same list answer); yellow from 80 %. */
+const SavedCount = ({ count }: Readonly<{ count: number }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const max = useSavedRequests().data?.maxRequests;
+  if (!max) return null;
+  const near = count * 100 >= max * STORAGE_WARN_PERCENT;
+  return (
+    <span className={cn("ml-auto px-2 text-[11px]", near ? "text-warning-800" : "text-low-emphasis")} title={t("LIMITS.SAVED_REQUESTS")} data-testid="saved-count">
+      {t("LIMITS.OF", { count: formatUiNumber(count), max: formatUiNumber(max) })}
+    </span>
+  );
+};
+
 export const SavedGroup = ({ folders, requests, isLoading, search, selectedId, onOpen, onDelete, onDeleteFolder, onNewFolder }: Readonly<ISavedGroupProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [open, setOpen] = useState(true);
@@ -187,6 +203,7 @@ export const SavedGroup = ({ folders, requests, isLoading, search, selectedId, o
           <span className="text-sm font-semibold">{t("PG.MY_SAVED")}</span>
         </Toggle>
         <span className="px-2 text-[11px] text-low-emphasis">{t("PG.TEAM")}</span>
+        <SavedCount count={requests.length} />
       </div>
       {open && isLoading && <Skeleton className="mx-2 h-16" />}
       {open && !isLoading && (

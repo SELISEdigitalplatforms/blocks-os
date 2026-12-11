@@ -71,6 +71,17 @@ const registerQuickFix = (monaco: Monaco) => {
   });
 };
 
+/**
+ * One Monaco model exists per file path and every editor on that file shares it. The editor wrapper disposes the model
+ * when its editor closes, which blanked the other side of a split; so the wrapper keeps models, and this drops a model
+ * only when no editor shows it any more (a count, checked after the closing editor has detached).
+ */
+export const releaseModel = (monaco: Pick<Monaco, "editor">, model: { isDisposed: () => boolean; dispose: () => void }) => {
+  if (model.isDisposed()) return;
+  const stillShown = monaco.editor.getEditors().some((editor) => editor.getModel() === model);
+  if (!stillShown) model.dispose();
+};
+
 /** Where each package is imported: 1-based line and the columns of its name inside the quotes. */
 export const importLocations = (code: string, names: readonly string[]) =>
   code.split("\n").flatMap((line, index) => {
@@ -155,8 +166,24 @@ export const WorkspaceEditor = ({
     };
   }, [mounted, missingKey, value]);
 
+  // On close, the file's model goes only when this was the last editor showing it.
+  useEffect(() => {
+    if (!mounted) return undefined;
+    const { editor, monaco } = mounted;
+    let model = editor.getModel();
+    const follow = editor.onDidChangeModel(() => {
+      model = editor.getModel();
+    });
+    return () => {
+      follow.dispose();
+      const closing = model;
+      if (closing) setTimeout(() => releaseModel(monaco, closing), 0);
+    };
+  }, [mounted]);
+
   return (
     <Editor
+      keepCurrentModel
       path={`file:///${path}`}
       language={language}
       value={value}

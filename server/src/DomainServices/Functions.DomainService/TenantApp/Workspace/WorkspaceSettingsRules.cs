@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Functions.DomainService.TenantApp.Actions;
 
 namespace Functions.DomainService.TenantApp.Workspace
 {
@@ -53,7 +54,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             ["schedules"] = n => IsList(n, 5, IsSchedule) ? null : "schedules is a list of at most 5 { cron, payload? }; cron has 5 fields (UTC).",
             ["tags"] = n => IsList(n, 20, v => IsText(v, 64)) ? null : "tags is a list of at most 20 texts of at most 64 characters.",
             ["skipMiddleware"] = n => IsList(n, 100, v => IsText(v, MaxNameChars)) ? null : "skipMiddleware is a list of at most 100 middleware names.",
-            [WorkspaceSettings.ActionsField] = n => IsList(n, 100, v => IsText(v, MaxNameChars)) ? null : "actions is a list of at most 100 Action names.",
+            [WorkspaceSettings.ActionsField] = n => IsList(n, 100, IsActionName) ? null : "actions is a list of at most 100 Action names; " + ActionNameRules.Problem + ".",
             ["bodyLimitBytes"] = n => IsInt(n, 1, int.MaxValue) ? null : "bodyLimitBytes is a positive whole number.",
             ["rateLimitPerMinute"] = n => IsInt(n, 1, int.MaxValue) ? null : "rateLimitPerMinute is a positive whole number.",
             [InvalidTokenField] = n => IsOneOf(n, InvalidTokenModes) ? null : "invalidToken is refuse or anonymous.",
@@ -148,6 +149,9 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         private static bool IsText(JsonNode? node, int maxChars)
             => node is JsonValue value && value.GetValueKind() == JsonValueKind.String && value.GetValue<string>().Length <= maxChars;
+
+        private static bool IsActionName(JsonNode? node)
+            => node is JsonValue value && value.GetValueKind() == JsonValueKind.String && ActionNameRules.IsValid(value.GetValue<string>());
 
         private static bool IsOneOf(JsonNode? node, HashSet<string> allowed)
             => node is JsonValue value && value.GetValueKind() == JsonValueKind.String && allowed.Contains(value.GetValue<string>());

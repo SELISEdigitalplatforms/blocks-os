@@ -4,7 +4,7 @@ import { create } from "zustand";
 export type FunctionSettingsSection = "trigger" | "middleware" | "uses" | "limits" | "pause";
 
 /** The project pages, for all functions. */
-export type ProjectPage = "config" | "packages" | "logs";
+export type ProjectPage = "config" | "packages" | "logs" | "limits";
 
 /** What the one Settings tab shows. */
 export type SettingsPage =

@@ -29,6 +29,22 @@ namespace Functions.DomainService.TenantApp
         /// <summary>Tenant inbox stream (Actions, queue items, schedule fires).</summary>
         public static string InboxStream(string tenantId) => $"{TenantKeyPrefix(tenantId)}in";
 
+        /// <summary>
+        /// Most items the tenant inbox may hold before OS stops adding (the pods are far behind or stopped). A new item
+        /// over it is dropped with a warning and the <c>fn_inbox_dropped_full</c> counter, so a stuck tenant cannot fill
+        /// the shared Redis. 50,000 items of at most 64 KB data each.
+        /// </summary>
+        public const long InboxMaxLength = 50_000;
+
+        /// <summary>
+        /// Marker of one inbox item already written (<c>SET NX EX</c>): an Action delivered twice (both action queues,
+        /// a bus redelivery) is written once per idempotency key.
+        /// </summary>
+        public static string InboxOnceKey(string tenantId, string idempotencyKey) => $"{TenantKeyPrefix(tenantId)}idem:q:{idempotencyKey}";
+
+        /// <summary>How long an inbox write marker is kept.</summary>
+        public static readonly TimeSpan InboxOnceTtl = TimeSpan.FromDays(1);
+
         /// <summary>Change signal stream of a tenant.</summary>
         public static string ChangeStream(string tenantId) => $"{TenantKeyPrefix(tenantId)}changes";
 

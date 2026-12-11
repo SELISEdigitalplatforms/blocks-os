@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServiceMock } from "@/modules/logic/function-app/test-utils/function-app-fixtures";
 import type { IDeployEntry } from "@/modules/logic/function-app/types/function-app.types";
 
@@ -20,7 +20,7 @@ vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
   },
 }));
 
-import { deployToCatchUp, recordDeployResult } from "@/modules/logic/function-app/services/deploy-result.service";
+import { deployToCatchUp, RECORD_LIVE_RETRY_DELAYS_MS, recordDeployResult } from "@/modules/logic/function-app/services/deploy-result.service";
 
 const ROLLBACK = "rollback";
 const SUCCEEDED = "succeeded";
@@ -71,6 +71,50 @@ describe("recordDeployResult", () => {
 
     await expect(recordDeployResult({ deployId: "d1", kind: "deploy", status: SUCCEEDED, commitId: "c1" })).rejects.toThrow("503");
     expect(service.current.recordLive).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordDeployResult retries", () => {
+  const ROLLBACK_DONE = { deployId: "r1", kind: ROLLBACK, status: SUCCEEDED, commitId: "c1" } as const;
+
+  beforeEach(() => {
+    service.current = createServiceMock();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("ACallThatFailsWithoutAnswerOrWithAServerError_IsTriedAgain_SoActionsDoNotStayOnTheOldVersion", async () => {
+    service.current.recordLive
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({});
+
+    const done = recordDeployResult(ROLLBACK_DONE);
+    await vi.runAllTimersAsync();
+
+    await expect(done).resolves.toEqual({});
+    expect(service.current.recordLive).toHaveBeenCalledTimes(3);
+  });
+
+  it("ABadRequest_IsNotTriedAgain", async () => {
+    service.current.recordLive.mockRejectedValue({ status: 400 });
+
+    await expect(recordDeployResult(ROLLBACK_DONE)).rejects.toEqual({ status: 400 });
+    expect(service.current.recordLive).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivesUpAfterTheLastTry", async () => {
+    service.current.recordLive.mockRejectedValue({ status: 500 });
+
+    const done = recordDeployResult(ROLLBACK_DONE);
+    const settled = expect(done).rejects.toEqual({ status: 500 });
+    await vi.runAllTimersAsync();
+
+    await settled;
+    expect(service.current.recordLive).toHaveBeenCalledTimes(RECORD_LIVE_RETRY_DELAYS_MS.length + 1);
   });
 });
 

@@ -16,6 +16,7 @@
   "ACTIONS_PAGE.LOAD_FAILED_DESCRIPTION": "Check your connection and try again.",
   "ACTIONS_PAGE.LOAD_FAILED_TITLE": "Could not load actions",
   "ACTIONS_PAGE.NO_MATCH": "No actions match your search.",
+  "ACTIONS_PAGE.NOT_FOR_FUNCTION_ACTIONS": "Not available for actions sent by your functions.",
   "ACTIONS_PAGE.PAYLOAD": "Payload",
   "ACTIONS_PAGE.PAYLOAD_HINT": "Workflow, function and webhook all receive this JSON. The values below are examples.",
   "ACTIONS_PAGE.SEARCH": "Search actions",
@@ -23,6 +24,7 @@
   "ACTIONS_PAGE.TURNED_OFF": "{{target}} is off for \"{{action}}\".",
   "ACTIONS_PAGE.TURNED_ON": "{{target}} is on for \"{{action}}\".",
   "ACTIONS_PAGE.TURN_OFF": "Turn off",
+  "ACTIONS_PAGE.UNTRUSTED_NOTE": "Action data and the sender are untrusted input: workflows, functions and webhooks must check them. A function's access rules (Who can call) do not apply when an action runs it.",
   "ACTIONS_PAGE.WEBHOOK": "Webhook",
   "ACTIONS_PAGE.WORKFLOW": "Workflow"
 }

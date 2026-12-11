@@ -1,5 +1,6 @@
+import { Link } from "react-router";
 import { AlertTriangle, Info, Loader2, Rocket } from "lucide-react";
-import { useT } from "@seliseblocks/genesis-os";
+import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { Button } from "@/components/ui-kits/button/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
@@ -13,7 +14,10 @@ import { showVersions } from "@/modules/logic/function-app/components/scm/scm-op
 import { useScmStore } from "@/modules/logic/function-app/components/scm/scm-store";
 import { useDeployReview } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
 import { useDeployAccessCheck, type IDeployAccessCheck } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-access-check";
+import { DeployBusyNotice } from "@/modules/logic/function-app/components/deploy-dialog/deploy-queue";
+import type { IActiveDeploy } from "@/modules/logic/function-app/types/function-app.types";
 import type { IMissingValue } from "@/modules/logic/function-app/components/scm/scm.types";
+import { OS_NOTIFICATION_PATH, type INotificationWarning, type NotificationProblem } from "@/modules/logic/function-app/utils/notify-scan";
 
 /** Command another part of the workbench registers to open the config and secrets settings. */
 export const OPEN_CONFIG_COMMAND = "functions.openConfig";
@@ -40,6 +44,36 @@ const MissingValues = ({ missing }: Readonly<{ missing: IMissingValue[] }>) => {
           </button>
         )}
       </p>
+    </div>
+  );
+};
+
+const NOTIFY_PROBLEM_KEY: Record<NotificationProblem, string> = {
+  unknown: "SCM.NOTIFY_UNKNOWN",
+  "built-in": "SCM.NOTIFY_BUILT_IN",
+  disabled: "SCM.NOTIFY_DISABLED",
+};
+
+/** Names the version sends with `ctx.notify` that will not send (a warning: the deploy still goes on). */
+const NotificationWarnings = ({ warnings, onClose }: Readonly<{ warnings: INotificationWarning[]; onClose: () => void }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const scoped = useScopedPath();
+  return (
+    <div className="flex gap-2 rounded-md border border-warning-200 bg-warning-50 px-3 py-2.5 text-sm text-warning-800" data-testid="notify-warnings">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="flex flex-col gap-1">
+        <strong>{t("SCM.NOTIFY_TITLE", { count: warnings.length })}</strong>
+        <ul className="flex flex-col gap-0.5">
+          {warnings.map((item) => (
+            <li key={item.name}>
+              <code>{item.name}</code>: {t(NOTIFY_PROBLEM_KEY[item.problem])}
+            </li>
+          ))}
+        </ul>
+        <Link to={scoped(OS_NOTIFICATION_PATH)} className="w-fit font-semibold text-primary hover:underline" onClick={onClose}>
+          {t("SCM.NOTIFY_OPEN")}
+        </Link>
+      </div>
     </div>
   );
 };
@@ -86,10 +120,13 @@ interface IDeployReviewProps {
   onClose: () => void;
   isStarting: boolean;
   startError: string | null;
+  /** The deploy that blocked this one (409 FN_DEPLOY_IN_PROGRESS), with a way to open it. */
+  busy?: IActiveDeploy | null;
+  onOpenRunning?: (active: IActiveDeploy) => void;
 }
 
 /** Step 1 of a deploy: pick a saved version, see what goes live, unsaved changes and values that are not set. */
-export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isStarting, startError }: Readonly<IDeployReviewProps>) => {
+export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isStarting, startError, busy = null, onOpenRunning = () => undefined }: Readonly<IDeployReviewProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const askForMessage = useScmStore((state) => state.askForMessage);
   const review = useDeployReview(commitId);
@@ -189,7 +226,11 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
 
       {review.missing.length > 0 && <MissingValues missing={review.missing} />}
 
+      {review.notifications.length > 0 && <NotificationWarnings warnings={review.notifications} onClose={onClose} />}
+
       <AccessCheck check={access} onClose={onClose} />
+
+      {busy && <DeployBusyNotice active={busy} onOpen={onOpenRunning} />}
 
       {startError && (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
@@ -203,7 +244,7 @@ export const DeployReview = ({ commitId, onCommitChange, onDeploy, onClose, isSt
         </Button>
         <Button className="gap-1.5" disabled={!commitId || isStarting || blocked} onClick={onDeploy}>
           {isStarting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
-          <span>{startError ? t("SCM.DEPLOY_AGAIN") : t("SCM.DEPLOY_VERSION", { number: number ?? "" })}</span>
+          <span>{startError || busy ? t("SCM.DEPLOY_AGAIN") : t("SCM.DEPLOY_VERSION", { number: number ?? "" })}</span>
         </Button>
       </DialogFooter>
     </>

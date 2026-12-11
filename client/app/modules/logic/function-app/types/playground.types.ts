@@ -45,6 +45,8 @@ export interface ISavedFolder {
 export interface ISavedRequests {
   folders: ISavedFolder[];
   requests: ISavedRequest[];
+  /** Most saved requests a project may keep (OS `PlaygroundLimits.MaxRequests`); absent from an older OS. */
+  maxRequests?: number;
 }
 
 /** Answer of "send an Action to one function" and "run schedule now". */

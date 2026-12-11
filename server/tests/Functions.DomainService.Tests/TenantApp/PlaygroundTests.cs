@@ -1,3 +1,4 @@
+using Blocks.Genesis;
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Actions;
@@ -6,6 +7,7 @@ using Functions.DomainService.TenantApp.Playground;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 using Moq;
+using Workflow.DomainService.Actions;
 
 namespace Functions.DomainService.Tests.TenantApp
 {
@@ -247,8 +249,15 @@ namespace Functions.DomainService.Tests.TenantApp
 
         // ---------------------------------------------------------------- run one function
 
+        private readonly Mock<IActionsRepository> _actions = new();
+
+        private void ActionSwitch(bool function, Dictionary<string, string>? payload = null) =>
+            _actions.Setup(a => a.FindAsync(OrderCreated, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ActionDefinition { Name = OrderCreated, Function = function, Payload = payload ?? new() { ["id"] = "number" } });
+
         private PlaygroundRunService Runs(out Mock<ITenantInboxWriter> inbox, string? deployedCommitId = "c1")
         {
+            if (_actions.Setups.Count == 0) ActionSwitch(function: true);
             var tenants = new Mock<IFunctionAppTenantRepository>();
             tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppTenantEntity { TenantId = Tenant, DeployedCommitId = deployedCommitId });
             var commits = new Mock<IWorkspaceCommitRepository>();
@@ -271,7 +280,8 @@ namespace Functions.DomainService.Tests.TenantApp
                     ["h2"] = """{ "triggers": ["http"], "actions": ["order.created"] }""",
                 }.Where(p => hashes.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value));
             inbox = new Mock<ITenantInboxWriter>();
-            return new PlaygroundRunService(tenants.Object, commits.Object, blobs.Object, inbox.Object, Mock.Of<IFunctionAppAuditWriter>());
+            inbox.Setup(i => i.HasRoomAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            return new PlaygroundRunService(tenants.Object, commits.Object, blobs.Object, inbox.Object, Mock.Of<IFunctionAppAuditWriter>(), _actions.Object);
         }
 
         [Fact]
@@ -307,7 +317,51 @@ namespace Functions.DomainService.Tests.TenantApp
                 item.FunctionId == "notify" && item.Type == "action" && item.RequestId == sent.RequestId
                 && item.IdempotencyKey == "playground." + sent.RequestId && item.Payload.Contains("\"action\":\"order.created\"") && item.Payload.Contains("\"id\":1")),
                 It.IsAny<CancellationToken>()), Times.Once);
+            inbox.Verify(i => i.HasRoomAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
             inbox.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task Action_WithTheFunctionSwitchOff_Answers409_AndWritesNothing()
+        {
+            ActionSwitch(function: false);
+            var runs = Runs(out var inbox);
+
+            var refused = await Assert.ThrowsAsync<FunctionAppException>(() => runs.SendActionAsync(Tenant, User, new PlaygroundActionBody("notify", OrderCreated, "{}")));
+
+            refused.StatusCode.Should().Be(409);
+            refused.Message.Should().Contain("Functions switch");
+            inbox.Verify(i => i.WriteAsync(It.IsAny<string>(), It.IsAny<InboxItem>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Action_KeepsOnlyTheDeclaredFields_AndCarriesTheSignedInUserAsSender()
+        {
+            var runs = Runs(out var inbox);
+            InboxItem? written = null;
+            inbox.Setup(i => i.WriteAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>())).Callback<string, InboxItem, CancellationToken>((_, item, _) => written = item).Returns(Task.CompletedTask);
+            BlocksContext.SetContext(BlocksContext.Create(Tenant, ["admin"], "u-1", true, string.Empty, "o-1", DateTime.MinValue, "user@example.com", [], "user", string.Empty, string.Empty, "secret-oauth-token", Tenant), true);
+            try
+            {
+                await runs.SendActionAsync(Tenant, User, new PlaygroundActionBody("notify", OrderCreated, """{"id":1,"secret":"x","id":2}"""));
+            }
+            finally
+            {
+                BlocksContext.SetContext(null, false);
+            }
+
+            written!.Payload.Should().Contain("\"data\":{\"id\":1}").And.NotContain("secret");
+            written.Sender.Should().Contain("\"userId\":\"u-1\"").And.NotContain("secret-oauth-token");
+        }
+
+        [Fact]
+        public async Task Action_WhenTheInboxIsFull_Answers503_AndWritesNothing()
+        {
+            var runs = Runs(out var inbox);
+            inbox.Setup(i => i.HasRoomAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+            (await StatusOf(() => runs.SendActionAsync(Tenant, User, new PlaygroundActionBody("notify", OrderCreated, "{}")))).Should().Be(503);
+            inbox.Verify(i => i.WriteAsync(It.IsAny<string>(), It.IsAny<InboxItem>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -320,6 +374,7 @@ namespace Functions.DomainService.Tests.TenantApp
             inbox.Verify(i => i.WriteAsync(Tenant, It.Is<InboxItem>(item =>
                 item.FunctionId == "notify" && item.Type == "schedule" && item.RequestId == sent.RequestId && item.Payload == """{"kind":"nightly"}"""),
                 It.IsAny<CancellationToken>()), Times.Once);
+            inbox.Verify(i => i.HasRoomAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
             inbox.VerifyNoOtherCalls();
         }
 

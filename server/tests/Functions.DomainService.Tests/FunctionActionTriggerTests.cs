@@ -98,6 +98,18 @@ namespace Functions.DomainService.Tests
             Routed(Times.Never());
         }
 
+        [Theory]
+        [InlineData("iam.user.mfa_changed")]
+        [InlineData("fn.order.created")]
+        public async Task Blocks_and_function_action_names_of_the_shared_rule_are_routed(string name)
+        {
+            _actions.Setup(a => a.FindAsync(name, It.IsAny<CancellationToken>())).ReturnsAsync(new ActionDefinition { Name = name, Function = true });
+
+            await Trigger().StartAsync(Action(name: name));
+
+            Routed(Times.Once());
+        }
+
         [Fact]
         public async Task Data_over_the_size_limit_is_dropped()
         {

@@ -28,7 +28,7 @@ namespace Functions.DomainService.Tests.TenantApp
 
         private const string NotifySettings = """{ "triggers": ["action"], "actions": ["order.created"] }""";
 
-        private FunctionAppActionRouter Router(out Mock<ITenantInboxWriter> inbox, string? deployedCommitId = "c1")
+        private FunctionAppActionRouter Router(out Mock<IActionInboxDelivery> inbox, string? deployedCommitId = "c1", string otherSettings = """{ "triggers": ["http"], "actions": ["order.created"] }""")
         {
             _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(new FunctionAppTenantEntity { TenantId = Tenant, DeployedCommitId = deployedCommitId });
             var commits = new Mock<IWorkspaceCommitRepository>();
@@ -47,9 +47,9 @@ namespace Functions.DomainService.Tests.TenantApp
             blobs.Setup(b => b.GetManyAsync(Tenant, It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<string, string>
             {
                 ["h1"] = NotifySettings,
-                ["h2"] = """{ "triggers": ["http"], "actions": ["order.created"] }""",
+                ["h2"] = otherSettings,
             });
-            inbox = new Mock<ITenantInboxWriter>();
+            inbox = new Mock<IActionInboxDelivery>();
             return new FunctionAppActionRouter(_tenants.Object, commits.Object, blobs.Object, inbox.Object, NullLogger<FunctionAppActionRouter>.Instance);
         }
 
@@ -70,8 +70,20 @@ namespace Functions.DomainService.Tests.TenantApp
 
             await router.RouteAsync(Tenant, Action());
 
-            inbox.Verify(i => i.WriteAsync(Tenant, It.Is<InboxItem>(item => item.FunctionId == "notify" && item.IdempotencyKey.EndsWith(".notify", StringComparison.Ordinal) && item.RequestId == "evt-1"), It.IsAny<CancellationToken>()), Times.Once);
+            inbox.Verify(i => i.DeliverAsync(Tenant, It.Is<InboxItem>(item => item.FunctionId == "notify" && item.IdempotencyKey.EndsWith(".notify", StringComparison.Ordinal) && item.RequestId == "evt-1"), It.IsAny<CancellationToken>()), Times.Once);
             inbox.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task OneSubscriberThatCannotBeWritten_DoesNotStopTheOthers()
+        {
+            var router = Router(out var inbox, otherSettings: NotifySettings);
+            inbox.Setup(i => i.DeliverAsync(Tenant, It.Is<InboxItem>(item => item.FunctionId == "notify"), It.IsAny<CancellationToken>())).ReturnsAsync(InboxDeliveryResult.Failed);
+            inbox.Setup(i => i.DeliverAsync(Tenant, It.Is<InboxItem>(item => item.FunctionId == "other"), It.IsAny<CancellationToken>())).ReturnsAsync(InboxDeliveryResult.Written);
+
+            await router.RouteAsync(Tenant, Action());
+
+            inbox.Verify(i => i.DeliverAsync(Tenant, It.Is<InboxItem>(item => item.FunctionId == "other"), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -79,7 +91,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             var router = Router(out var inbox);
             InboxItem? written = null;
-            inbox.Setup(i => i.WriteAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>())).Callback<string, InboxItem, CancellationToken>((_, item, _) => written = item).Returns(Task.CompletedTask);
+            inbox.Setup(i => i.DeliverAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>())).Callback<string, InboxItem, CancellationToken>((_, item, _) => written = item).ReturnsAsync(InboxDeliveryResult.Written);
             BlocksContext.SetContext(BlocksContext.Create(Tenant, ["admin"], "u-1", true, string.Empty, "o-1", DateTime.MinValue, "user@example.com", ["orders::read"], "user", string.Empty, string.Empty, "secret-oauth-token", Tenant, "app.example.com"), true);
             try
             {

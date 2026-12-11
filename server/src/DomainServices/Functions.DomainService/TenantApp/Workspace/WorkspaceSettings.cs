@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Functions.DomainService.TenantApp.Actions;
 
 namespace Functions.DomainService.TenantApp.Workspace
 {
@@ -60,6 +61,8 @@ namespace Functions.DomainService.TenantApp.Workspace
             {
                 if (item is not JsonObject action || action["name"]?.GetValueKind() != JsonValueKind.String || action["payload"] is not JsonObject)
                     return "Each action in .blocks/actions.json has a name (text) and a payload (field name -> type).";
+                if (!ActionNameRules.IsDeclaredName(action["name"]!.GetValue<string>()))
+                    return "An action name in .blocks/actions.json is dotted lower-case words (for example order.created), at most 100 characters, not starting with fn. (the platform adds it).";
             }
             return null;
         }

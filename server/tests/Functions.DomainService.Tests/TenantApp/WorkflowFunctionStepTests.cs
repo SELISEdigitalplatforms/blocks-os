@@ -180,7 +180,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [Fact]
         public void Platform_and_cookie_headers_are_refused()
         {
-            foreach (var name in new[] { "x-fn-route", "Cookie", "Host" })
+            foreach (var name in new[] { "x-fn-route", "Cookie", "Host", "Origin", "Referer", "Sec-Fetch-Site", "sec-fetch-mode" })
             {
                 var act = () => FunctionCallRequestBuilder.Headers(new Dictionary<string, string> { [name] = "v" });
                 act.Should().Throw<FunctionCallSetupException>(name);

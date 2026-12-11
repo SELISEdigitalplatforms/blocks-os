@@ -46,21 +46,26 @@ describe("actionTypesFile", () => {
 });
 
 describe("workspace snapshot", () => {
+  const CODE = "export default async () => ({});";
   const snapshot = new Map([
     [".blocks/actions.json", JSON.stringify([ORDER])],
     [".blocks/functions/notify.json", JSON.stringify({ triggers: ["action"] })],
+    ["functions/notify.ts", CODE],
+    ["functions/billing/web.ts", CODE],
     [".blocks/functions/web.json", JSON.stringify({ triggers: ["http"] })],
-    [".blocks/functions/broken.json", "{ nope"],
+    [".blocks/functions/orphan.json", JSON.stringify({ triggers: ["action"] })],
+    ["middleware/audit.ts", CODE],
   ]);
 
-  it("FunctionTargets_AreTheFunctionsWithTheActionTrigger", () => {
-    expect(functionTargetsOf(snapshot)).toEqual(["notify"]);
+  it("FunctionTargets_AreEveryFunction_WhateverItsTriggers", () => {
+    // Background jobs need no setting (2026-12-11); a settings file without code is not a function.
+    expect(functionTargetsOf(snapshot)).toEqual(["notify", "web"]);
   });
 
   it("ActionTypesOf_UsesActionsAndTargets", () => {
     const text = actionTypesOf(snapshot);
     expect(text).toContain('"order.created"');
     expect(text).toContain('"notify"');
-    expect(text).not.toContain('"web"');
+    expect(text).toContain('"web"');
   });
 });

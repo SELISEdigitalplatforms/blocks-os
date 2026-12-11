@@ -112,7 +112,7 @@ const announce = async (item: IDeployEntry, { t, open, versions }: IAnnounceCont
       title: t(item.kind === "rollback" ? "DEPLOY.TOAST_ROLLBACK_DONE" : "DEPLOY.TOAST_DONE", { name }),
       action: action(t("DEPLOY.TOAST_VIEW")),
     });
-  } else if (item.status === "superseded") {
+  } else if (item.status === "superseded" || item.status === "cancelled") {
     toast({ variant: "info", title: t("DEPLOY.TOAST_CANCELLED"), action: action(t("DEPLOY.TOAST_VIEW")) });
   } else {
     const reason = await failureReason(item);

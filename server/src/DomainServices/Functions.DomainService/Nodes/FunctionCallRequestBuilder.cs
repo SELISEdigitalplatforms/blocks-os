@@ -31,11 +31,12 @@ namespace Functions.DomainService.Nodes
         // Set by Blocks (the project key and the caller's token): never taken from the step.
         private static readonly HashSet<string> BlocksHeaders = new(StringComparer.OrdinalIgnoreCase) { KeyHeader, AuthorizationHeader };
 
-        // Hop-by-hop, framing, cookies and the platform's own x-fn-* headers.
+        // Hop-by-hop, framing, cookies, the browser headers (a step must not trigger the Gateway's browser Origin check,
+        // which answers 406) and the platform's own x-fn-* headers.
         private static readonly HashSet<string> RefusedHeaders = new(StringComparer.OrdinalIgnoreCase)
         {
             "cookie", "host", "content-length", "content-encoding", "transfer-encoding", "connection", "upgrade", "te",
-            "trailer", "keep-alive", "expect", "proxy-authorization", "proxy-connection",
+            "trailer", "keep-alive", "expect", "proxy-authorization", "proxy-connection", "origin", "referer",
         };
 
         [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,62}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
@@ -95,7 +96,7 @@ namespace Functions.DomainService.Nodes
                 if (BlocksHeaders.Contains(name))
                     throw new FunctionCallSetupException($"The header {name} is set by Blocks. Remove it from the step.");
                 if (!IsMatch(HeaderName(), name) || RefusedHeaders.Contains(name)
-                    || name.StartsWith("x-fn-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("proxy-", StringComparison.OrdinalIgnoreCase))
+                    || name.StartsWith("x-fn-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("sec-fetch-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("proxy-", StringComparison.OrdinalIgnoreCase))
                     throw new FunctionCallSetupException($"The header {name} cannot be sent from a workflow. Remove it from the step.");
                 var value = rawValue ?? string.Empty;
                 if (value.Contains('\r') || value.Contains('\n'))

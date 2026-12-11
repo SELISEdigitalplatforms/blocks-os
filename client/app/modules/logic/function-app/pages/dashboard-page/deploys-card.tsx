@@ -7,6 +7,7 @@ import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { DeployDialogHost } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
+import { LimitsLink } from "@/modules/logic/function-app/components/limits/limits-link";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
@@ -40,7 +41,11 @@ const DeployRow = ({ deploy }: Readonly<{ deploy: IDeployEntry }>) => {
         {deploy.status}
       </Badge>
       {deploy.commitId && <span className="font-mono text-xs text-low-emphasis">{shortId(deploy.commitId)}</span>}
-      {deploy.trimmed && <span className="text-xs text-low-emphasis">{t("DEPLOY.REPORT_REMOVED")}</span>}
+      {deploy.trimmed && (
+        <span className="text-xs text-low-emphasis">
+          {t("DEPLOY.REPORT_REMOVED")} <LimitsLink />
+        </span>
+      )}
       <span className="text-xs text-low-emphasis">
         {deploy.nodeVersion ? t("DASHBOARD.NODE_VERSION", { version: deploy.nodeVersion }) : ""}
       </span>

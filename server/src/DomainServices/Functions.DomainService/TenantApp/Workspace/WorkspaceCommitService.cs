@@ -192,6 +192,6 @@ namespace Functions.DomainService.TenantApp.Workspace
         };
 
         private static WorkspaceCommitView View(WorkspaceCommitEntity c)
-            => new(c.Id, c.ParentId, c.MergeBaseId, c.AuthorId, c.AuthorEmail, c.Message, c.CreatedAt, c.Files.Count);
+            => new(c.Id, c.ParentId, c.MergeBaseId, c.AuthorId, c.AuthorEmail, c.Message, c.CreatedAt, c.FileCount ?? c.Files.Count);
     }
 }

@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using Blocks.Genesis;
 using Microsoft.Extensions.Logging;
 using Workflow.DomainService.Actions;
@@ -9,7 +8,10 @@ namespace Functions.DomainService.TenantApp.Actions
     /// <summary>The function side of the Action trigger: puts a received action in the tenant inbox.</summary>
     public interface IFunctionActionTriggerService
     {
-        /// <summary>Never throws: what cannot be routed is logged (Genesis would drop the message anyway).</summary>
+        /// <summary>
+        /// Never throws: what cannot be routed is logged. Genesis completes the message even when a consumer throws (its
+        /// Service Bus worker dead-letters it), so a throw would never bring a redelivery; the router retries each write.
+        /// </summary>
         Task StartAsync(BlocksAction action);
     }
 
@@ -19,7 +21,7 @@ namespace Functions.DomainService.TenantApp.Actions
     /// <list type="bullet">
     /// <item><b>The tenant is the message's context</b> (Genesis rebuilds <see cref="BlocksContext"/> from the message),
     /// never a payload field.</item>
-    /// <item><b>Checked first:</b> event id length, action name shape and data size.</item>
+    /// <item><b>Checked first:</b> event id length, action name (<see cref="ActionNameRules"/>) and data size.</item>
     /// <item><b>Switch re-checked:</b> the tenant's <c>actions</c> list is read again; an action that is missing or whose
     /// Function switch is off is dropped (it may have been turned off after Genesis sent it).</item>
     /// <item><b>Redelivery is safe:</b> each inbox item carries an idempotency key per event and function.</item>
@@ -31,10 +33,6 @@ namespace Functions.DomainService.TenantApp.Actions
         public const int MaxPayloadBytes = 64 * 1024;
 
         private const int MaxEventIdChars = 256;
-
-        /// <summary>The shape of an action name a function may subscribe to (for example <c>iam.user.created</c>).</summary>
-        private static readonly Regex NamePattern = new(
-            @"^[a-z][a-z0-9_.-]{2,63}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
 
         private readonly IFunctionAppActionRouter _router;
         private readonly IActionsRepository _actions;
@@ -98,22 +96,9 @@ namespace Functions.DomainService.TenantApp.Actions
         internal static string? Check(BlocksAction action)
         {
             if (string.IsNullOrWhiteSpace(action.Id) || action.Id.Length > MaxEventIdChars) return "the event id is missing or too long";
-            if (!IsValidName(action.Action)) return "the action name is not valid";
+            if (!ActionNameRules.IsValid(action.Action)) return "the action name is not valid";
             if (Encoding.UTF8.GetByteCount(action.DataJson ?? string.Empty) > MaxPayloadBytes) return "the data is over the size limit";
             return null;
-        }
-
-        private static bool IsValidName(string? name)
-        {
-            if (string.IsNullOrEmpty(name)) return false;
-            try
-            {
-                return NamePattern.IsMatch(name);
-            }
-            catch (RegexMatchTimeoutException)
-            {
-                return false;
-            }
         }
     }
 }

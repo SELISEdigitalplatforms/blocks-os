@@ -1,5 +1,6 @@
 import { activeRows, fillPath, hasBody, queryOf, type IKeyValue, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
-import { substitute } from "@/modules/logic/function-app/utils/playground/variables";
+import { normalizeToken } from "@/modules/logic/function-app/utils/playground/token";
+import { referencedVariables, substitute } from "@/modules/logic/function-app/utils/playground/variables";
 
 /** One HTTP call, ready to send: variables filled, params in the path, the body in its wire form. */
 export interface ICallSpec {
@@ -53,8 +54,8 @@ export const buildCall = (draft: IRequestDraft, values: ReadonlyMap<string, stri
   const { body, bodyText } = bodyOf(draft, values);
   const type = CONTENT_TYPE[draft.bodyMode];
   if (body !== undefined && type && !hasHeader(headers, "content-type")) headers["Content-Type"] = type;
-  const token = substitute(draft.token.trim(), values);
-  if (draft.authMode === "bearer" && token) headers.Authorization = token.toLowerCase().startsWith("bearer ") ? token : `Bearer ${token}`;
+  const token = normalizeToken(substitute(draft.token, values));
+  if (draft.authMode === "bearer" && token) headers.Authorization = `Bearer ${token}`;
   return {
     method: draft.method,
     path: `${path}${queryOf(fillRows(draft.params, values))}`,
@@ -74,3 +75,23 @@ export const draftTexts = (draft: IRequestDraft) => [
   ...draft.headers.flatMap((row) => [row.name, row.value]),
   ...draft.formFields.flatMap((row) => [row.name, row.value]),
 ];
+
+export type VariableArea = "address" | "params" | "headers" | "body" | "token";
+
+const rowTexts = (rows: IRequestDraft["params"]) => rows.flatMap((row) => [row.name, row.value]);
+
+/** Where each `{{name}}` is used by the draft: name → areas, in a fixed order. */
+export const variableUsage = (draft: IRequestDraft): Map<string, VariableArea[]> => {
+  const areas: [VariableArea, string[]][] = [
+    ["address", [draft.path, ...Object.values(draft.pathValues)]],
+    ["params", rowTexts(draft.params)],
+    ["headers", rowTexts(draft.headers)],
+    ["body", [draft.body, ...rowTexts(draft.formFields)]],
+    ["token", draft.authMode === "bearer" ? [draft.token] : []],
+  ];
+  const usage = new Map<string, VariableArea[]>();
+  for (const [area, texts] of areas) {
+    for (const name of referencedVariables(texts)) usage.set(name, [...(usage.get(name) ?? []), area]);
+  }
+  return usage;
+};

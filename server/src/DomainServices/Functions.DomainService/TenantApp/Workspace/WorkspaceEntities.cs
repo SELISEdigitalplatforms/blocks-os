@@ -49,6 +49,8 @@ namespace Functions.DomainService.TenantApp.Workspace
         public string Message { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
         public List<WorkspaceFileRef> Files { get; set; } = [];
+        /// <summary>Not stored (null is left out): the size of <see cref="Files"/>, set by the history query, which leaves the file list out.</summary>
+        [BsonIgnoreIfNull] public int? FileCount { get; set; }
     }
 
     /// <summary>The tenant's head (one branch). <see cref="Version"/> makes head moves compare-and-swap.</summary>

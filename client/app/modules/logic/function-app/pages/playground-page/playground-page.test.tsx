@@ -62,7 +62,7 @@ const CREATE_ORDER = /create-order/;
 const SEND = "Send";
 const ORDER_PATH = "/orders/:id";
 const SEND_ANYWAY = "Send anyway";
-const BEARER_TOKEN = "Bearer token";
+const BEARER_TOKEN = "Signed-in user";
 const files = [
   { path: "functions/create-order.ts", content: "x" },
   { path: ".blocks/functions/create-order.json", content: JSON.stringify({ routes: [{ method: "POST", path: "/orders" }] }) },
@@ -251,13 +251,13 @@ describe("PlaygroundPage", () => {
     expect(JSON.stringify(saved)).not.toContain(SECRET);
   });
 
-  it("the Auth tab offers only Key only and Bearer token (no cookie sign-in), Bearer first by default", async () => {
+  it("the Auth tab offers only No sign-in and Signed-in user (no cookie sign-in), signed-in first by default", async () => {
     renderPage();
     await openFunction(/get-order/, ORDER_PATH);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
     const group = await screen.findByRole("radiogroup", { name: "Auth" });
     expect(within(group).getAllByRole("radio")).toHaveLength(2);
-    expect(within(group).getByRole("radio", { name: /Bearer token/ })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: /Signed-in user/ })).toBeChecked();
     expect(screen.queryByText("Signed in as me")).not.toBeInTheDocument();
   });
 

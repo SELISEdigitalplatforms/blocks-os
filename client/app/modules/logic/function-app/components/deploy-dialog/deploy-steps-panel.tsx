@@ -9,6 +9,7 @@ import { useElapsed } from "@/modules/logic/function-app/hooks/use-elapsed";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
 import { DeployStepsList } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
 import { ReportRemoved } from "@/modules/logic/function-app/components/deploy-dialog/report-removed";
+import { CancelDeployButton, WaitingNote } from "@/modules/logic/function-app/components/deploy-dialog/deploy-queue";
 import { useDeployProgress } from "@/modules/logic/function-app/hooks/use-deploy-progress";
 import { useVersionName } from "@/modules/logic/function-app/hooks/use-deploy-status";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
@@ -25,7 +26,7 @@ interface IPanelProps extends IDeployRef {
   onClose: () => void;
 }
 
-const BAR_COLOR: Record<DeployOutcome, string> = { running: "bg-primary", succeeded: "bg-success", failed: "bg-error" };
+const BAR_COLOR: Record<DeployOutcome, string> = { running: "bg-primary", succeeded: "bg-success", failed: "bg-error", cancelled: "bg-muted-foreground" };
 
 /** The small steps panel of one deploy: title and time, progress, the five step groups, the first problem and the way to the full view. */
 export const DeployStepsPanel = ({ deployId, commitId, onOpenFull, onClose }: Readonly<IPanelProps>) => {
@@ -45,6 +46,7 @@ export const DeployStepsPanel = ({ deployId, commitId, onOpenFull, onClose }: Re
   let title = t("SCM.DEPLOYING", { name });
   if (outcome === "succeeded") title = t("SCM.LIVE_NOW", { name });
   else if (outcome === "failed") title = t("SCM.DEPLOY_FAILED");
+  else if (outcome === "cancelled") title = t("DEPLOY.CANCELLED_TITLE");
 
   return (
     <div className="flex flex-col gap-3" data-testid="deploy-steps-panel">
@@ -61,6 +63,7 @@ export const DeployStepsPanel = ({ deployId, commitId, onOpenFull, onClose }: Re
             <div className={`h-full rounded-full transition-all ${BAR_COLOR[outcome]}`} style={{ width: `${shown}%` }} />
           </div>
           <DeployStepsList steps={steps} grouped />
+          <WaitingNote record={record} />
         </>
       )}
       {isMissing && <p role="alert" className="text-xs text-error">{t("SCM.DEPLOY_NOT_FOUND")}</p>}
@@ -70,6 +73,7 @@ export const DeployStepsPanel = ({ deployId, commitId, onOpenFull, onClose }: Re
         </ul>
       )}
       {outcome === "running" && live && <p className="text-xs text-medium-emphasis">{t("DEPLOY.LIVE_KEEPS_RUNNING", { live, name })}</p>}
+      {outcome === "running" && <CancelDeployButton record={record} />}
       <Button variant="link" size="sm" className="h-auto self-start p-0 text-xs" onClick={onOpenFull}>
         {t("DEPLOY.OPEN_FULL_VIEW")}
       </Button>

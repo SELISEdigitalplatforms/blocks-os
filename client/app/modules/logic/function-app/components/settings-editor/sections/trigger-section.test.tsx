@@ -19,6 +19,7 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
 import { TriggerSection } from "@/modules/logic/function-app/components/settings-editor/sections/trigger-section";
 
 const ORDER_CREATED = "order.created";
+const ORDER_CREATED_LABEL = "Order created";
 const ACTION_NAMES = "Action names";
 
 let saved: IFunctionSettings = {};
@@ -79,7 +80,7 @@ describe("Trigger section: when something happens", () => {
   });
 
   it("picks only listed actions once some exist", () => {
-    actions.current = { data: [{ name: ORDER_CREATED, label: "Order created" }], isLoading: false, isError: false, refetch: vi.fn() };
+    actions.current = { data: [{ name: ORDER_CREATED, label: ORDER_CREATED_LABEL }], isLoading: false, isError: false, refetch: vi.fn() };
     renderSection({ triggers: ["http"] });
     fireEvent.click(eventCheckbox());
     expect(screen.getByText(/Add at least one action/)).toBeVisible();
@@ -93,13 +94,27 @@ describe("Trigger section: when something happens", () => {
   });
 
   it("marks a saved action that no longer exists as Not found and lets it be removed", () => {
-    actions.current = { data: [{ name: ORDER_CREATED, label: "Order created" }], isLoading: false, isError: false, refetch: vi.fn() };
+    actions.current = { data: [{ name: ORDER_CREATED, label: ORDER_CREATED_LABEL }], isLoading: false, isError: false, refetch: vi.fn() };
     renderSection({ triggers: ["action"], actions: [ORDER_CREATED, "user.deleted"] });
     const chips = within(screen.getByRole("group", { name: ACTION_NAMES }));
     expect(chips.getByText("Not found")).toBeVisible();
     expect(chips.getAllByText("Not found")).toHaveLength(1);
     fireEvent.click(chips.getByRole("button", { name: "Remove user.deleted" }));
     expect(saved.actions).toEqual([ORDER_CREATED]);
+  });
+});
+
+describe("Trigger section: action rules and background jobs", () => {
+  it("names a saved action that breaks the Action name rule, and says action input is untrusted", () => {
+    actions.current = { data: [{ name: ORDER_CREATED, label: ORDER_CREATED_LABEL }], isLoading: false, isError: false, refetch: vi.fn() };
+    renderSection({ triggers: ["action"], actions: [ORDER_CREATED, "user-signed-up"] });
+    expect(screen.getByRole("alert")).toHaveTextContent("Not a valid Action name (save refuses it): user-signed-up.");
+    expect(screen.getByText(/untrusted input/)).toBeVisible();
+  });
+
+  it("says background jobs need no setting", () => {
+    renderSection({ triggers: ["http"] });
+    expect(screen.getByText(/Background jobs \(ctx.queue.add, ctx.send.function\) need no setting/)).toBeVisible();
   });
 });
 

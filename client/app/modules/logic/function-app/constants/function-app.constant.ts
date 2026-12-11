@@ -69,6 +69,7 @@ export const FUNCTION_APP_ROUTES = {
 export const FN_SERVICE_PATHS = {
   DEPLOYS: "/deploys",
   DEPLOY: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}`,
+  DEPLOY_CANCEL: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/cancel`,
   DEPLOY_LOCKFILE: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/lockfile`,
   DEPLOY_EVENTS: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/events`,
   ROLLBACK: "/rollback",
@@ -82,6 +83,7 @@ export const FN_SERVICE_PATHS = {
   RUN_LOGS: (requestId: string) => `/runs/${encodeURIComponent(requestId)}/logs`,
   FUNCTION_LOG_STREAM: (functionId: string) => `/functions/${encodeURIComponent(functionId)}/logs/stream`,
   STATS: "/stats",
+  STATS_DAILY: "/stats/daily",
   POD_STATS: "/pod-stats",
   UPTIME: "/uptime",
   POD: (name: string) => `/pods/${encodeURIComponent(name)}`,
@@ -90,6 +92,8 @@ export const FN_SERVICE_PATHS = {
   /** The rules the service builds with, and the SDK types (same for every project). */
   RULES: "/rules",
   SDK_TYPES: "/sdk-types",
+  /** The plan and limits that apply to the selected project (read-only). */
+  LIMITS: "/limits",
 } as const;
 
 /** The one Settings tab of the workbench: its tab target (the pages inside are chosen in `settings-nav-store`). */

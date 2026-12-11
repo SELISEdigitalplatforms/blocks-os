@@ -78,6 +78,7 @@ export const RunsPanel = () => {
   const { data, isLoading, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunPages(statusParam(filter), PAGE_SIZE, { live });
   const rows = useMemo(() => filterRuns(toRunRows(data?.pages.flatMap((page) => page.runs) ?? []), filter), [data, filter]);
   const selected = rows.find((row) => row.requestId === selectedRequestId) ?? rows[0] ?? null;
+  const retentionDays = data?.pages[0]?.retentionDays;
 
   const drag = (delta: number) => {
     const total = root.current?.getBoundingClientRect().width ?? 0;
@@ -104,6 +105,7 @@ export const RunsPanel = () => {
             <span>{t("RUNS_PANEL.LIVE")}</span>
           </button>
         </div>
+        {retentionDays ? <p className="wbx-note">{t("RUNS_PANEL.RETENTION_NOTE", { days: retentionDays })}</p> : null}
         <div className="wbx-scroll">
           <RunsList rows={rows} state={state} selectedKey={selected?.key ?? null} onSelect={(row) => select(row.requestId)} />
           {hasNextPage && (

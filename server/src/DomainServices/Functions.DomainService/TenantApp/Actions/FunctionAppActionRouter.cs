@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -7,7 +6,6 @@ using Blocks.Genesis;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Logging;
-using StackExchange.Redis;
 using Workflow.DomainService.Actions;
 
 namespace Functions.DomainService.TenantApp.Actions
@@ -25,42 +23,14 @@ namespace Functions.DomainService.TenantApp.Actions
     /// </summary>
     public sealed record InboxItem(string FunctionId, string Payload, string IdempotencyKey, string RequestId, string Type = InboxItemTypes.Action, string? Sender = null);
 
-    /// <summary>Writes Actions to the tenant inbox stream <c>fn:{t}:in</c> (the pods read it with group fn-workers).</summary>
-    public interface ITenantInboxWriter
-    {
-        Task WriteAsync(string tenantId, InboxItem item, CancellationToken cancellationToken = default);
-    }
-
     /// <summary>
     /// An Action goes to the tenant inbox: one item per subscribed function of the live commit. Nothing deployed =
-    /// dropped (logged).
+    /// dropped (logged). Each item is delivered on its own (<see cref="IActionInboxDelivery"/>): one that fails does not
+    /// stop the others.
     /// </summary>
     public interface IFunctionAppActionRouter
     {
         Task RouteAsync(string tenantId, BlocksAction action, CancellationToken cancellationToken = default);
-    }
-
-    /// <inheritdoc cref="ITenantInboxWriter"/>
-    public sealed class TenantInboxWriter(ITenantRedis redis, TimeProvider? clock = null) : ITenantInboxWriter
-    {
-        private readonly TimeProvider _clock = clock ?? TimeProvider.System;
-
-        public Task WriteAsync(string tenantId, InboxItem item, CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(item);
-            List<NameValueEntry> fields =
-            [
-                new("type", item.Type),
-                new("functionId", item.FunctionId),
-                new("payload", item.Payload),
-                new("attempt", "0"),
-                new("enqueuedAt", _clock.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)),
-                new("idempotencyKey", item.IdempotencyKey),
-                new("requestId", item.RequestId),
-            ];
-            if (item.Sender is not null) fields.Add(new("sender", item.Sender));
-            return redis.Database().StreamAddAsync(FunctionAppConstants.InboxStream(tenantId), [.. fields]);
-        }
     }
 
     /// <inheritdoc cref="IFunctionAppActionRouter"/>
@@ -70,13 +40,13 @@ namespace Functions.DomainService.TenantApp.Actions
         private readonly IFunctionAppTenantRepository _tenants;
         private readonly IWorkspaceCommitRepository _commits;
         private readonly IWorkspaceBlobRepository _blobs;
-        private readonly ITenantInboxWriter _inbox;
+        private readonly IActionInboxDelivery _inbox;
         private readonly ILogger<FunctionAppActionRouter> _logger;
         // A commit never changes, so its subscriptions are cached by commit id.
         private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> _subscriptions = new(StringComparer.Ordinal);
 
         public FunctionAppActionRouter(IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits,
-            IWorkspaceBlobRepository blobs, ITenantInboxWriter inbox, ILogger<FunctionAppActionRouter> logger)
+            IWorkspaceBlobRepository blobs, IActionInboxDelivery inbox, ILogger<FunctionAppActionRouter> logger)
         {
             _tenants = tenants;
             _commits = commits;
@@ -103,11 +73,14 @@ namespace Functions.DomainService.TenantApp.Actions
             var eventKey = Hash(action.Id);
             // The message's Blocks context (Genesis rebuilt it from the message) is the sender.
             var sender = ActionSenderJson.Of(BlocksContext.GetContext());
+            var written = 0;
             foreach (var functionId in functions)
             {
-                await _inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey), Sender: sender), cancellationToken);
+                var item = new InboxItem(functionId, payload, $"action.{eventKey}.{functionId}", RequestIdOf(action.Id, eventKey), Sender: sender);
+                if (await _inbox.DeliverAsync(tenantId, item, cancellationToken) == InboxDeliveryResult.Written) written++;
             }
-            _logger.LogInformation("Action {Action} ({EventId}) put in the inbox of tenant {TenantId} for {Count} functions", action.Action, action.Id, tenantId, functions.Count);
+            _logger.LogInformation("Action {Action} ({EventId}) put in the inbox of tenant {TenantId} for {Written} of {Count} functions",
+                action.Action, action.Id, tenantId, written, functions.Count);
         }
 
         /// <summary>Action name → functions with the action trigger that list it, from the settings files of the commit.</summary>
