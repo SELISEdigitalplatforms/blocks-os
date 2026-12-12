@@ -46,7 +46,7 @@ public sealed class ScheduleExportHandlerTests : IDisposable
 
         var outcome = await Handler().RunAsync(Context(output), CancellationToken.None);
 
-        outcome.Should().Be(new TransferExportOutcome("schedules-20261210-093005.json", "application/json", 2));
+        outcome.Should().Be(new TransferExportOutcome("schedule_export_20261210093005.json", "application/json", 2));
         var file = File(output);
         file["format"]!.GetValue<string>().Should().Be("blocks.logic.schedule-export");
         file["schemaVersion"]!.GetValue<int>().Should().Be(1);

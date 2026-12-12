@@ -6,7 +6,6 @@ import {
   WorkflowTransferActions,
 } from "@/modules/logic/workflow/components/workflow-list";
 import { AddWorkflow } from "@/modules/logic/workflow/components/add-workflow";
-import { ImportWorkflow } from "@/modules/logic/workflow/components/import-workflow";
 import { WorkflowFilterToolBar } from "@/modules/logic/workflow/components/workflow-filter-toolbar";
 import {
   PAGE_SIZE_OPTIONS,
@@ -62,7 +61,6 @@ export const Workflows = () => {
                 selectedIds={selectedIds}
                 canExportAll={workflows.length > 0}
               />
-              <ImportWorkflow />
               <AddWorkflow />
             </div>
           </CardHeader>

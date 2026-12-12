@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Contracts;
@@ -18,6 +17,9 @@ namespace Workflow.DomainService.Transfer
     /// </summary>
     public sealed class WorkflowExportHandler : ITransferExportHandler
     {
+        /// <summary>Left out of each item's hash: where it came from, not what it is.</summary>
+        private static readonly string[] HashIgnore = ["sourceId"];
+
         private readonly IWorkflowRepository _workflows;
         private readonly IDataTransferHelper _helper;
         private readonly TimeProvider _time;
@@ -42,7 +44,6 @@ namespace Workflow.DomainService.Transfer
             var items = new List<JsonObject>(ids.Count);
             var masked = new List<MaskedValue>();
             var secretNames = new List<string>();
-            string? firstName = null;
             foreach (var id in ids)
             {
                 ct.ThrowIfCancellationRequested();
@@ -61,15 +62,14 @@ namespace Workflow.DomainService.Transfer
                     secretNames.AddRange(_helper.FindSecretNames(node.Parameters).Where(n => !secretNames.Contains(n, StringComparer.Ordinal)));
                 }
 
-                firstName ??= view.Name;
                 items.Add(item);
             }
 
             var source = await _helper.GetSourceAsync(ct).ConfigureAwait(false);
-            var envelope = _helper.Wrap(WorkflowTransferFormat.Name, WorkflowTransferFormat.CurrentVersion, items, secretNames, masked, source);
+            var envelope = _helper.Wrap(WorkflowTransferFormat.Name, WorkflowTransferFormat.CurrentVersion, items, secretNames, masked, source, HashIgnore);
             var bytes = _helper.Serialize(envelope);
             await context.Output.WriteAsync(bytes, ct).ConfigureAwait(false);
-            return new TransferExportOutcome(FileName(items.Count == 1 ? firstName : null), WorkflowTransferFormat.ContentType, items.Count);
+            return new TransferExportOutcome(FileName(), WorkflowTransferFormat.ContentType, items.Count);
         }
 
         /// <summary>The stored ids, all visible; or every visible id for <c>all</c>. A stored id no longer visible fails the job.</summary>
@@ -167,27 +167,8 @@ namespace Workflow.DomainService.Transfer
             paths.Add(path);
         }
 
-        /// <summary><c>{slug(name)}-{yyyy-MM-dd}.json</c> for one workflow, <c>workflows-{yyyy-MM-dd}.json</c> for more (UTC).</summary>
-        private string FileName(string? singleName)
-        {
-            var date = _time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (singleName is null) return $"workflows-{date}.json";
-            var slug = Slug(singleName);
-            return $"{(slug.Length == 0 ? "workflow" : slug)}-{date}.json";
-        }
-
-        /// <summary>Lower case; runs of anything but a-z and 0-9 become one <c>-</c>; no leading or trailing <c>-</c>.</summary>
-        internal static string Slug(string name)
-        {
-            var builder = new StringBuilder();
-            foreach (var c in name)
-            {
-                if (c is >= 'A' and <= 'Z') builder.Append((char)(c + ('a' - 'A')));
-                else if (c is (>= 'a' and <= 'z') or (>= '0' and <= '9')) builder.Append(c);
-                else if (builder.Length > 0 && builder[^1] != '-') builder.Append('-');
-            }
-
-            return builder.ToString().TrimEnd('-');
-        }
+        /// <summary><c>workflow_export_{yyyyMMddHHmmss}.json</c> (UTC), as the schema export names its file.</summary>
+        private string FileName() =>
+            $"workflow_export_{_time.GetUtcNow().UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}.json";
     }
 }

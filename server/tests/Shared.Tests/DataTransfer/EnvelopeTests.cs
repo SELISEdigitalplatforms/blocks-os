@@ -300,7 +300,7 @@ public class EnvelopeTests
     }
 
     [Fact]
-    public void Serialize_WritesTheWireShape_WithoutContentHash()
+    public void Serialize_WritesTheWireShape_WithItemHashes()
     {
         var helper = Helper();
         var bytes = helper.Serialize(helper.Wrap(_workflow, 1, [new Item { Name = "a" }], ["k"],
@@ -309,11 +309,12 @@ public class EnvelopeTests
 
         text.Should().Contain("\n"); // indented
         var root = JsonNode.Parse(text)!.AsObject();
-        root.Select(p => p.Key).Should().Equal("format", "schemaVersion", "exportedAt", "source", "items", "secretNames", "maskedValues");
+        root.Select(p => p.Key).Should().Equal("format", "schemaVersion", "exportedAt", "source", "items", "itemHashes", "secretNames", "maskedValues");
         root["exportedAt"]!.GetValue<string>().Should().Be("2026-12-03T10:00:00.0000000Z");
         root["source"]!.ToJsonString().Should().Be("""{"environment":"dev","projectName":"My project"}""");
         root["items"]![0]!.ToJsonString().Should().Be("""{"name":"a"}"""); // nulls left out
         root["maskedValues"]![0]!["kind"]!.GetValue<string>().Should().Be("masked");
+        root["itemHashes"]!.AsArray().Should().ContainSingle().Which!.GetValue<string>().Should().Be(helper.ComputeHash(new Item { Name = "a" }));
         root.ContainsKey("contentHash").Should().BeFalse();
     }
 

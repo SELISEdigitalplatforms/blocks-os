@@ -21,18 +21,18 @@ public sealed class DataTransferJobRunnerTests : IDisposable
     private readonly List<BuiltInPayloadNotification> _sent = [];
     private readonly FakeExportHandler _export = new(TransferAreas.Scheduler);
     private readonly FakeImportHandler _import = new(TransferAreas.Workflow);
-    private readonly List<(long Length, byte[] Bytes, string Name)> _uploads = [];
+    private readonly List<(long Length, byte[] Bytes, string Name, string Area)> _uploads = [];
     private readonly ServiceProvider _provider;
 
     public DataTransferJobRunnerTests()
     {
         SetContext();
-        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Stream s, long length, string name, CancellationToken _) =>
+        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Stream s, long length, string name, string area, CancellationToken _) =>
             {
                 using var copy = new MemoryStream();
                 await s.CopyToAsync(copy);
-                _uploads.Add((length, copy.ToArray(), name));
+                _uploads.Add((length, copy.ToArray(), name, area));
                 return "file-9";
             });
         _notify.Setup(n => n.SendAsync(It.IsAny<BuiltInPayloadNotification>()))
@@ -88,6 +88,7 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         _store.Saves.Should().Equal(TransferStatuses.Running, TransferStatuses.Ready);
 
         _uploads.Should().ContainSingle().Which.Bytes.Should().Equal("[1,2]"u8.ToArray());
+        _uploads.Single().Area.Should().Be(Export("x").Area);
         _export.Seen!.Parameters.ToJsonString().Should().Be("""{"itemIds":["a","b"]}""");
         _export.Seen.RequestedCount.Should().Be(2);
         _export.SeenContext.Should().BeSameAs(context, "the job runs in the context Genesis restored, unchanged");
@@ -169,7 +170,7 @@ public sealed class DataTransferJobRunnerTests : IDisposable
     public async Task A_failed_storage_save_is_storage_failed()
     {
         Queued(Export("j2"));
-        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string?)null);
 
         await Sut().RunAsync("j2", default);

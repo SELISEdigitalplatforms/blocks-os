@@ -90,7 +90,7 @@ public sealed partial class DataTransferJobRunner(
             var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
             await using (input.ConfigureAwait(false))
             {
-                fileId = await fileStore.SaveAsync(input, size, outcome.FileName, ct).ConfigureAwait(false);
+                fileId = await fileStore.SaveAsync(input, size, outcome.FileName, job.Area, ct).ConfigureAwait(false);
             }
 
             if (fileId is null)
