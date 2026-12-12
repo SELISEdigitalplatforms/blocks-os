@@ -560,7 +560,7 @@ describe("ImportKeysDialog — review", () => {
         tenantId: "pk",
       },
     ];
-    renderDialog({ languageModules });
+    await renderDialog({ languageModules });
     await openReview(user);
 
     const webColor = getModuleBadgeColorClass("m1", buildModuleBadgeColorMap(languageModules));
@@ -581,7 +581,7 @@ describe("ImportKeysDialog — review", () => {
 
   it("colours non-zero module counts by status and fades zeros (SPEC30 H6)", async () => {
     const user = userEvent.setup();
-    renderDialog();
+    await renderDialog();
     await openReview(user);
 
     // web: 0 new, 1 changed, 0 unchanged, 1 blocked.
@@ -629,6 +629,9 @@ describe("ImportKeysDialog — review", () => {
       </Wrapper>
     );
     const { rerender } = render(tree(undefined));
+    await waitFor(() =>
+      expect(screen.queryByTestId("import-loading-open-review")).not.toBeInTheDocument(),
+    );
     await openReview(user);
 
     const webBadge = () =>
@@ -650,9 +653,10 @@ describe("ImportKeysDialog — review", () => {
     const longModule = "m".repeat(200);
     const longKey = "k".repeat(200);
     server.use(
-      uilmImportPreviewHandler(
-        () => ({
+      uilmImportReviewHandler(
+        (body) => ({
           body: exampleReview({
+            reviewId: body.reviewId,
             modules: [
               {
                 moduleName: longModule,
@@ -666,7 +670,7 @@ describe("ImportKeysDialog — review", () => {
             ],
           }),
         }),
-        calls.preview,
+        calls.status,
       ),
       uilmImportReviewKeysHandler(
         (body) => ({
@@ -684,7 +688,7 @@ describe("ImportKeysDialog — review", () => {
         calls.keys,
       ),
     );
-    renderDialog();
+    await renderDialog();
     await openReview(user);
 
     const moduleBadge = within(screen.getByTestId("import-review-modules")).getByTestId(
@@ -700,7 +704,7 @@ describe("ImportKeysDialog — review", () => {
 
   it("keeps field focus rings flush, keyboard-only and unclipped", async () => {
     const user = userEvent.setup();
-    renderDialog();
+    await renderDialog();
     const template = screen.getByRole("combobox", { name: "Template format" });
     await openReview(user);
 

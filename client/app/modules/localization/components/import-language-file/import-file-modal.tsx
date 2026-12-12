@@ -35,8 +35,8 @@ import type {
   IImportFile,
   ILanguageImportRequest,
   ILanguageImportReview,
-  IModuleGets,
   ILanguageImportReviewState,
+  IModuleGets,
 } from "@/modules/localization/models/language";
 import { useNotificationListener } from "@/modules/localization/notification";
 import { parseLanguageImportNotification } from "@/modules/localization/pages/language-table/hooks/use-language-import-progress";
