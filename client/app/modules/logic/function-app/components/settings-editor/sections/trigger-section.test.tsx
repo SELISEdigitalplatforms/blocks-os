@@ -134,8 +134,23 @@ describe("Trigger section: on a schedule (coming soon)", () => {
     const settings: IFunctionSettings = { triggers: ["schedule"], schedules: [{ cron: "0 2 * * *" }] };
     renderSection(settings);
     expect(within(screen.getByTestId("saved-schedules")).getByText("0 2 * * *")).toBeVisible();
-    expect(screen.getByText(/Schedules are paused for now/)).toBeVisible();
+    expect(screen.getByText(/Saved schedules do nothing until schedules are released/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
     expect(saved).toBe(settings);
+  });
+
+  it("removes one saved schedule; the last one also turns the trigger off", () => {
+    renderSection({ triggers: ["schedule"], schedules: [{ cron: "0 2 * * *" }, { cron: "0 6 * * *" }] });
+    expect(screen.queryByRole("button", { name: "Remove all" })).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    expect(saved).toEqual({ triggers: ["schedule"], schedules: [{ cron: "0 6 * * *" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(saved).toEqual({ triggers: [], schedules: [] });
+  });
+
+  it("with the trigger off, saved schedules can be removed one by one or all at once (who-am-i deploy block)", () => {
+    renderSection({ triggers: ["http"], schedules: [{ cron: "0 2 * * *" }, { cron: "0 6 * * *" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Remove all" }));
+    expect(saved).toEqual({ triggers: ["http"], schedules: [] });
   });
 });

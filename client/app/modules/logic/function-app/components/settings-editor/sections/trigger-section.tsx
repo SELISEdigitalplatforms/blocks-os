@@ -127,7 +127,7 @@ export const TriggerSection = (props: Readonly<ISettingsSectionProps>) => {
         <WebAddressFields {...props} />
       </TriggerCard>
       <EventTrigger settings={settings} onChange={onChange} />
-      <ScheduleComingSoon settings={settings} />
+      <ScheduleComingSoon settings={settings} onChange={onChange} />
       <p className="se-hint">{t("TRIGGER.BACKGROUND_JOBS_HINT")}</p>
     </div>
   );

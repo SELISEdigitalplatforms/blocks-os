@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { codeReads, functionReads, importersOf, packagesOf } from "@/modules/logic/function-app/components/settings-editor/model/code-reads";
 import {
+  clearSchedules,
   removeSchedule,
   routeProblemOf,
   setMiddlewareUse,
@@ -13,7 +14,7 @@ import {
   moveToPhase,
   reorderPhase,
 } from "@/modules/logic/function-app/components/settings-editor/model/middleware-order";
-import type { IMiddlewareEntry } from "@/modules/logic/function-app/types/settings.types";
+import type { FunctionTrigger, IMiddlewareEntry } from "@/modules/logic/function-app/types/settings.types";
 import { serveRules } from "@/modules/logic/function-app/test-utils/fn-rules";
 
 const AUTH = ".blocks/middleware/auth.json";
@@ -107,6 +108,13 @@ describe("function settings", () => {
   it("ScheduleOn_AddsAFirstSchedule_RemovingTheLast_TurnsItOff", () => {
     expect(toggleTrigger({ triggers: ["http"] }, "schedule", true)).toEqual({ triggers: ["http", "schedule"], schedules: [{ cron: "0 2 * * *" }] });
     expect(removeSchedule({ triggers: ["http", "schedule"], schedules: [{ cron: "0 2 * * *" }] }, 0)).toEqual({ schedules: [], triggers: ["http"] });
+  });
+
+  it("ScheduleOff_RemovesTheSavedSchedules_NoOtherTriggerTouchesThem", () => {
+    const settings = { triggers: ["http", "schedule"] as FunctionTrigger[], schedules: [{ cron: "0 2 * * *" }] };
+    expect(toggleTrigger(settings, "schedule", false)).toEqual({ triggers: ["http"], schedules: [] });
+    expect(clearSchedules({ triggers: ["http"], schedules: [{ cron: "0 2 * * *" }] })).toEqual({ triggers: ["http"], schedules: [] });
+    expect(toggleTrigger(settings, "http", false)).toEqual({ triggers: ["schedule"] });
   });
 
 });

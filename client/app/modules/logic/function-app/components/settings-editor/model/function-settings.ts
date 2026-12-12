@@ -17,8 +17,13 @@ export const toggleTrigger = (settings: IFunctionSettings, trigger: FunctionTrig
   const current = triggersOf(settings);
   const triggers = on ? [...new Set([...current, trigger])] : current.filter((item) => item !== trigger);
   const needsSchedule = on && trigger === "schedule" && !settings.schedules?.length;
-  return needsSchedule ? { triggers, schedules: [{ cron: DEFAULT_CRON }] } : { triggers };
+  if (needsSchedule) return { triggers, schedules: [{ cron: DEFAULT_CRON }] };
+  // Schedules need the schedule trigger: turning it off removes them too (the file never keeps schedules the build would ignore).
+  return !on && trigger === "schedule" ? { triggers, schedules: [] } : { triggers };
 };
+
+/** Removes every saved schedule and turns the schedule trigger off. */
+export const clearSchedules = (settings: IFunctionSettings): Partial<IFunctionSettings> => toggleTrigger(settings, "schedule", false);
 
 export const routePathOf = (settings: IFunctionSettings) => settings.routes?.[0]?.path ?? "";
 
