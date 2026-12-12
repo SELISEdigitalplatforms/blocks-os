@@ -61,6 +61,13 @@ describe("scm actions", () => {
     expect(mocks.scm.discard).toHaveBeenNthCalledWith(2, 7, null);
   });
 
+  it("Discard_ARename_DiscardsBothPaths_EachWithTheNewVersion", async () => {
+    mocks.scm.discard.mockResolvedValueOnce({ version: 8 }).mockResolvedValueOnce({ version: 9 });
+    await expect(discardChanges(7, ["functions/dum.ts", "functions/middleware.ts"])).resolves.toEqual({ version: 9 });
+    expect(mocks.scm.discard).toHaveBeenNthCalledWith(1, 7, "functions/dum.ts");
+    expect(mocks.scm.discard).toHaveBeenNthCalledWith(2, 8, "functions/middleware.ts");
+  });
+
   it("GetLatest_ReturnsFilesWithConflicts", async () => {
     mocks.scm.getLatest.mockResolvedValue({ version: 9, conflicts: [PRICING] });
     await expect(getLatest(7)).resolves.toEqual({ version: 9, conflicts: [PRICING] });

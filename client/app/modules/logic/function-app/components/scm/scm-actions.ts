@@ -38,9 +38,16 @@ export const saveVersionAndDeploy = async (message: string, version: number): Pr
   }
 };
 
-/** One file (path) or every change back to the last saved version. */
-export const discardChanges = (version: number, path: string | null) =>
-  withStaleRetry(version, (current) => scmService.discard(current, path));
+/**
+ * One file (path), several files one after the other (a rename: its new and its old path), or every change (null) back
+ * to the last saved version. Each discard answers the draft's new version; the next one uses it.
+ */
+export const discardChanges = async (version: number, path: string | readonly string[] | null): Promise<{ version: number }> => {
+  if (path === null || typeof path === "string") return withStaleRetry(version, (current) => scmService.discard(current, path));
+  let current = version;
+  for (const one of path) current = (await withStaleRetry(current, (expected) => scmService.discard(expected, one))).version;
+  return { version: current };
+};
 
 /** Takes the newest saved version into the draft; `conflicts` lists the files that need a choice. */
 export const getLatest = (version: number): Promise<IWorkspaceUpdateResult> =>

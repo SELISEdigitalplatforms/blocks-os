@@ -251,7 +251,8 @@
 .wb-mark-M {
   color: var(--vs-mod);
 }
-.wb-mark-A {
+.wb-mark-A,
+.wb-mark-R {
   color: var(--vs-add);
 }
 .wb-mark-D,

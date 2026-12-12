@@ -101,7 +101,7 @@ export const useSaveVersionAndDeploy = () =>
   }, true);
 
 export const useDiscardChanges = () =>
-  useRefreshing(({ version, path }: { version: number; path: string | null }) => discardChanges(version, path));
+  useRefreshing(({ version, path }: { version: number; path: string | readonly string[] | null }) => discardChanges(version, path));
 
 export const useRestoreVersion = () =>
   useRefreshing(async ({ commitId }: { commitId: string }) => trackCheck(await scmService.restoreVersion(commitId)));

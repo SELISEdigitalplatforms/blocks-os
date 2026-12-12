@@ -1,8 +1,8 @@
 import { WORKSPACE_PATHS as P } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { IWorkingCopy, IWorkspaceFile } from "@/modules/logic/function-app/types/function-app.types";
 
-/** The letter a changed file carries: Added, Modified, Deleted, or Conflict (a merge left markers). */
-export type ChangeMark = "A" | "M" | "D" | "C";
+/** The letter a changed file carries: Added, Modified, Deleted, Renamed, or Conflict (a merge left markers). */
+export type ChangeMark = "A" | "M" | "D" | "R" | "C";
 
 /**
  * Reads files in up to 4 sub-folders under functions/, middleware/ and lib/ (server WorkspacePathRules); the id is the
@@ -74,7 +74,44 @@ export const markOf = (file: Pick<IWorkspaceFile, "path" | "status">, conflicts:
 export const changedFiles = (copy: IWorkingCopy | undefined) =>
   (copy?.files ?? []).filter((file) => file.status !== "unchanged" || copy?.conflicts.includes(file.path));
 
-export const changeCount = (copy: IWorkingCopy | undefined) => changedFiles(copy).length;
+/** One entry of the change list. `renamedFrom`: the old path when the file is a rename (shown once, with R). */
+export interface IChange {
+  file: IWorkspaceFile;
+  renamedFrom: string | null;
+}
+
+const extensionOf = (path: string) => path.slice(path.lastIndexOf("."));
+
+/**
+ * The change list: a deleted file and an added file with exactly the same content (hash) and extension are one rename,
+ * as git shows a pure rename. A rename that also changed the content stays an add and a delete.
+ */
+export const changeList = (copy: IWorkingCopy | undefined): IChange[] => {
+  const files = changedFiles(copy);
+  const conflicts = copy?.conflicts ?? [];
+  const deleted = files.filter((file) => file.status === "deleted" && !conflicts.includes(file.path));
+  const paired = new Map<string, string>();
+  for (const file of files) {
+    if (file.status !== "added" || conflicts.includes(file.path)) continue;
+    const old = deleted.find(
+      (candidate) => !paired.has(candidate.path) && candidate.hash === file.hash && extensionOf(candidate.path) === extensionOf(file.path),
+    );
+    if (old) paired.set(old.path, file.path);
+  }
+  const renamedFrom = new Map([...paired].map(([from, to]) => [to, from]));
+  return files.filter((file) => !paired.has(file.path)).map((file) => ({ file, renamedFrom: renamedFrom.get(file.path) ?? null }));
+};
+
+/** The new path of every rename in the draft. */
+export const renamedPaths = (copy: IWorkingCopy | undefined) =>
+  new Set(changeList(copy).flatMap((change) => (change.renamedFrom ? [change.file.path] : [])));
+
+/** The mark of one change-list entry: R for a rename, else the file's own mark. */
+export const changeMarkOf = (change: IChange, conflicts: readonly string[]): ChangeMark | null =>
+  change.renamedFrom ? "R" : markOf(change.file, conflicts);
+
+/** Changes as the person sees them: a rename counts once. */
+export const changeCount = (copy: IWorkingCopy | undefined) => changeList(copy).length;
 
 /** The files that still exist in the working copy (a deleted one is only listed as a change). */
 export const presentFiles = (copy: IWorkingCopy | undefined) =>
