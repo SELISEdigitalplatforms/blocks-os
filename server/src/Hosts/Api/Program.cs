@@ -55,6 +55,9 @@ if (hasConsole)
 
 var app = builder.Build();
 
+// Billing's start-up (MongoDB ping, workspaces), once, before the host serves; a failure is logged, not fatal.
+await SharedRegistrations.Billing.StartAsync(app.Services).ConfigureAwait(false);
+
 // First: old os-host URLs (/api/Project/Get) become /api/<area>/... (os unless another area alone serves the path)
 // before anything looks at the path, including authentication and Genesis's tenant validation.
 app.UseLegacyOsRouteRewrite();

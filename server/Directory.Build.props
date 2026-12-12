@@ -10,4 +10,9 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest-All</AnalysisLevel>
   </PropertyGroup>
+  <!-- SeliseBlocks.BillingDriver.OS is not on a feed yet: machines with the blocks-billing checkout beside this repo restore
+       it from that checkout's local package folder (dotnet pack there). Elsewhere nothing changes. -->
+  <PropertyGroup>
+    <RestoreAdditionalProjectSources Condition="Exists('$(MSBuildThisFileDirectory)../../blocks-billing/artifacts/nuget')">$(MSBuildThisFileDirectory)../../blocks-billing/artifacts/nuget</RestoreAdditionalProjectSources>
+  </PropertyGroup>
 </Project>

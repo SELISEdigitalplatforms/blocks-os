@@ -19,6 +19,7 @@ using Blocks.Genesis.Entities.Data;
 using Blocks.Genesis.Entities.Os;
 using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
+using Microsoft.Extensions.Logging;
 
 namespace Identifier.DomainService.Projects
 {
@@ -38,6 +39,12 @@ namespace Identifier.DomainService.Projects
         private readonly IBuiltInNotificationSender? _notificationSender;
         private readonly ITenantDbConnectionProtector _connectionProtector;
         private readonly IRepositoryDomainUsage _repositoryDomainUsage;
+        private readonly IProjectBilling _projectBilling;
+        private readonly ILogger<ProjectManagementService>? _logger;
+
+        private static readonly Action<ILogger, string, string, Exception?> _billingNotTold = LoggerMessage.Define<string, string>(
+            LogLevel.Warning, new EventId(1, "ProjectBillingNotTold"),
+            "Billing was not told about project {TenantGroupId} (environment {TenantId}); the setup goes on.");
 
         private const string _tenantTokenPublicCertificateCachePrefix = "tetocertpublic::";
         private const string UpsertAction = "upsert";
@@ -62,8 +69,12 @@ namespace Identifier.DomainService.Projects
                                         IHttpClientFactory httpClientFactory,
                                         ITenantDbConnectionProtector connectionProtector,
                                         IRepositoryDomainUsage repositoryDomainUsage,
-                                        IBuiltInNotificationSender? notificationSender = null)
+                                        IBuiltInNotificationSender? notificationSender = null,
+                                        IProjectBilling? projectBilling = null,
+                                        ILogger<ProjectManagementService>? logger = null)
         {
+            _projectBilling = projectBilling ?? new NoProjectBilling();
+            _logger = logger;
             _connectionProtector = connectionProtector;
             _repositoryDomainUsage = repositoryDomainUsage;
             _projectRepository = projectRepository;
@@ -97,11 +108,55 @@ namespace Identifier.DomainService.Projects
                                    _projectRepository.CreateDefaultConfigurationAsync(projectStatus, project));
 
                 await AnnounceTenantUpdateIfNeeded(project);
+
+                // Last, once the environment is set up; never throws, so billing cannot fail the setup.
+                await TellBillingAsync(project).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 await HandleConfigurationErrorAsync(projectStatus, ex.Message);
                 await NotifyProjectSetupFailedAsync(project);
+            }
+        }
+
+        /// <summary>
+        /// Tells billing the project (tenant group) has this environment: its account, its subject and one scope per live
+        /// environment of the group (<see cref="IProjectBilling"/>). Runs for every environment set up, so adding an
+        /// environment to an existing project adds its scope. A failure is logged and ignored: billing never fails the setup.
+        /// </summary>
+        private async Task TellBillingAsync(Tenant project)
+        {
+            // Hosts without the billing driver (the Api) keep the no-op: nothing to read for it.
+            if (_projectBilling is NoProjectBilling || string.IsNullOrWhiteSpace(project.TenantGroupId)) return;
+
+            try
+            {
+                var stored = await _projectRepository.GetByGroupIdAsync(project.TenantGroupId).ConfigureAwait(false) ?? [];
+                var environments = stored
+                    .Where(t => !string.IsNullOrWhiteSpace(t.TenantId))
+                    .Select(t => new ProjectBillingEnvironment(t.TenantId, t.Environment ?? string.Empty))
+                    .ToList();
+                // This run's environment, also when the read does not show it (yet).
+                if (!string.IsNullOrWhiteSpace(project.TenantId) && environments.All(e => e.TenantId != project.TenantId))
+                {
+                    environments.Add(new ProjectBillingEnvironment(project.TenantId, project.Environment ?? string.Empty));
+                }
+
+                var owner = await _projectRepository.GetGroupOwnerAsync(project.TenantGroupId).ConfigureAwait(false);
+                var name = stored.FirstOrDefault(t => t.TenantId == project.TenantId)?.Name ?? project.Name;
+
+                await _projectBilling.ProjectConfiguredAsync(new ProjectBillingInfo(
+                    project.TenantGroupId,
+                    string.IsNullOrWhiteSpace(name) ? project.TenantGroupId : name,
+                    owner?.UserId ?? project.CreatedBy,
+                    string.IsNullOrWhiteSpace(owner?.Email) ? null : owner.Email,
+                    [.. environments.DistinctBy(e => e.TenantId)])).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Billing must never fail the project setup: any failure is logged and ignored.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (_logger is not null) _billingNotTold(_logger, project.TenantGroupId, project.TenantId, ex);
             }
         }
 

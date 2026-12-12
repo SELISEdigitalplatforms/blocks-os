@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
+    <!-- Billing in-process: the project setup hook (ProjectBillingAdapter) registers each new project in billing. -->
+    <PackageReference Include="SeliseBlocks.BillingDriver.OS" />
   </ItemGroup>
 
   <ItemGroup>

@@ -30,7 +30,10 @@ public sealed class Program : IWorkerHost
             vaultType, startupLogs.CreateLogger(typeof(CloudBuildSecret).FullName!));
         var localizationSecret = await LocalizationSecret.ProcessBlocksSecret(vaultType);
 
-        await Build(args, secret, workerSetup: null, cloudBuildSecret, localizationSecret).Build().RunAsync();
+        var host = Build(args, secret, workerSetup: null, cloudBuildSecret, localizationSecret).Build();
+        // Billing's start-up (when the os part runs), once, before the host runs; a failure is logged, not fatal.
+        await WorkerBilling.StartAsync(host.Services).ConfigureAwait(false);
+        await host.RunAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -66,6 +69,12 @@ public sealed class Program : IWorkerHost
                 var areas = new AreaConfiguration(context.Configuration);
 
                 var composed = WorkerComposition.AddServices(services, parts, areas, secret);
+
+                // Billing beside the parts, for the os part's project setup hook, when Billing:TenantId is set (WorkerBilling).
+                if (parts.Any(p => p is Os.Worker.OsWorkerPart))
+                {
+                    WorkerBilling.Register(services, context.Configuration);
+                }
 
                 // Last: Genesis builds its routing table from the services registered so far.
                 (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, composed.MessageConfiguration);

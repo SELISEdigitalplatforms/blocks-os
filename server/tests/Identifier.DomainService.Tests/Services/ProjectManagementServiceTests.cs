@@ -1604,6 +1604,65 @@ namespace Identifier.DomainService.Tests.Services
             _repo.Verify(r => r.InsertPeopleAsync(It.IsAny<ProjectPeople>()), Times.Never);
         }
 
+        private ProjectManagementService ServiceWithBilling(IProjectBilling billing) => new(
+            _repo.Object, _blocksSecret.Object, _messageClient.Object, _configuration,
+            _storage.Object, _tenants.Object, _certManager.Object, _encoding.Object, _cache.Object,
+            new CryptoService(),
+            HttpFactoryStub.Unreachable(),
+            Blocks.TestSupport.TestTenantDbKeys.NoKey(),
+            _domainUsage.Object,
+            projectBilling: billing);
+
+        [Fact]
+        public async Task ConfigureProjectAsync_TellsBillingTheProjectWithEveryEnvironmentAndItsOwner()
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            project.Name = "Proj";
+            project.Environment = "dev";
+            var prod = NewTenantForConfigure();
+            prod.TenantId = "t0";
+            prod.TenantGroupId = "group-1";
+            prod.Environment = "prod";
+            prod.Name = "Proj";
+            _repo.Setup(r => r.GetByGroupIdAsync("group-1")).ReturnsAsync(new List<Tenant> { prod });
+            _repo.Setup(r => r.GetGroupOwnerAsync("group-1"))
+                 .ReturnsAsync(new ProjectPeople { UserId = "owner-1", Email = "owner@example.com" });
+            var billing = new Mock<IProjectBilling>();
+            ProjectBillingInfo? told = null;
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .Callback<ProjectBillingInfo, System.Threading.CancellationToken>((info, _) => told = info)
+                   .Returns(Task.CompletedTask);
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            told.Should().NotBeNull();
+            told!.TenantGroupId.Should().Be("group-1");
+            told.Name.Should().Be("Proj");
+            told.OwnerUserId.Should().Be("owner-1");
+            told.OwnerEmail.Should().Be("owner@example.com");
+            told.Environments.Select(e => (e.TenantId, e.IsProduction)).Should().BeEquivalentTo(new[] { ("t0", true), ("t1", false) });
+        }
+
+        [Fact]
+        public async Task ConfigureProjectAsync_BillingFailure_DoesNotFailTheSetup()
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            var billing = new Mock<IProjectBilling>();
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .ThrowsAsync(new System.InvalidOperationException("billing down"));
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            _repo.Verify(r => r.SaveStatusTracerAsync(It.Is<ProjectStatusTracer>(t => t.ErrorMessage != null)), Times.Never);
+            billing.Verify(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()), Times.Once);
+        }
+
         [Fact]
         public async Task ConfigureProjectAsync_AnnouncesTenantUpdate_SoCachedCopiesAreReplaced()
         {
