@@ -179,7 +179,7 @@ public sealed partial class DataTransferJobRunner(
         }
     }
 
-    /// <summary>Ids only: no URL, file name, count or text.</summary>
+    /// <summary>Ids only: no URL, file name, count or text. <c>fileId</c> lets the client download a Ready export.</summary>
     internal static Dictionary<string, object?> NotificationPayload(DataTransferJob job) => new(StringComparer.Ordinal)
     {
         ["jobId"] = job.JobId,
@@ -188,6 +188,7 @@ public sealed partial class DataTransferJobRunner(
         ["kind"] = job.Kind,
         ["status"] = job.Status,
         ["reasonCode"] = job.ReasonCode,
+        ["fileId"] = job.FileId,
     };
 
     private BsonDocument Audit(DataTransferJob job)

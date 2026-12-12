@@ -18,4 +18,6 @@ export type TransferNotificationPayload = {
   kind: TransferKind;
   status: TransferStatus;
   reasonCode: string | null;
+  /** The export file in project storage; set when an export is Ready. */
+  fileId: string | null;
 };
