@@ -20,9 +20,18 @@ public interface IDataTransferHelper
     /// <summary>The caller's tenant environment and project name; empty strings when the tenant is unknown.</summary>
     Task<EnvelopeSource> GetSourceAsync(CancellationToken ct);
 
-    /// <summary>An envelope stamped now (UTC). <c>EXPORT_NO_ITEMS</c> / <c>EXPORT_TOO_MANY_ITEMS</c>; never truncates.</summary>
+    /// <summary>
+    /// An envelope stamped now (UTC), with one <see cref="ComputeHash{T}"/> per item (leaving out <paramref name="hashIgnore"/>).
+    /// <c>EXPORT_NO_ITEMS</c> / <c>EXPORT_TOO_MANY_ITEMS</c>; never truncates.
+    /// </summary>
     DataTransferEnvelope<TItem> Wrap<TItem>(string format, int schemaVersion, IReadOnlyList<TItem> items,
-        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source);
+        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source, IEnumerable<string>? hashIgnore = null);
+
+    /// <summary>
+    /// Lowercase hex SHA-256 of the item's canonical JSON (keys sorted, nulls left out), without the top-level
+    /// properties in <paramref name="ignore"/> (wire names, e.g. <c>sourceId</c>). Same content, same hash.
+    /// </summary>
+    string ComputeHash<T>(T item, IEnumerable<string>? ignore = null);
 
     /// <summary>Indented UTF-8 JSON. <c>EXPORT_TOO_LARGE</c> above MaxImportFileBytes, and no bytes.</summary>
     byte[] Serialize<TItem>(DataTransferEnvelope<TItem> envelope);

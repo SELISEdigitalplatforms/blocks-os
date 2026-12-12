@@ -55,7 +55,7 @@ describe("Schedules title row (H14)", () => {
 
     expect(await screen.findByText("Create your first schedule")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Import" })).toBeTruthy();
-    expect(exportButton().textContent).toBe("Export all");
+    expect(exportButton().getAttribute("aria-label")).toBe("Export all");
     expect(exportButton()).toHaveProperty("disabled", true);
 
     await user.click(screen.getByRole("button", { name: "Import" }));
@@ -98,14 +98,14 @@ describe("Schedules title row (H14)", () => {
       true,
     );
     await user.click(screen.getByRole("checkbox", { name: "Select Alpha" }));
-    expect(exportButton().textContent).toBe("Export selected (1)");
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
 
     await user.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
-    expect(exportButton().textContent).toBe("Export selected (2)");
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
 
     await user.click(exportButton());
     await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["a", "b"] }));
-    await waitFor(() => expect(exportButton().textContent).toBe("Export all"));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
   });
 
   it("the row menu exports that one schedule", async () => {

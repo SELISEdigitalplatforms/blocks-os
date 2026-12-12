@@ -42,7 +42,7 @@ vi.mock("@/modules/logic/workflow/hooks/use-workflow-transfer", () => ({
   useWorkflowExport: () => exportHook,
 }));
 vi.mock("@/modules/logic/workflow/components/workflow-import-dialog", () => ({
-  WorkflowImportDialog: () => null,
+  WorkflowImportDialog: ({ open }: { open: boolean }) => (open ? <div role="dialog" /> : null),
 }));
 import {
   WorkflowList,
@@ -284,13 +284,17 @@ describe("WorkflowTransferActions", () => {
     expect(exportHook.startExport).toHaveBeenCalledWith({ workflowIds: ["a", "b"] });
   });
 
-  it("H13: Export selected is disabled with nothing selected, Export all with an empty list", () => {
+  it("H13: Export reads Export all with nothing selected, and is disabled when the list is empty", () => {
     wrap(<WorkflowTransferActions selectedIds={[]} canExportAll={false} />);
-    expect(screen.getByRole("button", { name: "Export selected (0)" })).toHaveProperty(
-      "disabled",
-      true,
-    );
     expect(screen.getByRole("button", { name: "Export all" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: /Export selected/ })).toBeNull();
+  });
+
+  it("Import is an icon button that opens the import dialog", async () => {
+    const user = userEvent.setup();
+    wrap(<WorkflowTransferActions selectedIds={[]} canExportAll />);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
   it("H1: Export all exports every workflow", async () => {
@@ -300,13 +304,9 @@ describe("WorkflowTransferActions", () => {
     expect(exportHook.startExport).toHaveBeenCalledWith({ all: true });
   });
 
-  it("disables the button whose request runs", () => {
+  it("disables Export while its request runs", () => {
     exportHook.pendingSelection = { all: true };
     wrap(<WorkflowTransferActions selectedIds={["a"]} canExportAll />);
-    expect(screen.getByRole("button", { name: "Export all" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "Export selected (1)" })).toHaveProperty(
-      "disabled",
-      false,
-    );
+    expect(screen.getByRole("button", { name: "Export selected (1)" })).toHaveProperty("disabled", true);
   });
 });

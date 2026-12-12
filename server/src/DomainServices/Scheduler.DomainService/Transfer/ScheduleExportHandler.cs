@@ -93,7 +93,7 @@ namespace Scheduler.DomainService.Transfer
             var envelope = _helper.Wrap(ScheduleTransferRules.Format, ScheduleTransferRules.CurrentVersion, items, secretNames, maskedValues, source);
             var bytes = _helper.Serialize(envelope);
             await context.Output.WriteAsync(bytes, ct).ConfigureAwait(false);
-            var name = $"schedules-{_time.GetUtcNow().UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.json";
+            var name = $"schedule_export_{_time.GetUtcNow().UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}.json";
             return new TransferExportOutcome(name, "application/json", items.Count);
         }
 

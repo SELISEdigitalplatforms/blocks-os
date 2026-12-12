@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { toast } from "@/hooks/use-toast";
 import { storageService } from "@/cross-modules/storage/services/storage.service";
@@ -86,12 +87,20 @@ const downloadExportFile = async (fileId: string, projectKey: string): Promise<b
   return true;
 };
 
+/** The list queries an area's import adds to; they are reloaded when an import of the open project is done. */
+const IMPORT_LIST_QUERY_KEYS: Partial<Record<TransferArea, readonly string[]>> = {
+  workflow: ["workflows"],
+  scheduler: ["schedules"],
+};
+
 /**
- * Turns the transfer notifications into toasts, and downloads a Ready export of the open project. Mounted once in
+ * Turns the transfer notifications into toasts, downloads a Ready export of the open project, and reloads the
+ * area's list after a Done import of the open project. Mounted once in
  * `main.tsx`; renders nothing.
  */
 export function DataTransferProvider() {
   const { t } = useT(DATA_TRANSFER_MODULE);
+  const queryClient = useQueryClient();
 
   const onNotification = useCallback(
     (detail: unknown) => {
@@ -113,6 +122,10 @@ export function DataTransferProvider() {
         return;
       }
       toast({ title, description: reason, variant });
+      const listKey = IMPORT_LIST_QUERY_KEYS[area];
+      if (!isExport && status === "Done" && listKey) {
+        void queryClient.invalidateQueries({ queryKey: [...listKey] });
+      }
       if (isExport && status === "Ready" && fileId) {
         downloadExportFile(fileId, projectKey)
           .catch(() => false)
@@ -127,7 +140,7 @@ export function DataTransferProvider() {
           });
       }
     },
-    [t],
+    [t, queryClient],
   );
 
   useNotificationListener("export-finished", onNotification);
