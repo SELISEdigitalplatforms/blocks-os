@@ -12,7 +12,7 @@
  * - `os.create-project` (63 keys): pages/create-project, components/create-project, components/project-card, components/repository-selection-modal
  * - `os.dashboard` (262 keys): pages/dashboard
  * - `os.data-gateway` (40 keys): cross-modules/data-gateway
- * - `os.data-transfer` (27 keys): components/data-transfer (the shared transfer jobs: toasts)
+ * - `os.data-transfer` (29 keys): components/data-transfer (the shared transfer jobs: toasts)
  * - `os.devops` (2 keys): cross-modules/devops
  * - `os.environments` (95 keys): pages/environments, components/environment-card, components/environment-migration
  * - `os.identifier` (70 keys): cross-modules/identifier
@@ -53,7 +53,7 @@
  * - `os.subscription-usage` (41 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
  * - `os.webhooks` (104 keys): cross-modules/webhooks
- * Total: 5338 keys.
+ * Total: 5340 keys.
  */
 import { registerTranslations } from "@seliseblocks/genesis-os";
 import osActions from "./os.actions.en.json";

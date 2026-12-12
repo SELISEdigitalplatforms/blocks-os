@@ -60,7 +60,7 @@ public sealed class TransferFileStoreTests
         request.Headers.Select(h => h.Key).Should().Equal("x-ms-blob-type");
         body.Should().Equal("[1]"u8.ToArray());
         _files.Verify(f => f.GetPerSignedUrlForUploadAsync(It.Is<GetPreSignedUrlForUploadRequest>(r =>
-            r.Name == "s.json" && r.ParentDirectoryId == "" && r.Tags == "[\"File\"]" && r.MetaData.Contains("Data transfer export"))));
+            r.Name == "s.json" && r.ParentDirectoryId == "" && r.ModuleName == ModuleName.Default_Cloud && r.Tags == "[\"File\"]" && r.MetaData.Contains("Data transfer export"))));
         _files.Verify(f => f.CompleteUploadAsync(It.IsAny<CompleteUploadRequest>()), Times.Never);
     }
 

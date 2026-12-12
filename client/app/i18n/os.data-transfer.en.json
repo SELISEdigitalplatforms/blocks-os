@@ -20,6 +20,8 @@
   "REASON.TIME_ZONE_INVALID": "The time zone is not valid.",
   "REASON.URL_INVALID": "The webhook URL is not valid.",
   "REASON.WORKFLOW_NOT_FOUND": "A selected workflow no longer exists or is hidden from you.",
+  "TOAST.DOWNLOAD_FAILED": "The export file could not be downloaded",
+  "TOAST.DOWNLOAD_FAILED_DESCRIPTION": "Export it again to get a new file.",
   "TOAST.EXPORT_FAILED": "Your export failed",
   "TOAST.EXPORT_READY": "Your export is ready",
   "TOAST.IMPORT_DONE": "Your import finished",

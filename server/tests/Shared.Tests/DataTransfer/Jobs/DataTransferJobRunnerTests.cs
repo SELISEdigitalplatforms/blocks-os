@@ -121,12 +121,13 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         sent.ConfigurationName.Should().Be("export-finished");
         sent.UserIds.Should().Equal(User);
         sent.OrganizationId.Should().Be("org-1");
-        P(sent).Keys.Should().BeEquivalentTo("jobId", "projectKey", "area", "kind", "status", "reasonCode");
+        P(sent).Keys.Should().BeEquivalentTo("jobId", "projectKey", "area", "kind", "status", "reasonCode", "fileId");
         P(sent)["jobId"].Should().Be("j1");
         P(sent)["projectKey"].Should().Be(TenantKey);
         P(sent)["area"].Should().Be(TransferAreas.Scheduler);
         P(sent)["kind"].Should().Be(TransferKinds.Export);
         P(sent)["reasonCode"].Should().BeNull();
+        P(sent)["fileId"].Should().Be("file-9");
 
         var audit = _store.Audits.Should().ContainSingle().Subject;
         audit["JobId"].AsString.Should().Be("j1");

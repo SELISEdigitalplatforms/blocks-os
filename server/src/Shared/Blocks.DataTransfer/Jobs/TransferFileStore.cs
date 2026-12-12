@@ -40,7 +40,10 @@ public sealed partial class TransferFileStore(
             {
                 ItemId = fileId,
                 Name = fileName,
+                // No folder id: Storage puts the file in the module's default folder. Default_Cloud is Cloud > Default,
+                // the console's own files (as the Storage page's uploads); the request's default is Construct > Default.
                 ParentDirectoryId = string.Empty,
+                ModuleName = ModuleName.Default_Cloud,
                 Tags = "[\"File\"]",
                 MetaData = JsonSerializer.Serialize(new Dictionary<string, string>
                 {
