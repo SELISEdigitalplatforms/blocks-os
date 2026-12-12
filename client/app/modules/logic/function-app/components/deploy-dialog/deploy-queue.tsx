@@ -36,8 +36,11 @@ export const WaitingNote = ({ record }: Readonly<{ record: IDeployRecord | null 
   );
 };
 
-/** Cancel of a deploy that waits or builds (manage right; the service refuses others and the message says why). */
-export const CancelDeployButton = ({ record }: Readonly<{ record: IDeployRecord | null | undefined }>) => {
+/**
+ * Cancel of a deploy that waits or builds (manage right; the service refuses others and the message says why).
+ * `inFooter`: a dialog footer button at the left, as tall as the footer's other buttons.
+ */
+export const CancelDeployButton = ({ record, inFooter = false }: Readonly<{ record: IDeployRecord | null | undefined; inFooter?: boolean }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const cancel = useCancelDeploy();
   const [problem, setProblem] = useState<string | null>(null);
@@ -49,9 +52,15 @@ export const CancelDeployButton = ({ record }: Readonly<{ record: IDeployRecord 
   };
 
   return (
-    <div className="flex flex-col gap-1">
-      <Button variant="outline" size="sm" className="gap-1.5 self-start" disabled={cancel.isPending || cancel.isSuccess} onClick={onCancel}>
-        {cancel.isPending || cancel.isSuccess ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
+    <div className={inFooter ? "flex flex-col items-start gap-1 sm:mr-auto" : "flex flex-col gap-1"}>
+      <Button
+        variant={inFooter ? "destructive-outline" : "outline"}
+        size={inFooter ? "default" : "sm"}
+        className="gap-1.5 self-start"
+        disabled={cancel.isPending || cancel.isSuccess}
+        onClick={onCancel}
+      >
+        {cancel.isPending || cancel.isSuccess ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-3.5 w-3.5 fill-current" />}
         <span>{cancel.isSuccess ? t("DEPLOY.CANCELLING") : t("DEPLOY.CANCEL")}</span>
       </Button>
       {problem && (

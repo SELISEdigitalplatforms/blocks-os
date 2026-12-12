@@ -7,6 +7,7 @@ const STYLE: Record<Mark, string> = {
   A: "bg-green-50 text-green-700",
   M: "bg-warning-50 text-warning-800",
   D: "bg-red-50 text-red-700",
+  R: "bg-green-50 text-green-700",
   C: "bg-red-100 text-red-800",
 };
 
@@ -14,10 +15,11 @@ const TITLE_KEY: Record<Mark, string> = {
   A: "CHANGE_MARK.ADDED",
   M: "CHANGE_MARK.MODIFIED",
   D: "CHANGE_MARK.DELETED",
+  R: "CHANGE_MARK.RENAMED",
   C: "CHANGE_MARK.CONFLICT",
 };
 
-/** The one-letter mark of an uncommitted change (A added, M changed, D deleted, C conflict). */
+/** The one-letter mark of an uncommitted change (A added, M changed, D deleted, R renamed, C conflict). */
 export const ChangeMark = ({ mark, className }: { mark: Mark; className?: string }) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   return (

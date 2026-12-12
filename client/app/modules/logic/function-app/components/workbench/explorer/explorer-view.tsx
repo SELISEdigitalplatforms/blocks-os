@@ -67,10 +67,9 @@ const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProp
       {isFolder &&
         canNest(node.path, rules) &&
         action(t(NEW_FOLDER_KEY), <FolderPlus className={ICON} />, () => onAdd({ folder: node.path, mode: "folder" }))}
-      {!fixed && !isRootFile && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.RENAME"), <Pencil className={ICON} />, onRename)}
-      {!fixed && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.DELETE"), <Trash2 className={ICON} />, onDelete)}
+      {!fixed && !isRootFile && action(t("WORKBENCH.RENAME"), <Pencil className={ICON} />, onRename)}
+      {!fixed && action(t("WORKBENCH.DELETE"), <Trash2 className={ICON} />, onDelete)}
       {!isFolder &&
-        !node.deleted &&
         !functionIdOf(node.path) &&
         settingsFileOf(node.path) &&
         action(t("WORKBENCH.OPEN_SETTINGS"), <Settings className={ICON} />, () => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, node.path))}
@@ -137,7 +136,7 @@ export const ExplorerView = () => {
   const open = (row: IExplorerRow) => {
     setSelected(row.node.path);
     if (row.node.type === "folder") toggle(row.node.path);
-    else if (!row.node.deleted) openFile(row.node.path);
+    else openFile(row.node.path);
   };
 
   const onRowKey = (event: KeyboardEvent, row: IExplorerRow) => {
@@ -192,22 +191,20 @@ export const ExplorerView = () => {
       );
     }
     const isFolder = node.type === "folder";
-    const deleted = node.type === "file" && node.deleted;
     const labelClass = node.mark ? `wb-label wb-mark-${node.mark}` : "wb-label";
     return (
       <div key={node.path}>
-        <div className="wb-row" data-selected={selected === node.path} data-deleted={deleted}>
+        <div className="wb-row" data-selected={selected === node.path}>
           {depth > 0 && <span className="wb-guides" style={{ left: PAD + 8, width: depth * INDENT }} />}
           <button
             type="button"
             className="wb-row-main"
             style={{ paddingLeft: indentOf(depth) }}
             aria-expanded={isFolder ? row.expanded : undefined}
-            disabled={deleted}
             onClick={() => open(row)}
             onKeyDown={(event) => onRowKey(event, row)}
             onContextMenu={(event) => {
-              if (isFolder || deleted) return;
+              if (isFolder) return;
               event.preventDefault();
               setSelected(node.path);
               setMenuAt({ path: node.path, x: event.clientX, y: event.clientY });
@@ -221,7 +218,7 @@ export const ExplorerView = () => {
             {node.mark && <span className={`wb-mark wb-mark-${node.mark}`}>{isFolder ? "●" : node.mark}</span>}
           </button>
           <RowActions row={row} onAdd={startAdding} onRename={() => setRenaming(node.path)} onDelete={() => setPendingDelete(node.path)} />
-          {!isFolder && !deleted && functionIdOf(node.path) && (
+          {!isFolder && functionIdOf(node.path) && (
             <button
               type="button"
               className="wb-icon-btn wb-row-gear"

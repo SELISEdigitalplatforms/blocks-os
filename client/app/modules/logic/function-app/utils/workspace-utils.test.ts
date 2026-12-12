@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IWorkingCopy, IWorkspaceFile } from "@/modules/logic/function-app/types/function-app.types";
-import { changeCount, fileTree, functionIds, lineDelta, markOf } from "@/modules/logic/function-app/utils/workspace";
+import { changeCount, changeList, fileTree, functionIds, lineDelta, markOf } from "@/modules/logic/function-app/utils/workspace";
 import { parseMiddlewareSettings, serializeSettings, toFunctionEntry } from "@/modules/logic/function-app/utils/settings-files";
 import { packagesIn, secretNamesIn, configNamesIn, envUsesIn } from "@/modules/logic/function-app/utils/code-scan";
 import { errorInfo, isStaleVersion } from "@/modules/logic/function-app/utils/errors";
@@ -36,6 +36,35 @@ describe("workspace files", () => {
 
   it("counts added and removed lines", () => {
     expect(lineDelta("a\nb\nc", "a\nc\nd\ne")).toEqual({ added: 2, removed: 1 });
+  });
+});
+
+describe("renames", () => {
+  const withHash = (path: string, status: IWorkspaceFile["status"], hash: string): IWorkspaceFile => ({ path, hash, size: 1, status });
+
+  it("a deleted and an added file with the same content are one rename, counted once", () => {
+    const wc = copy([
+      withHash("functions/middleware.ts", "deleted", "h1"),
+      withHash("functions/dum.ts", "added", "h1"),
+      withHash(".blocks/functions/middleware.json", "deleted", "h2"),
+      withHash(".blocks/functions/dum.json", "added", "h2"),
+    ]);
+    expect(changeList(wc).map((change) => [change.file.path, change.renamedFrom])).toEqual([
+      ["functions/dum.ts", "functions/middleware.ts"],
+      [".blocks/functions/dum.json", ".blocks/functions/middleware.json"],
+    ]);
+    expect(changeCount(wc)).toBe(2);
+  });
+
+  it("a rename that also changed the content stays an add and a delete", () => {
+    const wc = copy([withHash("lib/old.ts", "deleted", "h1"), withHash("lib/new.ts", "added", "h2")]);
+    expect(changeList(wc).map((change) => change.renamedFrom)).toEqual([null, null]);
+    expect(changeCount(wc)).toBe(2);
+  });
+
+  it("the same content under another extension, or a conflicted file, is not a rename", () => {
+    const wc = copy([withHash("lib/a.ts", "deleted", "h1"), withHash("lib/a.json", "added", "h1"), withHash("lib/b.ts", "added", "h1")], ["lib/b.ts"]);
+    expect(changeList(wc).every((change) => change.renamedFrom === null)).toBe(true);
   });
 });
 
