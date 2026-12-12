@@ -25,6 +25,12 @@ vi.mock("@/cross-modules/storage/services/storage.service", () => ({
   storageService: { file: { getFilesDownloadUrl: vi.fn() } },
 }));
 
+const mockInvalidate = vi.fn();
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
+}));
+
 const mockDownloadUrl = vi.mocked(storageService.file.getFilesDownloadUrl);
 
 const mockToast = vi.mocked(toast);
@@ -89,6 +95,24 @@ describe("DataTransferProvider", () => {
       description: "Workflow",
       variant: "success",
     });
+  });
+
+  it.each([
+    ["workflow", ["workflows"]],
+    ["scheduler", ["schedules"]],
+  ])("import Done in the open project reloads the %s list", (area, queryKey) => {
+    render(<DataTransferProvider />);
+    notify("import-finished", payload({ area, kind: "import", status: "Done" }));
+    expect(mockInvalidate).toHaveBeenCalledWith({ queryKey });
+  });
+
+  it("no list reload for a failed import, another project's import, or an export", () => {
+    render(<DataTransferProvider />);
+    notify("import-finished", payload({ area: "workflow", kind: "import", status: "Failed" }));
+    notify("import-finished", payload({ area: "workflow", kind: "import", status: "Done", projectKey: "p2" }));
+    mockDownloadUrl.mockResolvedValue(null as unknown as IGetFileByFileIDResponse);
+    notify("export-finished", payload({ area: "workflow" }));
+    expect(mockInvalidate).not.toHaveBeenCalled();
   });
 
   it("import Failed: error toast with the reason text", () => {

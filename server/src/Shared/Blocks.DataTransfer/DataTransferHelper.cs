@@ -52,8 +52,10 @@ public sealed class DataTransferHelper : IDataTransferHelper
     }
 
     public DataTransferEnvelope<TItem> Wrap<TItem>(string format, int schemaVersion, IReadOnlyList<TItem> items,
-        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source) =>
-        _envelope.Wrap(format, schemaVersion, items, secretNames, maskedValues, source);
+        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source, IEnumerable<string>? hashIgnore = null) =>
+        _envelope.Wrap(format, schemaVersion, items, secretNames, maskedValues, source, hashIgnore);
+
+    public string ComputeHash<T>(T item, IEnumerable<string>? ignore = null) => ItemHash.Compute(item, ignore);
 
     public byte[] Serialize<TItem>(DataTransferEnvelope<TItem> envelope) => _envelope.Serialize(envelope);
 

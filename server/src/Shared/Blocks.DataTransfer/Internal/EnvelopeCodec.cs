@@ -48,13 +48,14 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
     }
 
     public DataTransferEnvelope<TItem> Wrap<TItem>(string format, int schemaVersion, IReadOnlyList<TItem> items,
-        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source)
+        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source, IEnumerable<string>? hashIgnore = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(format);
         ArgumentOutOfRangeException.ThrowIfLessThan(schemaVersion, 1);
         var count = items?.Count ?? 0;
         if (count == 0) throw Errors.ExportNoItems();
         if (count > limits.MaxImportItems) throw Errors.ExportTooManyItems(count, limits.MaxImportItems);
+        var ignore = hashIgnore?.ToList();
 
         return new DataTransferEnvelope<TItem>
         {
@@ -63,6 +64,7 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             ExportedAt = time.GetUtcNow().UtcDateTime,
             Source = source,
             Items = items!.ToList(),
+            ItemHashes = items!.Select(item => ItemHash.Compute(item, ignore)).ToList(),
             SecretNames = (secretNames ?? []).Distinct(StringComparer.Ordinal).ToList(),
             MaskedValues = (maskedValues ?? []).ToList(),
         };
@@ -135,6 +137,7 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             ExportedAt = Date(obj["exportedAt"]),
             Source = Source(obj["source"]),
             Items = items,
+            ItemHashes = ItemHashes(obj["itemHashes"], items.Count),
             SecretNames = SecretNames(obj["secretNames"]),
             MaskedValues = MaskedValues(obj["maskedValues"]),
         };
@@ -254,6 +257,16 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
         node is JsonArray array
             ? array.Select(Text).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).Distinct(StringComparer.Ordinal).ToList()
             : [];
+
+    /// <summary>The hashes when there is exactly one 64-character lowercase hex hash per item; otherwise none.</summary>
+    private static List<string> ItemHashes(JsonNode? node, int itemCount)
+    {
+        if (node is not JsonArray array || array.Count != itemCount) return [];
+        var hashes = array.Select(Text).ToList();
+        return hashes.All(h => h is { Length: 64 } && h.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'))
+            ? hashes.Select(h => h!).ToList()
+            : [];
+    }
 
     private static List<MaskedValue> MaskedValues(JsonNode? node)
     {

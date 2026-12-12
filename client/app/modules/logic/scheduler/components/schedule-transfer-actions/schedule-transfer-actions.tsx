@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Download, Loader2, Upload } from "lucide-react";
+import { Download, FolderInput, Loader2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
-import { Button } from "@/components/ui-kits/button/button";
+import { TransferIconButton } from "@/components/data-transfer";
 import { ScheduleImportDialog } from "@/modules/logic/scheduler/components/schedule-import-dialog";
 import { useScheduleExport } from "@/modules/logic/scheduler/hooks/use-schedule-transfer";
 
@@ -14,52 +14,45 @@ type Props = {
   onExported: () => void;
 };
 
-/** The Schedules title row's transfer buttons: Import, Export all / Export selected (n). */
+/**
+ * The Schedules title row's transfer buttons, icon-only as in the Data Gateway: Import, and Export, which exports
+ * the selected schedules, or all of them when none is selected.
+ */
 export const ScheduleTransferActions = ({ selectedIds, canExport, onExported }: Props) => {
   const { t } = useT("logic.scheduler");
   const [importOpen, setImportOpen] = useState(false);
   const { startExport, isExporting } = useScheduleExport();
+  const count = selectedIds.length;
 
   const exportSchedules = async () => {
-    const accepted = await startExport(
-      selectedIds.length ? { itemIds: selectedIds } : { all: true },
-    );
+    const accepted = await startExport(count ? { itemIds: selectedIds } : { all: true });
     if (accepted) onExported();
   };
 
-  const label = (text: string) => <span className="sr-only sm:not-sr-only sm:ml-2.5">{text}</span>;
-
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="text-primary hover:text-primary"
+      <TransferIconButton
+        label={t("SCHEDULE_TRANSFER.IMPORT")}
+        icon={<FolderInput className="h-4 w-4" aria-hidden="true" />}
         onClick={() => setImportOpen(true)}
-      >
-        <Upload className="h-4 w-4" aria-hidden="true" />
-        {label(t("SCHEDULE_TRANSFER.IMPORT"))}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="text-primary hover:text-primary"
+      />
+      <TransferIconButton
+        label={
+          count
+            ? t("SCHEDULE_TRANSFER.EXPORT_SELECTED", { count })
+            : t("SCHEDULE_TRANSFER.EXPORT_ALL")
+        }
+        icon={
+          isExporting ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Download className="h-4 w-4" aria-hidden="true" />
+          )
+        }
+        count={count}
         disabled={!canExport || isExporting}
         onClick={() => void exportSchedules()}
-      >
-        {isExporting ? (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <Download className="h-4 w-4" aria-hidden="true" />
-        )}
-        {label(
-          selectedIds.length
-            ? t("SCHEDULE_TRANSFER.EXPORT_SELECTED", { count: selectedIds.length })
-            : t("SCHEDULE_TRANSFER.EXPORT_ALL"),
-        )}
-      </Button>
+      />
       <ScheduleImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );

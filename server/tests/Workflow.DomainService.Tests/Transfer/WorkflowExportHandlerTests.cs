@@ -85,14 +85,14 @@ public sealed class WorkflowExportHandlerTests : IDisposable
     private static JsonObject Read(MemoryStream output) => JsonNode.Parse(Encoding.UTF8.GetString(output.ToArray()))!.AsObject();
 
     [Fact]
-    public async Task OneWorkflowWritesEnvelopeNamedAfterItAsync()
+    public async Task OneWorkflowWritesTheEnvelopeAsync()
     {
         Visible(Workflow("w1", "Order Flow!", Node("n1", "httpRequest", new BsonDocument("url", "https://api.example.com"))));
         using var output = new MemoryStream();
 
         var outcome = await Handler().RunAsync(Context(output, "w1"), CancellationToken.None);
 
-        outcome.FileName.Should().Be("order-flow-2026-12-10.json");
+        outcome.FileName.Should().Be("workflow_export_20261210093000.json");
         outcome.ContentType.Should().Be("application/json");
         outcome.ItemCount.Should().Be(1);
         var file = Read(output);
@@ -108,14 +108,14 @@ public sealed class WorkflowExportHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task SeveralWorkflowsUseTheListFileNameAsync()
+    public async Task SeveralWorkflowsUseTheSameFileNameAsync()
     {
         Visible(Workflow("w1", "A", Node("n1", "manual", [], "trigger")), Workflow("w2", "B", Node("n1", "manual", [], "trigger")));
         using var output = new MemoryStream();
 
         var outcome = await Handler().RunAsync(Context(output, "w1", "w2"), CancellationToken.None);
 
-        outcome.FileName.Should().Be("workflows-2026-12-10.json");
+        outcome.FileName.Should().Be("workflow_export_20261210093000.json");
         Read(output)["items"]!.AsArray().Should().HaveCount(2);
     }
 
@@ -251,10 +251,4 @@ public sealed class WorkflowExportHandlerTests : IDisposable
         seen.IsAuthenticated.Should().BeTrue();
         seen.Roles.Should().Contain("admin");
     }
-
-    [Theory]
-    [InlineData("Order Flow!", "order-flow")]
-    [InlineData("  ÄÖ  ", "")]
-    [InlineData("A--b__C9", "a-b-c9")]
-    public void SlugIsLowerAsciiWithSingleDashes(string name, string slug) => WorkflowExportHandler.Slug(name).Should().Be(slug);
 }
