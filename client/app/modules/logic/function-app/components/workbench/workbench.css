@@ -272,11 +272,17 @@
 .wb-row:focus-within .wb-row-acts {
   display: flex;
 }
+/* Explorer rows: the actions sit beside the name (not over it), so the name ends with "…" before them. */
+.wb-row-acts-inline {
+  position: static;
+  flex: none;
+  gap: 4px;
+  padding-right: 4px;
+}
 .wb-row-gear {
-  position: absolute;
-  right: 4px;
-  top: 0;
+  flex: none;
   height: 22px;
+  margin-right: 4px;
   display: none;
   align-items: center;
 }
@@ -502,6 +508,8 @@
   position: relative;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
