@@ -1,7 +1,8 @@
 /**
  * What a TypeScript file reads, found by text: `ctx.config.NAME` / `ctx.config["NAME"]` (also with `?.`), destructuring
  * (`const { A, B: b } = ctx.config`), an alias (`const cfg = ctx.config`, `const { config } = ctx`), `ctx.secrets.get("NAME")`,
- * and the npm packages it imports. A hint for the screens, not a parser: the build is the real check.
+ * and the npm packages it imports. A hint for the screens, not a parser: the build is the real check. A name built at
+ * run time in a template literal (`ctx.config[\`${prefix}.KEY\`]`) is not a real name and is left out.
  */
 import { isBlockedModule } from "@/modules/logic/function-app/hooks/fn-rules-store";
 
@@ -25,6 +26,9 @@ const STRING_LITERAL = /"[^"]*"|'[^']*'|`[^`]*`/g;
 const LEADING_IDENT = new RegExp(`^${IDENT}`);
 
 const sortedNames = (names: Iterable<string>) => [...names].sort((a, b) => a.localeCompare(b));
+
+/** A name with a `${...}` part is built at run time: no config entry or secret has that text as its name. */
+const isLiteralName = (name: string) => !name.includes("${");
 
 const collect = (text: string, patterns: RegExp[]) => {
   const found = new Set<string>();
@@ -81,7 +85,7 @@ export const configNamesIn = (code: string) => {
   const found = new Set(collect(code, [CONFIG_DOT, CONFIG_INDEX]));
   for (const match of code.matchAll(CONFIG_DESTRUCTURE)) destructured(match[1]).forEach((item) => found.add(item.key));
   aliasesOf(code, "config").forEach((alias) => configReadsVia(code, alias).forEach((name) => found.add(name)));
-  return sortedNames([...found]);
+  return sortedNames([...found].filter(isLiteralName));
 };
 
 export const secretNamesIn = (code: string) => {
@@ -92,7 +96,7 @@ export const secretNamesIn = (code: string) => {
     const call = new RegExp(`(?<![\\w$.])${escapeIdent(alias)}\\??\\.get\\(\\s*["'\`]([^"'\`]+)["'\`]\\s*\\)`, "g");
     collect(code, [call]).forEach((name) => found.add(name));
   });
-  return sortedNames(found);
+  return sortedNames([...found].filter(isLiteralName));
 };
 
 /** The npm package of an import specifier, or null for `@lib/…`, relative paths and Node built-ins. */

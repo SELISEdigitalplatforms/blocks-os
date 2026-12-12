@@ -102,6 +102,11 @@ describe("configNamesIn", () => {
     const code = `const {${" a,".repeat(20000)}`;
     expect(configNamesIn(code)).toEqual([]);
   });
+
+  it("NameBuiltInATemplateLiteral_IsLeftOut", () => {
+    const code = "const read = (id: string, key: string) => ctx.config[`${id}.${key}`];\nctx.config[`PLAIN`];\nctx.config[\"send-email.API_URL\"];";
+    expect(configNamesIn(code)).toEqual(["PLAIN", "send-email.API_URL"]);
+  });
 });
 
 describe("secretNamesIn", () => {
@@ -111,6 +116,10 @@ describe("secretNamesIn", () => {
 
   it("SecretsTakenFromCtx_AreFollowedUnderTheirLocalName", () => {
     expect(secretNamesIn(`const { secrets } = ctx;\nsecrets.get("A");\nsecrets?.get("B");`)).toEqual(["A", "B"]);
+  });
+
+  it("NameBuiltInATemplateLiteral_IsLeftOut", () => {
+    expect(secretNamesIn("ctx.secrets.get(`${prefix}-key`);\nctx.secrets.get(\"stripe-key\");")).toEqual(["stripe-key"]);
   });
 });
 
