@@ -6,7 +6,9 @@ using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Playground;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using StackExchange.Redis;
 using Workflow.DomainService.Actions;
 
 namespace Functions.DomainService.Tests.TenantApp
@@ -281,7 +283,8 @@ namespace Functions.DomainService.Tests.TenantApp
                 }.Where(p => hashes.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value));
             inbox = new Mock<ITenantInboxWriter>();
             inbox.Setup(i => i.HasRoomAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            return new PlaygroundRunService(tenants.Object, commits.Object, blobs.Object, inbox.Object, Mock.Of<IFunctionAppAuditWriter>(), _actions.Object);
+            return new PlaygroundRunService(tenants.Object, commits.Object, blobs.Object, inbox.Object, Mock.Of<IFunctionAppAuditWriter>(), _actions.Object,
+                NullLogger<PlaygroundRunService>.Instance);
         }
 
         [Fact]
@@ -362,6 +365,61 @@ namespace Functions.DomainService.Tests.TenantApp
 
             (await StatusOf(() => runs.SendActionAsync(Tenant, User, new PlaygroundActionBody("notify", OrderCreated, "{}")))).Should().Be(503);
             inbox.Verify(i => i.WriteAsync(It.IsAny<string>(), It.IsAny<InboxItem>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        // Bug 2026-12-12 (dev): "Send an Action" answered a bare 500 when the tenant Redis failed; now a plain 503.
+        public static TheoryData<Exception> RedisFailures() => new()
+        {
+            new RedisConnectionException(ConnectionFailureType.UnableToConnect, "No connection is available to service this operation: XADD"),
+            new RedisTimeoutException("Timeout performing XADD", CommandStatus.Sent),
+            new RedisServerException("WRONGTYPE Operation against a key holding the wrong kind of value"),
+        };
+
+        [Theory]
+        [MemberData(nameof(RedisFailures))]
+        public async Task Action_WhenTheInboxWriteFails_Answers503WithAPlainMessage(Exception failure)
+        {
+            var runs = Runs(out var inbox);
+            inbox.Setup(i => i.WriteAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+
+            var refused = await Assert.ThrowsAsync<FunctionAppException>(() => runs.SendActionAsync(Tenant, User, new PlaygroundActionBody("notify", OrderCreated, "{}")));
+
+            refused.StatusCode.Should().Be(503);
+            refused.Message.Should().Be("The function inbox cannot be reached right now. Nothing was sent; try again in a moment.");
+        }
+
+        [Fact]
+        public async Task Action_WhenTheInboxLengthCannotBeRead_Answers503()
+        {
+            var runs = Runs(out var inbox);
+            inbox.Setup(i => i.HasRoomAsync(Tenant, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new RedisConnectionException(ConnectionFailureType.SocketFailure, "socket closed"));
+
+            (await StatusOf(() => runs.SendActionAsync(Tenant, User, new PlaygroundActionBody("notify", OrderCreated, "{}")))).Should().Be(503);
+            inbox.Verify(i => i.WriteAsync(It.IsAny<string>(), It.IsAny<InboxItem>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Action_WhenTheWriterLoginMayNotAdd_Answers503ThatSaysSo()
+        {
+            var runs = Runs(out var inbox);
+            inbox.Setup(i => i.WriteAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new RedisServerException("NOPERM User writer has no permissions to run the 'xadd' command"));
+
+            var refused = await Assert.ThrowsAsync<FunctionAppException>(() => runs.SendActionAsync(Tenant, User, new PlaygroundActionBody("notify", OrderCreated, "{}")));
+
+            refused.StatusCode.Should().Be(503);
+            refused.Message.Should().Contain("writer login may not add").And.NotContain("NOPERM");
+        }
+
+        [Fact]
+        public async Task Schedule_WhenTheInboxWriteFails_Answers503()
+        {
+            var runs = Runs(out var inbox);
+            inbox.Setup(i => i.WriteAsync(Tenant, It.IsAny<InboxItem>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new RedisTimeoutException("Timeout performing XADD", CommandStatus.Sent));
+
+            (await StatusOf(() => runs.RunScheduleAsync(Tenant, User, new PlaygroundScheduleBody("notify", null)))).Should().Be(503);
         }
 
         [Fact]

@@ -534,7 +534,10 @@ blocks-functions repo (step 10, section `Functions:App`).
   Blocks Redis; empty = Actions and playground sends fail with 503, change signals are skipped and logged), `Npm:RegistryUrl`.
 - **ACL change asked (2026-12-11, inbox cap and write-once):** add to the writer login, keys stay inside `fn:{*}:`:
   `+xlen` on `fn:{*}:in` and `+set +del` on `fn:{*}:idem:q:*`. Example (keep the login's other rules):
-  `ACL SETUSER <writer> +xadd +xlen +set +del %R~fn:{*}:in %W~fn:{*}:in %W~fn:{*}:changes %RW~fn:{*}:idem:q:*`.
+  `ACL SETUSER <writer> +ping +echo +xadd +xlen +set +del %R~fn:{*}:in %W~fn:{*}:in %W~fn:{*}:changes %RW~fn:{*}:idem:q:*`.
+  **`+ping +echo` are required:** the OS Redis client (StackExchange.Redis) sends ECHO/PING to finish connecting; a login
+  without them never connects, every Action is dropped and Playground sends answer 503 "cannot be reached" (checked on
+  redis 7.4, 2026-12-12).
   Until then OS logs one warning per process ("may not run XLEN/SET") and writes without the 50,000 cap and without
   the write-once marker (the pods still dedupe).
 - OS BE and the Function BE share nothing at run time: no HTTP, no bus, no Redis keys. The Function BE reads the OS

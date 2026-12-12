@@ -6,6 +6,8 @@ using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Tenants;
 using Functions.DomainService.TenantApp.Workspace;
 using Blocks.Genesis;
+using Microsoft.Extensions.Logging;
+using StackExchange.Redis;
 using Workflow.DomainService.Actions;
 
 namespace Functions.DomainService.TenantApp.Playground
@@ -25,7 +27,7 @@ namespace Functions.DomainService.TenantApp.Playground
     /// <inheritdoc cref="IPlaygroundRunService"/>
     public sealed class PlaygroundRunService(
         IFunctionAppTenantRepository tenants, IWorkspaceCommitRepository commits, IWorkspaceBlobRepository blobs,
-        ITenantInboxWriter inbox, IFunctionAppAuditWriter audit, IActionsRepository actions) : IPlaygroundRunService
+        ITenantInboxWriter inbox, IFunctionAppAuditWriter audit, IActionsRepository actions, ILogger<PlaygroundRunService> logger) : IPlaygroundRunService
     {
         private const string NothingDeployed = "Nothing is deployed yet; deploy first.";
         private const string ActionSentAudit = "playground.action.sent";
@@ -86,13 +88,32 @@ namespace Functions.DomainService.TenantApp.Playground
             return contents.GetValueOrDefault(file.Hash);
         }
 
+        /// <summary>
+        /// One item in the tenant inbox. A Redis failure is an answer, not a crash: 503 with a plain message (nothing was
+        /// sent, so the user can send again); the error itself goes to the log by type only.
+        /// </summary>
         private async Task<PlaygroundSent> WriteAsync(string tenantId, string functionId, string type, string payload, CancellationToken cancellationToken, string? sender = null)
         {
-            if (!await inbox.HasRoomAsync(tenantId, cancellationToken))
-                throw FunctionAppException.Unavailable("The function inbox is full: the pods are far behind. Try again later.");
             var requestId = "pg-" + Guid.NewGuid().ToString("N");
-            await inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, "playground." + requestId, requestId, type, sender), cancellationToken);
+            try
+            {
+                if (!await inbox.HasRoomAsync(tenantId, cancellationToken))
+                    throw FunctionAppException.Unavailable("The function inbox is full: the pods are far behind. Try again later.");
+                await inbox.WriteAsync(tenantId, new InboxItem(functionId, payload, "playground." + requestId, requestId, type, sender), cancellationToken);
+            }
+            catch (Exception ex) when (ex is RedisException or TimeoutException)
+            {
+                throw InboxRefusal(tenantId, ex);
+            }
             return new PlaygroundSent(requestId);
+        }
+
+        private FunctionAppException InboxRefusal(string tenantId, Exception ex)
+        {
+            logger.LogError("Playground item for tenant {TenantId} was not put in the function inbox ({ErrorType})", tenantId, ex.GetType().Name); // NOSONAR S6667 — type only: the message can quote the host or login
+            return ex is RedisServerException server && server.Message.StartsWith("NOPERM", StringComparison.Ordinal)
+                ? FunctionAppException.Unavailable("The function inbox refused the item: the OS writer login may not add to it. Nothing was sent; the Redis rights of that login need a fix.")
+                : FunctionAppException.Unavailable("The function inbox cannot be reached right now. Nothing was sent; try again in a moment.");
         }
 
         /// <summary>Only the top-level fields the action declares (the first of a repeated name wins); none declared = <c>{}</c>.</summary>

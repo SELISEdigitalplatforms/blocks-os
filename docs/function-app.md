@@ -58,8 +58,10 @@ Test `FunctionAppSwitchTests.TheStoredRecord_KeepsTheFieldNamesTheFunctionBeRead
 ## Tenant Redis (Actions and change signals)
 
 OS writes to the tenant pods' Redis only, through `Functions:App:Redis:WriterConnectionString` (a login that may only
-add to `fn:{t}:in` and `fn:{t}:changes`). There is **no fallback** to the Blocks Redis: an empty key answers 503
-(`FN_UNAVAILABLE`) naming the key. Every settings or config change adds `{ type: "" }` to `fn:{t}:changes` after it is
+add to `fn:{t}:in` and `fn:{t}:changes`, plus `PING`/`ECHO`, which the client needs to connect). There is **no
+fallback** to the Blocks Redis: an empty key answers 503 (`FN_UNAVAILABLE`) naming the key. The client reconnects by
+itself (`abortConnect=false`), so a Redis that was down for a moment never fails later calls; a Playground send that
+meets a Redis failure answers 503 with a plain message (nothing was sent), never a bare 500. Every settings or config change adds `{ type: "" }` to `fn:{t}:changes` after it is
 saved; a failed signal is logged and the saved change stands (pods read their settings again when they start).
 
 ## Actions to the inbox (contract)
