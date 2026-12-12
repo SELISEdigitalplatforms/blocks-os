@@ -6,11 +6,12 @@ namespace Api.Controllers.Logic
 {
     /// <summary>
     /// Functions Playground (<c>/api/logic/functionapp/playground/...</c>): requests saved and shared by the team of the
-    /// project, and runs of one function (send an Action to it, run a schedule now).
+    /// project. Runs of one function (send an Action to it, run a schedule now) are blocks-functions routes
+    /// (<c>/api/fn/manage/playground/*</c>), which the console calls itself.
     /// </summary>
     [ApiController]
     [Route("functionapp/playground")]
-    public sealed class FunctionAppPlaygroundController(ISavedRequestService saved, IPlaygroundRunService runs) : ControllerBase
+    public sealed class FunctionAppPlaygroundController(ISavedRequestService saved) : ControllerBase
     {
         private const string Read = "blocks-logic::function::read";
         private const string Manage = "blocks-logic::function::manage";
@@ -57,16 +58,6 @@ namespace Api.Controllers.Logic
             await saved.DeleteRequestAsync(TenantId(), requestId, expectedVersion, HttpContext.RequestAborted);
             return NoContent();
         }
-
-        /// <summary>Puts an Action in the inbox of ONE function of the deployed version; answers <c>{ requestId }</c>.</summary>
-        [HttpPost("action")]
-        [ProtectedEndPoint(Manage)]
-        public Task<PlaygroundSent> SendAction([FromBody] PlaygroundActionBody body) => runs.SendActionAsync(TenantId(), UserId(), body, HttpContext.RequestAborted);
-
-        /// <summary>Runs one schedule of a function now; answers <c>{ requestId }</c>.</summary>
-        [HttpPost("schedule")]
-        [ProtectedEndPoint(Manage)]
-        public Task<PlaygroundSent> RunSchedule([FromBody] PlaygroundScheduleBody body) => runs.RunScheduleAsync(TenantId(), UserId(), body, HttpContext.RequestAborted);
 
         private static string TenantId() => BlocksContext.GetContext()?.TenantId ?? string.Empty;
 

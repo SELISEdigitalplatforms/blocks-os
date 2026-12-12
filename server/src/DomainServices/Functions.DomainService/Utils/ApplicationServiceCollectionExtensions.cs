@@ -1,7 +1,6 @@
 using Blocks.Secrets;
 using Functions.DomainService.Services;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Actions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -23,13 +22,6 @@ namespace Functions.DomainService.Utils
 
             // The Tenant Function App: the only function runtime.
             services.AddFunctionAppServices(configuration);
-            return services;
-        }
-
-        /// <summary>Worker only: the Action trigger (puts received actions in the tenant inbox).</summary>
-        public static IServiceCollection AddFunctionsWorkerServices(this IServiceCollection services)
-        {
-            services.AddSingleton<IFunctionActionTriggerService, FunctionAppActionTrigger>();
             return services;
         }
 

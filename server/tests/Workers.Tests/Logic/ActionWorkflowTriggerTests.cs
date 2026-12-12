@@ -335,39 +335,34 @@ namespace Workers.Tests.LogicHost
             _sent.Single().Message.Payload.NodeId.Should().Be("first");
         }
 
-        [Fact]
-        public async Task The_consumer_runs_the_workflow_side_and_the_function_side()
+        [Theory]
+        [InlineData(ActionConstants.WorkflowQueue)]
+        [InlineData(null)]
+        public async Task The_consumer_starts_the_workflows_of_an_action_from_the_workflow_queue(string? queue)
         {
+            BlocksActionConsumer.StartsWorkflows(queue).Should().BeTrue();
             var workflows = new Mock<IActionWorkflowTriggerService>();
-            var functions = new Mock<IFunctionActionTriggerService>();
-            var consumer = new BlocksActionConsumer(workflows.Object, functions.Object, NullLogger<BlocksActionConsumer>.Instance);
+            var consumer = new BlocksActionConsumer(workflows.Object, NullLogger<BlocksActionConsumer>.Instance);
             var action = Action();
 
             await consumer.Consume(action);
 
             workflows.Verify(w => w.StartAsync(action), Times.Once);
-            functions.Verify(f => f.StartAsync(action), Times.Once);
         }
 
         [Fact]
-        public async Task The_consumer_still_runs_functions_when_the_workflow_side_throws()
+        public void A_function_queue_action_never_starts_workflows_here_the_blocks_functions_service_delivers_it()
+            => BlocksActionConsumer.StartsWorkflows(ActionConstants.FunctionQueue).Should().BeFalse();
+
+        [Fact]
+        public async Task A_workflow_failure_is_logged_and_the_message_completes()
         {
             var workflows = new Mock<IActionWorkflowTriggerService>();
             workflows.Setup(w => w.StartAsync(It.IsAny<BlocksAction>())).ThrowsAsync(new TimeoutException("mongo"));
-            var functions = new Mock<IFunctionActionTriggerService>();
-            var consumer = new BlocksActionConsumer(workflows.Object, functions.Object, NullLogger<BlocksActionConsumer>.Instance);
+            var consumer = new BlocksActionConsumer(workflows.Object, NullLogger<BlocksActionConsumer>.Instance);
 
-            await consumer.Consume(Action());
-
-            functions.Verify(f => f.StartAsync(It.IsAny<BlocksAction>()), Times.Once);
+            await consumer.Invoking(c => c.Consume(Action())).Should().NotThrowAsync();
         }
-
-        [Theory]
-        [InlineData(ActionConstants.WorkflowQueue, true, false)]
-        [InlineData(ActionConstants.FunctionQueue, false, true)]
-        [InlineData(null, true, true)]
-        public void The_source_queue_picks_the_side_so_an_action_on_both_queues_is_handled_once_per_side(string? queue, bool workflows, bool functions)
-            => BlocksActionConsumer.TargetsOf(queue).Should().Be((workflows, functions));
     }
 
     /// <summary>

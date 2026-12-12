@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const fn = vi.hoisted(() => ({ fnRequest: vi.fn() }));
+vi.mock("@/modules/logic/function-app/services/fn-service.client", () => fn);
 import { PlaygroundCallFailed, playgroundService } from "@/modules/logic/function-app/services/playground.service";
 import type { ICallSpec } from "@/modules/logic/function-app/utils/playground/build-call";
 
@@ -65,5 +68,17 @@ describe("playgroundService.send", () => {
   it("a network error says nothing ran", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     await expect(playgroundService.send(spec, "T1")).rejects.toMatchObject({ reason: "network" });
+  });
+});
+
+describe("playgroundService runs through the inbox", () => {
+  it("send an Action and run a schedule call the blocks-functions Playground routes (the OS API has none)", async () => {
+    fn.fnRequest.mockResolvedValue({ requestId: "pg-1" });
+    await expect(playgroundService.sendAction("bill", "order.created", '{"id":1}')).resolves.toEqual({ requestId: "pg-1" });
+    await playgroundService.runSchedule("bill", 2);
+    expect(fn.fnRequest.mock.calls).toEqual([
+      ["/playground/action", { method: "POST", body: { functionId: "bill", action: "order.created", payload: '{"id":1}' } }],
+      ["/playground/schedule", { method: "POST", body: { functionId: "bill", index: 2 } }],
+    ]);
   });
 });

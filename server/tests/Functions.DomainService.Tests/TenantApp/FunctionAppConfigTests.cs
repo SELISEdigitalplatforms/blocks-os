@@ -15,13 +15,12 @@ namespace Functions.DomainService.Tests.TenantApp
         private const string Actor = "u1";
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
         private readonly Mock<ISecretResolver> _secrets = new();
-        private readonly Mock<IFunctionAppChangeSignals> _signals = new();
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
         private readonly FunctionAppConfigService _service;
 
         public FunctionAppConfigTests()
         {
-            _service = new FunctionAppConfigService(_tenants.Object, _secrets.Object, _signals.Object, _audit.Object);
+            _service = new FunctionAppConfigService(_tenants.Object, _secrets.Object, _audit.Object);
         }
 
         private void Stored(FunctionAppTenantEntity tenant) => _tenants.Setup(t => t.GetAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(tenant);
@@ -30,7 +29,7 @@ namespace Functions.DomainService.Tests.TenantApp
             => new() { TenantId = Tenant, Version = 5, Config = config ?? [], SecretNames = secretNames ?? [] };
 
         [Fact]
-        public async Task SetKey_ChangesOnlyThatKey_AndSignalsThePods()
+        public async Task SetKey_ChangesOnlyThatKey()
         {
             Stored(Tenant5(new() { ["a"] = "1" }));
             Dictionary<string, string>? written = null;
@@ -42,11 +41,10 @@ namespace Functions.DomainService.Tests.TenantApp
 
             written.Should().BeEquivalentTo(new Dictionary<string, string> { ["a"] = "1", ["b"] = "2" });
             view.Version.Should().Be(6);
-            _signals.Verify(s => s.ConfigChangedAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
-        public async Task RemoveKey_DropsOnlyThatKey_SignalsThePods_AndWritesTheAudit()
+        public async Task RemoveKey_DropsOnlyThatKey_AndWritesTheAudit()
         {
             Stored(Tenant5(new() { ["a"] = "1", ["b"] = "2" }));
             Dictionary<string, string>? written = null;
@@ -58,7 +56,6 @@ namespace Functions.DomainService.Tests.TenantApp
 
             written.Should().BeEquivalentTo(new Dictionary<string, string> { ["b"] = "2" });
             view.Version.Should().Be(6);
-            _signals.Verify(s => s.ConfigChangedAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
             _audit.Verify(a => a.WriteAsync(Tenant, "config.changed", Actor, It.Is<IReadOnlyDictionary<string, string>?>(d => d != null && d["key"] == "a"), It.IsAny<CancellationToken>()), Times.Once);
         }
 

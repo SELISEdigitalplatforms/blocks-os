@@ -80,10 +80,4 @@ namespace Functions.DomainService.TenantApp.Playground
     public sealed record SavedItems(IReadOnlyList<Folder> Folders, IReadOnlyList<SavedRequest> Requests, int MaxRequests = PlaygroundLimits.MaxRequests);
 
     public sealed record FolderBody(string? Name, int ExpectedVersion);
-
-    public sealed record PlaygroundActionBody(string? FunctionId, string? Action, string? Payload);
-
-    public sealed record PlaygroundScheduleBody(string? FunctionId, int? Index);
-
-    public sealed record PlaygroundSent(string RequestId);
 }

@@ -18,11 +18,10 @@ namespace Workers.Tests.LogicHost;
 /// Real Mongo (EphemeralMongo), real Redis and RabbitMQ (Testcontainers), the host's own registrations and Genesis's
 /// dispatch.
 /// <para>
-/// One <c>BlocksActionConsumer</c> takes both action queues and runs both sides. The workflow side dedupes on the event
-/// id with a short Redis SET NX lock (two deliveries at once) and a stored record found by the event id (every later
-/// delivery): <c>ActionStartGuard</c> + <c>WorkflowExecutionRepository.ExistsForActionAsync</c>. The function side puts
-/// the action in the tenant's function app inbox with an idempotency key per event and function (the pods dedupe);
-/// this tenant has no function app, so it drops the action.
+/// The workflow side dedupes on the event id with a short Redis SET NX lock (two deliveries at once) and a stored
+/// record found by the event id (every later delivery): <c>ActionStartGuard</c> +
+/// <c>WorkflowExecutionRepository.ExistsForActionAsync</c>. A message from the function action queue starts no
+/// workflow here: the blocks-functions service consumes that queue (the OS worker only declares it).
 /// </para>
 /// </summary>
 [Collection(LogicBrokerCollection.Name)]

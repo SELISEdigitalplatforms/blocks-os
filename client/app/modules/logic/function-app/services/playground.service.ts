@@ -8,8 +8,13 @@ import type {
   ISavedRequests,
 } from "@/modules/logic/function-app/types/playground.types";
 import type { ICallSpec } from "@/modules/logic/function-app/utils/playground/build-call";
+import { fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
 import { answerHeaders } from "@/modules/logic/function-app/utils/answer-headers";
+
+/** blocks-functions Playground routes (under `/api/fn/manage`): they put one item in the project's inbox. */
+const PLAYGROUND_ACTION = "/playground/action";
+const PLAYGROUND_SCHEDULE = "/playground/schedule";
 
 /** What came back from one Playground call. */
 export interface IPlaygroundAnswer {
@@ -120,11 +125,12 @@ export class PlaygroundService {
   deleteRequest = (requestId: string, expectedVersion: number): Promise<void> =>
     this.http.delete(`${E.PLAYGROUND_SAVED}/requests/${encodeURIComponent(requestId)}?expectedVersion=${expectedVersion}`);
 
-  // Runs without HTTP: through the project's inbox, to one function only
+  // Runs without HTTP: through the project's inbox, to one function only (blocks-functions routes, manage right)
   sendAction = (functionId: string, action: string, payload: string): Promise<IPlaygroundRunAnswer> =>
-    this.http.post(E.PLAYGROUND_ACTION, { functionId, action, payload });
+    fnRequest(PLAYGROUND_ACTION, { method: "POST", body: { functionId, action, payload } });
 
-  runSchedule = (functionId: string, index: number): Promise<IPlaygroundRunAnswer> => this.http.post(E.PLAYGROUND_SCHEDULE, { functionId, index });
+  runSchedule = (functionId: string, index: number): Promise<IPlaygroundRunAnswer> =>
+    fnRequest(PLAYGROUND_SCHEDULE, { method: "POST", body: { functionId, index } });
 }
 
 export const playgroundService = new PlaygroundService();

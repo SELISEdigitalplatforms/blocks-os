@@ -529,18 +529,21 @@ blocks-functions repo (step 10, section `Functions:App`).
 - In git (appsettings of Api and Worker, per env): `Gateway:BaseUrl` (the cluster Gateway
   that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
   "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
-- From the vault or environment (never in git): `Functions:App:Redis:WriterConnectionString` (the tenant pods' Redis,
-  a login that may only add to `fn:{t}:in` and `fn:{t}:changes`; required by Api and worker: there is no fallback to the
-  Blocks Redis; empty = Actions and playground sends fail with 503, change signals are skipped and logged), `Npm:RegistryUrl`.
-- **ACL change asked (2026-12-11, inbox cap and write-once):** add to the writer login, keys stay inside `fn:{*}:`:
-  `+xlen` on `fn:{*}:in` and `+set +del` on `fn:{*}:idem:q:*`. Example (keep the login's other rules):
-  `ACL SETUSER <writer> +ping +echo +xadd +xlen +set +del %R~fn:{*}:in %W~fn:{*}:in %W~fn:{*}:changes %RW~fn:{*}:idem:q:*`.
-  **`+ping +echo` are required:** the OS Redis client (StackExchange.Redis) sends ECHO/PING to finish connecting; a login
-  without them never connects, every Action is dropped and Playground sends answer 503 "cannot be reached" (checked on
-  redis 7.4, 2026-12-12).
-  Until then OS logs one warning per process ("may not run XLEN/SET") and writes without the 50,000 cap and without
-  the write-once marker (the pods still dedupe).
-- OS BE and the Function BE share nothing at run time: no HTTP, no bus, no Redis keys. The Function BE reads the OS
+- From the vault or environment (never in git): `Npm:RegistryUrl`.
+- **Removed (2026-12-12): `Functions:App:Redis:WriterConnectionString`** and its Redis writer login. OS writes nothing
+  to the functions Redis any more: Blocks Actions for functions, the settings change signal and the Playground runs are
+  the Function BE's. Delete the value from the vault/environment of the Api and the worker and drop the Redis ACL user
+  it named; the ACL change asked on 2026-12-11 (`+ping +echo +xadd +xlen +set +del` on `fn:{*}:...`) is **no longer
+  needed**.
+- **Function action queue (2026-12-12):** the Function BE consumes `blocks_logic_action_function_listener` (same
+  `MessageConnectionString`, Azure Service Bus or RabbitMQ; Helm `actionConsumer`, env `FN_ACTION_CONSUMER`, default
+  on). The OS worker only declares it. On Azure Service Bus the Function BE's login needs Listen on that queue (it
+  already has Send for the action queues); RabbitMQ needs read/configure on that queue for its user.
+  **Cut-over:** both may read the same queue for a short time (competing consumers: each message goes to one of them,
+  and both write the same idempotency marker), so the order of the two deploys does not matter; deploy the Function BE
+  first. While neither reads it, messages wait in the queue (nothing is lost).
+- OS BE and the Function BE share nothing at run time: no HTTP between them, no Redis keys; the only bus link is the
+  Genesis function action queue, which the Function BE reads. The Function BE reads the OS
   data (`FunctionAppTenants` and the workspace collections, all in the tenant DB) read-only from Mongo (`docs/function-app.md`
   "What the Function BE reads").
 - A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.

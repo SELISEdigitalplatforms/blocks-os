@@ -225,6 +225,12 @@ public class WorkerCompositionTests
         var merged = QueueNames(built.MessageConfiguration);
 
         merged.Should().OnlyHaveUniqueItems();
+        if (broker == "azure")
+        {
+            // Service Bus binds only what a part consumes: the function action queue is the blocks-functions service's.
+            union.Remove("blocks_logic_action_function_listener");
+            merged.Should().NotContain("blocks_logic_action_function_listener");
+        }
         merged.Should().BeEquivalentTo(union);
     }
 

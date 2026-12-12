@@ -1,5 +1,4 @@
 using Functions.DomainService.TenantApp.Access;
-using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.TenantApp.Catalog;
 using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Packages;
@@ -28,10 +27,6 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IFunctionAppTenantRepository, FunctionAppTenantRepository>();
             services.AddSingleton<IFunctionAppSettingsService, FunctionAppSettingsService>();
             services.AddSingleton<IFunctionAppConfigService, FunctionAppConfigService>();
-
-            // The tenant pods' Redis (Actions into the inbox, change signals).
-            services.AddSingleton<ITenantRedis, TenantRedis>();
-            services.AddSingleton<IFunctionAppChangeSignals, FunctionAppChangeSignals>();
 
             // OS audit (writes and the console's read).
             services.AddSingleton<IFunctionAppAuditRepository, FunctionAppAuditRepository>();
@@ -79,16 +74,10 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IDeployedFunctionCatalog, DeployedFunctionCatalog>();
             services.AddHttpClient(Nodes.FunctionGatewayCall.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
 
-            // Actions to the tenant inbox (used by the Worker's Action trigger).
-            services.AddSingleton<ITenantInboxWriter, TenantInboxWriter>();
-            services.AddSingleton<IActionInboxDelivery, ActionInboxDelivery>();
-            services.AddSingleton<ActionRouterDelegation>();
-            services.AddSingleton<IFunctionAppActionRouter, FunctionAppActionRouter>();
-
-            // Playground: saved requests of the team, and runs of one function through the inbox.
+            // Playground: saved requests of the team. Runs of one function (send an Action, run a schedule now) are the
+            // blocks-functions service's (the console calls it); OS writes nothing to the functions Redis.
             services.AddSingleton<ISavedRequestRepository, SavedRequestRepository>();
             services.AddSingleton<ISavedRequestService, SavedRequestService>();
-            services.AddSingleton<IPlaygroundRunService, PlaygroundRunService>();
             return services;
         }
     }
