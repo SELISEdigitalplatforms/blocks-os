@@ -170,13 +170,10 @@ namespace Identifier.DomainService.Shared
 
             if (item.IsPlatformDomain)
             {
-                // Same rule as a custom domain: <cname label>.<cookie domain>. Without a
-                // recorded cookie domain there is nothing to derive from, so the
-                // environment's public API base is shown (empty when not configured).
-                var platformApiDomain = string.IsNullOrWhiteSpace(application.CookieDomain)
-                    ? string.Empty
-                    : BuildBlocksApiDomain(host, application.CookieDomain);
-                item.ApiBaseUrl = IsValidHostname(platformApiDomain) ? $"https://{platformApiDomain}" : publicApiBaseUrl;
+                // A platform domain is served by the environment's own API, not by a CNAME
+                // the customer creates: show the configured public API base (empty when unset).
+                // Never derived from CnameRecordDomain, which is only the customer CNAME label.
+                item.ApiBaseUrl = publicApiBaseUrl;
                 return item;
             }
 
