@@ -13,7 +13,7 @@ export type FunctionTrigger = (typeof FUNCTION_TRIGGERS)[number];
 export const MIDDLEWARE_PHASES = ["before", "after", "error"] as const;
 export type MiddlewarePhase = (typeof MIDDLEWARE_PHASES)[number];
 
-export type FunctionAccess = "public" | "private";
+export type FunctionAccess = "public" | "signed-in" | "private";
 
 export type AccessMatch = "any" | "all";
 export type AccessCombine = "or" | "and";

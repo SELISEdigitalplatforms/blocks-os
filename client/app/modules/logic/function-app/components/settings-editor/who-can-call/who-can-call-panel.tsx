@@ -65,7 +65,9 @@ const RolesWithAccess = ({ functionId, resource }: Readonly<{ functionId: string
   );
 };
 
-/** "Who can call it": Public, or Private = callers holding the function's IAM permission (directly or by a role). */
+const NOTE_KEYS = { public: "WHO_CAN_CALL.PUBLIC_NOTE", "signed-in": "WHO_CAN_CALL.SIGNED_IN_NOTE", private: "WHO_CAN_CALL.PRIVATE_NOTE" } as const;
+
+/** "Who can call it": Public, Signed-in, or Restricted = callers holding the function's IAM permission (directly or by a role). */
 export const WhoCanCall = ({ functionId, settings, onChange }: Readonly<IWhoCanCallProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const access = usePrivateAccess({ functionId, settings, onChange });
@@ -84,6 +86,7 @@ export const WhoCanCall = ({ functionId, settings, onChange }: Readonly<IWhoCanC
             value={access.mode}
             options={[
               { value: "public", label: t("WHO_CAN_CALL.MODE_PUBLIC") },
+              { value: "signed-in", label: t("WHO_CAN_CALL.MODE_SIGNED_IN") },
               {
                 value: "private",
                 label: t("WHO_CAN_CALL.MODE_PRIVATE"),
@@ -94,13 +97,13 @@ export const WhoCanCall = ({ functionId, settings, onChange }: Readonly<IWhoCanC
             onChange={access.choose}
           />
         </div>
-        <span className="se-hint">{t(access.mode === "public" ? "WHO_CAN_CALL.PUBLIC_NOTE" : "WHO_CAN_CALL.PRIVATE_NOTE")}</span>
+        <span className="se-hint">{t(NOTE_KEYS[access.mode])}</span>
         {access.blocked && (
           <span className="se-hint se-warn" data-testid="private-blocked">
             {t("WHO_CAN_CALL.NO_RIGHTS")}
           </span>
         )}
-        {access.mode === "public" && resource && (
+        {access.mode !== "private" && resource && (
           <span className="se-hint" data-testid="public-keeps-permission">
             {t("WHO_CAN_CALL.PUBLIC_KEEPS", { name: resource })}
           </span>

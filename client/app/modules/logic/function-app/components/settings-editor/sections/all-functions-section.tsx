@@ -10,7 +10,7 @@ import { useProjectConfig } from "@/modules/logic/function-app/hooks/use-project
 import { parseFunctionSettings } from "@/modules/logic/function-app/utils/settings-files";
 import { functionSettingsFile } from "@/modules/logic/function-app/utils/workspace";
 
-const CALLER_KEYS = { public: "SETTINGS_TAB.CALLER_PUBLIC", private: "SETTINGS_TAB.CALLER_PRIVATE" } as const;
+const CALLER_KEYS = { public: "SETTINGS_TAB.CALLER_PUBLIC", "signed-in": "SETTINGS_TAB.CALLER_SIGNED_IN", private: "SETTINGS_TAB.CALLER_PRIVATE" } as const;
 
 const CallerCell = ({ who }: Readonly<{ who: IWhoCanCall }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);

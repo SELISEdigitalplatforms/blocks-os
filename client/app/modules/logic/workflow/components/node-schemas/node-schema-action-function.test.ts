@@ -69,13 +69,13 @@ describe("NodeSchemaActionFunction (v3)", () => {
   it("lists deployed functions with their visibility and keeps a saved one that is gone, disabled", () => {
     const options = buildFunctionOptions([fn(), fn({ id: "hello", name: "hello", needsSignedInCaller: false, visibility: "public" })], "old-one");
     expect(options[0]).toMatchObject({ value: "old-one", disabled: true });
-    expect(options[1]).toMatchObject({ value: "orders", label: "Orders (orders)", description: "Private — needs a token" });
+    expect(options[1]).toMatchObject({ value: "orders", label: "Orders (orders)", description: "Restricted or Signed-in — needs a token" });
     expect(options[2]).toMatchObject({ value: "hello", label: "hello", description: "Public — anyone can call it" });
   });
 
-  it("shows the declared routes next to the Public/Private badge, and an empty state when nothing is deployed", () => {
+  it("shows the declared routes next to the Public/Restricted badge, and an empty state when nothing is deployed", () => {
     const routed = fn({ routes: [{ method: "GET", path: "/orders/:id" }, { method: "POST", path: "/orders" }] });
-    expect(buildFunctionOptions([routed], "")[0].description).toBe("Private — needs a token · GET /orders/:id, POST /orders");
+    expect(buildFunctionOptions([routed], "")[0].description).toBe("Restricted or Signed-in — needs a token · GET /orders/:id, POST /orders");
     expect(buildFunctionOptions([], "")).toEqual([{ value: "", label: "No deployed functions yet — deploy first", disabled: true }]);
     expect(buildFunctionOptions(undefined, "")).toEqual([]);
   });
@@ -95,14 +95,14 @@ describe("NodeSchemaActionFunction (v3)", () => {
     const details = buildWarningDetails([fn()], { functionId: "orders" }, [trigger("schedule")]);
     expect(details.tone).toBe("warning");
     expect(details.message).toBe(
-      "This function is Private: the call needs a signed-in user's token. Runs started by a user carry it; runs started by a schedule, an action, a webhook without sign-in, or a function have no user and will get 401.",
+      "This function is Restricted or Signed-in: the call needs a valid token (a signed-in user's, or a client's). Runs started by a user carry it; runs started by a schedule, an action, a webhook without sign-in, or a function have no user and will get 401.",
     );
   });
 
   it("shows the Private hint as plain text (no warning) when the workflow always has a signed-in user", () => {
     const details = buildWarningDetails([fn()], { functionId: "orders" }, [trigger("manual")]);
     expect(details.tone).toBeUndefined();
-    expect(details.message).toContain("This function is Private: the call needs a signed-in user's token.");
+    expect(details.message).toContain("This function is Restricted or Signed-in: the call needs a valid token (a signed-in user's, or a client's).");
   });
 
   it("says a Public function can be called by anyone, and nothing before a function is picked", () => {

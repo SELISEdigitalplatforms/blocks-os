@@ -48,7 +48,7 @@ const NEW_NAME = /^fn::orders::[a-z0-9]{8}$/;
 const CREATE_FAILED = "IAM did not create the permission. Try again.";
 const NO_RIGHTS_TEXT = "You can’t create IAM permissions.";
 const SYSTEM_ONLY = "System only";
-const PRIVATE = "Private";
+const PRIVATE = "Restricted";
 const STATUS = "access-status";
 const ADD_ROLE = "Add a role…";
 const FINANCE = /Finance/;
@@ -130,6 +130,20 @@ describe("Who can call: Public / Private", () => {
       isBuiltIn: false,
       permissionSeverity: 0,
     });
+  });
+
+  it("offers three options with plain help text; Signed-in creates no permission and keeps the name", async () => {
+    renderWith({ visibility: "private", access: { resource: RESOURCE } });
+    expect(screen.getByRole("button", { name: "Public" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restricted" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Signed-in" }));
+    await waitFor(() => expect(saved.visibility).toBe("signed-in"));
+    expect(saved.access).toEqual({ resource: RESOURCE });
+    expect(h.addPermission).not.toHaveBeenCalled();
+    expect(screen.getByText(/Any signed-in caller with a valid token/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restricted" }));
+    await waitFor(() => expect(saved.visibility).toBe("private"));
+    expect(h.addPermission).not.toHaveBeenCalled();
   });
 
   it("picks a new name when IAM already has one, and stops after 3 tries", async () => {

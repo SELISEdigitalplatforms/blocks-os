@@ -6,6 +6,7 @@ import {
   resourceOf,
   setPrivateResource,
   setPublic,
+  setSignedIn,
   type CallerMode,
 } from "@/modules/logic/function-app/components/settings-editor/model/function-access";
 import {
@@ -28,7 +29,7 @@ interface IPrivateAccessInput {
 const failureOf = (error: unknown): CreateFailure => (isNoRightsError(error) ? "forbidden" : "failed");
 
 /**
- * Public / Private and the function's IAM permission. Writes only on a click: switching to Private creates the
+ * Public / Signed-in / Restricted (stored as private) and the function's IAM permission. Writes only on a click: switching to Private creates the
  * permission (or reuses the name the settings keep) and saves `access.resource` in the draft; Retry / Create try
  * again. A create that ends after the user went back to Public keeps the name in the Public settings.
  * Without IAM permission rights, Private cannot be chosen when there is no name to reuse (`blocked`).
@@ -54,10 +55,10 @@ export const usePrivateAccess = ({ functionId, settings, onChange }: IPrivateAcc
 
   const choose = (mode: CallerMode) => {
     if (mode === callerModeOf(settings)) return;
-    if (mode === "public") {
+    if (mode !== "private") {
       const resource = resourceOf(settings);
       if (resource) rememberResource(functionId, resource);
-      onChange(setPublic(settings));
+      onChange(mode === "public" ? setPublic(settings) : setSignedIn(settings));
       return;
     }
     const known = resourceOf(settings) ?? rememberedResource(functionId);
@@ -75,7 +76,7 @@ export const usePrivateAccess = ({ functionId, settings, onChange }: IPrivateAcc
     ensure(existing).catch(() => undefined);
   };
 
-  const blocked = readOnly && callerModeOf(settings) === "public" && !resourceOf(settings) && !rememberedResource(functionId);
+  const blocked = readOnly && callerModeOf(settings) !== "private" && !resourceOf(settings) && !rememberedResource(functionId);
 
   return { mode: callerModeOf(settings), choose, retry, isCreating: create.isPending, failure, readOnly, blocked };
 };

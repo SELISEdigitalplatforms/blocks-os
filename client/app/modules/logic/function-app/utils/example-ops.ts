@@ -58,7 +58,7 @@ export interface IExampleFacts {
   /** `POST /orders`, or the trigger's name when the function has no route. */
   triggers: string[];
   /** `private` = only signed-in callers. */
-  visibility: "public" | "private";
+  visibility: "public" | "signed-in" | "private";
   collections: string[];
   packages: string[];
   secrets: string[];
@@ -74,7 +74,7 @@ export const exampleFacts = (example: IExample): IExampleFacts => {
   const triggers = routes.length > 0 ? routes : (settings?.triggers ?? fallback);
   return {
     triggers,
-    visibility: settings?.visibility === "public" ? "public" : "private",
+    visibility: settings?.visibility === "public" || settings?.visibility === "signed-in" ? settings?.visibility : "private",
     collections: [...new Set([...example.code.matchAll(COLLECTION_NAME)].map((match) => match[1]))],
     packages: packagesIn(example.code).filter((name) => name !== CLIENT_MODULE_NAME),
     secrets: secretNamesIn(example.code),

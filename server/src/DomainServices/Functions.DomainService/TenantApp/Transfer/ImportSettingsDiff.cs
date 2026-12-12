@@ -56,6 +56,7 @@ namespace Functions.DomainService.TenantApp.Transfer
         internal static string AccessOf(JsonObject? settings)
         {
             if (settings?["visibility"] is JsonValue visibility && visibility.GetValueKind() == JsonValueKind.String && visibility.GetValue<string>() == Public) return Public;
+            if (settings?["visibility"] is JsonValue open && open.GetValueKind() == JsonValueKind.String && open.GetValue<string>() == SignedIn) return SignedIn;
             if (settings?[WorkspaceAccessRules.AccessField] is not JsonObject access) return SignedIn;
             if (access[WorkspaceAccessRules.ResourceField] is JsonValue resource && resource.GetValueKind() == JsonValueKind.String)
                 return PermissionPrefix + resource.GetValue<string>();

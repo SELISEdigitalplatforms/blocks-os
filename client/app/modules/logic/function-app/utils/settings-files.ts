@@ -36,7 +36,7 @@ export const parseFunctionSettings = (content: string | null | undefined): IFunc
 export const toFunctionEntry = (id: string, settings: IFunctionSettings): IFunctionEntry => ({
   id,
   name: typeof settings.name === "string" && settings.name ? settings.name : id,
-  visibility: settings.visibility === "public" ? "public" : "private",
+  visibility: settings.visibility === "public" || settings.visibility === "signed-in" ? settings.visibility : "private",
   triggers: (strings(settings.triggers) ?? ["http"]).filter((t): t is FunctionTrigger =>
     (FUNCTION_TRIGGERS as readonly string[]).includes(t),
   ),

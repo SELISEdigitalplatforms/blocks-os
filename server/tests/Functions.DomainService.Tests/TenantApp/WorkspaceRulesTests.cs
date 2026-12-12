@@ -219,6 +219,18 @@ namespace Functions.DomainService.Tests.TenantApp
             => WorkspaceSettings.Problem(OrdersSettings, settings).Should().Be(WorkspaceSettingsRules.AnonymousNeedsPublicProblem);
 
         [Fact]
+        public void SignedInVisibility_IsAccepted_KeepsOnlyAResource_AndNeedsNoPermission()
+        {
+            WorkspaceSettings.Problem(OrdersSettings, """{ "visibility": "signed-in" }""").Should().BeNull();
+            WorkspaceSettings.Problem(OrdersSettings, """{ "visibility": "signed-in", "access": { "resource": "fn::orders::k3f9x2ab" } }""").Should().BeNull();
+            WorkspaceSettings.Problem(OrdersSettings, """{ "visibility": "signed-in", "access": { "roles": ["admin"] } }""").Should().Be(WorkspaceAccessRules.PublicProblem);
+            WorkspaceSettings.Problem(OrdersSettings, """{ "visibility": "signed-in", "invalidToken": "anonymous" }""").Should().Be(WorkspaceSettingsRules.AnonymousNeedsPublicProblem);
+            WorkspaceSettings.Problem(OrdersSettings, """{ "visibility": "friends" }""").Should().Be("visibility is public, signed-in or private.");
+            WorkspaceAccessRules.ResourceOf("""{ "visibility": "signed-in", "access": { "resource": "fn::orders::k3f9x2ab" } }""").Should().BeNull();
+            Functions.DomainService.TenantApp.Catalog.DeployedFunctionReader.Of("orders", OrdersFile, """{ "visibility": "signed-in" }""").NeedsSignedInCaller.Should().BeTrue();
+        }
+
+        [Fact]
         public void AccessRules_OnAPublicFunction_AreRefusedWithTheFix()
             => WorkspaceSettings.Problem(OrdersSettings, """{ "visibility": "public", "access": { "roles": ["admin"] } }""")
                 .Should().Be(WorkspaceAccessRules.PublicProblem);

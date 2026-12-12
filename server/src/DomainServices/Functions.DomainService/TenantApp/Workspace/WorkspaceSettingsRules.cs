@@ -18,7 +18,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         private const int CronFields = 5;
         private const string MatchField = "match";
 
-        private static readonly HashSet<string> Visibilities = new(StringComparer.Ordinal) { "public", "private" };
+        private static readonly HashSet<string> Visibilities = new(StringComparer.Ordinal) { "public", "signed-in", "private" };
         private static readonly HashSet<string> Triggers = new(StringComparer.Ordinal) { "http", "action", "schedule", "websocket" };
         private static readonly HashSet<string> Methods = new(StringComparer.Ordinal) { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD" };
         private static readonly HashSet<string> Phases = new(StringComparer.Ordinal) { "before", "after", "error" };
@@ -47,7 +47,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         private static readonly Dictionary<string, Func<JsonNode?, string?>> FunctionFields = new(StringComparer.Ordinal)
         {
             ["name"] = n => IsText(n, MaxNameChars) ? null : "name is a text of at most 128 characters.",
-            ["visibility"] = n => IsOneOf(n, Visibilities) ? null : "visibility is public or private.",
+            ["visibility"] = n => IsOneOf(n, Visibilities) ? null : "visibility is public, signed-in or private.",
             [WorkspaceAccessRules.AccessField] = WorkspaceAccessRules.Problem,
             ["triggers"] = n => IsList(n, Triggers.Count, v => IsOneOf(v, Triggers)) ? null : "triggers lists http, action, schedule and/or websocket.",
             ["routes"] = n => IsList(n, 50, IsRoute) ? null : "routes is a list of at most 50 { method, path }: method GET, POST, PUT, PATCH, DELETE or HEAD; path at most 256 characters.",

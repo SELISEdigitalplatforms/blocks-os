@@ -20,7 +20,7 @@ export interface IDeployedFunctionAccess {
 export interface IDeployedFunction {
   id: string;
   name: string;
-  visibility: "public" | "private";
+  visibility: "public" | "signed-in" | "private";
   triggers: string[];
   routes: IDeployedFunctionRoute[];
   access: IDeployedFunctionAccess | null;

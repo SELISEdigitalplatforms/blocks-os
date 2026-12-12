@@ -23,7 +23,7 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         private static readonly HashSet<string> Matches = new(StringComparer.Ordinal) { "any", "all" };
         private static readonly HashSet<string> Combines = new(StringComparer.Ordinal) { "or", "and" };
-        private static readonly HashSet<string> Public = new(StringComparer.Ordinal) { "public" };
+        private static readonly HashSet<string> Public = new(StringComparer.Ordinal) { "public", "signed-in" };
 
         private const string Shape = "access is { resource?, roles?, permissions?, roleMatch?: any|all, permissionMatch?: any|all, combine?: or|and }.";
 
@@ -36,7 +36,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             "access.resource cannot be combined with roles, permissions, roleMatch, permissionMatch or combine. Fix: keep only access.resource, or remove it and keep the role / permission lists.";
 
         public const string PublicProblem =
-            "access (roles and permissions) applies only to signed-in callers. Fix: set visibility to private, or keep only access.resource (the function's IAM permission name, ignored while public).";
+            "access (roles and permissions) applies only to signed-in callers. Fix: set visibility to private (Restricted), or keep only access.resource (the function's IAM permission name, ignored while public or signed-in).";
 
         private static readonly Dictionary<string, Func<JsonNode?, bool>> Parts = new(StringComparer.Ordinal)
         {
@@ -64,7 +64,7 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         /// <summary>
         /// The <c>access.resource</c> of a private function's settings (missing visibility is private), or null when the
-        /// settings are not JSON, the function is public, or there is no valid resource.
+        /// settings are not JSON, the function is public or signed-in, or there is no valid resource.
         /// </summary>
         public static string? ResourceOf(string? content)
         {
@@ -91,8 +91,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             ArgumentNullException.ThrowIfNull(settings);
             if (!settings.ContainsKey(AccessField)) return null;
-            var visibility = settings["visibility"];
-            var isPublic = visibility is JsonValue value && value.GetValueKind() == JsonValueKind.String && value.GetValue<string>() == "public";
+            var isPublic = IsOneOf(settings["visibility"], Public);
             var onlyResource = settings[AccessField] is JsonObject access && access.Count == 1 && access.ContainsKey(ResourceField);
             return isPublic && !onlyResource ? PublicProblem : null;
         }

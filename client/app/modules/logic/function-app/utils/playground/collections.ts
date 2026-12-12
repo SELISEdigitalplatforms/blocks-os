@@ -22,7 +22,7 @@ export interface IDeployedFunction {
   id: string;
   name: string;
   /** From the function's settings; no settings file = private. */
-  visibility: "public" | "private";
+  visibility: "public" | "signed-in" | "private";
   entries: ICollectionEntry[];
   /** The input check (JSON Schema) of the function, if its settings have one. */
   schema: unknown;

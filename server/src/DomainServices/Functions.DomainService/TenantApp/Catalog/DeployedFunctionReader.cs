@@ -8,6 +8,8 @@ namespace Functions.DomainService.TenantApp.Catalog
     public static class DeployedFunctionReader
     {
         public const string Public = "public";
+        public const string SignedIn = "signed-in";
+        /// <summary>Stored value of the level shown as "Restricted" (the function's permission is needed).</summary>
         public const string Private = "private";
         public const string HttpTrigger = "http";
 
@@ -16,7 +18,8 @@ namespace Functions.DomainService.TenantApp.Catalog
         public static DeployedFunctionView Of(string functionId, string file, string? settings)
         {
             var entry = WorkspaceSettings.FunctionEntry(functionId, file, settings);
-            var visibility = Text(entry["visibility"]) == Public ? Public : Private;
+            var stored = Text(entry["visibility"]);
+            var visibility = stored is Public or SignedIn ? stored : Private;
             return new DeployedFunctionView(
                 functionId,
                 Text(entry["name"]) ?? functionId,
