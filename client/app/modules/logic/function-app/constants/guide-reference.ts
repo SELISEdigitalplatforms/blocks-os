@@ -467,18 +467,21 @@ if (event.type === "message") ctx.websocket!.send({ echo: event.data });`,
     group: G.platform,
     tag: "PLATFORM",
     signature: [
-      "ctx.blocks: BlocksClient",
+      "ctx.blocks: FnBlocks (BlocksClient & { readonly baseUrl: string | undefined })",
+      "ctx.blocks.baseUrl: string | undefined",
       "ctx.blocks.iam.me(): Promise<BlocksQueryResponse<BlocksUser>>",
       "ctx.blocks.data.collection<T>(schemaName: string): BlocksDataCollection<T>",
       "ctx.blocks.mail.send(request): Promise<Record<string, unknown>>",
       "ctx.blocks.notifier.notify(request): Promise<Record<string, unknown>>",
       "ctx.blocks.logic.functions.call<T>(target: string, options?): Promise<T>",
     ],
-    members: ["auth", "config", "data", "http", "iam", "localization", "logic", "mail", "mfa", "notifier"],
-    limitCount: 3,
+    members: ["auth", "baseUrl", "config", "data", "http", "iam", "localization", "logic", "mail", "mfa", "notifier"],
+    limitCount: 4,
     example: `const me = await ctx.blocks.iam.me();
 const name = me.data?.firstName ?? "there";
-const tasks = await ctx.blocks.data.collection("tasks").list();`,
+const tasks = await ctx.blocks.data.collection("tasks").list();
+// The API address for another Blocks client package (undefined when not set up):
+const apiUrl = ctx.blocks.baseUrl;`,
     errors: ["FN_BLOCKS_UNAVAILABLE", "FN_BLOCKS_INVALID", "FN_NO_TOKEN"],
   },
   {
