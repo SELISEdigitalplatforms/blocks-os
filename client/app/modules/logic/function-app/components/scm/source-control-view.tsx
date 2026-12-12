@@ -7,6 +7,7 @@ import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-
 import { useWorkspace, useCommit } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
 import { ChangesSection } from "@/modules/logic/function-app/components/scm/changes-section";
+import { FileHistorySection } from "@/modules/logic/function-app/components/scm/file-timeline";
 import { VersionsSection } from "@/modules/logic/function-app/components/scm/versions-section";
 import { ScmMenu } from "@/modules/logic/function-app/components/scm/scm-menu";
 import { authorName } from "@/modules/logic/function-app/components/scm/scm-logic";
@@ -101,7 +102,7 @@ const DeployNotStarted = ({ commitId, reason, onDismiss }: Readonly<{ commitId: 
   );
 };
 
-/** The Source Control view: message, Save version (and deploy), changes, newer-version banner and versions. */
+/** The Changes view: message, Save version (and deploy), changes, newer-version banner, versions and the file history. */
 export const SourceControlView = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const queryClient = useQueryClient();
@@ -201,6 +202,7 @@ export const SourceControlView = () => {
         </div>
         <ChangesSection copy={copy} pendingAll={discardAll} onPendingAllChange={setDiscardAll} />
         <VersionsSection draftChanges={changes} />
+        <FileHistorySection />
       </div>
     </div>
   );

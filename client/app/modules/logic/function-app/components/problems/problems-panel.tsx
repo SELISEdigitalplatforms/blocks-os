@@ -30,10 +30,17 @@ const ProblemRow = ({ problem }: Readonly<{ problem: IProblem }>) => {
   return (
     <div className="wbx-problem" style={{ cursor: "default" }}>
       <Icon className="wbx-problem-icon h-3.5 w-3.5 shrink-0" data-severity={problem.severity} aria-hidden="true" />
-      <span className="wbx-problem-text">
-        {problem.message}
-        {problem.code && <span className="wbx-muted wbx-small wbx-mono"> {problem.code}</span>}
-      </span>
+      {path ? (
+        <button type="button" className="wbx-problem-text wbx-problem-go" onClick={() => revealInFile(path, problem.line, problem.column)}>
+          {problem.message}
+          {problem.code && <span className="wbx-muted wbx-small wbx-mono"> {problem.code}</span>}
+        </button>
+      ) : (
+        <span className="wbx-problem-text">
+          {problem.message}
+          {problem.code && <span className="wbx-muted wbx-small wbx-mono"> {problem.code}</span>}
+        </span>
+      )}
       {problem.packageName && (
         <button type="button" className="wbx-btn" disabled={adding || !addPackage} onClick={add}>
           <Plus className="h-3 w-3" />
@@ -49,7 +56,7 @@ const ProblemRow = ({ problem }: Readonly<{ problem: IProblem }>) => {
   );
 };
 
-/** PROBLEMS tab: what the editors found, imports of packages that are not installed, the last build's findings and the security check of the last saved version. */
+/** The Problems view (side bar), grouped by file; a click jumps to the line. It lists what the editors found, imports of packages that are not installed, the last build's findings and the security check of the last saved version. */
 export const ProblemsPanel = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const { problems } = useProblems();

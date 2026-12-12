@@ -31,6 +31,7 @@
   outline-offset: -1px;
 }
 .wb-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -87,6 +88,20 @@
   color: #fff;
   font-size: 9.5px;
   font-weight: 700;
+}
+.wb-act-badge[data-tone="error"] {
+  background: var(--vs-err);
+}
+
+/* ---- narrow workbench: the side bar lies over the editor instead of squeezing it */
+.wb[data-narrow="true"] .wb-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 44px;
+  z-index: 20;
+  max-width: calc(100% - 64px);
+  box-shadow: 0 0 12px rgb(0 0 0 / 0.3);
 }
 
 /* ---- side bar */
@@ -531,45 +546,8 @@
   padding: 24px;
 }
 
-/* ---- panel */
-.wb-panel {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-top: 1px solid var(--vs-pborder);
-  background: var(--vs-bg);
-}
-.wb-panel[data-maximized="true"] {
-  flex: 1;
-}
-.wb-panel-head {
-  height: 35px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 8px 0 10px;
-}
-.wb-panel-tab {
-  height: 35px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: none;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--vs-ui2);
-  cursor: pointer;
-}
-.wb-panel-tab[aria-selected="true"] {
-  color: var(--vs-ui);
-  border-bottom-color: var(--vs-ui);
-}
-.wb-panel-body {
+/* ---- tool tabs (Runs, Events, Logs): the page fills the editor tab and scrolls inside it */
+.wb-tool {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -577,6 +555,7 @@
 
 /* ---- status bar */
 .wb-status {
+  container-type: inline-size;
   height: 22px;
   flex: none;
   display: flex;
@@ -592,14 +571,33 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  overflow: hidden;
 }
 .wb-status-side + .wb-status-side {
   margin-left: auto;
+  flex: none;
+  max-width: 50%;
+}
+.wb-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-status-item[data-tone="warn"] {
+  background: rgb(255 255 255 / 0.12);
+  font-weight: 600;
+}
+/* A small workbench keeps what matters (live, changes, events, problems) and drops the editor details. */
+@container (max-width: 640px) {
+  .wb-status-item[data-priority="low"] {
+    display: none;
+  }
 }
 .wb-status-item {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   height: 22px;
   padding: 0 7px;
   white-space: nowrap;

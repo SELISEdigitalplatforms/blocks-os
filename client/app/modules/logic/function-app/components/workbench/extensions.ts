@@ -1,17 +1,17 @@
 import { useSyncExternalStore, type ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
-import type { EditorKind, IEditorTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
+import { TOOL_TARGET, type EditorKind, type IEditorTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 
 /**
  * The workbench's extension points. Feature code adds its parts here instead of editing the shell:
  *
- * - `registerView`        a side bar view with its activity bar icon (Explorer, Search, Source Control, Runs, Guide)
- * - `registerPanelTab`    a bottom panel tab (RUNS, LOGS, PROBLEMS, TIMELINE)
+ * - `registerView`        an activity bar icon: a side bar view (Files, Search, Changes, Problems, Guide) or a tool that
+ *                         opens as a full-width editor tab (Runs, Events, Logs)
  * - `registerStatusItem`  a status bar item, left or right
- * - `registerEditorKind`  what an editor tab of a kind shows (`settings`, …; `file` is the code editor)
+ * - `registerEditorKind`  what an editor tab of a kind shows (`settings`, `runs`, …; `file` is the code editor)
  * - `registerCommand`     a named action; `runCommand(id)` calls it (header buttons, empty state cards)
- * - `openFile`, `openSettingsTab`, `openEditor`   open tabs from anywhere
+ * - `openFile`, `openSettingsTab`, `openEditor`, `openTool`   open tabs from anywhere
  *
  * Each `register*` replaces an earlier entry with the same id and returns a function that removes it. The shell
  * registers its placeholders with `{ fallback: true }`, so a feature's entry with the same id always wins.
@@ -69,30 +69,34 @@ const useRegistry = <T extends IEntry>(registry: IRegistry<T>) => useSyncExterna
 
 /* ------------------------------------------------------------------ side bar views */
 
-export interface IWorkbenchView extends IEntry {
+interface IViewBase extends IEntry {
   /** Name in the side bar title and the activity bar tooltip (already translated or an i18n key of FUNCTION_APP_MODULE). */
   titleKey: string;
   icon: LucideIcon;
-  /** The view's content in the side bar. */
-  component: ComponentType;
   /** Optional count on the activity bar icon (e.g. changed files); renders null for none. */
   badge?: ComponentType;
+  /** The keys shown in the tooltip, e.g. "Ctrl+J" (the workbench handles them). */
+  shortcut?: string;
 }
+
+/** A side bar view: its content shows in the side bar. */
+export interface ISideView extends IViewBase {
+  component: ComponentType;
+  tool?: never;
+}
+
+/** A tool: its icon opens (or focuses) one full-width editor tab of this editor kind; the side bar stays as it is. */
+export interface IToolView extends IViewBase {
+  tool: EditorKind;
+  component?: never;
+}
+
+export type IWorkbenchView = ISideView | IToolView;
 
 const views = createRegistry<IWorkbenchView>();
 export const registerView = (view: IWorkbenchView, options?: IRegisterOptions) => views.register(view, options);
 export const useViews = () => useRegistry(views);
-
-/* ------------------------------------------------------------------ bottom panel tabs */
-
-export interface IPanelTab extends IEntry {
-  titleKey: string;
-  component: ComponentType;
-}
-
-const panelTabs = createRegistry<IPanelTab>();
-export const registerPanelTab = (tab: IPanelTab, options?: IRegisterOptions) => panelTabs.register(tab, options);
-export const usePanelTabs = () => useRegistry(panelTabs);
+export const isSideView = (view: IWorkbenchView): view is ISideView => view.component !== undefined;
 
 /* ------------------------------------------------------------------ status bar items */
 
@@ -121,6 +125,10 @@ export interface IEditorKind {
   /** Tab label, e.g. "create-order · Settings". */
   title: (tab: IEditorTab) => string;
   component: ComponentType<IEditorTabProps>;
+  /** Tab icon (default: the settings gear). */
+  icon?: LucideIcon;
+  /** A tool page (Runs, Events, Logs): no breadcrumbs, and "split right" moves it instead of showing it twice. */
+  tool?: boolean;
 }
 
 const editorKinds = createRegistry<IEditorKind>();
@@ -144,8 +152,12 @@ export const WORKBENCH_COMMANDS = {
   BROWSE_EXAMPLES: "functions.browseExamples",
   DEPLOY: "functions.deploy",
   NEW_FUNCTION: "functions.newFunction",
-  TOGGLE_PANEL: "workbench.togglePanel",
-  SHOW_PANEL_TAB: "workbench.showPanelTab",
+  /**
+   * Opens a tool by id: `runs`, `events`, `logs` as editor tabs (focused if open), `problems` and `timeline` (the file
+   * history in Changes) in the side bar. `SHOW_PANEL_TAB` is its older name, kept so earlier callers keep working.
+   */
+  OPEN_TOOL: "workbench.openTool",
+  SHOW_PANEL_TAB: "workbench.openTool",
   SHOW_VIEW: "workbench.showView",
   PICK_THEME: "workbench.pickTheme",
   /** Formats the file in the active editor (Shift+Alt+F). Does nothing in a read-only editor. */
@@ -186,3 +198,6 @@ export const openSettingsTab = (target: string) => useEditorStore.getState().ope
 /** Opens any registered editor kind. */
 export const openEditor = (kind: EditorKind, target: string, groupIndex?: number) =>
   useEditorStore.getState().open(kind, target, groupIndex);
+
+/** Opens a tool tab (Runs, Events, Logs) once for the whole editor area: focuses it where it is open, else opens it. */
+export const openTool = (kind: EditorKind) => useEditorStore.getState().reveal(kind, TOOL_TARGET);

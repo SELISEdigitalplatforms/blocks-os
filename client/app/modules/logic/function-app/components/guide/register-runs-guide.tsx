@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Search } from "lucide-react";
+import { Activity, BookOpen, CircleAlert, Inbox, ScrollText, Search } from "lucide-react";
 import { tStatic } from "@seliseblocks/genesis-os";
 import { CtxReferenceEditor } from "@/modules/logic/function-app/components/guide/ctx-reference-editor";
 import { ExamplePreviewEditor } from "@/modules/logic/function-app/components/guide/example-preview-editor";
@@ -11,51 +11,58 @@ import { trackLastFile } from "@/modules/logic/function-app/components/guide/ins
 import { StorageStatusItem } from "@/modules/logic/function-app/components/limits/storage-notice";
 import { AppLogPanel } from "@/modules/logic/function-app/components/app-log/app-log-panel";
 import { EventsPanel } from "@/modules/logic/function-app/components/events/events-panel";
-import { EVENTS_PANEL_TAB } from "@/modules/logic/function-app/components/events/events-store";
+import { EventsBadge, EventsStatusItem, WaitingStatusItem } from "@/modules/logic/function-app/components/inbox-signals/inbox-signals";
 import { ProblemsPanel } from "@/modules/logic/function-app/components/problems/problems-panel";
-import { ProblemsStatusItem } from "@/modules/logic/function-app/components/problems/problems-status-item";
+import { ProblemsBadge, ProblemsStatusItem } from "@/modules/logic/function-app/components/problems/problems-status-item";
 import { RunsPanel } from "@/modules/logic/function-app/components/runs-panel/runs-panel";
-import { RunsView } from "@/modules/logic/function-app/components/runs-panel/runs-view";
 import { SearchView } from "@/modules/logic/function-app/components/search-view/search-view";
+import { GUIDE_VIEW, SEARCH_VIEW } from "@/modules/logic/function-app/components/workbench/builtins/register-builtins";
+import { PROBLEMS_VIEW } from "@/modules/logic/function-app/components/workbench/builtins/status-items";
 import {
   openEditor,
   registerCommand,
   registerEditorKind,
-  registerPanelTab,
   registerStatusItem,
   registerView,
   runCommand,
   WORKBENCH_COMMANDS,
 } from "@/modules/logic/function-app/components/workbench/extensions";
+import { toolPage } from "@/modules/logic/function-app/components/workbench/parts/tool-page";
+import { TOOL_TABS } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { exampleById } from "@/modules/logic/function-app/constants/guide-examples";
-
-const GUIDE_VIEW = "guide";
 
 const showGuideAnd = (open: () => void) => () => {
   runCommand(WORKBENCH_COMMANDS.SHOW_VIEW, GUIDE_VIEW);
   open();
 };
 
+const toolTitle = (key: string) => () => tStatic(FUNCTION_APP_MODULE, key);
+
 /**
- * Registers the Runs, Logs, Problems, Search and Guide features in the workbench: the Search, Runs and Guide side bar
- * views, the RUNS, LOGS, EVENTS and PROBLEMS panel tabs, the problems count and the storage notice in the status bar, the five guide editor kinds and
- * the Get started / Browse examples commands. Call it where the shell registers its own parts; returns what removes them.
+ * Registers the Runs, Events, Logs, Problems, Search and Guide features in the workbench: the activity bar items (Search,
+ * Problems and Guide side bar views; Runs, Events and Logs tools that open as editor tabs), their badges, the status bar
+ * items (problems, events that need you, waiting, storage), the guide editor kinds and the Get started / Browse examples
+ * commands. Call it where the shell registers its own parts; returns what removes them.
  */
 export const registerRunsAndGuide = () => {
   const stopTracking = trackLastFile();
   const removers = [
-    registerView({ id: "search", order: 20, titleKey: "WORKBENCH.VIEW_SEARCH", icon: Search, component: SearchView }),
-    registerView({ id: "runs", order: 40, titleKey: "WORKBENCH.VIEW_RUNS", icon: Activity, component: RunsView }),
-    registerView({ id: GUIDE_VIEW, order: 50, titleKey: "WORKBENCH.VIEW_GUIDE", icon: BookOpen, component: GuideView }),
+    registerView({ id: SEARCH_VIEW, order: 20, titleKey: "WORKBENCH.VIEW_SEARCH", icon: Search, shortcut: "Ctrl+Shift+F", component: SearchView }),
+    registerView({ id: TOOL_TABS.RUNS, order: 40, titleKey: "WORKBENCH.VIEW_RUNS", icon: Activity, shortcut: "Ctrl+J", tool: TOOL_TABS.RUNS }),
+    registerView({ id: TOOL_TABS.EVENTS, order: 50, titleKey: "WORKBENCH.VIEW_EVENTS", icon: Inbox, tool: TOOL_TABS.EVENTS, badge: EventsBadge }),
+    registerView({ id: TOOL_TABS.LOGS, order: 60, titleKey: "WORKBENCH.VIEW_LOGS", icon: ScrollText, tool: TOOL_TABS.LOGS }),
+    registerView({ id: PROBLEMS_VIEW, order: 70, titleKey: "WORKBENCH.VIEW_PROBLEMS", icon: CircleAlert, component: ProblemsPanel, badge: ProblemsBadge }),
+    registerView({ id: GUIDE_VIEW, order: 80, titleKey: "WORKBENCH.VIEW_GUIDE", icon: BookOpen, component: GuideView }),
 
-    registerPanelTab({ id: "runs", order: 10, titleKey: "WORKBENCH.PANEL_RUNS", component: RunsPanel }),
-    registerPanelTab({ id: "logs", order: 20, titleKey: "WORKBENCH.PANEL_LOGS", component: AppLogPanel }),
-    registerPanelTab({ id: EVENTS_PANEL_TAB, order: 25, titleKey: "WORKBENCH.PANEL_EVENTS", component: EventsPanel }),
-    registerPanelTab({ id: "problems", order: 30, titleKey: "WORKBENCH.PANEL_PROBLEMS", component: ProblemsPanel }),
+    registerEditorKind({ id: TOOL_TABS.RUNS, title: toolTitle("WORKBENCH.VIEW_RUNS"), icon: Activity, tool: true, component: toolPage(RunsPanel) }),
+    registerEditorKind({ id: TOOL_TABS.EVENTS, title: toolTitle("WORKBENCH.VIEW_EVENTS"), icon: Inbox, tool: true, component: toolPage(EventsPanel) }),
+    registerEditorKind({ id: TOOL_TABS.LOGS, title: toolTitle("WORKBENCH.VIEW_LOGS"), icon: ScrollText, tool: true, component: toolPage(AppLogPanel) }),
 
-    registerStatusItem({ id: "problems", side: "right", order: 40, component: ProblemsStatusItem }),
-    registerStatusItem({ id: "storage", side: "right", order: 45, component: StorageStatusItem }),
+    registerStatusItem({ id: "events", side: "left", order: 30, component: EventsStatusItem }),
+    registerStatusItem({ id: "waiting", side: "left", order: 40, component: WaitingStatusItem }),
+    registerStatusItem({ id: "problems", side: "right", order: 10, component: ProblemsStatusItem }),
+    registerStatusItem({ id: "storage", side: "right", order: 50, component: StorageStatusItem }),
 
     registerEditorKind({ id: GUIDE_TABS.START, title: () => tStatic(FUNCTION_APP_MODULE, "GUIDE.START_TAB"), component: GuideStartEditor }),
     registerEditorKind({ id: GUIDE_TABS.REFERENCE, title: () => tStatic(FUNCTION_APP_MODULE, "GUIDE.REFERENCE_TAB"), component: CtxReferenceEditor }),

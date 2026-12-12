@@ -7,12 +7,13 @@ import { FunctionsHeader } from "@/modules/logic/function-app/components/functio
 import { LoadError } from "@/modules/logic/function-app/components/os-pages/load-error";
 import { SourceControlHost } from "@/modules/logic/function-app/components/scm/source-control-host";
 import { TransferHost } from "@/modules/logic/function-app/components/project-transfer/transfer-host";
+import { showLogs } from "@/modules/logic/function-app/components/app-log/app-log-request";
 import { openEvents } from "@/modules/logic/function-app/components/events/events-store";
 import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/runs-store";
-import { registerCommand, runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
+import { openTool, registerCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { NewFunctionDialog } from "@/modules/logic/function-app/components/new-function-dialog/new-function-dialog";
-import { RUNS_PANEL_TAB } from "@/modules/logic/function-app/components/workbench/state/ui-store";
 import { LoadProgress, WorkbenchSkeleton } from "@/modules/logic/function-app/components/workbench/parts/workbench-skeleton";
+import { TOOL_TABS } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { Workbench } from "@/modules/logic/function-app/components/workbench/workbench";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { useEditorChunkStatus } from "@/modules/logic/function-app/utils/editor-chunk";
@@ -23,7 +24,7 @@ import { functionFile, functionIds, middlewareNames } from "@/modules/logic/func
 /**
  * The Functions page: OS page header (status, Dashboard · More (Playground, History, Import, Export) · Deploy) and the workbench filling the
  * rest. With no functions or middleware yet it shows the "create your first function" state instead. `?file=<path>`
- * opens that file, `?runId=<id>` shows that run, `?panel=logs|events` (with `eventStatus=failed`) opens that panel, `?settings=limits` opens Limits & plan (older links to the list, middleware or packages pages land here too).
+ * opens that file, `?runId=<id>` shows that run in the Runs tab, `?panel=logs|events` (with `eventStatus=failed`) opens the Logs or Events tab (the name of the old bottom panel stays in links), `?settings=limits` opens Limits & plan (older links to the list, middleware or packages pages land here too).
  * Until the file list and the editor chunk have arrived (both load at the same time) a skeleton of the workbench and a
  * progress bar stand in; an error or an empty workspace never waits for the editor.
  */
@@ -43,18 +44,18 @@ export const FunctionsPage = () => {
   const isLoading = progress.step !== "ready";
   const showsWorkbench = !isError && !isEmpty && !isLoading;
 
-  // `?runId=` (e.g. "Open run" in the Playground) shows that run in the RUNS panel.
+  // `?runId=` (e.g. "Open run" in the Playground or the dashboard) shows that run in the Runs tab.
   useEffect(() => {
     if (!runParam || !showsWorkbench) return;
     useRunsUi.getState().select(runParam);
-    runCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, RUNS_PANEL_TAB);
+    openTool(TOOL_TABS.RUNS);
   }, [runParam, showsWorkbench]);
 
-  // `?panel=logs` (the dashboard's "Open logs") opens the LOGS panel; `?panel=events&eventStatus=failed` (the dashboard's
-  // failed-events note and alert) opens the EVENTS panel with that filter.
+  // `?panel=logs` (the dashboard's "Open logs") opens the Logs tab; `?panel=events&eventStatus=failed` (the dashboard's
+  // failed-events note and alert) opens the Events tab with that filter.
   useEffect(() => {
     if (!showsWorkbench) return;
-    if (panelParam === "logs") runCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, "logs");
+    if (panelParam === "logs") showLogs("");
     if (panelParam === "events") openEvents(eventStatusParam === "failed" ? { filter: { status: "failed" } } : {});
   }, [panelParam, eventStatusParam, showsWorkbench]);
 

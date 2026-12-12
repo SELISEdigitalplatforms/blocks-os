@@ -28,6 +28,14 @@ interface ITabProps {
   groupIndex: number;
 }
 
+/** The tab's icon: the file's icon for code, the kind's own icon, else the settings gear. */
+const TabIcon = ({ tab }: Readonly<{ tab: IEditorTab }>) => {
+  useEditorKinds();
+  if (tab.kind === "file") return <FileIcon path={tab.target} />;
+  const Icon = editorKindOf(tab.kind)?.icon ?? Settings;
+  return <Icon className="h-3.5 w-3.5" aria-hidden="true" />;
+};
+
 const Tab = ({ tab, title, active, groupIndex }: Readonly<ITabProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const { data: workspace } = useWorkspace();
@@ -38,8 +46,14 @@ const Tab = ({ tab, title, active, groupIndex }: Readonly<ITabProps>) => {
 
   return (
     <div className="wb-tab" data-active={active}>
-      <button type="button" className="wb-tab-open" title={tab.target} aria-current={active ? "true" : undefined} onClick={() => activate(groupIndex, tab.id)}>
-        {tab.kind === "file" ? <FileIcon path={tab.target} /> : <Settings className="h-3.5 w-3.5" />}
+      <button
+        type="button"
+        className="wb-tab-open"
+        title={tab.kind === "file" ? tab.target : title}
+        aria-current={active ? "true" : undefined}
+        onClick={() => activate(groupIndex, tab.id)}
+      >
+        <TabIcon tab={tab} />
         <span>{title}</span>
         {mark && <span className={`wb-mark wb-mark-${mark}`}>{mark}</span>}
       </button>
@@ -107,8 +121,10 @@ export const EditorGroupView = ({ group, index, focused, style }: Readonly<IEdit
   const { split, focusGroup } = useEditorStore();
   const setThemePickerOpen = useWorkbenchUi((state) => state.setThemePickerOpen);
   const title = useTabTitle();
+  useEditorKinds();
   const active = group.tabs.find((tab) => tab.id === group.activeId) ?? null;
   const settingsOpen = active?.kind === "settings" && active.target === SETTINGS_TAB_TARGET;
+  const isTool = !!active && !!editorKindOf(active.kind)?.tool;
 
   return (
     <div
@@ -139,12 +155,12 @@ export const EditorGroupView = ({ group, index, focused, style }: Readonly<IEdit
           <button type="button" className="wb-icon-btn" title={t("WORKBENCH.COLOR_THEME")} aria-label={t("WORKBENCH.COLOR_THEME")} onClick={() => setThemePickerOpen(true)}>
             <Palette className="h-[15px] w-[15px]" />
           </button>
-          <button type="button" className="wb-icon-btn" title={t("WORKBENCH.SPLIT_RIGHT")} aria-label={t("WORKBENCH.SPLIT_RIGHT")} disabled={!active} onClick={() => active && split(active)}>
+          <button type="button" className="wb-icon-btn" title={t("WORKBENCH.SPLIT_RIGHT")} aria-label={t("WORKBENCH.SPLIT_RIGHT")} disabled={!active} onClick={() => active && split(active, isTool)}>
             <Columns2 className="h-[15px] w-[15px]" />
           </button>
         </div>
       </div>
-      {active && !settingsOpen && <Breadcrumbs tab={active} />}
+      {active && !settingsOpen && !isTool && <Breadcrumbs tab={active} />}
       {active ? (
         <TabContent tab={active} groupIndex={index} isActiveGroup={focused} />
       ) : (

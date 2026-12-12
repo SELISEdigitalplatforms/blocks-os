@@ -3,7 +3,7 @@ import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/com
 
 let counter = 0;
 
-/** The panel's logs tab ids in the workbench. */
+/** The Logs tool id in the workbench (it opens as an editor tab). */
 export const LOGS_PANEL_TAB = "logs";
 
 interface IAppLogRequestState {
@@ -13,7 +13,7 @@ interface IAppLogRequestState {
   clear: () => void;
 }
 
-/** Lets other screens ask the bottom Logs panel to filter to one function (or to none). */
+/** Lets other screens ask the Logs tab to filter to one function (or to none). */
 export const useAppLogRequest = create<IAppLogRequestState>((set) => ({
   request: null,
   ask: (functionId) => {
@@ -23,7 +23,7 @@ export const useAppLogRequest = create<IAppLogRequestState>((set) => ({
   clear: () => set({ request: null }),
 }));
 
-/** Opens (or focuses) the bottom panel's Logs tab; `functionId` filters it to that function, "" shows every function. */
+/** Opens (or focuses) the Logs tab; `functionId` filters it to that function, "" shows every function. */
 export const showLogs = (functionId = "") => {
   useAppLogRequest.getState().ask(functionId);
   runCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, LOGS_PANEL_TAB);

@@ -3,8 +3,8 @@ import { create } from "zustand";
 /** The sections of one function's settings. */
 export type FunctionSettingsSection = "trigger" | "middleware" | "uses" | "limits" | "pause";
 
-/** The project pages, for all functions. */
-export type ProjectPage = "config" | "packages" | "logs" | "limits";
+/** The project pages, for all functions (live logs are the Logs tool, not a settings page). */
+export type ProjectPage = "config" | "packages" | "limits";
 
 /** What the one Settings tab shows. */
 export type SettingsPage =

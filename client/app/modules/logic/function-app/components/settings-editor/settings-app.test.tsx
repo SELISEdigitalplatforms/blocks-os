@@ -31,19 +31,18 @@ describe("ProjectSettings", () => {
     expect(screen.getByText("config page")).toBeInTheDocument();
     const project = within(menu()).getByRole("group", { name: "Project" });
     expect(within(project).getByText("all functions")).toBeInTheDocument();
-    ["Config & secrets", "Packages", "Live logs"].forEach((label) => expect(within(project).getByRole("button", { name: new RegExp(label) })).toBeInTheDocument());
+    ["Config & secrets", "Packages", "Limits & plan"].forEach((label) => expect(within(project).getByRole("button", { name: new RegExp(label) })).toBeInTheDocument());
     expect(within(within(menu()).getByRole("group", { name: "Functions" })).getByRole("button", { name: /All functions/ })).toHaveTextContent("3");
     const you = within(menu()).getByRole("group", { name: "You" });
     expect(within(you).getByText("only you")).toBeInTheDocument();
     expect(within(you).getByRole("button", { name: /Theme/ })).toBeInTheDocument();
   });
 
-  it("ItemStatuses_NotSetMissingPackagesAndLiveDot", () => {
+  it("ItemStatuses_NotSetAndMissingPackages", () => {
     renderWithProviders(<ProjectSettings />);
 
     expect(within(menu()).getByRole("button", { name: /Config & secrets/ })).toHaveTextContent("2 not set");
     expect(within(menu()).getByRole("button", { name: /Packages/ })).toHaveTextContent("1 missing");
-    expect(within(menu()).getByRole("button", { name: /Live logs/ })).toHaveTextContent("● all functions");
   });
 
   it("BreadcrumbFollowsThePage", () => {
@@ -59,15 +58,15 @@ describe("ProjectSettings", () => {
     expect(crumbs).toHaveTextContent("SettingsFunctions");
   });
 
-  it("LiveLogs_OpensTheBottomLogsPanel", () => {
+  it("LiveLogs_IsNoLongerASettingsPage_ItIsTheLogsTool", () => {
     const show = vi.fn();
-    removers.push(registerCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, show));
+    removers.push(registerCommand(WORKBENCH_COMMANDS.OPEN_TOOL, show));
     renderWithProviders(<ProjectSettings />);
 
-    fireEvent.click(within(menu()).getByRole("button", { name: /Live logs/ }));
-
-    expect(show).toHaveBeenCalledWith("logs");
-    expect(screen.getByRole("button", { name: "Open the Logs panel" })).toBeInTheDocument();
+    expect(within(menu()).queryByRole("button", { name: /Live logs/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "logs" } });
+    expect(within(menu()).queryByRole("button", { name: /logs/i })).not.toBeInTheDocument();
+    expect(show).not.toHaveBeenCalled();
   });
 
   it("Theme_ShowsThePickerChoices_AndPicksOne", () => {

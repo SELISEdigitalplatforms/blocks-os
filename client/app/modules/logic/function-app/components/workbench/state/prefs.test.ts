@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  clampPanelHeight,
   clampSideWidth,
   clampSplitRatio,
   collapsesSide,
@@ -29,11 +28,6 @@ describe("sash sizes", () => {
     expect(collapsesSide(LAYOUT_MIN.SIDE / 2)).toBe(false);
   });
 
-  it("Panel_KeepsBetweenItsMinimumAndTheEditorsMinimumHeight", () => {
-    expect(clampPanelHeight(10, 800)).toBe(LAYOUT_MIN.PANEL);
-    expect(clampPanelHeight(790, 800)).toBe(800 - LAYOUT_MIN.EDITOR_HEIGHT);
-  });
-
   it("Split_KeepsBothGroupsAtLeastTheirMinimumWidth", () => {
     expect(clampSplitRatio(0.05, 1000)).toBeCloseTo(LAYOUT_MIN.EDITOR / 1000);
     expect(clampSplitRatio(0.99, 1000)).toBeCloseTo(1 - LAYOUT_MIN.EDITOR / 1000);
@@ -52,8 +46,13 @@ describe("stored prefs", () => {
   });
 
   it("BadStoredData_FallsBackToDefaultsPerField", () => {
-    globalThis.localStorage.setItem(prefsKey(USER), JSON.stringify({ sideWidth: "wide", theme: "neon", panelHidden: true }));
-    expect(readPrefs(USER)).toEqual({ ...DEFAULT_PREFS, panelHidden: true });
+    globalThis.localStorage.setItem(prefsKey(USER), JSON.stringify({ sideWidth: "wide", theme: "neon", sideCollapsed: true }));
+    expect(readPrefs(USER)).toEqual({ ...DEFAULT_PREFS, sideCollapsed: true });
+  });
+
+  it("OldBottomPanelPrefs_AreDropped_NotKept", () => {
+    globalThis.localStorage.setItem(prefsKey(USER), JSON.stringify({ panelHidden: true, panelHeight: 400 }));
+    expect(readPrefs(USER)).toEqual(DEFAULT_PREFS);
   });
 
   it("FormatOnSave_IsOffByDefault_AndKeptPerPerson_AndBadValuesFallBack", () => {

@@ -20,6 +20,17 @@ export const inboxActionErrorKey = (error: unknown): string => {
   return "INBOX.ERROR_ACTION";
 };
 
+/**
+ * The overview query, shared by every reader (the Events tab, the activity bar badge, the status bar), so they show the
+ * same numbers from one request. Polling stops while the browser tab is hidden (react-query's default).
+ */
+export const inboxQuery = (functionId: string) => ({
+  queryKey: [...INBOX_KEY, functionId],
+  queryFn: () => inboxService.overview(functionId),
+  refetchInterval: (query: { state: { status: string } }) => (query.state.status === "error" ? INBOX_POLL_ERROR_MS : INBOX_POLL_MS),
+  retry: false,
+});
+
 /** Why the numbers are not shown: no right to read them, or the service does not answer. */
 export type InboxProblem = "denied" | "unavailable" | null;
 
@@ -30,25 +41,23 @@ export type InboxProblem = "denied" | "unavailable" | null;
  */
 export const useInbox = (functionId: string) => {
   const queryClient = useQueryClient();
-  const [samples, setSamples] = useState<{ functionId: string; values: number[] }>({ functionId: "", values: [] });
+  const [samples, setSamples] = useState<{ functionId: string; at: number; values: number[] }>({ functionId: "", at: 0, values: [] });
   const [actionError, setActionError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const { canManage } = useManageAccess();
 
-  const overview = useQuery({
-    queryKey: [...INBOX_KEY, functionId],
-    queryFn: async () => {
-      const answer = await inboxService.overview(functionId);
-      setSamples((previous) => ({
-        functionId,
-        values: [...(previous.functionId === functionId ? previous.values : []), answer.counts.queued.count].slice(-GROWTH.SAMPLES),
-      }));
-      return answer;
-    },
-    placeholderData: keepPreviousData,
-    refetchInterval: (state) => (state.state.status === "error" ? INBOX_POLL_ERROR_MS : INBOX_POLL_MS),
-    retry: false,
-  });
+  const overview = useQuery({ ...inboxQuery(functionId), placeholderData: keepPreviousData });
+
+  // One sample per answer (whoever asked for it: this list, the badge or the status bar), for the "keeps growing" notice.
+  const answer = overview.isPlaceholderData ? undefined : overview.data;
+  const answeredAt = overview.dataUpdatedAt;
+  if (answer && (answeredAt !== samples.at || functionId !== samples.functionId)) {
+    setSamples({
+      functionId,
+      at: answeredAt,
+      values: [...(samples.functionId === functionId ? samples.values : []), answer.counts.queued.count].slice(-GROWTH.SAMPLES),
+    });
+  }
 
   const mutation = useMutation({
     mutationFn: (run: () => Promise<void>) => run(),

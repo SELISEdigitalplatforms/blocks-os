@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
-import { Code, Gauge, KeyRound, List, Package, Palette, ScrollText } from "lucide-react";
+import { Code, Gauge, KeyRound, List, Package, Palette } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { AllFunctionsSection } from "@/modules/logic/function-app/components/settings-editor/sections/all-functions-section";
 import { ConfigSection } from "@/modules/logic/function-app/components/settings-editor/sections/config-section";
 import { EditorSection } from "@/modules/logic/function-app/components/settings-editor/sections/editor-section";
 import { LimitsPlanSection } from "@/modules/logic/function-app/components/settings-editor/sections/limits-plan-section";
-import { LiveLogsSection } from "@/modules/logic/function-app/components/settings-editor/sections/live-logs-section";
 import { PackagesSection } from "@/modules/logic/function-app/components/settings-editor/sections/packages-section";
 import { ThemeSection } from "@/modules/logic/function-app/components/settings-editor/sections/theme-section";
 import { SettingsLayout, type ISettingsMenuGroup } from "@/modules/logic/function-app/components/settings-editor/settings-layout";
@@ -44,7 +43,6 @@ const STORAGE_STATUS: Partial<Record<StorageLevel, { key: string; tone: "warn" |
 const BODY: Record<ProjectId, () => ReactNode> = {
   config: () => <ConfigSection />,
   packages: () => <PackagesSection />,
-  logs: () => <LiveLogsSection />,
   limits: () => <LimitsPlanSection />,
   functions: () => <AllFunctionsSection />,
   theme: () => <ThemeSection />,
@@ -52,7 +50,7 @@ const BODY: Record<ProjectId, () => ReactNode> = {
 };
 
 /**
- * The Settings tab outside one function: PROJECT (Config & secrets, Packages, Live logs, Limits & plan), FUNCTIONS (All functions) and
+ * The Settings tab outside one function: PROJECT (Config & secrets, Packages, Limits & plan), FUNCTIONS (All functions) and
  * YOU (Theme), each group saying whom it is for.
  */
 export const ProjectSettings = () => {
@@ -90,7 +88,6 @@ export const ProjectSettings = () => {
           status: notAdded > 0 ? { text: t("SETTINGS_TAB.N_MISSING", { count: notAdded }), tone: "error" } : undefined,
           keywords: ["npm", "import", "version", "package.json"],
         },
-        { id: "logs", label: t("LIVE_LOGS.TITLE"), icon: ScrollText, status: { text: `● ${t("SETTINGS_TAB.LOGS_ALL")}`, tone: "ok" }, keywords: ["logs", "live", "stream", "console", "output"] },
         {
           id: "limits",
           label: t("LIMITS.TITLE"),
@@ -125,7 +122,6 @@ export const ProjectSettings = () => {
   const crumb: Record<ProjectId, string[]> = {
     config: [projectLabel, t("SETTINGS_TAB.CONFIG")],
     packages: [projectLabel, t("SETTINGS_TAB.PACKAGES")],
-    logs: [projectLabel, t("LIVE_LOGS.TITLE")],
     limits: [projectLabel, t("LIMITS.TITLE")],
     functions: [t("SETTINGS_TAB.GROUP_FUNCTIONS")],
     theme: [youLabel, t("SETTINGS_TAB.THEME")],

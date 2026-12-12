@@ -329,27 +329,29 @@
 }
 
 /* ---- timeline panel tab */
+/* File history: a section of the Changes view (side bar), so rows are two lines and narrow. */
 .scm-timeline {
-  height: 100%;
-  overflow: auto;
-  font-size: 13px;
+  font-size: 12px;
 }
 .scm-timeline-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 6px 16px;
+  gap: 2px 6px;
+  padding: 4px 8px 4px 20px;
   color: var(--vs-ui2);
   font-size: 12px;
 }
 .scm-timeline-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--vs-ui);
   font-weight: 600;
 }
 .scm-timeline-item {
   display: flex;
   align-items: center;
-  padding-right: 16px;
+  padding-right: 8px;
 }
 .scm-timeline-item:hover {
   background: var(--vs-hover);
@@ -358,15 +360,22 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 20px 52px minmax(0, 1fr) auto auto;
+  grid-template-columns: 14px 36px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 8px 0 16px;
+  gap: 0 6px;
+  min-height: 24px;
+  padding: 3px 6px 3px 20px;
   border: 0;
   background: none;
   text-align: left;
   cursor: pointer;
+}
+.scm-timeline-row > :nth-child(n + 4) {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .scm-timeline-row:focus-visible {
   background: var(--vs-hover);

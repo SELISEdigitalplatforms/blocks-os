@@ -645,3 +645,26 @@
 .wbx-list li {
   margin-bottom: 4px;
 }
+
+/* ---- problems in the side bar: the message jumps to its line; rows wrap in the narrow view */
+.wbx-problem-go {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.wbx-problem-go:hover {
+  text-decoration: underline;
+}
+.wb-side .wbx-problem {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  padding-left: 20px;
+}
+.wb-side .wbx-group-head {
+  overflow-wrap: anywhere;
+}
