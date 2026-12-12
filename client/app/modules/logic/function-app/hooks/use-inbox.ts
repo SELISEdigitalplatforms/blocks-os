@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { GROWTH, isGrowing } from "@/modules/logic/function-app/components/events/inbox-model";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { EVENTS_KEY } from "@/modules/logic/function-app/hooks/use-events";
+import { useManageAccess } from "@/modules/logic/function-app/hooks/use-manage-access";
 import { inboxService } from "@/modules/logic/function-app/services/inbox.service";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
@@ -32,6 +33,7 @@ export const useInbox = (functionId: string) => {
   const [samples, setSamples] = useState<{ functionId: string; values: number[] }>({ functionId: "", values: [] });
   const [actionError, setActionError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
+  const { canManage } = useManageAccess();
 
   const overview = useQuery({
     queryKey: [...INBOX_KEY, functionId],
@@ -72,7 +74,8 @@ export const useInbox = (functionId: string) => {
     growing: samples.functionId === functionId && isGrowing(samples.values),
     busy: mutation.isPending,
     actionError,
-    denied,
+    denied: denied || !canManage,
+    readOnly: !canManage,
     resumeParked: (eventId: string) => act(() => inboxService.resumeParked(eventId)),
     deleteParked: (eventId: string) => act(() => inboxService.deleteParked(eventId)),
     retryDeadSend: (id: string) => act(() => inboxService.retryDeadSend(id)),

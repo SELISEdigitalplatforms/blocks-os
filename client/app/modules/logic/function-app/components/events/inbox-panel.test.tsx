@@ -16,6 +16,8 @@ const events = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), replay: vi.fn(),
 vi.mock("@/modules/logic/function-app/services/events.service", () => ({ eventsService: events }));
 const inbox = vi.hoisted(() => ({ overview: vi.fn(), resumeParked: vi.fn(), deleteParked: vi.fn(), retryDeadSend: vi.fn(), deleteDeadSend: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/inbox.service", () => ({ inboxService: inbox }));
+const manage = vi.hoisted(() => ({ can: true }));
+vi.mock("@/modules/logic/function-app/hooks/use-manage-access", () => ({ useManageAccess: () => ({ canManage: manage.can }) }));
 vi.mock("@/modules/logic/function-app/components/workbench/extensions", () => ({ runCommand: vi.fn(), WORKBENCH_COMMANDS: { SHOW_PANEL_TAB: "show-panel-tab" } }));
 
 import { EventsPanel } from "@/modules/logic/function-app/components/events/events-panel";
@@ -53,6 +55,7 @@ const tile = (name: RegExp) => screen.getByRole("button", { name });
 describe("Events summary and lists", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    manage.can = true;
     workspace.current = createServiceMock();
     workspace.current.getWorkspace.mockResolvedValue(workspaceFixture({ files: [{ path: "functions/send-mail.ts", hash: "h", size: 1, status: "unchanged" }] }));
     useEventsUi.setState({ filter: { status: "", functionId: "" }, view: "failed", selectedEventId: null });
@@ -156,8 +159,29 @@ describe("Events summary and lists", () => {
     expect(await screen.findByText(/Start workflow order\.paid/)).toBeTruthy();
     expect(screen.getByText(/refused it for good/)).toBeTruthy();
     expect(container.textContent).not.toMatch(/100-0|fn:|redis|stream/i);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  });
+
+  it("RetryingADeadSend_SaysItRunsWithoutTheOriginalUser_AndRunsOnlyAfterConfirm", async () => {
+    show();
+    await screen.findByText(OLDEST);
+    fireEvent.click(tile(/^1 Dead sends/));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(inbox.retryDeadSend).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(/without the original user's access/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(inbox.retryDeadSend).toHaveBeenCalledWith("100-0"));
+  });
+
+  it("KnownReadOnlyUser_SeesNoActionButtonsAndANote_BeforeAnyServerAnswer", async () => {
+    manage.can = false;
+    show();
+    await screen.findByText(OLDEST);
+    fireEvent.click(tile(/^2 Parked/));
+    expect(await screen.findByText(/do not have the right to change them/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(inbox.resumeParked).not.toHaveBeenCalled();
   });
 
   it("DeletingADeadSend_AsksFirst", async () => {

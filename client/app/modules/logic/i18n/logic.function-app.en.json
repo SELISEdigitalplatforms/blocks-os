@@ -1756,5 +1756,8 @@
   "INBOX.DELETE_DEAD_TEXT": "The message is deleted for good and is never sent.",
   "INBOX.ERROR_ACTION": "That did not work. Try again in a moment.",
   "INBOX.ERROR_FORBIDDEN": "You do not have the right to change these items. Ask a project admin.",
-  "INBOX.ERROR_GONE": "This item is already gone (someone else may have handled it). The list is up to date now."
+  "INBOX.ERROR_GONE": "This item is already gone (someone else may have handled it). The list is up to date now.",
+  "INBOX.RETRY_TITLE": "Retry this failed send?",
+  "INBOX.RETRY_NOTICE": "This send runs without the original user's access. A function or workflow that needs the signed-in user may refuse it again, or run with fewer rights than the first time.",
+  "INBOX.READ_ONLY_NOTE": "You can look at these items, but you do not have the right to change them. Ask a project admin."
 }

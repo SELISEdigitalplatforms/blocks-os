@@ -16,6 +16,8 @@ const service = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), replay: vi.fn()
 vi.mock("@/modules/logic/function-app/services/events.service", () => ({ eventsService: service }));
 const inbox = vi.hoisted(() => ({ overview: vi.fn() }));
 vi.mock("@/modules/logic/function-app/services/inbox.service", () => ({ inboxService: inbox }));
+const manage = vi.hoisted(() => ({ can: true }));
+vi.mock("@/modules/logic/function-app/hooks/use-manage-access", () => ({ useManageAccess: () => ({ canManage: manage.can }) }));
 const command = vi.hoisted(() => vi.fn());
 vi.mock("@/modules/logic/function-app/components/workbench/extensions", () => ({
   runCommand: command,
@@ -80,6 +82,7 @@ const show = (list: IEventPage) => {
 describe("EventsPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    manage.can = true;
     workspace.current = createServiceMock();
     workspace.current.getWorkspace.mockResolvedValue(workspaceFixture());
     useEventsUi.setState({ filter: { status: "", functionId: "" }, view: "failed", selectedEventId: null });
@@ -170,6 +173,16 @@ describe("EventsPanel", () => {
     expect(screen.queryByRole("button", { name: RUN_AGAIN })).toBeNull();
     expect(screen.queryByRole("button", { name: CLEAR_FAILED })).toBeNull();
     expect(screen.getByRole("alert").textContent).toMatch(/do not have the right/);
+  });
+
+  it("KnownReadOnlyUser_SeesNoRunAgainOrDelete_AndANote_BeforeAnyServerAnswer", async () => {
+    manage.can = false;
+    show(page([item()]));
+
+    expect(await screen.findByText(/do not have the right to change them/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: RUN_AGAIN })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(service.replay).not.toHaveBeenCalled();
   });
 
   it("ClearFailed_AsksFirst_ThenDeletesTheFailedEvents", async () => {

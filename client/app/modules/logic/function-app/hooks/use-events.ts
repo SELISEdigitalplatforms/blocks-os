@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
+import { useManageAccess } from "@/modules/logic/function-app/hooks/use-manage-access";
 import { eventsService } from "@/modules/logic/function-app/services/events.service";
 import type { IEventFilter } from "@/modules/logic/function-app/types/events.types";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
@@ -34,6 +35,7 @@ export const useEvents = (filter: IEventFilter) => {
   const [page, setPage] = useState(1);
   const [actionError, setActionError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
+  const { canManage } = useManageAccess();
 
   const list = useQuery({
     queryKey: [...EVENTS_KEY, "list", filter.status, filter.functionId, page, EVENTS_PAGE_SIZE],
@@ -70,7 +72,8 @@ export const useEvents = (filter: IEventFilter) => {
     firstPage: () => setPage(1),
     busy: mutation.isPending,
     actionError,
-    denied,
+    denied: denied || !canManage,
+    readOnly: !canManage,
     replay: (id: string) => act(() => eventsService.replay(id)),
     remove: (id: string) => act(() => eventsService.remove(id)),
     clearFailed: async () => {

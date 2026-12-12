@@ -112,6 +112,11 @@ const EventsView = () => {
           )}
         </div>
         <p className="wbx-note">{t("EVENTS.NOTE", { days: events.data?.keepDays || FALLBACK_KEEP_DAYS })}</p>
+        {events.readOnly && (
+          <output className="wbx-note">
+            {t("INBOX.READ_ONLY_NOTE")}
+          </output>
+        )}
         {events.actionError && (
           <p className="wbx-ev-error" role="alert">
             {t(events.actionError)}

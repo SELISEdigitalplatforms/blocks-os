@@ -43,8 +43,16 @@ const ItemRow = ({ row, maxTries }: Readonly<{ row: IInboxItemRow; maxTries: num
 const DELETE_KEY = "EVENTS.DELETE";
 const PARKED_DELETE = "parked-delete";
 const DEAD_DELETE = "dead-delete";
+const DEAD_RETRY = "dead-retry";
 
-type Pending = { kind: typeof PARKED_DELETE | typeof DEAD_DELETE; id: string } | null;
+type Pending = { kind: typeof PARKED_DELETE | typeof DEAD_DELETE | typeof DEAD_RETRY; id: string } | null;
+
+/** Texts of the confirm step. Retrying a dead send says it runs without the original user (their grant is not kept). */
+const DIALOG_KEYS: Readonly<Record<NonNullable<Pending>["kind"], { title: string; text: string; confirm: string }>> = {
+  [PARKED_DELETE]: { title: "INBOX.DELETE_PARKED_TITLE", text: "INBOX.DELETE_PARKED_TEXT", confirm: DELETE_KEY },
+  [DEAD_DELETE]: { title: "INBOX.DELETE_DEAD_TITLE", text: "INBOX.DELETE_DEAD_TEXT", confirm: DELETE_KEY },
+  [DEAD_RETRY]: { title: "INBOX.RETRY_TITLE", text: "INBOX.RETRY_NOTICE", confirm: "INBOX.RETRY" },
+};
 
 interface IActionsProps {
   canAct: boolean;
@@ -148,7 +156,7 @@ export const InboxLists = ({ inbox, view }: Readonly<IInboxListsProps>) => {
       total = data.counts.deadSends.count;
       rows.push(
         ...data.deadSends.map((row) => (
-          <DeadSendRow key={row.id} row={row} {...buttons} onRetry={() => inbox.retryDeadSend(row.id)} onDelete={() => setPending({ kind: DEAD_DELETE, id: row.id })} />
+          <DeadSendRow key={row.id} row={row} {...buttons} onRetry={() => setPending({ kind: DEAD_RETRY, id: row.id })} onDelete={() => setPending({ kind: DEAD_DELETE, id: row.id })} />
         )),
       );
     }
@@ -159,7 +167,10 @@ export const InboxLists = ({ inbox, view }: Readonly<IInboxListsProps>) => {
     setPending(null);
     if (current?.kind === PARKED_DELETE) inbox.deleteParked(current.id);
     if (current?.kind === DEAD_DELETE) inbox.deleteDeadSend(current.id);
+    if (current?.kind === DEAD_RETRY) inbox.retryDeadSend(current.id);
   };
+
+  const dialog = DIALOG_KEYS[pending?.kind ?? PARKED_DELETE];
 
   const body = () => {
     if (inbox.isLoading) return <p className="wbx-empty">{t("EVENTS.LOADING")}</p>;
@@ -175,6 +186,11 @@ export const InboxLists = ({ inbox, view }: Readonly<IInboxListsProps>) => {
           {t(inbox.actionError)}
         </p>
       )}
+      {inbox.readOnly && (
+        <output className="wbx-note">
+          {t("INBOX.READ_ONLY_NOTE")}
+        </output>
+      )}
       {data && view === "waiting" && data.counts.scheduled.count > 0 && (
         <p className="wbx-note">{t("INBOX.SCHEDULED_NOTE", { count: data.counts.scheduled.count })}</p>
       )}
@@ -183,13 +199,13 @@ export const InboxLists = ({ inbox, view }: Readonly<IInboxListsProps>) => {
       <ConfirmDialog
         open={pending !== null}
         onOpenChange={(open) => !open && setPending(null)}
-        title={t(pending?.kind === DEAD_DELETE ? "INBOX.DELETE_DEAD_TITLE" : "INBOX.DELETE_PARKED_TITLE")}
-        description={t(pending?.kind === DEAD_DELETE ? "INBOX.DELETE_DEAD_TEXT" : "INBOX.DELETE_PARKED_TEXT")}
-        confirmLabel={t(DELETE_KEY)}
+        title={t(dialog.title)}
+        description={t(dialog.text)}
+        confirmLabel={t(dialog.confirm)}
         cancelLabel={t("common:CANCEL")}
         onConfirm={confirm}
         isPending={busy}
-        destructive
+        destructive={pending?.kind !== DEAD_RETRY}
       />
     </div>
   );

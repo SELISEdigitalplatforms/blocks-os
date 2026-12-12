@@ -150,3 +150,20 @@ export const lookupFunctionPermissions = async (resources: readonly string[]): P
   }
   return found;
 };
+
+/**
+ * The role slugs IAM lists on one permission (default organization), or null when IAM does not show it (not found, or the
+ * caller may not read permissions). Null means "not known", never "no access".
+ */
+export const lookupPermissionRoles = async (resource: string): Promise<string[] | null> => {
+  const answer = await permissionService.getPermissions({
+    page: 0,
+    pageSize: 1,
+    filter: { search: "", isBuiltIn: "", resources: [resource], isArchived: false },
+    roles: [],
+    projectKey: "",
+    organizationId: DEFAULT_ORGANIZATION,
+  });
+  const found = (answer?.data ?? []).find((permission) => permission.resource === resource && !permission.isArchived);
+  return found ? (found.roles ?? []) : null;
+};
