@@ -44,11 +44,13 @@ describe("ctx reference", () => {
     expect(CTX_ITEMS.filter((item) => !groups.has(item.group))).toEqual([]);
   });
 
-  it("TheRequestItemExplainsTheWorkflowIdempotencyKey_WithAnExampleThatUsesTheCache", () => {
+  it("TheRequestItemExplainsTheWorkflowIdempotencyKey_WithADbUniqueIndexExample", () => {
     const item = itemById("ctx.request");
     expect(item?.meaning).toContain("Idempotency-Key (executionId:nodeId:itemIndex)");
-    expect(item?.meaning).toContain("ctx.cache");
-    expect(item?.example).toContain('ctx.request.headers["idempotency-key"]');
-    expect(item?.example).toContain("ctx.cache.increment");
+    expect(item?.meaning).toContain("ctx.request.idempotencyKey");
+    expect(item?.members).toContain("idempotencyKey");
+    expect(item?.example).toContain("ctx.request.idempotencyKey");
+    expect(item?.example).toContain("unique: true");
+    expect(item?.example).toContain("FN_DB_DUPLICATE_KEY");
   });
 });

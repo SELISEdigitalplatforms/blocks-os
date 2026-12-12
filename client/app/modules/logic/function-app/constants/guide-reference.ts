@@ -93,22 +93,32 @@ export default hello;`,
       "ctx.request.headers: Record<string, string>",
       "ctx.request.headerLines: ReadonlyArray<readonly [string, string]>",
       "ctx.request.rawQuery: string",
+      "ctx.request.idempotencyKey?: string",
       "ctx.request.ip: string",
       "ctx.request.json<T>(): Promise<T>",
       "ctx.request.text(): Promise<string>",
       "ctx.request.arrayBuffer(): Promise<ArrayBuffer>",
       "ctx.request.formData(): Promise<FormData>",
     ],
-    members: ["method", "path", "params", "query", "headers", "headerLines", "rawQuery", "ip", "json", "text", "arrayBuffer", "formData"],
+    members: ["method", "path", "params", "query", "headers", "headerLines", "rawQuery", "idempotencyKey", "ip", "json", "text", "arrayBuffer", "formData"],
     limitCount: 1,
     example: `const { orderId } = ctx.request.params; // route /orders/:orderId
 const { id } = ctx.request.params; // route /start/:id? -- the key is missing when the caller left it out
 const page = Number(ctx.request.query.page ?? "1");
 const body = await ctx.request.json<{ qty: number }>();
 
-// Called from a workflow step: do the work once, even when the step retries.
-const key = ctx.request.headers["idempotency-key"];
-if (key && (await ctx.cache.increment(\`done:\${key}\`, 1, 3600)) > 1) return { repeated: true };`,
+// Called from a workflow step: do the work once, even when the step retries (same Idempotency-Key on every try).
+const key = ctx.request.idempotencyKey;
+if (key) {
+  const keys = ctx.db.collection("step_keys");
+  await keys.createIndex({ key: 1 }, { unique: true, expireAfterSeconds: 86400 }); // safe to repeat
+  try {
+    await keys.insertOne({ key, at: new Date() });
+  } catch (error) {
+    if ((error as { code?: string }).code === "FN_DB_DUPLICATE_KEY") return { repeated: true };
+    throw error;
+  }
+}`,
     errors: ["FN_BODY_TOO_LARGE", "FN_ROUTE_NOT_FOUND"],
   },
   {

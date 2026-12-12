@@ -25,6 +25,8 @@ vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
   },
 }));
 vi.mock("@/components/breadcrumb/breadcrumb", () => ({ default: () => null }));
+const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("@/hooks/use-toast", async (original) => ({ ...(await original<object>()), showErrorToast: toasts.error, showSuccessToast: toasts.success }));
 
 import { DashboardPage } from "@/modules/logic/function-app/pages/dashboard-page/dashboard-page";
 
@@ -65,6 +67,8 @@ const renderPage = () =>
 
 describe("DashboardPage", () => {
   beforeEach(() => {
+    toasts.error.mockClear();
+    toasts.success.mockClear();
     service.current = createServiceMock();
     service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: "a41f9c2bbb" }));
     service.current.getWorkspace.mockResolvedValue(workspaceFixture());
@@ -185,6 +189,20 @@ describe("DashboardPage", () => {
     expect(service.current.rollback).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Roll back" }));
     await waitFor(() => expect(service.current.rollback).toHaveBeenCalledTimes(1));
+  });
+
+  it("A rollback the workflow step guard refuses shows the workflow and step it would break", async () => {
+    const text = "Published workflows call functions this version removes: Send invoice (step Charge) -> checkout. Keep those functions (same ids), or change the workflows first.";
+    service.current.openStream.mockResolvedValue(sseBody([{ event: "live", data: live({}) }]));
+    service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: "a41f9c2bbb", previousCommitId: "b52e0d3ccc" }));
+    service.current.getDeploys.mockResolvedValue({ items: [deploy({})], totalCount: 1 });
+    service.current.rollback.mockRejectedValue(new FnServiceError(409, "FN_DEPLOY_FUNCTION_IN_USE", text, "Keep the functions (and their ids), or change those workflows first."));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Roll back" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Roll back" }));
+
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith({ errors: text }));
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 
   it("A rollback started here is followed and its live commit recorded in OS when it succeeds", async () => {

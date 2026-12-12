@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CONFIG_STATUS_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { SETTINGS_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
+import { changeSettings } from "@/modules/logic/function-app/utils/settings-change";
 
 const sorted = (list: readonly string[]) => [...list].sort((a, b) => a.localeCompare(b)).join(",");
 
@@ -37,16 +38,13 @@ export const useRemoveConfigValue = () => {
 
 /**
  * Adds a secret name to the tenant's allow list (`secretNames`), then reads the status again. The list is read fresh
- * first so a name added elsewhere a moment ago is kept; the update replaces the whole list.
+ * and written with its version, so a name added elsewhere meanwhile is kept (see `changeSettings`).
  */
 export const useAllowSecret = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (name: string) => {
-      const current = await functionAppService.getSettings();
-      if (current.secretNames.includes(name)) return current;
-      return functionAppService.updateSettings({ secretNames: [...current.secretNames, name] });
-    },
+    mutationFn: (name: string) =>
+      changeSettings((current) => (current.secretNames.includes(name) ? null : { secretNames: [...current.secretNames, name] })),
     onSuccess: (settings) => queryClient.setQueryData(SETTINGS_QUERY_KEY, settings),
     onSettled: () => queryClient.invalidateQueries({ queryKey: CONFIG_STATUS_QUERY_KEY }),
   });

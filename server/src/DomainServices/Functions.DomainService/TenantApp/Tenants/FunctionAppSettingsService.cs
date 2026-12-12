@@ -16,6 +16,7 @@ namespace Functions.DomainService.TenantApp.Tenants
     public interface IFunctionAppSettingsService
     {
         Task<FunctionAppSettingsView> GetAsync(string tenantId, CancellationToken cancellationToken = default);
+        /// <summary>Applies a change; with <see cref="FunctionAppSettingsChange.ExpectedVersion"/> a newer stored version answers 409 FN_CONFLICT and nothing is written.</summary>
         Task<FunctionAppSettingsView> UpdateAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
     }
 
@@ -55,7 +56,8 @@ namespace Functions.DomainService.TenantApp.Tenants
             CheckNames(change.SecretNames, "secretNames");
             CheckNames(change.PausedFunctions, "pausedFunctions");
 
-            var tenant = await _tenants.UpdateSettingsAsync(tenantId, change, actor, cancellationToken);
+            var tenant = await _tenants.UpdateSettingsAsync(tenantId, change, actor, cancellationToken)
+                ?? throw FunctionAppException.Conflict("The settings changed since you loaded them; reload and try again.");
             await _signals.ConfigChangedAsync(tenantId, cancellationToken);
             await _audit.WriteAsync(tenantId, "settings.changed", actor, new Dictionary<string, string>
             {

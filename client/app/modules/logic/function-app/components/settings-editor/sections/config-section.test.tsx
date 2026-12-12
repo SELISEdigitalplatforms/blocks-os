@@ -200,7 +200,7 @@ describe("ConfigSection secrets", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Allow functions to read the secret/ }));
 
-    await waitFor(() => expect(service.updateSettings).toHaveBeenCalledWith({ secretNames: ["OTHER", MONGO] }));
+    await waitFor(() => expect(service.updateSettings).toHaveBeenCalledWith({ secretNames: ["OTHER", MONGO], expectedVersion: 3 }));
   });
 
   it("Allow_WhenSomeoneAlreadyAllowedTheName_WritesNothing", async () => {

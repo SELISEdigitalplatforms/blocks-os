@@ -80,5 +80,25 @@ namespace Functions.DomainService.Tests.TenantApp
             audited["workflowStepEnabled"].Should().BeEmpty();
             _signals.Verify(s => s.ConfigChangedAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
         }
+
+        [Fact]
+        public async Task AChangeBasedOnAnOlderVersion_Answers409_AndNothingIsSignalledOrAudited()
+        {
+            // The console and the CLI read the list, change one name and send the whole list with the version they read:
+            // a change made meanwhile (another tab, the CLI) must not be lost, so the store refuses (returns null).
+            FunctionAppSettingsChange? sent = null;
+            _tenants.Setup(t => t.UpdateSettingsAsync(Tenant, It.IsAny<FunctionAppSettingsChange>(), Actor, It.IsAny<CancellationToken>()))
+                .Callback<string, FunctionAppSettingsChange, string?, CancellationToken>((_, c, _, _) => sent = c)
+                .ReturnsAsync((FunctionAppTenantEntity?)null);
+
+            var act = () => Service().UpdateAsync(Tenant, new FunctionAppSettingsChange(PausedFunctions: ["orders"], ExpectedVersion: 7), Actor);
+
+            var refused = (await act.Should().ThrowAsync<FunctionAppException>()).Which;
+            refused.StatusCode.Should().Be(409);
+            refused.Code.Should().Be("FN_CONFLICT");
+            sent!.ExpectedVersion.Should().Be(7);
+            _signals.Verify(s => s.ConfigChangedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _audit.Verify(a => a.WriteAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
     }
 }

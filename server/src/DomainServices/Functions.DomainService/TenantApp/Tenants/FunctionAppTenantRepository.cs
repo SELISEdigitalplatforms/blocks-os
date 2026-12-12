@@ -8,8 +8,11 @@ namespace Functions.DomainService.TenantApp.Tenants
     {
         Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default);
 
-        /// <summary>Applies the given settings (null = unchanged) and raises the version.</summary>
-        Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// Applies the given settings (null = unchanged) and raises the version. With <see cref="FunctionAppSettingsChange.ExpectedVersion"/>
+        /// only while the stored version is still that one (0 = no record yet; compare-and-swap); null when another change won.
+        /// </summary>
+        Task<FunctionAppTenantEntity?> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Replaces ctx.config when the stored version is still <paramref name="expectedVersion"/> (0 = no record yet)
@@ -31,13 +34,14 @@ namespace Functions.DomainService.TenantApp.Tenants
     /// <summary>The record after <see cref="IFunctionAppTenantRepository.RecordLiveAsync"/>; <paramref name="Changed"/> false for a repeat.</summary>
     public sealed record LiveCommitChange(FunctionAppTenantEntity Tenant, bool Changed);
 
-    /// <summary>A settings change; null fields stay as they are.</summary>
+    /// <summary>A settings change; null fields stay as they are. <paramref name="ExpectedVersion"/>: the version the change is based on (null = any).</summary>
     public sealed record FunctionAppSettingsChange(
         IReadOnlyDictionary<string, string>? Config = null,
         IReadOnlyList<string>? SecretNames = null,
         IReadOnlyList<string>? PausedFunctions = null,
         bool? WebSocketsEnabled = null,
-        bool? WorkflowStepEnabled = null);
+        bool? WorkflowStepEnabled = null,
+        long? ExpectedVersion = null);
 
     /// <inheritdoc cref="IFunctionAppTenantRepository"/>
     public sealed class FunctionAppTenantRepository : IFunctionAppTenantRepository
@@ -70,7 +74,7 @@ namespace Functions.DomainService.TenantApp.Tenants
         public async Task<FunctionAppTenantEntity?> GetAsync(string tenantId, CancellationToken cancellationToken = default)
             => await Collection().Find(t => t.TenantId == tenantId).FirstOrDefaultAsync(cancellationToken);
 
-        public Task<FunctionAppTenantEntity> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
+        public async Task<FunctionAppTenantEntity?> UpdateSettingsAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(change);
             var update = Builders<FunctionAppTenantEntity>.Update.Set(t => t.UpdatedBy, actor);
@@ -79,7 +83,30 @@ namespace Functions.DomainService.TenantApp.Tenants
             if (change.PausedFunctions is not null) update = update.Set(t => t.PausedFunctions, [.. change.PausedFunctions]);
             if (change.WebSocketsEnabled is { } webSockets) update = update.Set(t => t.WebSocketsEnabled, webSockets);
             if (change.WorkflowStepEnabled is { } workflowStep) update = update.Set(t => t.WorkflowStepEnabled, workflowStep);
-            return UpsertAsync(tenantId, update, cancellationToken);
+            if (change.ExpectedVersion is not { } expected) return await UpsertAsync(tenantId, update, cancellationToken);
+            return await SwapAsync(tenantId, update, expected, cancellationToken);
+        }
+
+        /// <summary>The update while the stored version is still <paramref name="expectedVersion"/> (0 = no record yet); null when another change won.</summary>
+        private async Task<FunctionAppTenantEntity?> SwapAsync(
+            string tenantId, UpdateDefinition<FunctionAppTenantEntity> update, long expectedVersion, CancellationToken cancellationToken)
+        {
+            await EnsureIndexesAsync(cancellationToken);
+            var full = update
+                .Inc(t => t.Version, 1)
+                .Set(t => t.UpdatedAt, DateTime.UtcNow)
+                .SetOnInsert(t => t.Namespace, FunctionAppConstants.NamespaceOf(tenantId));
+            var options = new FindOneAndUpdateOptions<FunctionAppTenantEntity> { IsUpsert = expectedVersion == 0, ReturnDocument = ReturnDocument.After };
+            try
+            {
+                return await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(
+                    t => t.TenantId == tenantId && t.Version == expectedVersion, full, options, cancellationToken);
+            }
+            catch (MongoCommandException ex) when (ex.Code == DuplicateKey)
+            {
+                // The record was created meanwhile: the insert of the upsert lost.
+                return null;
+            }
         }
 
         public async Task<FunctionAppTenantEntity?> ReplaceConfigAsync(string tenantId, Dictionary<string, string> config, long expectedVersion, string? actor, CancellationToken cancellationToken = default)

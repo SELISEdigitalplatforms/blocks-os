@@ -89,6 +89,8 @@ export interface IUpdateSettingsPayload {
   /** Left out = unchanged. */
   webSocketsEnabled?: boolean;
   workflowStepEnabled?: boolean;
+  /** The settings version the change was based on: a newer stored version answers 409 FN_CONFLICT (nothing written). */
+  expectedVersion?: number;
 }
 
 /** A deploy or rollback OS asked the service for (OS record). */

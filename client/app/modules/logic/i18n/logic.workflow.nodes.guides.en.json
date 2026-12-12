@@ -327,5 +327,6 @@
   "NODE_GUIDE_ACTION_FUNCTION.ONE_CALL_PER_ITEM": "One call per input item. An answer that is not 2xx fails the step and shows the function's message and fix.",
   "NODE_GUIDE_ACTION_FUNCTION.WHO_CALLS": "Blocks sends this project's key itself. When a signed-in user started the run (Manual Trigger, a webhook with Blocks sign-in), the call is made as that user. Schedules, Actions, email and public webhooks have no user: a private function refuses them (401).",
   "NODE_GUIDE_ACTION_FUNCTION.WAIT_TIME": "The step waits up to 60 seconds by default (at most 120). For longer work, start it in the function with ctx.queue.add(...) and answer at once.",
+  "NODE_GUIDE_ACTION_FUNCTION.RETRIES_AND_KEY": "A 429, 502 or 503 answer (and a function that is still waking) is tried again, at most 3 tries within the wait time. Every try sends the same header Idempotency-Key (executionId:nodeId:itemIndex), so a POST can run twice: in the function, read ctx.request.idempotencyKey and keep it in ctx.db with a unique index (Guide, ctx.request).",
   "NODE_GUIDE_ACTION_FUNCTION.NO_INPUT_WHEN_ALONE": "A Function step with nothing wired into it still runs once when tested on its own, with no input."
 }
