@@ -1,5 +1,5 @@
 import { useT } from "@seliseblocks/genesis-os";
-import { canActOn, reasonKey, sourceKey, statusKey, STATUS_PILL, stepKey } from "@/modules/logic/function-app/components/events/event-model";
+import { canActOn, reasonKey, replayWhoKey, sourceKey, statusKey, STATUS_PILL, stepKey } from "@/modules/logic/function-app/components/events/event-model";
 import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/runs-store";
 import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { RUNS_PANEL_TAB } from "@/modules/logic/function-app/components/workbench/state/ui-store";
@@ -8,7 +8,6 @@ import { useEventTimeline } from "@/modules/logic/function-app/hooks/use-events"
 import type { IEventStep } from "@/modules/logic/function-app/types/events.types";
 import { formatBytes } from "@/modules/logic/function-app/pages/playground-page/parts/common";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
-import { auditWho } from "@/modules/logic/function-app/utils/instance-label";
 import { formatAbsoluteTime, formatDuration } from "@/modules/logic/lib/format";
 
 /** Shows one run of the event in the RUNS panel. */
@@ -23,7 +22,7 @@ const StepLine = ({ step }: Readonly<{ step: IEventStep }>) => {
     <li className="wbx-ev-step" data-kind={step.kind} data-status={step.status}>
       <span className="wbx-ev-time">{formatAbsoluteTime(step.at)}</span>
       <span>
-        {t(stepKey(step), { attempt: (step.attempt ?? 0) + 1, by: step.by ? auditWho({ actor: step.by, details: {} }) : "" })}
+        {t(stepKey(step), { attempt: (step.attempt ?? 0) + 1, by: step.kind === "replayed" ? t(replayWhoKey(step)) : "" })}
         {step.kind === "try" && (
           <>
             {" · "}

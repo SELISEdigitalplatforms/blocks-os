@@ -38,6 +38,9 @@ const STEP_KEYS: Readonly<Record<IEventStep["kind"], string>> = {
 
 export const stepKey = (step: IEventStep) => STEP_KEYS[step.kind];
 
+/** Who ran a replayed event again: "you" when the service says it was the signed-in user, else "a team member". */
+export const replayWhoKey = (step: Pick<IEventStep, "byCaller">) => (step.byCaller ? "DASHBOARD.WHO_YOU" : "DASHBOARD.WHO_TEAM_MEMBER");
+
 const REASON_KEYS: Readonly<Record<string, string>> = {
   "max-tries": "EVENTS.REASON_MAX_TRIES",
   poison: "EVENTS.REASON_POISON",

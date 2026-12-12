@@ -32,6 +32,7 @@ import { useRunsUi } from "@/modules/logic/function-app/components/runs-panel/ru
 const RUN_AGAIN = "Run again";
 const CLEAR_FAILED = "Clear failed";
 const FAILURE_TEXT = "Smtp refused the message";
+const RECEIVED_AT = "2026-12-10T10:00:00Z";
 
 const item = (patch: Partial<IEventItem> = {}): IEventItem => ({
   eventId: "e1",
@@ -39,7 +40,7 @@ const item = (patch: Partial<IEventItem> = {}): IEventItem => ({
   type: "queue",
   status: "failed",
   tries: 5,
-  firstAt: "2026-12-10T10:00:00Z",
+  firstAt: RECEIVED_AT,
   lastAt: "2026-12-10T10:01:00Z",
   lastRequestId: "r5",
   reason: "max-tries",
@@ -62,7 +63,7 @@ const timeline = (event: IEventItem): IEventTimeline => ({
   event,
   size: 120,
   steps: [
-    { kind: "received", at: "2026-12-10T10:00:00Z" },
+    { kind: "received", at: RECEIVED_AT },
     { kind: "try", at: "2026-12-10T10:00:01Z", attempt: 0, status: "error", durationMs: 12, errorCode: "FN_ERROR", requestId: "r1" },
     { kind: "failed", at: "2026-12-10T10:01:00Z", reason: "max-tries", errorCode: "FN_ERROR", message: FAILURE_TEXT },
   ],
@@ -116,6 +117,27 @@ describe("EventsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open run" }));
     expect(useRunsUi.getState().selectedRequestId).toBe("r1");
     expect(command).toHaveBeenCalledWith("show-panel-tab", "runs");
+  });
+
+  it("ReplaySteps_SayYouOrATeamMember_FromTheServiceFlag_NeverAUserId", async () => {
+    const event = item();
+    service.list.mockResolvedValue(page([event]));
+    service.get.mockResolvedValue({
+      ...timeline(event),
+      steps: [
+        { kind: "received", at: RECEIVED_AT },
+        { kind: "replayed", at: "2026-12-10T10:02:00Z", byCaller: true },
+        { kind: "replayed", at: "2026-12-10T10:03:00Z", byCaller: false },
+      ],
+    });
+    renderWithProviders(
+      <MemoryRouter>
+        <EventsPanel />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Run again by you")).toBeTruthy();
+    expect(screen.getByText("Run again by a team member")).toBeTruthy();
   });
 
   it("NoEvents_SaysWhatShowsHere", async () => {

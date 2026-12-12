@@ -54,7 +54,8 @@ export interface IEventStep {
   requestId?: string;
   reason?: string;
   message?: string;
-  by?: string;
+  /** replayed: true when the signed-in user made the replay (the service never sends user ids). */
+  byCaller?: boolean;
 }
 
 /** One event with its steps, oldest first. */
@@ -62,7 +63,8 @@ export interface IEventTimeline {
   event: IEventItem;
   size?: number;
   idempotencyKey?: string;
-  sender?: { userId: string; organizationId: string; isAuthenticated: boolean; impersonated: boolean };
+  /** Who sent an Action: no user id; `byCaller` is true when the signed-in user sent it. */
+  sender?: { isAuthenticated: boolean; impersonated: boolean; byCaller: boolean };
   steps: IEventStep[];
 }
 
