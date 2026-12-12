@@ -33,6 +33,8 @@ import { useWorkbenchPrefs } from "@/modules/logic/function-app/components/workb
 const FORMATTED = '{\n  "a": 1\n}';
 
 /** A JSON model/editor pair; executeEdits turns the text into the formatted one. */
+const actions: { id: string; run: () => void }[] = [];
+
 const mountEditor = () => {
   let text = '{"a":1}';
   const model = {
@@ -54,8 +56,13 @@ const mountEditor = () => {
     onDidFocusEditorText: () => ({ dispose: vi.fn() }),
     onDidDispose: vi.fn(),
     getPosition: () => null,
+    addAction: (action: { id: string; run: () => void }) => actions.push(action),
   };
-  const monaco = { editor: { getModelMarkers: () => [], onDidChangeMarkers: () => ({ dispose: vi.fn() }) } };
+  const monaco = {
+    editor: { getModelMarkers: () => [], onDidChangeMarkers: () => ({ dispose: vi.fn() }) },
+    KeyMod: { Alt: 512 },
+    KeyCode: { KeyZ: 56 },
+  };
   act(() => mounts.onMount?.(editor, monaco));
   return executeEdits;
 };
@@ -103,5 +110,24 @@ describe("CodeEditorTab format on save", () => {
 
     expect(executeEdits).not.toHaveBeenCalled();
     expect(saveDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe("CodeEditorTab word wrap", () => {
+  beforeEach(() => {
+    actions.length = 0;
+    useWorkbenchPrefs.setState({ userId: "u1", prefs: { ...DEFAULT_PREFS } });
+  });
+
+  it("ToggleWordWrap_FlipsTheRememberedPref", () => {
+    show();
+    mountEditor();
+    const toggle = actions.find((action) => action.id === "blocks.toggleWordWrap");
+    expect(DEFAULT_PREFS.wordWrap).toBe(false);
+
+    act(() => toggle?.run());
+    expect(useWorkbenchPrefs.getState().prefs.wordWrap).toBe(true);
+    act(() => toggle?.run());
+    expect(useWorkbenchPrefs.getState().prefs.wordWrap).toBe(false);
   });
 });

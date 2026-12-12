@@ -149,14 +149,14 @@ export const SourceControlView = () => {
           <RefreshCw className={ICON} />
         </button>
         <span className="scm-split">
-          <button type="button" className="wb-icon-btn" title={t("SCM.MORE")} aria-label={t("SCM.MORE")} aria-haspopup="menu" onClick={() => setMoreMenu(!moreMenu)}>
+          <button type="button" className="wb-icon-btn" title={t("SCM.MORE")} aria-label={t("SCM.MORE")} aria-haspopup="menu" disabled={changes === 0} onClick={() => setMoreMenu(!moreMenu)}>
             <MoreHorizontal className={ICON} />
           </button>
           <ScmMenu
-            open={moreMenu}
+            open={moreMenu && changes > 0}
             onClose={() => setMoreMenu(false)}
             label={t("SCM.MORE")}
-            items={changes > 0 ? [{ id: "discard-all", label: t("SCM.DISCARD_ALL"), icon: <Undo2 className={ICON} />, onSelect: () => setDiscardAll(true) }] : []}
+            items={[{ id: "discard-all", label: t("SCM.DISCARD_ALL"), icon: <Undo2 className={ICON} />, onSelect: () => setDiscardAll(true) }]}
           />
         </span>
       </div>

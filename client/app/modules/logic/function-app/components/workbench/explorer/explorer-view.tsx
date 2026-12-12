@@ -62,18 +62,18 @@ const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProp
     </button>
   );
   return (
-    <span className="wb-row-acts">
+    <span className="wb-row-acts wb-row-acts-inline">
       {isFolder && action(t(NEW_FILE_KEY), <FilePlus2 className={ICON} />, () => onAdd({ folder: node.path, mode: "file" }))}
       {isFolder &&
         canNest(node.path, rules) &&
         action(t(NEW_FOLDER_KEY), <FolderPlus className={ICON} />, () => onAdd({ folder: node.path, mode: "folder" }))}
+      {!fixed && !isRootFile && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.RENAME"), <Pencil className={ICON} />, onRename)}
+      {!fixed && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.DELETE"), <Trash2 className={ICON} />, onDelete)}
       {!isFolder &&
         !node.deleted &&
         !functionIdOf(node.path) &&
         settingsFileOf(node.path) &&
         action(t("WORKBENCH.OPEN_SETTINGS"), <Settings className={ICON} />, () => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, node.path))}
-      {!fixed && !isRootFile && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.RENAME"), <Pencil className={ICON} />, onRename)}
-      {!fixed && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.DELETE"), <Trash2 className={ICON} />, onDelete)}
     </span>
   );
 };
@@ -220,6 +220,7 @@ export const ExplorerView = () => {
             <span className={labelClass}>{node.name}</span>
             {node.mark && <span className={`wb-mark wb-mark-${node.mark}`}>{isFolder ? "●" : node.mark}</span>}
           </button>
+          <RowActions row={row} onAdd={startAdding} onRename={() => setRenaming(node.path)} onDelete={() => setPendingDelete(node.path)} />
           {!isFolder && !deleted && functionIdOf(node.path) && (
             <button
               type="button"
@@ -231,7 +232,6 @@ export const ExplorerView = () => {
               <Settings className={ICON} />
             </button>
           )}
-          <RowActions row={row} onAdd={startAdding} onRename={() => setRenaming(node.path)} onDelete={() => setPendingDelete(node.path)} />
         </div>
         {isFolder && row.expanded && addInput(node.path, depth + 1)}
       </div>

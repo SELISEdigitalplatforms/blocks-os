@@ -1276,6 +1276,7 @@
   "WORKBENCH.MODEL_SAVE_ERROR": "{{path}}: {{reason}}",
   "WORKBENCH.MODEL_SAVE_FAILED": "could not be saved",
   "WORKBENCH.NEW_ACTIONS_FILE": "New actions file (.blocks/actions.json)",
+  "WORKBENCH.TOGGLE_WORD_WRAP": "Toggle Word Wrap",
   "WORKBENCH.NEW_FILE": "New file",
   "WORKBENCH.NEW_FOLDER": "New folder",
   "WORKBENCH.NO_EDITOR": "This tab cannot be shown yet.",

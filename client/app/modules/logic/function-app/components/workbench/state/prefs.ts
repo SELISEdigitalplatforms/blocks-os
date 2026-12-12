@@ -14,6 +14,8 @@ export interface IWorkbenchPrefs {
   followSystem: boolean;
   /** Format the file before it is saved (off unless the person turns it on). */
   formatOnSave: boolean;
+  /** Wrap long lines in the code editors (off unless the person turns it on). */
+  wordWrap: boolean;
 }
 
 /** Smallest sizes (px), as in the design: explorer 170, an editor group 240, the panel 120. */
@@ -28,6 +30,7 @@ export const DEFAULT_PREFS: IWorkbenchPrefs = {
   theme: DEFAULT_THEME,
   followSystem: false,
   formatOnSave: false,
+  wordWrap: false,
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
@@ -68,6 +71,7 @@ export const sanitizePrefs = (raw: unknown): IWorkbenchPrefs => {
     theme: isThemeId(value.theme) ? value.theme : DEFAULT_PREFS.theme,
     followSystem: boolOr(value.followSystem, DEFAULT_PREFS.followSystem),
     formatOnSave: boolOr(value.formatOnSave, DEFAULT_PREFS.formatOnSave),
+    wordWrap: boolOr(value.wordWrap, DEFAULT_PREFS.wordWrap),
   };
 };
 

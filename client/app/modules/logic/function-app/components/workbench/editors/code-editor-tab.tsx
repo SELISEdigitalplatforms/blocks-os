@@ -46,6 +46,20 @@ const defineThemes = (monaco: Monaco) => {
   THEMES.forEach((theme) => monaco.editor.defineTheme(monacoThemeName(theme.id), monacoThemeData(theme)));
 };
 
+/** Alt+Z (also in F1 and the right-click menu): wraps long lines in every code editor, remembered per person. */
+const addWordWrapAction = (editor: EditorInstance, monaco: Monaco, label: string) => {
+  editor.addAction({
+    id: "blocks.toggleWordWrap",
+    label,
+    keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.KeyZ],
+    contextMenuGroupId: "9_view",
+    run: () => {
+      const { prefs, update } = useWorkbenchPrefs.getState();
+      update({ wordWrap: !prefs.wordWrap });
+    },
+  });
+};
+
 /** Cursor and problem counts of one mounted editor, sent to the status bar. */
 const watchEditor = (editor: EditorInstance, monaco: Monaco, path: string) => {
   const status = useEditorStatus.getState();
@@ -93,6 +107,7 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
   const canSave = draft.exists && !readOnly && !draft.conflict;
   const setFileState = useEditorStatus((state) => state.setFileState);
   const formatOnSave = useWorkbenchPrefs((state) => state.prefs.formatOnSave);
+  const wordWrap = useWorkbenchPrefs((state) => state.prefs.wordWrap);
   const mounted = useRef<{ editor: EditorInstance; monaco: Monaco } | null>(null);
 
   // The latest values for the timer and the flush, which outlive renders.
@@ -155,7 +170,7 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
       )}
       <LibUsage path={path} />
       {readOnly && path !== WORKSPACE_PATHS.PACKAGE_JSON && <div className="wb-editor-note">{t("WORKBENCH.EDIT_IN_OTHER_GROUP")}</div>}
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 min-w-0 flex-1">
         {!draft.isLoading && (
           <WorkspaceEditor
             path={path}
@@ -166,11 +181,12 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
             navigation
             ariaLabel={path}
             theme={monacoThemeName(theme.id)}
-            options={EDITOR_OPTIONS}
+            options={{ ...EDITOR_OPTIONS, wordWrap: wordWrap ? "on" : "off" }}
             beforeMount={defineThemes}
             onMount={(editor, monaco) => {
               mounted.current = { editor, monaco };
               watchEditor(editor, monaco, path);
+              addWordWrapAction(editor, monaco, t("WORKBENCH.TOGGLE_WORD_WRAP"));
             }}
           />
         )}
