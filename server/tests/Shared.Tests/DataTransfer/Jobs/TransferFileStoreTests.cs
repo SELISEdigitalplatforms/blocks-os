@@ -65,6 +65,23 @@ public sealed class TransferFileStoreTests
     }
 
     [Fact]
+    public async Task The_metadata_is_in_the_shape_storage_reads()
+    {
+        GetPreSignedUrlForUploadRequest? sent = null;
+        _files.Setup(f => f.GetPerSignedUrlForUploadAsync(It.IsAny<GetPreSignedUrlForUploadRequest>()))
+            .Callback<GetPreSignedUrlForUploadRequest>(r => sent = r)
+            .ReturnsAsync(new GetPreSignedUrlForUploadResponse { IsSuccess = false });
+
+        await Sut(new RecordingHandler(HttpStatusCode.OK)).SaveAsync(new MemoryStream(), 0, "s.json", default);
+
+        // The same call Storage makes in FileManagementService.CreateNewFileAsync.
+        var meta = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, MetaValue>>(sent!.MetaData!)!;
+        meta["FileName"].Value.Should().Be("s.json");
+        meta["FileName"].Type.Should().Be("String");
+        meta["Report"].Value.Should().Be("Data transfer export");
+    }
+
+    [Fact]
     public async Task An_empty_file_is_put_with_content_length_zero()
     {
         Issue();

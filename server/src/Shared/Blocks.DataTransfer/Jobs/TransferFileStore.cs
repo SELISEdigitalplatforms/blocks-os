@@ -45,10 +45,12 @@ public sealed partial class TransferFileStore(
                 ParentDirectoryId = string.Empty,
                 ModuleName = ModuleName.Default_Cloud,
                 Tags = "[\"File\"]",
-                MetaData = JsonSerializer.Serialize(new Dictionary<string, string>
+                // Storage reads MetaData as Dictionary<string, MetaValue>: each value is { Type, Value }, as in
+                // SchemaExportEventConsumer. A plain string value makes Storage throw before any URL is issued.
+                MetaData = JsonSerializer.Serialize(new Dictionary<string, MetaValue>
                 {
-                    ["FileName"] = fileName,
-                    ["Report"] = "Data transfer export",
+                    ["FileName"] = new() { Type = "String", Value = fileName },
+                    ["Report"] = new() { Type = "String", Value = "Data transfer export" },
                 }),
             }).ConfigureAwait(false);
             if (upload is null || !upload.IsSuccess || string.IsNullOrEmpty(upload.UploadUrl))
