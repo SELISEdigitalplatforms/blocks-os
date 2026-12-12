@@ -25,6 +25,12 @@ export interface IEditorLayout {
   activeGroup: number;
 }
 
+/** The tools that open as one full-width editor tab each (not per file). */
+export const TOOL_TABS = { RUNS: "runs", EVENTS: "events", LOGS: "logs" } as const;
+
+/** The target of a tool tab: a tool is for the whole project, so there is one tab of each. */
+export const TOOL_TARGET = "@project";
+
 /** VS Code's "split right" here gives two groups side by side, never more. */
 export const MAX_GROUPS = 2;
 
@@ -107,6 +113,25 @@ export const splitRight = (layout: IEditorLayout, tab?: IEditorTab): IEditorLayo
     return { groups: [...layout.groups, right], activeGroup: 1 };
   }
   return openTab(layout, target, 1);
+};
+
+/** Focuses a tab wherever it is open (any group); opens it in the active group when it is open nowhere. */
+export const revealTab = (layout: IEditorLayout, tab: IEditorTab): IEditorLayout => {
+  const index = layout.groups.findIndex((group) => group.tabs.some((item) => item.id === tab.id));
+  return index < 0 ? openTab(layout, tab) : activateTab(layout, index, tab.id);
+};
+
+/**
+ * "Split right" for a tab that must not show twice (a tool page): it moves to the group on the right. A tab that is the
+ * only one of the only group stays where it is.
+ */
+export const moveRight = (layout: IEditorLayout, tab: IEditorTab): IEditorLayout => {
+  const from = layout.groups.findIndex((group) => group.tabs.some((item) => item.id === tab.id));
+  if (from < 0 || from === MAX_GROUPS - 1) return layout;
+  if (layout.groups.length === 1 && layout.groups[0].tabs.length === 1) return layout;
+  const moved = closeTab(splitRight(layout, tab), from, tab.id);
+  const target = moved.groups.findIndex((group) => group.tabs.some((item) => item.id === tab.id));
+  return activateTab(moved, target, tab.id);
 };
 
 /** After a file or folder rename: open file tabs under the old path point to the new one. */

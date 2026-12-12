@@ -6,9 +6,12 @@ import {
   EMPTY_LAYOUT,
   makeTab,
   MAX_GROUPS,
+  moveRight,
   openTab,
   renameInTabs,
+  revealTab,
   splitRight,
+  TOOL_TARGET,
   type IEditorLayout,
 } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 
@@ -100,5 +103,47 @@ describe("editor tabs", () => {
     const split = openTab(splitRight(withTabs(A, B), A), B, 1);
     const closed = closeTab(split, 1, B.id);
     expect(closed.groups.map((group) => group.tabs.map((tab) => tab.id))).toEqual([[A.id, B.id], [A.id]]);
+  });
+});
+
+describe("tool tabs (Runs, Events, Logs)", () => {
+  const RUNS = makeTab("runs", TOOL_TARGET);
+  const ids = (layout: IEditorLayout) => layout.groups.map((group) => group.tabs.map((tab) => tab.id));
+
+  it("RevealingAToolOpenInTheOtherGroup_FocusesItThere_WithoutASecondTab", () => {
+    const layout = moveRight(withTabs(A, RUNS), RUNS);
+    const focused = revealTab({ ...layout, activeGroup: 0 }, RUNS);
+    expect(ids(focused)).toEqual([[A.id], [RUNS.id]]);
+    expect(focused.activeGroup).toBe(1);
+    expect(activeTab(focused)?.id).toBe(RUNS.id);
+  });
+
+  it("RevealingAToolOpenNowhere_OpensItInTheActiveGroup", () => {
+    const layout = revealTab(withTabs(A), RUNS);
+    expect(ids(layout)).toEqual([[A.id, RUNS.id]]);
+    expect(activeTab(layout)?.id).toBe(RUNS.id);
+  });
+
+  it("SplitRightOnATool_MovesIt_SoItNeverShowsTwice", () => {
+    const moved = moveRight(withTabs(A, RUNS), RUNS);
+    expect(ids(moved)).toEqual([[A.id], [RUNS.id]]);
+    expect(activeTab(moved)?.id).toBe(RUNS.id);
+  });
+
+  it("MovingTheOnlyTabOfTheOnlyGroup_ChangesNothing", () => {
+    const layout = withTabs(RUNS);
+    expect(moveRight(layout, RUNS)).toBe(layout);
+  });
+
+  it("MovingATabAlreadyOnTheRight_ChangesNothing", () => {
+    const layout = moveRight(withTabs(A, RUNS), RUNS);
+    expect(moveRight(layout, RUNS)).toBe(layout);
+  });
+
+  it("MovingIntoAnExistingRightGroup_AddsItThere", () => {
+    const layout = openTab(splitRight(withTabs(B), B), RUNS, 0);
+    const left = closeTab(layout, 0, B.id);
+    const moved = moveRight(openTab(left, A, 0), RUNS);
+    expect(ids(moved)).toEqual([[A.id], [B.id, RUNS.id]]);
   });
 });
