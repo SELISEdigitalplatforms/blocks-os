@@ -31,6 +31,8 @@ describe("ProjectSettings", () => {
     expect(screen.getByText("config page")).toBeInTheDocument();
     const project = within(menu()).getByRole("group", { name: "Project" });
     expect(within(project).getByText("all functions")).toBeInTheDocument();
+    // `label` is one of the literal menu labels listed on this line (no regex syntax).
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     ["Config & secrets", "Packages", "Limits & plan"].forEach((label) => expect(within(project).getByRole("button", { name: new RegExp(label) })).toBeInTheDocument());
     expect(within(within(menu()).getByRole("group", { name: "Functions" })).getByRole("button", { name: /All functions/ })).toHaveTextContent("3");
     const you = within(menu()).getByRole("group", { name: "You" });

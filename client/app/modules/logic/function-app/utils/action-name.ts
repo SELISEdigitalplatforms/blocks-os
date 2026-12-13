@@ -8,6 +8,8 @@ const BLOCKS_ACTION_NAME = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_-]*){1,4}$/;
 
 const matches = (pattern: string, name: string) => {
   try {
+    // `pattern` is the Function BE's served rule (`GET /manage/rules`), not user input; a broken one matches nothing.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     return new RegExp(pattern).test(name);
   } catch {
     return false;

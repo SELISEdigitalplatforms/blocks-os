@@ -44,7 +44,11 @@ describe("FunctionSettings", () => {
     renderWithProviders(<FunctionSettings functionId={SEND_MAIL} />);
     const menu = screen.getByRole("navigation", { name: SETTINGS_NAV });
 
+    // `label` is one of the literal menu labels listed on this line (no regex syntax).
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     ["Trigger", "Middleware", "Uses", "Limits", "Pause"].forEach((label) => expect(within(menu).getByRole("button", { name: new RegExp(label) })).toBeInTheDocument());
+    // `label` is one of the literal menu labels listed on this line (no regex syntax).
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     ["Config & secrets", "Packages", "Live logs"].forEach((label) => expect(within(menu).queryByRole("button", { name: new RegExp(label) })).not.toBeInTheDocument());
     expect(screen.getByText("trigger section")).toBeInTheDocument();
   });
