@@ -50,6 +50,31 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>
+        /// Initiates an async export of every record of one schema of the token's project as a JSON file, without the
+        /// values of PII fields. Returns immediately with the fileId; the job's result is delivered by the
+        /// <c>schema-export</c> notification (Kind <c>schema-data-export</c>) using MessageCoRelationId.
+        /// </summary>
+        /// <param name="request">SchemaName (a live, non-system entity) and MessageCoRelationId; a ProjectKey is ignored.</param>
+        /// <param name="schemaDataExportService">The schema data export service (from the action, so the controller's
+        /// constructor stays as the schema export and import use it).</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>Acknowledged=true and the fileId; 400 SCHEMA_NAME_REQUIRED; 404 SCHEMA_NOT_FOUND.</returns>
+        [HttpPost("export-data")]
+        [ProtectedEndPoint("blocks-data::schema-exchange::export-data")]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> ExportSchemaData(
+            [FromBody] ExportSchemaDataRequest request,
+            [FromServices] ISchemaDataExportService schemaDataExportService,
+            CancellationToken cancellationToken)
+        {
+            var response = await schemaDataExportService.InitiateExportAsync(request, cancellationToken);
+            return StatusCode(response.HttpStatusCode, response);
+        }
+
+        /// <summary>
         /// Reviews an import file against the project without writing anything: one row per schema of the file with
         /// its status (new, same, changed, blocked), current fingerprint, required schemas, warnings and changes.
         /// </summary>

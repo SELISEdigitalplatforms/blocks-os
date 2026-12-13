@@ -45,6 +45,7 @@ public sealed class ReverseMessageCompatTests
         typeof(PublishScheduleCommand),
         // data worker, scheduler worker, monitor worker
         typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent),
+        typeof(DataGateway.DomainService.Models.Events.SchemaDataExportEvent), // #345: new; the Api and worker ship together
         typeof(ScheduleJobUpsertedEvent), typeof(ScheduleJobDeletedEvent),
         typeof(MonitorConfigurationUpdateQueue),
     }.ToDictionary(t => t.Name);

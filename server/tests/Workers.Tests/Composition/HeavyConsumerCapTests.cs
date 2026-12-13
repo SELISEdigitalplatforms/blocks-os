@@ -28,6 +28,7 @@ public class HeavyConsumerCapTests
         ["EnvironmentDataMigration"] = typeof(Localization.DomainService.Shared.Events.EnvironmentDataMigrationEvent),
         ["SchemaImport"] = typeof(SchemaImportEvent),
         ["SchemaExport"] = typeof(SchemaExportEvent),
+        ["SchemaDataExport"] = typeof(SchemaDataExportEvent),
     };
 
     public static TheoryData<string> Kinds => new(EventByKind.Keys);
@@ -148,6 +149,33 @@ public class HeavyConsumerCapTests
         inner.ReleaseOne();
         await Task.WhenAll(first, second, third).WaitAsync(TimeSpan.FromSeconds(5));
         inner.MaxRunning.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_bad_schema_data_export_max_stops_the_host_naming_its_setting_C14()
+    {
+        using var provider = Registrations(new Dictionary<string, string?> { ["Worker:HeavyJobs:SchemaDataExport:Max"] = "0" }).BuildServiceProvider();
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<HeavyJobGateCheck>().Single();
+
+        var thrown = await check.Invoking(c => c.StartAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+        thrown.Which.Message.Should().Be("Worker:HeavyJobs:SchemaDataExport:Max is '0': it must be a whole number of 1 or more.");
+    }
+
+    [Fact]
+    public async Task Full_schema_data_export_gate_does_not_hold_schema_exports_or_imports_C13()
+    {
+        using var provider = Registrations().BuildServiceProvider();
+        var dataExports = provider.GetRequiredKeyedService<HeavyJobGate>("SchemaDataExport");
+        using var release = new SemaphoreSlim(0);
+        var running = new[] { dataExports.RunAsync(() => release.WaitAsync()), dataExports.RunAsync(() => release.WaitAsync()) };
+        var queued = dataExports.RunAsync(() => Task.CompletedTask);
+
+        await provider.GetRequiredKeyedService<HeavyJobGate>("SchemaExport").RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+        await provider.GetRequiredKeyedService<HeavyJobGate>("SchemaImport").RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+        queued.IsCompleted.Should().BeFalse("the third data export waits for a free slot of its own kind");
+
+        release.Release(2);
+        await Task.WhenAll([.. running, queued]).WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]

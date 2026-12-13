@@ -72,6 +72,18 @@ public interface IGqlDbRepository
     Task<List<BsonDocument>> GetItemsByPipelineAsync(string collectionName, IReadOnlyList<BsonDocument> pipeline, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException($"{GetType().Name} can't run a sorted aggregation.");
 
+    /// <summary>
+    /// Reads every document of <paramref name="collectionName"/> matching <paramref name="filter"/> with one cursor
+    /// (spec #345 P2): sorted by <paramref name="sort"/>, <paramref name="projection"/> applied by the database, at most
+    /// <paramref name="batchSize"/> documents per batch, no skip and no limit. Yields each cursor batch as the database
+    /// returns it, so a caller that is done with a batch before asking for the next holds one batch at a time.
+    /// Always <paramref name="tenantId"/>'s own data source (Default or Custom), never the request's, and outside any
+    /// batch transaction. A repository that doesn't implement it refuses the read.
+    /// </summary>
+    IAsyncEnumerable<IReadOnlyList<BsonDocument>> ReadBatchesAsync(string tenantId, string collectionName, BsonDocument filter,
+        BsonDocument sort, BsonDocument? projection, int batchSize, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException($"{GetType().Name} can't stream a collection.");
+
     Task<(List<BsonDocument> items, long count)> GetItemsWithCountAsync(string collectionName,
         FilterDefinition<BsonDocument> filter,
         BsonDocument? sort = null,

@@ -12,11 +12,11 @@ namespace Workers.Tests.DataHost;
 /// <summary>
 /// Data.Worker equals the old data worker where it ever ran: its three consumers, its two queues (§9.1), its Genesis
 /// name, its hosted services. <c>MigrationCompletionEvent</c> is not consumed (never ran: the old worker bound neither
-/// queue it is sent on).
+/// queue it is sent on). New since: the schema data export's consumer (#345), on the same import/export queue.
 /// </summary>
 public class ConsumerTableTests
 {
-    public static readonly string[] ConsumedMessages = ["SchemaExportEvent", "SchemaImportEvent", "CreateDefaultDirectoryEvent"];
+    public static readonly string[] ConsumedMessages = ["SchemaExportEvent", "SchemaImportEvent", "CreateDefaultDirectoryEvent", "SchemaDataExportEvent"];
 
     // Names verbatim.
     private static readonly string[] Queues = ["blocks_uds_import_export_listener", "blocks_storage_listener"];
@@ -32,14 +32,14 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Consumer_table_is_the_three_consumers_that_ran_and_not_the_migration_completion_one()
+    public void Consumer_table_is_the_three_consumers_that_ran_and_the_data_export_and_not_the_migration_completion_one()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "data");
 
         var routes = new RoutingTable(built.Services).Routes;
 
         routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
-        routes.Should().HaveCount(3).And.NotContainKey(nameof(MigrationCompletionEvent));
+        routes.Should().HaveCount(4).And.NotContainKey(nameof(MigrationCompletionEvent));
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class ConsumerTableTests
             .Select(d => d.ServiceType)
             .ToList();
         consumerTypes.Select(t => t.GetGenericArguments()[0]).Should().BeEquivalentTo(
-            [typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent)]);
+            [typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent)]);
 
         foreach (var consumerType in consumerTypes)
         {
