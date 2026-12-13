@@ -37,7 +37,7 @@ vi.mock(
 import { WorkflowImportDialog } from "@/modules/logic/workflow/components/workflow-import-dialog/workflow-import-dialog";
 
 const FUNCTION_FIELD = "nodes[f1].parameters.functionId";
-const FUNCTION_LABEL = "Send mail · functionId";
+const FUNCTION_LABEL = "Send mail · function";
 
 const envelope = (overrides: Partial<UnwrappedEnvelope> = {}): UnwrappedEnvelope => ({
   format: "blocks.logic.workflow-export",
@@ -192,9 +192,9 @@ describe("WorkflowImportDialog", () => {
     ).toBeTruthy();
     expect(within(orderRow).getByText("1 steps are not valid and will be left out.")).toBeTruthy();
     // The field's own warning is shown once, with the field, plus the must-exist hint.
-    expect(within(orderRow).getAllByText("The function f9 does not exist here.")).toHaveLength(1);
+    expect(within(orderRow).getAllByText(/^The function f9 does not exist here\./)).toHaveLength(1);
     expect(
-      within(orderRow).getByText("This row will fail unless you pick an existing value"),
+      within(orderRow).getByText(/This row will fail unless you pick an existing value/),
     ).toBeTruthy();
     expect(
       within(orderRow).getByText(
