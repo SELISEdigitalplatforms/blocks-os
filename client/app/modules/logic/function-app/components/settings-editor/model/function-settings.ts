@@ -48,14 +48,20 @@ const paramName = (part: string) => part.slice(1).replace(/\?$/, "");
 
 /** Characters, literal parts and the reserved first part (the build's `routes` patterns and reserved names). */
 const routeTextProblem = (path: string, parts: string[], rules: IFnRules): string | null => {
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   const literal = new RegExp(rules.routes.literalPattern);
   const badPart = parts.some((part) => !isParam(part) && part !== "*" && !literal.test(part));
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   if (!new RegExp(rules.routes.pathPattern).test(path) || badPart) return "SETTINGS_TAB.ROUTE_BAD_CHARS";
   return rules.reservedNames.includes(parts[0] ?? "") ? "SETTINGS_TAB.ROUTE_RESERVED" : null;
 };
 
 /** Parameter names, the `*` place and names used twice. */
 const routeParamProblem = (parts: string[], rules: IFnRules): string | null => {
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   const nameRule = new RegExp(rules.routes.paramNamePattern);
   const names = parts.filter(isParam).map(paramName);
   if (names.some((name) => !nameRule.test(name))) return "SETTINGS_TAB.ROUTE_BAD_PARAM";

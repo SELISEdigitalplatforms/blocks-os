@@ -24,6 +24,8 @@ const FOLDER = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/;
 /** File name rules: a function id is the service's rule; middleware and lib names are OS workspace rules. */
 const nameRuleOf = (root: AddRoot, rules: IFnRules): RegExp =>
   ({
+    // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     "functions/": new RegExp(rules.functionId.pattern),
     "middleware/": /^[A-Za-z0-9_-]{1,64}$/,
     "lib/": /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/,

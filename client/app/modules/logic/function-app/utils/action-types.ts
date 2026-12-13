@@ -44,6 +44,8 @@ const payloadOf = (value: unknown, rules: ActionRules): Record<string, ActionFie
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const entries = Object.entries(value as Record<string, unknown>);
   if (entries.length > rules.maxFields) return null;
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   const fieldName = new RegExp(rules.fieldNamePattern);
   const valid = entries.filter(([field, type]) => fieldName.test(field) && isFieldType(type, rules)) as [string, ActionFieldType][];
   return valid.length === entries.length ? Object.fromEntries(valid) : null;
@@ -53,6 +55,8 @@ const declarationOf = (item: unknown, rules: ActionRules): IActionDeclaration | 
   if (!item || typeof item !== "object") return null;
   const { name, label, payload } = item as { name?: unknown; label?: unknown; payload?: unknown };
   const fields = payloadOf(payload, rules);
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   if (typeof name !== "string" || name.length > rules.maxNameLength || !new RegExp(rules.namePattern).test(name) || !fields) return null;
   return { name, ...(typeof label === "string" ? { label } : {}), payload: fields };
 };
