@@ -6,7 +6,8 @@ namespace Localization.DomainService.Services
     public static class AssistantServiceRegistration
     {
         /// <summary>
-        /// The singleton <see cref="AssistantService"/> with its own Azure OpenAI client, shared by the API and the worker.
+        /// The singleton <see cref="AssistantService"/> with its own Azure OpenAI client and the Blocks Agents model
+        /// resolver, shared by the API and the worker.
         /// The singleton holds one HttpClient for the life of the process, so its handler recycles pooled
         /// connections itself: a connection the Azure load balancer has silently dropped (idle about 4 minutes)
         /// is no longer reused, where a request sent on it would wait with no answer.
@@ -22,6 +23,12 @@ namespace Localization.DomainService.Services
 
             // The in-process default; a host that scales out registers its own gate first and keeps it.
             services.TryAddSingleton<IAssistantConcurrencyGate>(new SemaphoreAssistantConcurrencyGate());
+
+            // The Blocks Agents model catalogue, its key lookup and the per-project resolver (one cache per process).
+            // Each host's area view rewrites the resolver's IConfiguration to localization's view.
+            services.TryAddSingleton<IBlocksAgentsModelCatalog, BlocksAgentsModelCatalog>();
+            services.TryAddSingleton<IBlocksAgentsModelKeyStore, BlocksAgentsModelKeyStore>();
+            services.TryAddSingleton<ITranslationModelResolver, TranslationModelResolver>();
 
             services.AddSingleton<IAssistantService>(sp => ActivatorUtilities.CreateInstance<AssistantService>(
                 sp, sp.GetRequiredService<IHttpClientFactory>().CreateClient(AssistantService.HttpClientName)));

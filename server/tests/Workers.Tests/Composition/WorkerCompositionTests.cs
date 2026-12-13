@@ -278,6 +278,22 @@ public class WorkerCompositionTests
     }
 
     [Fact]
+    public void Localization_assistant_gets_the_model_resolver_reading_its_area_view()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas(
+            ("Localization", "Ai:Provider", "BlocksAgents"), ("Localization", "Ai:DefaultModelId", "area-model"),
+            ("Data", "Ai:DefaultModelId", "other-model")));
+
+        var assistant = Resolve<IAssistantService>(built);
+
+        var resolver = FieldValue(assistant, "_modelResolver");
+        resolver.Should().BeOfType<TranslationModelResolver>();
+        FieldValue(assistant, "_usesBlocksAgents").Should().Be(true);
+        var configuration = (Microsoft.Extensions.Configuration.IConfiguration)FieldValue(resolver, "_configuration")!;
+        LocalizationAiSettings.Read(configuration).DefaultModelId.Should().Be("area-model");
+    }
+
+    [Fact]
     public void Data_regex_assistant_reads_its_area_value()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas(

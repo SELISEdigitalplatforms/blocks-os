@@ -16,6 +16,11 @@ namespace Localization.DomainService.Services
         public async Task<BatchSuggestionResult> SuggestTranslations(IReadOnlyList<SuggestLanguageRequest> queries)
         {
             ArgumentNullException.ThrowIfNull(queries);
+
+            // One model for the whole run, chosen before any slot or budget (unless a job chose it); its single items share it.
+            if (queries.Any(q => !string.IsNullOrWhiteSpace(q?.SourceText)) && await NewModelChoiceAsync() is { } choice)
+                _modelChoice.Value = choice;
+
             var results = new SuggestionResult[queries.Count];
             var stats = new BatchSuggestionStats();
 
@@ -350,10 +355,11 @@ namespace Localization.DomainService.Services
         {
             var messages = TranslationBatchPromptBuilder.Messages(TranslationBatchPromptBuilder.BuildUserMessage(items[0].Query, items));
             var schema = TranslationBatchPromptBuilder.JsonSchema();
+            var client = await CurrentModelClientAsync();
             var retries = 0;
             while (true)
             {
-                var call = await GatedCallAsync(budget, token => _modelClient.CompleteAsync(messages, budget.Temperature, schema, token));
+                var call = await GatedCallAsync(budget, token => client.CompleteAsync(messages, budget.Temperature, schema, token));
                 if (call.Outcome == GatedCallOutcome.Ended)
                     return Failure(budget.NoSlot ? TranslationBatchReasons.NoSlot : TranslationBatchReasons.Budget);
 
