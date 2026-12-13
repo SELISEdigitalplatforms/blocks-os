@@ -45,11 +45,9 @@ public sealed class SchemaDataRecordWriter
         _pii = PiiNode.Build(entity, dtos ?? new Dictionary<string, SchemaDefinition>(), piiPaths);
         _properties = new HashSet<string>(StringComparer.Ordinal) { ItemIdProperty };
         _properties.UnionWith(SystemProperties);
-        foreach (var field in entity.Fields ?? [])
-        {
-            if (!string.IsNullOrEmpty(field.Name) && !SchemaDataPiiPaths.IsInnerCopy(field))
-                _properties.Add(field.Name);
-        }
+        _properties.UnionWith((entity.Fields ?? [])
+            .Where(field => !string.IsNullOrEmpty(field.Name) && !SchemaDataPiiPaths.IsInnerCopy(field))
+            .Select(field => field.Name));
 
         _properties.RemoveWhere(name => _pii.IsOmitted(name));
         Projection = BuildProjection(_properties);
@@ -67,11 +65,8 @@ public sealed class SchemaDataRecordWriter
     private static BsonDocument BuildProjection(HashSet<string> properties)
     {
         var projection = new BsonDocument();
-        foreach (var name in properties.Order(StringComparer.Ordinal))
-        {
-            if (name != ItemIdProperty)
-                projection[name] = 1;
-        }
+        foreach (var name in properties.Where(name => name != ItemIdProperty).Order(StringComparer.Ordinal))
+            projection[name] = 1;
 
         // _id is in every inclusion projection unless it is excluded by name.
         if (!properties.Contains(ItemIdProperty))
@@ -112,22 +107,7 @@ public sealed class SchemaDataRecordWriter
         switch (value.BsonType)
         {
             case BsonType.Document:
-                writer.WriteStartObject();
-                var document = value.AsBsonDocument;
-                var hasId = document.Contains(GraphQlConstant.DbEntityIdFieldName);
-                foreach (var element in document)
-                {
-                    // An object's stored _id is its ItemId, as at the top level.
-                    if (hasId && element.Name == ItemIdProperty)
-                        continue;
-                    var name = element.Name == GraphQlConstant.DbEntityIdFieldName ? ItemIdProperty : element.Name;
-                    PiiNode? child = null;
-                    if (pii is not null && !pii.TryGetChild(name, out child))
-                        continue;
-                    writer.WritePropertyName(name);
-                    WriteValue(writer, element.Value, child);
-                }
-                writer.WriteEndObject();
+                WriteDocument(writer, value.AsBsonDocument, pii);
                 break;
             case BsonType.Array:
                 writer.WriteStartArray();
@@ -168,6 +148,26 @@ public sealed class SchemaDataRecordWriter
         }
     }
 
+    /// <summary>A nested object: its stored <c>_id</c> is its ItemId, as at the top level; PII below it is left out.</summary>
+    private static void WriteDocument(Utf8JsonWriter writer, BsonDocument document, PiiNode? pii)
+    {
+        writer.WriteStartObject();
+        var hasId = document.Contains(GraphQlConstant.DbEntityIdFieldName);
+        foreach (var element in document)
+        {
+            if (hasId && element.Name == ItemIdProperty)
+                continue;
+            var name = element.Name == GraphQlConstant.DbEntityIdFieldName ? ItemIdProperty : element.Name;
+            PiiNode? child = null;
+            if (pii is not null && !pii.TryGetChild(name, out child))
+                continue;
+            writer.WritePropertyName(name);
+            WriteValue(writer, element.Value, child);
+        }
+
+        writer.WriteEndObject();
+    }
+
     private static void WriteDouble(Utf8JsonWriter writer, double value)
     {
         if (double.IsFinite(value))
@@ -184,7 +184,12 @@ public sealed class SchemaDataRecordWriter
             writer.WriteRawValue(value.ToString());
     }
 
-    private static string NonFinite(bool isNaN, bool isPositive) => isNaN ? "NaN" : isPositive ? "Infinity" : "-Infinity";
+    private static string NonFinite(bool isNaN, bool isPositive)
+    {
+        if (isNaN)
+            return "NaN";
+        return isPositive ? "Infinity" : "-Infinity";
+    }
 
     /// <summary>The value's Relaxed Extended JSON form (a value of its own cannot be serialized outside a document).</summary>
     private static void WriteExtendedJson(Utf8JsonWriter writer, BsonValue value)

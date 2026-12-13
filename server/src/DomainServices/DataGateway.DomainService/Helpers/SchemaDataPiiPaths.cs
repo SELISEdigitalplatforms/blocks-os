@@ -47,10 +47,7 @@ public static class SchemaDataPiiPaths
         if (depth >= GraphQlConstant.MaxNestedLevelIterationLimit || !dtos.TryGetValue(field.Type ?? string.Empty, out var dto))
             return;
 
-        foreach (var inner in dto.Fields ?? [])
-        {
-            if (!IsInnerCopy(inner))
-                Visit(inner, $"{path}.{inner.Name}", dtos, paths, depth + 1);
-        }
+        foreach (var inner in (dto.Fields ?? []).Where(inner => !IsInnerCopy(inner)))
+            Visit(inner, $"{path}.{inner.Name}", dtos, paths, depth + 1);
     }
 }

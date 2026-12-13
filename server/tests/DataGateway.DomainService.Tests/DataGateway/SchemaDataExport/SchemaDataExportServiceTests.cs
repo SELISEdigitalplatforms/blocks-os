@@ -226,8 +226,12 @@ public sealed class SchemaDataExportServiceTests : IDisposable
             file.RecordCount.Should().Be(3);
             file.PiiFieldsOmitted.Should().Equal("customer.email", "phone");
             file.Length.Should().Be(new FileInfo(file.Path).Length);
-            // Only the final file remains while the job uploads; the records file is gone (P5).
-            Directory.GetFiles(_temp).Should().Equal(file.Path);
+            // Only the final file remains while the job uploads, in the job's own directory; the records file is gone (P5).
+            Directory.GetFiles(_temp, "*", SearchOption.AllDirectories).Should().Equal(file.Path);
+            var jobDirectory = Path.GetDirectoryName(file.Path)!;
+            Path.GetDirectoryName(jobDirectory).Should().Be(_temp);
+            if (!OperatingSystem.IsWindows())
+                System.IO.File.GetUnixFileMode(jobDirectory).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
             var text = await System.IO.File.ReadAllTextAsync(file.Path);
             text.Should().StartWith("{\"format\":\"blocks.data.schema-data-export\",\"formatVersion\":1,\"schemaName\":\"Order\",\"exportedAt\":\"2026-12-10T08:15:00.000Z\",\"count\":3,\"piiFieldsOmitted\":[\"customer.email\",\"phone\"],\"records\":[");
@@ -238,8 +242,8 @@ public sealed class SchemaDataExportServiceTests : IDisposable
             text.Should().NotContain("e@x");
         }
 
-        // P5: disposing the file deletes it.
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        // P5: disposing the file deletes it and its directory.
+        Directory.EnumerateFileSystemEntries(_temp).Should().BeEmpty();
 
         // P2, C5: one read of the event's project, IsDeleted != true, _id ascending, batches of 1000, PII projected out.
         var call = calls.Should().ContainSingle().Subject;
@@ -271,7 +275,7 @@ public sealed class SchemaDataExportServiceTests : IDisposable
 
         await act.Should().ThrowAsync<SchemaDataExportException>();
         _records.VerifyNoOtherCalls();
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        Directory.EnumerateFileSystemEntries(_temp).Should().BeEmpty();
     }
 
     [Fact]
@@ -282,7 +286,30 @@ public sealed class SchemaDataExportServiceTests : IDisposable
         var act = () => _service.BuildExportFileAsync(Event());
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        Directory.EnumerateFileSystemEntries(_temp).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Build_Without_A_Temp_Directory_Uses_A_Private_Job_Directory_Of_The_System_Temp_Location_Removed_On_Dispose()
+    {
+        SetupRead([Record("a1", 1)]);
+        var service = new SchemaDataExportService(new Mock<IMessageClient>().Object, _records.Object, new Mock<IDbRepository>().Object,
+            _versions.Object, _views.Object, _snapshots.Object, NullLogger<SchemaDataExportService>.Instance)
+        {
+            Time = _service.Time,
+        };
+
+        string jobDirectory;
+        using (var file = await service.BuildExportFileAsync(Event()))
+        {
+            jobDirectory = Path.GetDirectoryName(file.Path)!;
+            Path.GetFileName(jobDirectory).Should().StartWith("blocks-schema-data-export-");
+            Directory.GetFiles(jobDirectory).Should().Equal(file.Path);
+            if (!OperatingSystem.IsWindows())
+                System.IO.File.GetUnixFileMode(jobDirectory).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Directory.Exists(jobDirectory).Should().BeFalse();
     }
 
     [Fact]

@@ -57,8 +57,11 @@ public sealed partial class SchemaDataExportService : ISchemaDataExportService
         _logger = logger;
     }
 
-    /// <summary>Where the job's temp files go (tests point it at a folder of their own).</summary>
-    internal string TempDirectory { get; init; } = System.IO.Path.GetTempPath();
+    /// <summary>
+    /// Where each job's private temp directory is created; null (the default) is the system's temp location, through
+    /// <see cref="Directory.CreateTempSubdirectory(string?)"/>. Tests point it at a folder of their own.
+    /// </summary>
+    internal string? TempDirectory { get; init; }
 
     internal TimeProvider Time { get; init; } = TimeProvider.System;
 
@@ -116,20 +119,21 @@ public sealed partial class SchemaDataExportService : ISchemaDataExportService
 
         // Temp names never come from the event. The records go to a first file while they are counted; the final file is
         // the header with the exact count, then that file copied as a stream (§6.5). Neither is held in memory (P3).
-        var stem = System.IO.Path.Combine(TempDirectory, $"blocks-schema-data-export-{Guid.NewGuid():N}");
-        var recordsPath = stem + ".records.tmp";
-        var finalPath = stem + ".json.tmp";
+        // Both live in a directory of this job's own that only the process's user can read, write or list.
+        var jobDirectory = SchemaDataExportTempFiles.CreateJobDirectory(TempDirectory);
+        var recordsPath = System.IO.Path.Combine(jobDirectory, "records.tmp");
+        var finalPath = System.IO.Path.Combine(jobDirectory, "export.json.tmp");
         try
         {
             var count = await WriteRecordsAsync(recordsPath, exportEvent.ProjectKey, live.Entity.CollectionName, writer, cancellationToken);
             await WriteFileAsync(finalPath, recordsPath, exportEvent.SchemaName, exportedAt, count, piiPaths, cancellationToken);
             var length = new FileInfo(finalPath).Length;
             LogBuilt(_logger, exportEvent.FileId, exportEvent.ProjectKey, exportEvent.SchemaName, count);
-            return new SchemaDataExportFile(finalPath, fileName, length, count, piiPaths);
+            return new SchemaDataExportFile(finalPath, fileName, length, count, piiPaths, jobDirectory);
         }
         catch
         {
-            SchemaDataExportTempFiles.Delete(finalPath);
+            SchemaDataExportTempFiles.DeleteDirectory(jobDirectory);
             throw;
         }
         finally
