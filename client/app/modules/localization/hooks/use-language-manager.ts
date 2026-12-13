@@ -22,6 +22,7 @@ import {
   ILanguageImportReviewKeysRequest,
 } from "@/modules/localization/models/language";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
+import { getRuntimeEnv } from "@/lib/runtime-env";
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import {
   keepPreviousData,
@@ -1462,6 +1463,48 @@ export const useDeleteGlossaryWithCascade = () => {
       invalidateGlossaries();
       invalidateKeys(result?.status === "deleted" ? glossaryId : undefined);
       refreshKeysAfterGlossaryChange(queryClient);
+    },
+  });
+};
+
+/** The AI model setting exists for the console only while the runtime flag is exactly "true" (spec #375 §6.4). */
+const isAiModelSelectionEnabled = () =>
+  getRuntimeEnv("BLOCKS_LOCALIZATION_AI_MODEL_SELECTION") === "true";
+
+/** Query keys of the project's AI model setting, per project. */
+export const aiModelQueryKeys = {
+  models: (tenantId: string) => ["localization-ai-models", tenantId] as const,
+  settingsAll: ["localization-ai-settings"] as const,
+  settings: (tenantId: string) => ["localization-ai-settings", tenantId] as const,
+};
+
+export const useGetAiModels = () => {
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
+  return useQuery({
+    queryKey: aiModelQueryKeys.models(tenantId),
+    queryFn: () => languageManagerService.getAiModels(),
+    enabled: !!tenantId && isAiModelSelectionEnabled(),
+  });
+};
+
+export const useGetAiSettings = () => {
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
+  return useQuery({
+    queryKey: aiModelQueryKeys.settings(tenantId),
+    queryFn: () => languageManagerService.getAiSettings(),
+    enabled: !!tenantId && isAiModelSelectionEnabled(),
+    staleTime: 0,
+    refetchOnMount: true,
+  });
+};
+
+export const useSaveAiSettings = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["save-localization-ai-settings"],
+    mutationFn: (payload: { modelId: string | null }) => languageManagerService.saveAiSettings(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: aiModelQueryKeys.settingsAll });
     },
   });
 };

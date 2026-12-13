@@ -128,6 +128,31 @@ namespace Localization.DomainService.Tests.Services.Assistant.BlocksAgents
         }
 
         [Fact]
+        public async Task Spec375_H1_C8_names_are_read_for_several_ids_in_one_query_without_endpoint_or_key()
+        {
+            var tenantCollection = _database.GetCollection<BsonDocument>(CatalogTenant + "_" + BlocksAgentsModelCatalog.CollectionName);
+            await tenantCollection.InsertManyAsync(new[]
+            {
+                new BsonDocument
+                {
+                    ["_id"] = ModelId, ["Provider"] = "azure", ["ModelName"] = ModelName, ["ModelNameLabel"] = "GPT-4o Mini",
+                    ["ApiBase"] = Base64(ApiBase), ["ApiKey"] = Base64("inline-key"), ["ApiVersion"] = ApiVersion
+                },
+                new BsonDocument { ["_id"] = "second", ["Provider"] = "openai", ["ModelName"] = "gpt-4.1", ["ApiBase"] = "https://api.openai.com/v1", ["ApiKey"] = "k" },
+                new BsonDocument { ["_id"] = "not-asked", ["Provider"] = "openai", ["ModelName"] = "other" }
+            });
+            var catalog = new BlocksAgentsModelCatalog(_services);
+
+            var entries = await catalog.FindNamesAsync(CatalogTenant, new[] { "second", ModelId, "missing" }, CancellationToken.None);
+
+            entries.Select(e => e.Id).Should().BeEquivalentTo("second", ModelId);
+            var mini = entries.Single(e => e.Id == ModelId);
+            mini.ModelName.Should().Be(ModelName);
+            mini.ModelNameLabel.Should().Be("GPT-4o Mini");
+            entries.Should().OnlyContain(e => e.ApiBase == "" && e.ApiKeyInline == "" && e.ApiVersion == null && e.Provider == "");
+        }
+
+        [Fact]
         public async Task The_catalogue_never_writes()
         {
             var catalog = new BlocksAgentsModelCatalog(_services);

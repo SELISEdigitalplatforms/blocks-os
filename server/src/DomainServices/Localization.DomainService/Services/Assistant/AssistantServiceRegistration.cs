@@ -1,3 +1,4 @@
+using Localization.DomainService.Repositories.LocalizationAi;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -29,6 +30,11 @@ namespace Localization.DomainService.Services
             services.TryAddSingleton<IBlocksAgentsModelCatalog, BlocksAgentsModelCatalog>();
             services.TryAddSingleton<IBlocksAgentsModelKeyStore, BlocksAgentsModelKeyStore>();
             services.TryAddSingleton<ITranslationModelResolver, TranslationModelResolver>();
+
+            // The project's model setting (read by the resolver while model selection is on) and the service behind
+            // the Assistant model endpoints.
+            services.TryAddSingleton<ILocalizationAiSettingsRepository, LocalizationAiSettingsRepository>();
+            services.TryAddSingleton<ILocalizationAiSettingsService, LocalizationAiSettingsService>();
 
             services.AddSingleton<IAssistantService>(sp => ActivatorUtilities.CreateInstance<AssistantService>(
                 sp, sp.GetRequiredService<IHttpClientFactory>().CreateClient(AssistantService.HttpClientName)));

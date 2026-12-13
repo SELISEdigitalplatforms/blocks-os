@@ -1,4 +1,12 @@
 {
+  "CONFIGURE.AI_MODELS_EMPTY": "No other AI models are available.",
+  "CONFIGURE.AI_MODELS_LOAD_FAILED": "AI models could not be loaded.",
+  "CONFIGURE.AI_MODEL_DEFAULT_OPTION": "Default ({{name}})",
+  "CONFIGURE.AI_MODEL_LABEL": "Model",
+  "CONFIGURE.AI_MODEL_NOT_ALLOWED": "The saved model is no longer allowed. The default model is used.",
+  "CONFIGURE.AI_MODEL_SAVE": "Save",
+  "CONFIGURE.AI_MODEL_SAVED": "AI translation model saved.",
+  "CONFIGURE.AI_TRANSLATION_CARD": "AI translation",
   "CONFIGURE.CONTENT_TYPE_LABEL": "Content Type",
   "CONFIGURE.CONTENT_TYPE_REQUIRED": "Content type is required",
   "CONFIGURE.DEFAULT_BADGE": "Default",

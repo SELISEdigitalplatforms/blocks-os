@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
 import * as hooks from "@/modules/localization/hooks/use-language-manager";
@@ -22,6 +22,9 @@ vi.mock("@/modules/localization/hooks/use-language-manager", () => ({
   useSaveWebhook: vi.fn(),
   useSetDefaultLanguage: vi.fn(),
   useDeleteLanguage: vi.fn(),
+  useGetAiModels: vi.fn(),
+  useGetAiSettings: vi.fn(),
+  useSaveAiSettings: vi.fn(),
 }));
 
 const h = vi.mocked(hooks);
@@ -203,5 +206,48 @@ describe("language-module/configure", () => {
     expect(
       (screen.getByPlaceholderText("https://example.com/webhook") as HTMLInputElement).value,
     ).toBe("https://saved.example.com");
+  });
+
+  describe("AI translation card (#375)", () => {
+    type BlocksWindow = Window & { __BLOCKS_ENV__?: Record<string, string | undefined> };
+
+    beforeEach(() => {
+      h.useGetLanguages.mockReturnValue({ isLoading: false, data: [] } as never);
+      h.useGetAiModels.mockReturnValue({ data: [], isLoading: false, error: null } as never);
+      h.useGetAiSettings.mockReturnValue({
+        data: {
+          modelId: null,
+          isAllowed: true,
+          defaultModelId: null,
+          updatedBy: null,
+          updatedDate: null,
+        },
+        isLoading: false,
+        error: null,
+      } as never);
+      h.useSaveAiSettings.mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never);
+    });
+
+    afterEach(() => {
+      delete (window as BlocksWindow).__BLOCKS_ENV__;
+    });
+
+    it("C3, C15: is not shown and its hooks are not called while the flag is off", () => {
+      renderWithProviders(<Configure />);
+
+      expect(screen.getByText("Webhooks")).toBeTruthy();
+      expect(screen.queryByText("AI translation")).toBeNull();
+      expect(h.useGetAiModels).not.toHaveBeenCalled();
+      expect(h.useGetAiSettings).not.toHaveBeenCalled();
+    });
+
+    it("H7: is shown after the Webhooks card while the flag is on", () => {
+      (window as BlocksWindow).__BLOCKS_ENV__ = { BLOCKS_LOCALIZATION_AI_MODEL_SELECTION: "true" };
+      renderWithProviders(<Configure />);
+
+      const webhooks = screen.getByText("Webhooks");
+      const ai = screen.getByText("AI translation");
+      expect(webhooks.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
   });
 });

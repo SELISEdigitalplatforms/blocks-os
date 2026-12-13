@@ -89,6 +89,19 @@ namespace Localization.DomainService.Tests.Services.Assistant.BlocksAgents
             if (Throw != null) throw Throw;
             return Entry;
         }
+
+        /// <summary>The entries <see cref="FindNamesAsync"/> answers from (filtered by the ids asked for).</summary>
+        public List<BlocksAgentModel> Names { get; } = new();
+        public List<(string Tenant, List<string> ModelIds)> NameRequests { get; } = new();
+
+        public Task<IReadOnlyList<BlocksAgentModel>> FindNamesAsync(string catalogTenantId, IReadOnlyCollection<string> modelIds,
+            CancellationToken cancellationToken)
+        {
+            lock (NameRequests) NameRequests.Add((catalogTenantId, modelIds.ToList()));
+            if (Throw != null) throw Throw;
+            IReadOnlyList<BlocksAgentModel> found = Names.Where(entry => modelIds.Contains(entry.Id)).ToList();
+            return Task.FromResult(found);
+        }
     }
 
     /// <summary>A key store that counts its reads.</summary>

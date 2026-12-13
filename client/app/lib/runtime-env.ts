@@ -46,7 +46,9 @@ export type RuntimeKey =
   // data console (modules/data)
   | "BLOCKS_GRAPHQL_PUBLIC_URL"
   | "BLOCKS_GRAPHQL_DEPRECATED_SINCE"
-  | "BLOCKS_DATA_IMPORT_SAMPLE_FILE";
+  | "BLOCKS_DATA_IMPORT_SAMPLE_FILE"
+  // localization console (modules/localization): "true" shows the AI translation card
+  | "BLOCKS_LOCALIZATION_AI_MODEL_SELECTION";
 
 export const isPlaceholder = (value?: string) =>
   !!value && value.startsWith(PLACEHOLDER_PREFIX) && value.endsWith("__");
