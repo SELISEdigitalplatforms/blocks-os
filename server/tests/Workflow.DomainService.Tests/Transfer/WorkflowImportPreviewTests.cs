@@ -39,14 +39,23 @@ public sealed class WorkflowImportPreviewTests
     public async Task InvalidItemsAreBlockedAsync()
     {
         var noName = Item(" ", [Node("n1", "manual", category: "trigger")]);
-        var noNodes = Item("B", []);
         var badNode = Item("C", [new JsonObject { ["id"] = "x" }]);
         var noSettings = Item("D", [Node("n1", "manual", category: "trigger")]);
         noSettings["settings"] = "x";
 
-        var preview = await Service().PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = [noName, noNodes, badNode, noSettings] }, CancellationToken.None);
+        var preview = await Service().PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = [noName, badNode, noSettings] }, CancellationToken.None);
 
         preview.Rows.Should().OnlyContain(r => r.Status == PreviewRow.StatusBlocked && r.ReasonCode == WorkflowTransferCodes.InvalidItem);
+    }
+
+    [Fact]
+    public async Task AnEmptyWorkflowIsNewNotBlockedAsync()
+    {
+        var row = await RowOfAsync(Item("Empty", []));
+
+        row.Status.Should().Be(PreviewRow.StatusNew);
+        row.ReasonCode.Should().BeNull();
+        row.Warnings.Should().BeEmpty();
     }
 
     [Fact]

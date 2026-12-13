@@ -512,7 +512,9 @@ namespace Workflow.DomainService.Transfer
                 var name = item is null ? null : WorkflowTransferPaths.Text(item["name"]);
                 if (item is null || string.IsNullOrWhiteSpace(name) || item["settings"] is not JsonObject
                     || item["nodes"] is not JsonArray nodes || item["edges"] is not JsonArray edges
-                    || Remap(item) is not { Nodes.Count: > 0 } remapped)
+                    || Remap(item) is not { } remapped
+                    // An empty workflow imports as empty; a file whose steps are all invalid is refused.
+                    || (nodes.Count > 0 && remapped.Nodes.Count == 0))
                 {
                     return new ParsedItem(index, key, item ?? [], name, null, true, 0, 0);
                 }
