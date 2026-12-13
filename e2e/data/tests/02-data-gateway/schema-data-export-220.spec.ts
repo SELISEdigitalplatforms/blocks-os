@@ -199,9 +199,12 @@ test.describe("feature: schema data export (#345)", () => {
           { timeout: 180_000, intervals: [5_000], message: "the export file URL" },
         )
         .not.toBe("");
-      const download = await page.request.get(url);
-      expect(download.status(), "file download status").toBe(200);
-      file = (await download.json()) as ExportFile;
+      // The URL may be issued before the worker's PUT has finished: retry the download briefly.
+      await expect(async () => {
+        const download = await page.request.get(url, { failOnStatusCode: false });
+        expect(download.status(), "file download status").toBe(200);
+        file = (await download.json()) as ExportFile;
+      }).toPass({ timeout: 60_000, intervals: [5_000] });
     });
 
     await test.step("Step 4: name, header, count, no PII, no deleted record, UTC dates, order (H2-H7, C6)", async () => {
