@@ -671,6 +671,7 @@
   "SCHEMA_DATA_TAB.SOME_FIELDS_AREN_T_IN_THE_LIVE": "Some fields aren't in the live version yet",
   "SCHEMA_DATA_TAB.TABLE_VIEW": "Table view",
   "SCHEMA_DATA_TAB.THEY_RE_LEFT_OUT_OF_THE": "They're left out of the results until you publish the schema:",
+  "SCHEMA_DATA_TAB.THE_GATEWAY_COULDN_T_RUN_THE": "The gateway couldn't run the list query.",
   "SCHEMA_DATA_TAB.THE_LIVE_VERSION_DOESN_T_HAVE": "The live version doesn't have these fields yet:",
   "SCHEMA_DATA_TAB.THIS_SCHEMA_HAS_NO_RECORDS_YET": "This schema has no records yet.",
   "SCHEMA_DATA_TAB.THIS_SCHEMA_ISN_T_IN_THE": "This schema isn't in the live version yet. Publish it, then refresh.",
