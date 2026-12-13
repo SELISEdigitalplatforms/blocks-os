@@ -1717,6 +1717,7 @@ describe("SchemaDataTab #144 fallback access lists and list-query errors", () =>
     executeGraphQL.mockClear();
     renderDataTab({ fields: accessFields, previewData: {}, rawIntrospection: undefined });
     await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    for (const name of ACCESS_NAMES) expect(lastQuery()).toContain(accessBlock(name));
     expect(lastQuery()).toBe(withPlaceholders);
   });
 
@@ -1756,7 +1757,12 @@ describe("SchemaDataTab #144 fallback access lists and list-query errors", () =>
   });
 
   it("H12: the query built from introspection is unchanged", async () => {
-    renderDataTab({ fields: accessFields, previewData: placeholderPreview, rawIntrospection: accessIntrospection() });
+    // `age` is not on the published type: only the resolved path leaves it out, so this proves that path ran.
+    renderDataTab({
+      fields: [...accessFields, { name: "age", isArray: false, type: "String" }],
+      previewData: placeholderPreview,
+      rawIntrospection: accessIntrospection(),
+    });
     await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
     expect(lastQuery()).toBe(
       [
@@ -1878,8 +1884,8 @@ describe("SchemaDataTab #144 fallback access lists and list-query errors", () =>
     executeGraphQL.mockResolvedValue({ errors });
     renderDataTab({ rawIntrospection: undefined });
     expect(await screen.findByText(GENERIC_LINE)).toBeInTheDocument();
-    expect(screen.queryByText(JSON.stringify(errors))).not.toBeVisible();
-    expect(screen.getByRole("button", { name: "Show details" })).toBeInTheDocument();
+    expect(detailsOf(screen.getByRole("button", { name: "Show details" })).textContent).toBe(JSON.stringify(errors));
+    expect(screen.queryByText(errors[1].message)).not.toBeInTheDocument();
   });
 
   it("H10: shows the rows and the pagination when a 200 has both rows and errors", async () => {
