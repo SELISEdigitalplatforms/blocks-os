@@ -167,7 +167,7 @@ const blocksOf = (lines: DiffLine[], expanded: boolean): Block[] => {
 
 const ADDED = "bg-success/10";
 const REMOVED = "bg-error/10";
-const EMPTY = "bg-neutral-50";
+const EMPTY = "bg-muted/50";
 
 const Value = ({
   line,
@@ -260,8 +260,8 @@ export const ScheduleFileDiff = ({
         className={cn(
           "my-px inline-flex h-5 shrink-0 items-center gap-1 rounded-sm border px-1.5 font-sans text-[11px] font-medium",
           editing === line.key
-            ? "border-primary bg-primary text-white"
-            : "border-transparent text-medium-emphasis hover:border-primary/40 hover:bg-white hover:text-primary",
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-transparent text-medium-emphasis hover:border-primary/40 hover:bg-background hover:text-primary",
         )}
       >
         <Pencil aria-hidden="true" className="h-3 w-3" />
@@ -299,21 +299,28 @@ export const ScheduleFileDiff = ({
     </button>
   );
 
+  // A new schedule or one with nothing to change reads as one plain file.
+  const single = !current || changed === 0;
   const num = "select-none pe-2 text-right text-medium-emphasis";
   const sign = "select-none text-center";
 
   return (
-    <div className="overflow-hidden rounded-lg border bg-white" data-testid="schedule-file-diff">
-      <div className="flex h-10 items-center gap-2.5 border-b bg-neutral-50 px-3 text-xs">
+    <div
+      className="overflow-hidden rounded-lg border bg-card text-card-foreground"
+      data-testid="schedule-file-diff"
+    >
+      <div className="flex h-10 items-center gap-2.5 border-b bg-muted/50 px-3 text-xs">
         <Clock aria-hidden="true" className="h-3.5 w-3.5 text-medium-emphasis" />
         <span className="font-semibold">{row.name}</span>
         <span className={current && !changed ? "text-medium-emphasis" : "text-success"}>
           {stat}
         </span>
         <span className="ms-auto text-medium-emphasis">
-          {current
-            ? `${t("SCHEDULE_TRANSFER.HERE_NOW")} → ${t("SCHEDULE_TRANSFER.AFTER_IMPORT")}`
-            : t("SCHEDULE_TRANSFER.IN_THE_FILE")}
+          {!current
+            ? t("SCHEDULE_TRANSFER.IN_THE_FILE")
+            : changed
+              ? `${t("SCHEDULE_TRANSFER.HERE_NOW")} → ${t("SCHEDULE_TRANSFER.AFTER_IMPORT")}`
+              : t("SCHEDULE_TRANSFER.HERE_NOW")}
         </span>
       </div>
       <div className="font-mono text-xs leading-[22px]">
@@ -324,7 +331,7 @@ export const ScheduleFileDiff = ({
           const removed = line.kind === "changed" || line.kind === "removed";
           const added = line.kind === "changed" || line.kind === "added";
           const open = editing === line.key && canEdit(line);
-          if (view === "split" && current) {
+          if (view === "split" && !single) {
             const lBg = line.before === null ? EMPTY : removed ? REMOVED : "";
             const rBg = line.after === null ? EMPTY : added ? ADDED : "";
             return (
@@ -348,7 +355,7 @@ export const ScheduleFileDiff = ({
                   <span className={cn("flex items-start gap-2 pe-3", rBg)}>
                     {line.after === null ? null : (
                       <>
-                        <span className="min-w-0 flex-1 whitespace-pre-wrap break-all">
+                        <span className="min-w-0 whitespace-pre-wrap break-all">
                           <Value line={line} side="after" note={noteOf(line)} />
                         </span>
                         {editButton(line)}
@@ -365,6 +372,7 @@ export const ScheduleFileDiff = ({
             );
           }
           const row4 = "grid grid-cols-[44px_44px_18px_minmax(0,1fr)]";
+          const row3 = "grid grid-cols-[44px_18px_minmax(0,1fr)]";
           const same = line.kind === "same";
           return (
             <Fragment key={line.key}>
@@ -384,15 +392,15 @@ export const ScheduleFileDiff = ({
               ) : null}
               {line.after !== null ? (
                 <div
-                  className={cn(row4, same ? "" : ADDED)}
+                  className={cn(single ? row3 : row4, same ? "" : ADDED)}
                   data-testid={same || line.before === null ? "schedule-diff-line" : undefined}
                   data-kind={line.kind}
                 >
-                  <span className={num}>{same ? n.before : null}</span>
+                  {single ? null : <span className={num}>{same ? n.before : null}</span>}
                   <span className={num}>{n.after}</span>
                   <span className={cn(sign, "text-success")}>{same ? "" : "+"}</span>
                   <span className="flex items-start gap-2 pe-3">
-                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-all">
+                    <span className="min-w-0 whitespace-pre-wrap break-all">
                       <Value line={line} side="after" note={noteOf(line)} />
                     </span>
                     {editButton(line)}

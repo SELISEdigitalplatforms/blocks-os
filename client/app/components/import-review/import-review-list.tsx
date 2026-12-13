@@ -42,7 +42,7 @@ type Tab = "all" | "changes" | "new";
 const LETTER: Record<PreviewRow["status"], { letter: string; className: string }> = {
   new: { letter: "N", className: "bg-success/15 text-success" },
   changed: { letter: "M", className: "bg-warning-100 text-warning-800" },
-  same: { letter: "U", className: "bg-neutral-100 text-medium-emphasis" },
+  same: { letter: "U", className: "bg-muted text-medium-emphasis" },
   blocked: { letter: "!", className: "bg-error/15 text-error" },
 };
 
@@ -115,7 +115,7 @@ export const ImportReviewList = ({
         <div
           role="tablist"
           aria-label={t("IMPORT_REVIEW_LIST.FILTER")}
-          className="flex gap-0.5 rounded-md bg-neutral-100 p-0.5"
+          className="flex gap-0.5 rounded-md bg-muted p-0.5"
         >
           {tabs.map(({ key, label }) => (
             <button
@@ -148,7 +148,7 @@ export const ImportReviewList = ({
                 "flex items-start gap-2.5 border-l-[3px] px-3 py-2.5",
                 current
                   ? "border-l-primary bg-primary/5"
-                  : "border-l-transparent hover:bg-neutral-50",
+                  : "border-l-transparent hover:bg-muted/50",
               )}
               data-testid="import-review-row"
             >
