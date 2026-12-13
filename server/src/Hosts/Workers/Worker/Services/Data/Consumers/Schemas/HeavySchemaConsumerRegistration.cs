@@ -16,6 +16,8 @@ public static class HeavySchemaConsumerRegistration
     public static IServiceCollection AddHeavySchemaConsumers(this IServiceCollection services)
     {
         services.AddSingleton<SchemaDataExportUploader>();
+        // The export has no record cap: its PUT may take longer than HttpClient's default 100 s.
+        services.AddHttpClient(SchemaDataExportUploader.HttpClientName, client => client.Timeout = SchemaDataExportUploader.PutTimeout);
         return services
             .AddGatedConsumer<SchemaImportEvent, SchemaImportEventConsumer>("SchemaImport")
             .AddGatedConsumer<SchemaExportEvent, SchemaExportEventConsumer>("SchemaExport")

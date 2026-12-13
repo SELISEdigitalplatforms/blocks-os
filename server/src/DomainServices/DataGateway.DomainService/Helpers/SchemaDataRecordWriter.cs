@@ -34,12 +34,15 @@ public sealed class SchemaDataRecordWriter
 
     /// <param name="entity">The entity of the live published version.</param>
     /// <param name="piiPaths">Its PII paths (<see cref="SchemaDataPiiPaths.Collect"/>).</param>
-    public SchemaDataRecordWriter(SchemaDefinition entity, IReadOnlyCollection<string> piiPaths)
+    /// <param name="dtos">The version's DTOs by name: their PII fields are left out at any depth, also below the
+    /// nesting limit of <paramref name="piiPaths"/> (a DTO that contains itself).</param>
+    public SchemaDataRecordWriter(SchemaDefinition entity, IReadOnlyCollection<string> piiPaths,
+        IReadOnlyDictionary<string, SchemaDefinition>? dtos = null)
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(piiPaths);
 
-        _pii = PiiNode.Build(piiPaths);
+        _pii = PiiNode.Build(entity, dtos ?? new Dictionary<string, SchemaDefinition>(), piiPaths);
         _properties = new HashSet<string>(StringComparer.Ordinal) { ItemIdProperty };
         _properties.UnionWith(SystemProperties);
         foreach (var field in entity.Fields ?? [])
@@ -110,12 +113,18 @@ public sealed class SchemaDataRecordWriter
         {
             case BsonType.Document:
                 writer.WriteStartObject();
-                foreach (var element in value.AsBsonDocument)
+                var document = value.AsBsonDocument;
+                var hasId = document.Contains(GraphQlConstant.DbEntityIdFieldName);
+                foreach (var element in document)
                 {
-                    PiiNode? child = null;
-                    if (pii is not null && !pii.TryGetChild(element.Name, out child))
+                    // An object's stored _id is its ItemId, as at the top level.
+                    if (hasId && element.Name == ItemIdProperty)
                         continue;
-                    writer.WritePropertyName(element.Name);
+                    var name = element.Name == GraphQlConstant.DbEntityIdFieldName ? ItemIdProperty : element.Name;
+                    PiiNode? child = null;
+                    if (pii is not null && !pii.TryGetChild(name, out child))
+                        continue;
+                    writer.WritePropertyName(name);
                     WriteValue(writer, element.Value, child);
                 }
                 writer.WriteEndObject();
@@ -194,29 +203,75 @@ public sealed class SchemaDataRecordWriter
 
         private bool IsLeaf { get; set; }
 
-        public static PiiNode Build(IEnumerable<string> paths)
+        public static PiiNode Build(IEnumerable<string> paths) =>
+            Build(new SchemaDefinition(), new Dictionary<string, SchemaDefinition>(), paths);
+
+        /// <summary>
+        /// The tree of <paramref name="entity"/>: its PII fields are leaves, and a field of a DTO type points at that
+        /// type's node, shared by every field of that type (so a DTO that contains itself is followed to any depth).
+        /// <paramref name="paths"/> are added on top (the dotted inner copies' flags).
+        /// </summary>
+        public static PiiNode Build(SchemaDefinition entity, IReadOnlyDictionary<string, SchemaDefinition> dtos, IEnumerable<string> paths)
         {
             var root = new PiiNode();
+            AddFields(root, entity.Fields, dtos, new Dictionary<string, PiiNode>(StringComparer.OrdinalIgnoreCase));
             foreach (var path in paths)
-            {
-                var node = root;
-                foreach (var segment in path.Split('.'))
-                {
-                    if (node.IsLeaf)
-                        break;
-                    if (!node._children.TryGetValue(segment, out var next))
-                        node._children[segment] = next = new PiiNode();
-                    node = next;
-                }
-
-                if (node != root && !node.IsLeaf)
-                {
-                    node.IsLeaf = true;
-                    node._children.Clear();
-                }
-            }
-
+                Add(root, path);
             return root;
+        }
+
+        private static void AddFields(PiiNode node, IEnumerable<FieldDefinition>? fields, IReadOnlyDictionary<string, SchemaDefinition> dtos,
+            Dictionary<string, PiiNode> types)
+        {
+            foreach (var field in fields ?? [])
+            {
+                if (string.IsNullOrEmpty(field.Name) || SchemaDataPiiPaths.IsInnerCopy(field))
+                    continue;
+                if (field.IsPIIData)
+                    node._children[field.Name] = new PiiNode { IsLeaf = true };
+                else if (TypeNode(field.Type, dtos, types) is { } type && !node._children.ContainsKey(field.Name))
+                    node._children[field.Name] = type;
+            }
+        }
+
+        private static PiiNode? TypeNode(string? type, IReadOnlyDictionary<string, SchemaDefinition> dtos, Dictionary<string, PiiNode> types)
+        {
+            if (string.IsNullOrEmpty(type) || !dtos.TryGetValue(type, out var dto))
+                return null;
+            if (types.TryGetValue(type, out var node))
+                return node;
+
+            // Registered before its fields, so a field of its own type points back at it.
+            types[type] = node = new PiiNode();
+            AddFields(node, dto.Fields, dtos, types);
+            return node;
+        }
+
+        private static void Add(PiiNode root, string path)
+        {
+            var segments = path.Split('.');
+            var node = root;
+            for (var i = 0; i < segments.Length; i++)
+            {
+                if (node._children.TryGetValue(segments[i], out var next) && next.IsLeaf)
+                    return;
+                if (i == segments.Length - 1)
+                {
+                    node._children[segments[i]] = new PiiNode { IsLeaf = true };
+                    return;
+                }
+
+                // A copy for this path only: the node may be a DTO type's, shared with other fields.
+                var copy = new PiiNode();
+                if (next is not null)
+                {
+                    foreach (var (name, child) in next._children)
+                        copy._children[name] = child;
+                }
+
+                node._children[segments[i]] = copy;
+                node = copy;
+            }
         }
 
         /// <summary>Whether the property <paramref name="name"/> below this node is left out entirely.</summary>

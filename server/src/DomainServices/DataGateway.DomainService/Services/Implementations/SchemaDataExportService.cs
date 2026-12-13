@@ -110,7 +110,7 @@ public sealed partial class SchemaDataExportService : ISchemaDataExportService
             throw new SchemaDataExportException("The published entity has no collection.");
 
         var piiPaths = SchemaDataPiiPaths.Collect(live.Entity, live.Dtos);
-        var writer = new SchemaDataRecordWriter(live.Entity, piiPaths);
+        var writer = new SchemaDataRecordWriter(live.Entity, piiPaths, live.Dtos);
         var exportedAt = Time.GetUtcNow().UtcDateTime;
         var fileName = $"{exportEvent.SchemaName}_data_{exportedAt.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}.json";
 
@@ -239,7 +239,8 @@ public sealed partial class SchemaDataExportService : ISchemaDataExportService
         if (entity is null)
             return null;
 
-        var dtos = new Dictionary<string, SchemaDefinition>(StringComparer.Ordinal);
+        // As EntityViewBuilder resolves a field's Type to its DTO.
+        var dtos = new Dictionary<string, SchemaDefinition>(StringComparer.OrdinalIgnoreCase);
         foreach (var dto in source!.SchemaDefinitions.Where(s => s.SchemaType == SchemaType.Dto && !string.IsNullOrEmpty(s.SchemaName)))
             dtos.TryAdd(dto.SchemaName, dto);
         return new LiveEntity(entity, dtos);

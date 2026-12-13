@@ -117,4 +117,70 @@ public class SchemaDataRecordWriterTests
 
         json.Should().Be("{\"v\":[\"2026-01-02T03:04:05.000Z\",null]}");
     }
+
+    private static SchemaDefinition NodeEntity() => new()
+    {
+        SchemaName = "Tree", SchemaType = SchemaType.Entity,
+        Fields = [new FieldDefinition { Name = "root", Type = "nodedto" }, new FieldDefinition { Name = "items", Type = "NodeDto" }],
+    };
+
+    private static Dictionary<string, SchemaDefinition> NodeDtos() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["NodeDto"] = new()
+        {
+            SchemaName = "NodeDto", SchemaType = SchemaType.Dto,
+            Fields =
+            [
+                new FieldDefinition { Name = "label", Type = "String" },
+                new FieldDefinition { Name = "secret", Type = "String", IsPIIData = true },
+                new FieldDefinition { Name = "ItemId", Type = "String", IsPIIData = true },
+                new FieldDefinition { Name = "child", Type = "NodeDto" },
+            ],
+        },
+    };
+
+    [Fact]
+    public void Pii_Of_A_Dto_That_Contains_Itself_Is_Left_Out_At_Any_Depth_And_Type_Case_H4_C6()
+    {
+        // The paths stop at the nesting limit; the DTO's own flags still apply below it (field Type "nodedto" vs DTO "NodeDto").
+        var writer = new SchemaDataRecordWriter(NodeEntity(), SchemaDataPiiPaths.Collect(NodeEntity(), NodeDtos()), NodeDtos());
+        BsonDocument Node(int level) => level == 0
+            ? new BsonDocument { { "label", "leaf" }, { "secret", "deep-secret" } }
+            : new BsonDocument { { "label", "l" + level }, { "secret", "s" + level }, { "child", Node(level - 1) } };
+
+        var json = Write(writer, new BsonDocument { { "_id", "r1" }, { "root", Node(8) }, { "items", new BsonArray { Node(6), Node(0) } } });
+
+        json.Should().NotContain("secret\"").And.NotContain("deep-secret");
+        Parse(json).GetProperty("root").GetProperty("child").GetProperty("child").GetProperty("label").GetString().Should().Be("l6");
+    }
+
+    [Fact]
+    public void A_Nested_Id_Is_Written_As_ItemId_And_Left_Out_When_The_Dto_Marks_ItemId_Pii()
+    {
+        var plain = new SchemaDataRecordWriter(Entity("line"), []);
+        var marked = new SchemaDataRecordWriter(NodeEntity(), [], NodeDtos());
+
+        var line = Parse(Write(plain, new BsonDocument { { "_id", "r1" }, { "line", new BsonDocument { { "_id", "n1" }, { "ItemId", "dup" }, { "q", 2 } } } }));
+        var node = Parse(Write(marked, new BsonDocument { { "_id", "r1" }, { "root", new BsonDocument { { "_id", "n1" }, { "label", "a" } } } }));
+
+        line.GetProperty("line").EnumerateObject().Select(p => (p.Name, p.Value.ToString())).Should().Equal(("ItemId", "n1"), ("q", "2"));
+        node.GetProperty("root").EnumerateObject().Select(p => p.Name).Should().Equal("label");
+    }
+
+    [Fact]
+    public void An_Inner_Copy_Flag_On_A_Dto_Field_Leaves_Out_Only_That_Field()
+    {
+        var entity = NodeEntity();
+        var writer = new SchemaDataRecordWriter(entity, ["root.child"], NodeDtos());
+
+        var json = Parse(Write(writer, new BsonDocument
+        {
+            { "_id", "r1" },
+            { "root", new BsonDocument { { "label", "a" }, { "child", new BsonDocument { { "label", "b" } } } } },
+            { "items", new BsonDocument { { "label", "c" }, { "child", new BsonDocument { { "label", "d" } } } } },
+        }));
+
+        json.GetProperty("root").EnumerateObject().Select(p => p.Name).Should().Equal("label");
+        json.GetProperty("items").GetProperty("child").GetProperty("label").GetString().Should().Be("d");
+    }
 }

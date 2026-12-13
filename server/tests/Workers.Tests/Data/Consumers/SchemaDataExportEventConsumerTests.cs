@@ -9,6 +9,7 @@ using DataGateway.DomainService.Models.Events;
 using DataGateway.DomainService.Services;
 using DomainService.Storage;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Storage.DomainService.Services;
@@ -309,5 +310,35 @@ public sealed class SchemaDataExportEventConsumerTests : IDisposable
         request.Content!.Headers.ContentLength.Should().Be(3);
         request.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
         request.Headers.GetValues("x-ms-blob-type").Should().Equal("BlockBlob");
+    }
+
+    [Fact]
+    public async Task A_Cancelled_Upload_Deletes_The_Issued_File_Before_The_Cancellation_Ends_The_Job_C10()
+    {
+        var h = new Harness(_temp);
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(h.Handler));
+        var uploader = new SchemaDataExportUploader(h.Files.Object, factory.Object, NullLogger<SchemaDataExportUploader>.Instance);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        using var file = new SchemaDataExportFile(h.FilePath, "Order_data_20261210081500.json", 11, 2, []);
+
+        var upload = () => uploader.UploadAsync("file-1", file, cancelled.Token);
+
+        await upload.Should().ThrowAsync<OperationCanceledException>();
+        h.VerifyDeleted(Times.Once());
+    }
+
+    [Fact]
+    public void The_Upload_Client_Has_A_Long_Timeout_For_Files_Without_A_Record_Cap()
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        services.AddHeavySchemaConsumers();
+        using var provider = services.BuildServiceProvider();
+
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(SchemaDataExportUploader.HttpClientName);
+
+        client.Timeout.Should().Be(TimeSpan.FromMinutes(30));
     }
 }

@@ -19,6 +19,8 @@ public sealed partial class SchemaDataExportUploader(
     ILogger<SchemaDataExportUploader> logger)
 {
     public const string HttpClientName = "schema-data-export-upload";
+    /// <summary>Timeout of the PUT of one export file.</summary>
+    public static readonly TimeSpan PutTimeout = TimeSpan.FromMinutes(30);
     public const string Report = "Schema Data Export";
 
     /// <summary>True when the file is stored (and verified, where storage verifies uploads).</summary>
@@ -84,10 +86,13 @@ public sealed partial class SchemaDataExportUploader(
 
             return true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex)
         {
             LogFailed(logger, storedId, ex.GetType().Name);
+            // Also on cancellation: an issued file never stays behind half written.
             if (issued) await DeleteQuietlyAsync(storedId).ConfigureAwait(false);
+            if (ex is OperationCanceledException && ct.IsCancellationRequested)
+                throw;
             return false;
         }
     }
