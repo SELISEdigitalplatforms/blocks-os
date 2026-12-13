@@ -1504,7 +1504,7 @@ export const useSaveAiSettings = () => {
     mutationKey: ["save-localization-ai-settings"],
     mutationFn: (payload: { modelId: string | null }) => languageManagerService.saveAiSettings(payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: aiModelQueryKeys.settingsAll });
+      void queryClient.invalidateQueries({ queryKey: aiModelQueryKeys.settingsAll });
     },
   });
 };

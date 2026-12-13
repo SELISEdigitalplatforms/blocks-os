@@ -28,6 +28,7 @@ public static class LocalizationPermissionCheck
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(logger);
 
+        string failureType;
         httpContext.Items[ResourceItemKey] = resource;
         try
         {
@@ -36,14 +37,16 @@ public static class LocalizationPermissionCheck
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !httpContext.RequestAborted.IsCancellationRequested)
         {
-            // Only the type: a lookup message may name hosts or records.
-            logger.LogWarning("Localization permission check for {Resource} failed ({ExceptionType}); treated as without permission",
-                resource, ex.GetType().Name);
-            return false;
+            failureType = ex.GetType().Name;
         }
         finally
         {
             httpContext.Items.Remove(ResourceItemKey);
         }
+
+        // Logged outside the catch with the type only: a lookup message may name hosts or records.
+        logger.LogWarning("Localization permission check for {Resource} failed ({ExceptionType}); treated as without permission",
+            resource, failureType);
+        return false;
     }
 }
