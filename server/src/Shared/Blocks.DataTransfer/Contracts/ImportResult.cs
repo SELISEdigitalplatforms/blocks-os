@@ -7,6 +7,7 @@ public sealed class ImportResult
     public string Format { get; set; } = string.Empty;
 
     public int Created { get; set; }
+    public int Updated { get; set; }
 
     public int Skipped { get; set; }
 
@@ -23,6 +24,7 @@ public sealed class ImportResult
         {
             Format = format,
             Created = rows.Count(r => r.Outcome == ImportResultRow.OutcomeCreated),
+            Updated = rows.Count(r => r.Outcome == ImportResultRow.OutcomeUpdated),
             Skipped = rows.Count(r => r.Outcome == ImportResultRow.OutcomeSkipped),
             Failed = rows.Count(r => r.Outcome == ImportResultRow.OutcomeFailed),
             Rows = rows,
@@ -33,6 +35,7 @@ public sealed class ImportResult
 public sealed class ImportResultRow
 {
     public const string OutcomeCreated = "created";
+    public const string OutcomeUpdated = "updated";
     public const string OutcomeSkipped = "skipped";
     public const string OutcomeFailed = "failed";
 
@@ -42,7 +45,7 @@ public sealed class ImportResultRow
 
     public string Outcome { get; set; } = OutcomeSkipped;
 
-    /// <summary>Set when created.</summary>
+    /// <summary>Set when created or updated (the updated item's id).</summary>
     public string? NewId { get; set; }
 
     /// <summary>Set when failed, and <c>SKIPPED_BY_USER</c> when skipped.</summary>

@@ -102,9 +102,38 @@ public class ChoicesTests
     [Fact]
     public void UnknownAction_IsInvalidChoices()
     {
-        var act = () => Helper().ValidateChoices(Request(Choice("0", "update")), _preview);
+        var act = () => Helper().ValidateChoices(Request(Choice("0", "replace")), _preview);
 
         act.Should().Throw<DataTransferException>().Which.Code.Should().Be("INVALID_CHOICES");
+    }
+
+    [Fact]
+    public void UpdateAndCopy_OnlyOnAMatchedRow_AndUpdateNeedsThePreviewHash()
+    {
+        var rows = new[]
+        {
+            new PreviewRow { Key = "0", Status = PreviewRow.StatusNew },
+            new PreviewRow { Key = "1", Status = PreviewRow.StatusChanged, TargetId = "t", CurrentHash = "h1" },
+            new PreviewRow { Key = "2", Status = PreviewRow.StatusSame, TargetId = "u", CurrentHash = "h2" },
+            new PreviewRow { Key = "3", Status = PreviewRow.StatusChanged, TargetId = "v", CurrentHash = "h3" },
+            new PreviewRow { Key = "4", Status = PreviewRow.StatusChanged, TargetId = "w", CurrentHash = "h4" },
+        };
+        var request = new ImportApplyRequest<JsonObject>
+        {
+            Items = [new JsonObject(), new JsonObject(), new JsonObject(), new JsonObject(), new JsonObject()],
+            Rows =
+            [
+                new ImportRowChoice { Key = "0", Action = "update" },
+                new ImportRowChoice { Key = "1", Action = "update", CurrentHash = "h1" },
+                new ImportRowChoice { Key = "2", Action = "copy" },
+                new ImportRowChoice { Key = "3", Action = "update", CurrentHash = "old" },
+                new ImportRowChoice { Key = "4", Action = "create" },
+            ],
+        };
+
+        var checks = Helper().ValidateChoices(request, rows);
+
+        checks.Select(c => c.ReasonCode).Should().Equal("CHOICE_NOT_ALLOWED", null, null, "TARGET_CHANGED", "CHOICE_NOT_ALLOWED");
     }
 
     [Fact]

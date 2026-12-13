@@ -220,5 +220,18 @@
   "UTILS.WEBHOOK_URL_IS_REQUIRED": "Webhook URL is required",
   "UTILS.WEEKDAYS_9_AM": "Weekdays 9 AM",
   "UTILS.WEEKLY_MON": "Weekly Mon",
-  "ZONED_TIME.UTC_YOUR_TIME": "UTC: {{value}} · Your time: {{value2}} ({{viewerZone}})"
+  "ZONED_TIME.UTC_YOUR_TIME": "UTC: {{value}} · Your time: {{value2}} ({{viewerZone}})",
+  "SCHEDULE_TRANSFER.HERE_NOW": "Here now",
+  "SCHEDULE_TRANSFER.AFTER_IMPORT": "After import",
+  "SCHEDULE_TRANSFER.KEEPS_STATE_NOTE": "An updated schedule keeps whether it is active or paused.",
+  "SCHEDULE_TRANSFER.NEEDS_FIX": "A value needs fixing",
+  "SCHEDULE_TRANSFER.ROW_NEEDS_FIX": "{{name}} has a value to fix",
+  "SCHEDULE_TRANSFER.LINE_SAME": "Already here, nothing to change",
+  "SCHEDULE_TRANSFER.LINE_NEW": "Will be added",
+  "SCHEDULE_TRANSFER.IMPORT_COUNT_one": "Import {{count}} schedule",
+  "SCHEDULE_TRANSFER.IMPORT_COUNT_other": "Import {{count}} schedules",
+  "SCHEDULE_TRANSFER.LINE_CHANGED_one": "Already here · {{count}} change",
+  "SCHEDULE_TRANSFER.LINE_CHANGED_other": "Already here · {{count}} changes",
+  "SCHEDULE_TRANSFER.IMPORT_COUNT": "Import {{count}} schedules",
+  "SCHEDULE_TRANSFER.LINE_CHANGED": "Already here · {{count}} changes"
 }

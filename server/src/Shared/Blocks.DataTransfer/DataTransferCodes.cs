@@ -31,6 +31,10 @@ public static class DataTransferCodes
     public const string ValidationFailed = "VALIDATION_FAILED";
     public const string ChoiceNotAllowed = "CHOICE_NOT_ALLOWED";
     public const string CreateFailed = "CREATE_FAILED";
+    /// <summary>An update's target changed or disappeared after the preview.</summary>
+    public const string TargetChanged = "TARGET_CHANGED";
+    public const string UpdateNotAllowed = "UPDATE_NOT_ALLOWED";
+    public const string UpdateFailed = "UPDATE_FAILED";
     public const string SkippedByUser = "SKIPPED_BY_USER";
 
     // Warning codes.
@@ -41,5 +45,7 @@ public static class DataTransferCodes
     public const string ValueCleared = "VALUE_CLEARED";
     public const string LiteralCredential = "LITERAL_CREDENTIAL";
     public const string SameNameExists = "SAME_NAME_EXISTS";
+    /// <summary>The item's hash differs from the one written at export: the file was edited.</summary>
+    public const string ItemEdited = "ITEM_EDITED";
     public const string ValueDoesNotFit = "VALUE_DOES_NOT_FIT";
 }

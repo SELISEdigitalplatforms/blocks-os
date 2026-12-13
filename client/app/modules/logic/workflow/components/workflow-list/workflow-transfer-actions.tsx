@@ -13,7 +13,7 @@ type Props = {
 };
 
 /**
- * The list header's transfer buttons, icon-only as in the Data Gateway: Import, and Export, which exports the
+ * The list header's transfer buttons, with an icon and a label: Import, and Export, which exports the
  * selected workflows, or all of them when none is selected.
  */
 export const WorkflowTransferActions = ({ selectedIds, canExportAll }: Props) => {
@@ -26,7 +26,8 @@ export const WorkflowTransferActions = ({ selectedIds, canExportAll }: Props) =>
     <>
       <TransferIconButton
         label={t("IMPORT_WORKFLOW.IMPORT")}
-        icon={<FolderInput className="h-4 w-4" aria-hidden="true" />}
+        text={t("IMPORT_WORKFLOW.IMPORT")}
+        icon={<FolderInput className="h-3.5 w-3.5" aria-hidden="true" />}
         onClick={() => setImportOpen(true)}
       />
       <TransferIconButton
@@ -37,11 +38,12 @@ export const WorkflowTransferActions = ({ selectedIds, canExportAll }: Props) =>
         }
         icon={
           pendingSelection ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
           ) : (
-            <Download className="h-4 w-4" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
           )
         }
+        text={t("WORKFLOW_TRANSFER.EXPORT")}
         count={count}
         disabled={(!count && !canExportAll) || !!pendingSelection}
         onClick={() => void startExport(count ? { workflowIds: selectedIds } : { all: true })}

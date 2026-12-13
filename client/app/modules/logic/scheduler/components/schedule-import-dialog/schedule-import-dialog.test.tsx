@@ -97,7 +97,7 @@ const setup = async () => {
   return { user, onOpenChange };
 };
 
-const importButton = () => screen.getByRole("button", { name: "Import" });
+const importButton = () => screen.getByRole("button", { name: /^Import/ });
 
 const reviewed = async () => {
   const result = await setup();
@@ -105,11 +105,7 @@ const reviewed = async () => {
   return result;
 };
 
-const openCheckValues = async (user: ReturnType<typeof userEvent.setup>) => {
-  const [row] = screen.getAllByTestId("schedule-import-row");
-  await user.click(within(row).getByRole("button", { name: "Check values" }));
-  return row;
-};
+const detail = () => screen.getByTestId("schedule-import-row");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -136,11 +132,9 @@ describe("ScheduleImportDialog", () => {
       maskedValues: envelope().maskedValues,
       sourceVersion: 1,
     });
-    expect(screen.getByText("Review changes").closest("li")?.getAttribute("aria-current")).toBe(
-      "step",
-    );
+    expect(screen.getByText("schedules.json")).toBeTruthy();
     expect(screen.getByText(/From Shop \(dev\)/)).toBeTruthy();
-    expect(screen.getByText(/2 schedules in the file/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "All 2" })).toBeTruthy();
     expect(
       screen.getByText("1 values were hidden or cleared when the file was exported."),
     ).toBeTruthy();
@@ -154,7 +148,7 @@ describe("ScheduleImportDialog", () => {
       within(screen.getByTestId("import-secret-checklist")).getByText("apiToken"),
     ).toBeTruthy();
 
-    const [row] = screen.getAllByTestId("schedule-import-row");
+    const row = detail();
     expect(within(row).getByText("Nightly sync")).toBeTruthy();
     expect(within(row).getByText("New")).toBeTruthy();
     expect(
@@ -166,24 +160,25 @@ describe("ScheduleImportDialog", () => {
       ),
     ).toBeTruthy();
     expect(within(row).getByText("Needs secrets: apiToken")).toBeTruthy();
-    expect(within(row).getByRole("checkbox", { name: "Create Nightly sync" })).toHaveProperty(
-      "ariaChecked",
-      "true",
-    );
+    expect(
+      screen.getByRole("checkbox", { name: "Import Nightly sync" }).getAttribute("aria-checked"),
+    ).toBe("true");
     expect(importButton()).toHaveProperty("disabled", false);
+    expect(importButton().textContent).toBe("Import 1 schedule");
   });
 
   it("C1: a blocked row shows its reason, has no Check values and cannot be created", async () => {
-    await reviewed();
-    const [, blocked] = screen.getAllByTestId("schedule-import-row");
+    const { user } = await reviewed();
+    const create = screen.getByRole("checkbox", { name: "Import Broken" });
+    expect(create).toHaveProperty("disabled", true);
+    expect(create.getAttribute("aria-checked")).toBe("false");
+    await user.click(screen.getByRole("button", { name: /^Broken/ }));
+    const blocked = detail();
     expect(within(blocked).getByText("Blocked")).toBeTruthy();
     expect(
       within(blocked).getByText("The cron expression is not a valid 5-field cron."),
     ).toBeTruthy();
-    const create = within(blocked).getByRole("checkbox", { name: "Create Broken" });
-    expect(create).toHaveProperty("disabled", true);
-    expect(create.getAttribute("aria-checked")).toBe("false");
-    expect(within(blocked).queryByRole("button", { name: "Check values" })).toBeNull();
+    expect(within(blocked).queryByRole("textbox")).toBeNull();
   });
 
   it("C6: a refused file shows the code's text in an alert and stays on Choose file", async () => {
@@ -203,7 +198,7 @@ describe("ScheduleImportDialog", () => {
   it("H9: sends create with the user's changed values only, and skip for the blocked row", async () => {
     svc.applyImport.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
-    const row = await openCheckValues(user);
+    const row = detail();
 
     expect(within(row).getByText("Syncs at night")).toBeTruthy();
     expect(within(row).getByText("PUT")).toBeTruthy();
@@ -237,12 +232,13 @@ describe("ScheduleImportDialog", () => {
 
   it("an invalid edit shows the form validator's error and disables Import", async () => {
     const { user } = await reviewed();
-    const row = await openCheckValues(user);
+    const row = detail();
 
     const cron = within(row).getByRole("textbox", { name: "cronExpression" });
     await user.clear(cron);
     await user.type(cron, "0 0 9 * * *");
     expect(within(row).getByText(/5 fields/)).toBeTruthy();
+    expect(screen.getByText("Nightly sync has a value to fix")).toBeTruthy();
     expect(importButton()).toHaveProperty("disabled", true);
 
     await user.clear(cron);
@@ -285,8 +281,47 @@ describe("ScheduleImportDialog", () => {
 
   it("disables Import when no row is set to create", async () => {
     const { user } = await reviewed();
-    await user.click(screen.getByRole("checkbox", { name: "Create Nightly sync" }));
+    await user.click(screen.getByRole("checkbox", { name: "Import Nightly sync" }));
     expect(importButton()).toHaveProperty("disabled", true);
+  });
+
+  it("a changed schedule shows Field · Here now · After import and is updated with the preview hash", async () => {
+    svc.previewImport.mockResolvedValue({
+      mode: "createOrUpdate",
+      rows: [
+        {
+          key: "0",
+          name: "Nightly sync",
+          status: "changed",
+          targetId: "s-1",
+          currentHash: "h-here",
+          warnings: [],
+          requires: [],
+          fields: [],
+          changes: [{ field: "cronExpression", mine: "0 9 * * *", incoming: "30 1 * * *" }],
+        },
+      ],
+      secrets: { missing: [], duplicates: [], unavailable: false },
+    });
+    svc.applyImport.mockResolvedValue({ jobId: "i1", status: "Queued" });
+    const { user } = await reviewed();
+
+    const table = screen.getByTestId("schedule-import-changes");
+    expect(within(table).getByText("cronExpression")).toBeTruthy();
+    expect(within(table).getByText("0 9 * * *")).toBeTruthy();
+    expect(within(table).getByText("30 1 * * *")).toBeTruthy();
+    expect(
+      screen.getByText("An updated schedule keeps whether it is active or paused."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "What to do with Nightly sync" }).textContent,
+    ).toContain("Update the one here");
+
+    await user.click(importButton());
+    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
+    expect(svc.applyImport.mock.calls[0][0].rows).toEqual([
+      { key: "0", action: "update", currentHash: "h-here", fields: undefined },
+    ]);
   });
 
   it("C13: Cancel at Review discards everything and makes no apply request", async () => {

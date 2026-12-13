@@ -120,7 +120,9 @@ namespace Scheduler.DomainService.Transfer
                 }
             }
 
-            return new ImportPreview { Rows = rows, Secrets = secrets };
+            // Revision 6.9: rows that match a schedule of this project become changed or same.
+            await new ScheduleImportMatcher(_schedules, _helper).MatchAsync(items, rows).ConfigureAwait(false);
+            return new ImportPreview { Rows = rows, Secrets = secrets, Mode = ScheduleImportMatcher.Mode };
         }
 
         public async Task<DataTransferJobStarted> StartApplyAsync(ImportApplyRequest<JsonObject>? request, CancellationToken ct)
