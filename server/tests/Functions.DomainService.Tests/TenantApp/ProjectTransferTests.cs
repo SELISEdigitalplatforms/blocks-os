@@ -283,7 +283,7 @@ namespace Functions.DomainService.Tests.TenantApp
             var error = await Refused(() => PreviewAsync(U1, Export(new() { [Orders] = "x", [OrdersSettings] = """{ "visibility": "everyone" }""" })));
 
             error.StatusCode.Should().Be(400);
-            error.Message.Should().Contain(OrdersSettings).And.Contain("visibility is public or private");
+            error.Message.Should().Contain(OrdersSettings).And.Contain("visibility is public, signed-in or private");
         }
 
         [Fact]
