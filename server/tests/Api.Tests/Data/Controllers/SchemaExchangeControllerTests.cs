@@ -135,4 +135,59 @@ public class SchemaExchangeControllerTests
         method.GetCustomAttribute<HttpPostAttribute>()!.Template.Should().Be(template);
         method.GetCustomAttribute<ProtectedEndPointAttribute>()!.ResourceName.Should().Be(Permission);
     }
+
+    // #345: the schema data export. The service comes from the action, so the controller's constructor is unchanged.
+
+    public static TheoryData<int, string> DataExportErrors => new()
+    {
+        { 400, "SCHEMA_NAME_REQUIRED" },
+        { 404, "SCHEMA_NOT_FOUND" },
+    };
+
+    [Fact]
+    public async Task ExportData_Success_Returns200WithTheFileId_AndPassesRequestAndToken_H1()
+    {
+        var request = new ExportSchemaDataRequest { SchemaName = "Order", MessageCoRelationId = "c1" };
+        var response = new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = "f1" });
+        var service = new Mock<ISchemaDataExportService>();
+        using var cancellation = new CancellationTokenSource();
+        service.Setup(s => s.InitiateExportAsync(request, cancellation.Token)).ReturnsAsync(response);
+
+        var result = (ObjectResult)await _controller.ExportSchemaData(request, service.Object, cancellation.Token);
+
+        result.StatusCode.Should().Be(200);
+        result.Value.Should().BeSameAs(response);
+        service.Verify(s => s.InitiateExportAsync(request, cancellation.Token), Times.Once);
+        service.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [MemberData(nameof(DataExportErrors))]
+    public async Task ExportData_Error_ReturnsTheServiceStatusAndCode_C2_C3(int status, string code)
+    {
+        var response = new ServiceResponse<ActionResponse>().SetErrorMessage(code).SetHttpStatusCode(status);
+        var service = new Mock<ISchemaDataExportService>();
+        service.Setup(s => s.InitiateExportAsync(It.IsAny<ExportSchemaDataRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(response);
+
+        var result = (ObjectResult)await _controller.ExportSchemaData(new ExportSchemaDataRequest { SchemaName = "x" }, service.Object, CancellationToken.None);
+
+        result.StatusCode.Should().Be(status);
+        var body = result.Value.Should().BeOfType<ServiceResponse<ActionResponse>>().Subject;
+        body.IsSuccess.Should().BeFalse();
+        body.Message.Should().Be(code);
+    }
+
+    [Fact]
+    public void ExportData_IsAPostUnderItsOwnPermission_WithTheBodyAndAnInjectedService_C1()
+    {
+        var method = typeof(SchemaExchangeController).GetMethod(nameof(SchemaExchangeController.ExportSchemaData))!;
+
+        method.GetCustomAttribute<HttpPostAttribute>()!.Template.Should().Be("export-data");
+        method.GetCustomAttribute<ProtectedEndPointAttribute>()!.ResourceName.Should().Be("blocks-data::schema-exchange::export-data");
+        var parameters = method.GetParameters();
+        parameters[0].GetCustomAttribute<FromBodyAttribute>().Should().NotBeNull();
+        parameters[1].GetCustomAttribute<FromServicesAttribute>().Should().NotBeNull();
+        typeof(SchemaExchangeController).GetConstructors().Should().ContainSingle()
+            .Which.GetParameters().Select(p => p.ParameterType).Should().Equal(typeof(ISchemaExportService), typeof(ISchemaImportService));
+    }
 }

@@ -57,6 +57,12 @@ public static class ServiceRegistry
         serviceCollection.AddScoped<IGraphLogHistoryService, GraphLogHistoryService>();
         serviceCollection.AddHttpClient<IRegexAssistantService, RegexAssistantService>();
         serviceCollection.AddSingleton<ISchemaExportService, SchemaExportService>();
+        // The schema data export reads the live published version in the Api and in the worker; the worker registers
+        // no gateway services, so the three published-schema stores are added here too (once; the gateway's are kept).
+        serviceCollection.TryAddSingleton<ISchemaVersionStore, SchemaVersionStore>();
+        serviceCollection.TryAddSingleton<ISchemaSnapshotStore>(sp => new SchemaSnapshotStore(sp.GetRequiredService<IDbRepository>()));
+        serviceCollection.TryAddSingleton<IEntityViewStore>(sp => new EntityViewStore(sp.GetRequiredService<IDbRepository>()));
+        serviceCollection.AddSingleton<ISchemaDataExportService, SchemaDataExportService>();
         serviceCollection.AddSingleton<SchemaImportValidator>();
         serviceCollection.AddSingleton<ISchemaImportDuplicateChecker, SchemaImportDuplicateChecker>();
         serviceCollection.AddSingleton(sp => new SchemaImportAnalyzer(
@@ -121,9 +127,9 @@ public static class ServiceRegistry
         serviceCollection.AddHttpContextAccessor();
         serviceCollection.AddSingleton<GatewayAccessLookupRunner>();
         serviceCollection.AddSingleton<IAccessLookupStep, AccessLookupStep>();
-        serviceCollection.AddSingleton<ISchemaVersionStore, SchemaVersionStore>();
-        serviceCollection.AddSingleton<ISchemaSnapshotStore>(sp => new SchemaSnapshotStore(sp.GetRequiredService<IDbRepository>()));
-        serviceCollection.AddSingleton<IEntityViewStore>(sp => new EntityViewStore(sp.GetRequiredService<IDbRepository>()));
+        serviceCollection.TryAddSingleton<ISchemaVersionStore, SchemaVersionStore>();
+        serviceCollection.TryAddSingleton<ISchemaSnapshotStore>(sp => new SchemaSnapshotStore(sp.GetRequiredService<IDbRepository>()));
+        serviceCollection.TryAddSingleton<IEntityViewStore>(sp => new EntityViewStore(sp.GetRequiredService<IDbRepository>()));
         serviceCollection.AddSingleton<ISchemaPublishService, SchemaPublishService>();
         serviceCollection.AddSingleton<ILiveSchemaCatalog, LiveSchemaCatalog>();
     }
