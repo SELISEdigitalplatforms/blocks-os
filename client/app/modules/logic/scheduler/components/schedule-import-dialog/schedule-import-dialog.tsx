@@ -11,42 +11,27 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kits/dialog/dialog";
-import { Input } from "@/components/ui-kits/input/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui-kits/select/select";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import {
   ImportActionSelect,
   ImportDropZone,
   ImportFileCard,
   ImportReviewList,
   defaultImportAction,
-  shownValue,
-  type FieldChange,
   type ImportAction,
   ImportSecretChecklist,
   ImportStatusChip,
   ImportSteps,
-  ImportValuePair,
   type ImportPreview,
   type ImportRowChoice,
-  type JsonValue,
-  type PreviewField,
   type PreviewRow,
   type PreviewWarning,
   type UnwrappedEnvelope,
 } from "@/components/import-review";
 import { formatDate } from "@/lib/utils";
-import { TimezoneSelect } from "@/modules/logic/scheduler/components/timezone-select";
 import { useScheduleImport } from "@/modules/logic/scheduler/hooks/use-schedule-transfer";
+import { organizationNotFound } from "@/modules/logic/scheduler/utils/schedule-diff";
 import {
-  EDITABLE_FIELDS,
   changedFields,
   fieldText,
   rowErrors,
@@ -56,15 +41,11 @@ import {
   type FieldDrafts,
 } from "@/modules/logic/scheduler/utils/schedule-transfer";
 import type { ScheduleTransferItem } from "@/modules/logic/scheduler/types/schedule.service.type";
+import { ScheduleFileDiff, type DiffView } from "./schedule-file-diff";
 
 const LOGIC_SCHEDULER_MODULE = "logic.scheduler";
 
 type Envelope = UnwrappedEnvelope<ScheduleTransferItem>;
-
-const display = (value: JsonValue): string | null => {
-  if (value === null || value === undefined) return null;
-  return typeof value === "string" ? value : JSON.stringify(value);
-};
 
 const ErrorAlert = ({ children }: Readonly<{ children: ReactNode }>) => (
   <Alert variant="destructive" role="alert">
@@ -80,98 +61,6 @@ const WarningLine = ({ warning }: Readonly<{ warning: PreviewWarning }>) => (
   </li>
 );
 
-type FieldProps = Readonly<{
-  field: PreviewField;
-  value: string;
-  error?: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}>;
-
-/** The editor of one Keep + Check field, prefilled with the file value. */
-const FieldEditor = ({ field, value, disabled, onChange }: Omit<FieldProps, "error">) => {
-  const { t } = useT(LOGIC_SCHEDULER_MODULE);
-  const options = field.options ?? [];
-  if (options.length) {
-    const fileValue = fieldText(field);
-    const keepFileValue = !!fileValue && !options.some((o) => String(o.value) === fileValue);
-    return (
-      <Select disabled={disabled} value={value} onValueChange={onChange}>
-        <SelectTrigger aria-label={field.field} className="h-9 text-xs">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {keepFileValue ? (
-            <SelectItem value={fileValue}>
-              {t("SCHEDULE_TRANSFER.KEEP_FILE_VALUE", { value: fileValue })}
-            </SelectItem>
-          ) : null}
-          {options.map((option, index) => (
-            <SelectItem key={`${field.field}-${index}`} value={String(option.value)}>
-              {option.label ?? display(option.value)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    );
-  }
-  if (field.field === "timeZone") {
-    return <TimezoneSelect value={value} disabled={disabled} onChange={onChange} />;
-  }
-  if (field.field === "payload" || field.field === "webhook.headers") {
-    return (
-      <Textarea
-        aria-label={field.field}
-        className="font-mono text-xs"
-        rows={4}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  }
-  return (
-    <Input
-      aria-label={field.field}
-      className="h-9 font-mono text-xs"
-      value={value}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
-    />
-  );
-};
-
-/** One Keep + Check field: its editor (or, for a field that cannot change, file vs target), warning and error. */
-const FieldCheck = ({ field, value, error, disabled, onChange }: FieldProps) => (
-  <div className="flex flex-col gap-1.5 rounded-md border p-3">
-    <p className="break-all font-mono text-xs font-semibold">{field.field}</p>
-    {EDITABLE_FIELDS.has(field.field) ? (
-      <FieldEditor field={field} value={value} disabled={disabled} onChange={onChange} />
-    ) : null}
-    {display(field.targetValue) !== null || !EDITABLE_FIELDS.has(field.field) ? (
-      <ImportValuePair mine={display(field.targetValue)} incoming={display(field.fileValue)} />
-    ) : null}
-    {field.warning ? (
-      <ul>
-        <WarningLine warning={field.warning} />
-      </ul>
-    ) : null}
-    {error ? <p className="text-xs text-destructive">{error}</p> : null}
-  </div>
-);
-
-/** The Keep fields (spec 6.5): shown from the item, never editable. */
-const KEEP_FIELDS = ["description", "webhook.method", "tags", "language"] as const;
-
-const keepValue = (item: ScheduleTransferItem | undefined, path: string): string | null => {
-  const value =
-    path === "webhook.method"
-      ? (item?.webhook as Record<string, unknown> | null | undefined)?.method
-      : item?.[path];
-  if (Array.isArray(value)) return value.length ? value.join(", ") : null;
-  return value === "" ? null : display(value);
-};
-
 type DetailProps = Readonly<{
   row: PreviewRow;
   item: ScheduleTransferItem | undefined;
@@ -181,46 +70,15 @@ type DetailProps = Readonly<{
   errors: FieldDrafts;
   disabled: boolean;
   onActionChange: (action: ImportAction) => void;
-  onFieldChange: (field: string, value: string) => void;
+  onFieldChange: (field: string, value: string | undefined) => void;
 }>;
 
-/** "Field · Here now · After import", one line per change the import makes to the matched schedule. */
-const CompareTable = ({ changes }: Readonly<{ changes: FieldChange[] }>) => {
-  const { t } = useT(LOGIC_SCHEDULER_MODULE);
-  const empty = t("os.import-review:IMPORT_REVIEW_LIST.EMPTY");
-  return (
-    <table className="w-full table-fixed text-sm" data-testid="schedule-import-changes">
-      <thead>
-        <tr className="border-b text-left text-xs text-medium-emphasis">
-          <th className="w-[30%] px-5 py-2 font-medium">
-            {t("os.import-review:IMPORT_REVIEW_LIST.FIELD")}
-          </th>
-          <th className="px-3 py-2 font-medium">{t("SCHEDULE_TRANSFER.HERE_NOW")}</th>
-          <th className="px-3 py-2 font-medium">{t("SCHEDULE_TRANSFER.AFTER_IMPORT")}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {changes.map((change) => (
-          <tr key={change.field} className="border-b align-top">
-            <td className="break-words px-5 py-2.5 font-medium">{change.field}</td>
-            <td className="break-words px-3 py-2.5 font-mono text-xs">
-              <del className="rounded-sm bg-error/10 px-1.5 py-0.5 text-error">
-                {shownValue(change.mine) ?? empty}
-              </del>
-            </td>
-            <td className="break-words px-3 py-2.5 font-mono text-xs">
-              <ins className="rounded-sm bg-success/10 px-1.5 py-0.5 text-success no-underline">
-                {shownValue(change.incoming) ?? empty}
-              </ins>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-};
+const VIEWS: { value: DiffView; label: string }[] = [
+  { value: "split", label: "SCHEDULE_TRANSFER.DIFF_SPLIT" },
+  { value: "unified", label: "SCHEDULE_TRANSFER.DIFF_UNIFIED" },
+];
 
-/** The selected schedule: its action, what an update changes, and the values to check for this project. */
+/** The selected schedule: its action, and the schedule as a file diff whose values can be set for this project. */
 const ImportDetail = ({
   row,
   item,
@@ -233,16 +91,15 @@ const ImportDetail = ({
   onFieldChange,
 }: DetailProps) => {
   const { t } = useT(LOGIC_SCHEDULER_MODULE);
+  const [view, setView] = useState<DiffView>("split");
+  const [editing, setEditing] = useState<string | null>(null);
   const blocked = row.status === "blocked";
   const matched = row.status === "changed" || row.status === "same";
   const writes = action !== "skip";
   const name = row.name ?? "";
   const secrets = row.requires.filter((need) => need.kind === "secret").map((need) => need.name);
-  const fieldWarningShown = (field: PreviewField) =>
-    row.warnings.some(
-      (warning) => warning.code === field.warning?.code && warning.field === field.warning?.field,
-    );
-  const changes = row.changes ?? [];
+  const orgField = organizationNotFound(row, drafts);
+  const warnings = row.warnings.filter((warning) => warning.field !== "organizationId");
   const masked = envelope.maskedValues.filter((value) => value.itemKey === row.key).length;
   const notes = [
     masked ? t("SCHEDULE_TRANSFER.MASKED_NOTE", { count: masked }) : null,
@@ -265,74 +122,82 @@ const ImportDetail = ({
             onChange={onActionChange}
           />
         ) : null}
+        {matched && action !== "copy" ? (
+          <div
+            role="group"
+            aria-label={t("SCHEDULE_TRANSFER.DIFF_VIEW")}
+            className="ms-auto flex gap-0.5 rounded-md bg-neutral-100 p-0.5"
+          >
+            {VIEWS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={view === option.value}
+                onClick={() => setView(option.value)}
+                className={
+                  view === option.value
+                    ? "h-7 rounded-sm bg-white px-2.5 text-xs font-medium shadow-sm"
+                    : "h-7 rounded-sm px-2.5 text-xs font-medium text-medium-emphasis"
+                }
+              >
+                {t(option.label)}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {blocked ? (
-          <p className="px-5 py-4 text-sm">{scheduleBlockedText(row.reasonCode)}</p>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-neutral-50 px-5 py-4">
+        {blocked ? <p className="text-sm">{scheduleBlockedText(row.reasonCode)}</p> : null}
+        {!blocked && writes && orgField ? (
+          <div className="flex items-center gap-2.5 rounded-lg border border-error/30 bg-error/5 px-3 py-2">
+            <i aria-hidden="true" className="block h-2 w-2 shrink-0 rounded-full bg-error" />
+            <span className="flex-1 text-sm">
+              {t("SCHEDULE_TRANSFER.DIFF_ORG_BAR", { value: fieldText(orgField) })}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="destructive"
+              disabled={disabled}
+              onClick={() => setEditing("organizationId")}
+            >
+              {t("SCHEDULE_TRANSFER.CHOOSE_ORGANIZATION")}
+            </Button>
+          </div>
         ) : null}
-        {matched ? (
-          <>
-            <p className="flex items-center gap-2 px-5 pb-2 pt-4 text-sm font-semibold">
-              {t("os.import-review:IMPORT_REVIEW_LIST.CHANGES")}
-              <span className="font-medium text-medium-emphasis">{changes.length}</span>
-            </p>
-            {changes.length ? (
-              <CompareTable changes={changes} />
-            ) : (
-              <p className="px-5 pb-3 text-sm text-medium-emphasis">
-                {t("os.import-review:IMPORT_REVIEW_LIST.SAME_HERE")}
-              </p>
-            )}
-          </>
-        ) : null}
-        {!blocked && writes ? (
-          <div className="flex flex-col gap-3 px-5 py-4">
-            {row.fields.length ? (
-              <p className="text-sm font-semibold">
-                {t("os.import-review:IMPORT_REVIEW_LIST.VALUES_HERE")}
-              </p>
-            ) : null}
-            {row.warnings.length ? (
-              <ul className="flex flex-col gap-1">
-                {row.warnings.map((warning, index) => (
-                  <WarningLine
-                    key={`${warning.code}-${warning.field ?? ""}-${index}`}
-                    warning={warning}
-                  />
-                ))}
-              </ul>
-            ) : null}
-            {secrets.length ? (
-              <p className="break-words text-xs">
-                {t("SCHEDULE_TRANSFER.NEEDS_SECRETS", { names: secrets.join(", ") })}
-              </p>
-            ) : null}
-            {row.fields.map((field) => (
-              <FieldCheck
-                key={field.field}
-                field={fieldWarningShown(field) ? { ...field, warning: null } : field}
-                value={drafts[field.field] ?? fieldText(field)}
-                error={errors[field.field]}
-                disabled={disabled}
-                onChange={(value) => onFieldChange(field.field, value)}
+        {!blocked && writes && warnings.length ? (
+          <ul className="flex flex-col gap-1">
+            {warnings.map((warning, index) => (
+              <WarningLine
+                key={`${warning.code}-${warning.field ?? ""}-${index}`}
+                warning={warning}
               />
             ))}
-            {!matched
-              ? KEEP_FIELDS.map((path) => {
-                  const value = keepValue(item, path);
-                  return value === null ? null : (
-                    <p key={path} className="break-words text-xs text-medium-emphasis">
-                      <span className="font-semibold">{path}</span> {value}
-                    </p>
-                  );
-                })
-              : null}
-            <ul className="flex flex-col gap-0.5 text-xs text-medium-emphasis">
-              {notes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          </div>
+          </ul>
+        ) : null}
+        {!blocked && writes && secrets.length ? (
+          <p className="break-words text-xs">
+            {t("SCHEDULE_TRANSFER.NEEDS_SECRETS", { names: secrets.join(", ") })}
+          </p>
+        ) : null}
+        <ScheduleFileDiff
+          row={row}
+          current={matched && action !== "copy" ? row.current : null}
+          incoming={row.incoming ?? item}
+          drafts={drafts}
+          errors={errors}
+          view={view}
+          editable={!blocked && writes && !disabled}
+          editing={editing}
+          onEditingChange={setEditing}
+          onFieldChange={onFieldChange}
+        />
+        {!blocked && writes ? (
+          <ul className="flex flex-col gap-0.5 text-xs text-medium-emphasis">
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
         ) : null}
       </div>
     </div>
@@ -440,8 +305,13 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
     await runPreview(next, mine);
   };
 
-  const setDraft = (key: string, field: string, value: string) =>
-    setDrafts((current) => ({ ...current, [key]: { ...current[key], [field]: value } }));
+  const setDraft = (key: string, field: string, value: string | undefined) =>
+    setDrafts((current) => {
+      const next = { ...current[key] };
+      if (value === undefined) delete next[field];
+      else next[field] = value;
+      return { ...current, [key]: next };
+    });
 
   const rows = preview?.rows ?? [];
   const actionOf = (row: PreviewRow): ImportAction =>

@@ -149,8 +149,11 @@ describe("ScheduleImportDialog", () => {
     ).toBeTruthy();
 
     const row = detail();
-    expect(within(row).getByText("Nightly sync")).toBeTruthy();
+    expect(within(row).getByRole("heading", { name: "Nightly sync" })).toBeTruthy();
     expect(within(row).getByText("New")).toBeTruthy();
+    expect(
+      within(row).getByText("org-7 from the file does not exist in this project."),
+    ).toBeTruthy();
     expect(
       within(row).getByText("A schedule with this name already exists here. Both will be kept."),
     ).toBeTruthy();
@@ -200,18 +203,27 @@ describe("ScheduleImportDialog", () => {
     const { user } = await reviewed();
     const row = detail();
 
-    expect(within(row).getByText("Syncs at night")).toBeTruthy();
-    expect(within(row).getByText("PUT")).toBeTruthy();
-    expect(within(row).getByText("sync, ops")).toBeTruthy();
-    expect(within(row).getByRole("combobox", { name: "Timezone" }).textContent).toContain(
-      "Asia/Dhaka",
-    );
-    const url = within(row).getByRole("textbox", { name: "webhook.url" });
+    const diff = within(row).getByTestId("schedule-file-diff");
+    expect(within(diff).getByText("Syncs at night")).toBeTruthy();
+    expect(within(diff).getByText("PUT")).toBeTruthy();
+    expect(within(diff).getByText("sync, ops")).toBeTruthy();
+    expect(within(diff).getByText("Asia/Dhaka")).toBeTruthy();
+    expect(within(diff).getByText(/^\+\d+ lines · new schedule$/)).toBeTruthy();
+
+    await user.click(within(row).getByRole("button", { name: "Edit url" }));
+    const url = within(row).getByRole("textbox", { name: "url" });
     expect((url as HTMLInputElement).value).toBe("https://example.com/hook");
     await user.clear(url);
     await user.type(url, "https://example.com/hook2");
-    await user.click(within(row).getByRole("combobox", { name: "organizationId" }));
+    expect(within(diff).getByText("https://example.com/hook2")).toBeTruthy();
+    expect(within(diff).getByText("edited")).toBeTruthy();
+
+    await user.click(within(row).getByRole("button", { name: "Choose organization" }));
+    await user.click(within(row).getByRole("combobox", { name: "organization" }));
     await user.click(await screen.findByRole("option", { name: "Org one" }));
+    expect(
+      within(row).queryByText("org-7 from the file does not exist in this project."),
+    ).toBeNull();
     await user.click(importButton());
 
     await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
@@ -234,10 +246,11 @@ describe("ScheduleImportDialog", () => {
     const { user } = await reviewed();
     const row = detail();
 
-    const cron = within(row).getByRole("textbox", { name: "cronExpression" });
+    await user.click(within(row).getByRole("button", { name: "Edit runs" }));
+    const cron = within(row).getByRole("textbox", { name: "runs" });
     await user.clear(cron);
     await user.type(cron, "0 0 9 * * *");
-    expect(within(row).getByText(/5 fields/)).toBeTruthy();
+    expect(within(row).getByText(/must have 5 fields/)).toBeTruthy();
     expect(screen.getByText("Nightly sync has a value to fix")).toBeTruthy();
     expect(importButton()).toHaveProperty("disabled", true);
 
@@ -285,7 +298,7 @@ describe("ScheduleImportDialog", () => {
     expect(importButton()).toHaveProperty("disabled", true);
   });
 
-  it("a changed schedule shows Field · Here now · After import and is updated with the preview hash", async () => {
+  it("a changed schedule shows a split diff of here now and after import and is updated with the preview hash", async () => {
     svc.previewImport.mockResolvedValue({
       mode: "createOrUpdate",
       rows: [
@@ -299,6 +312,8 @@ describe("ScheduleImportDialog", () => {
           requires: [],
           fields: [],
           changes: [{ field: "cronExpression", mine: "0 9 * * *", incoming: "30 1 * * *" }],
+          current: { name: "Nightly sync", cronExpression: "0 9 * * *", timeZone: "UTC" },
+          incoming: { name: "Nightly sync", cronExpression: "30 1 * * *", timeZone: "UTC" },
         },
       ],
       secrets: { missing: [], duplicates: [], unavailable: false },
@@ -306,10 +321,16 @@ describe("ScheduleImportDialog", () => {
     svc.applyImport.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
 
-    const table = screen.getByTestId("schedule-import-changes");
-    expect(within(table).getByText("cronExpression")).toBeTruthy();
-    expect(within(table).getByText("0 9 * * *")).toBeTruthy();
-    expect(within(table).getByText("30 1 * * *")).toBeTruthy();
+    const diff = screen.getByTestId("schedule-file-diff");
+    expect(within(diff).getByText("1 changed · 2 unchanged")).toBeTruthy();
+    const changed = within(diff)
+      .getAllByTestId("schedule-diff-line")
+      .filter((line) => line.dataset.kind === "changed");
+    expect(changed).toHaveLength(1);
+    expect(within(changed[0]).getByText("0 9 * * *")).toBeTruthy();
+    expect(within(changed[0]).getByText("30 1 * * *")).toBeTruthy();
+    expect(within(changed[0]).getByText("−")).toBeTruthy();
+    expect(within(changed[0]).getByText("+")).toBeTruthy();
     expect(
       screen.getByText("An updated schedule keeps whether it is active or paused."),
     ).toBeTruthy();
@@ -322,6 +343,53 @@ describe("ScheduleImportDialog", () => {
     expect(svc.applyImport.mock.calls[0][0].rows).toEqual([
       { key: "0", action: "update", currentHash: "h-here", fields: undefined },
     ]);
+  });
+
+  it("Use file value drops the edit, so the file value is sent", async () => {
+    svc.applyImport.mockResolvedValue({ jobId: "i1", status: "Queued" });
+    const { user } = await reviewed();
+    const row = detail();
+    await user.click(within(row).getByRole("button", { name: "Edit url" }));
+    const url = within(row).getByRole("textbox", { name: "url" });
+    await user.clear(url);
+    await user.type(url, "https://example.com/other");
+    await user.click(within(row).getByRole("button", { name: "Use file value" }));
+    expect(within(row).queryByTestId("schedule-diff-editor")).toBeNull();
+    expect(within(row).queryByText("edited")).toBeNull();
+
+    await user.click(importButton());
+    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
+    expect(svc.applyImport.mock.calls[0][0].rows[0].fields).toBeUndefined();
+  });
+
+  it("Unified shows the old line above the new one", async () => {
+    svc.previewImport.mockResolvedValue({
+      mode: "createOrUpdate",
+      rows: [
+        {
+          key: "0",
+          name: "Nightly sync",
+          status: "changed",
+          targetId: "s-1",
+          currentHash: "h-here",
+          warnings: [],
+          requires: [],
+          fields: [],
+          changes: [
+            { field: "webhook.url", mine: "https://a.example", incoming: "https://b.example" },
+          ],
+          current: { name: "Nightly sync", webhook: { url: "https://a.example" } },
+          incoming: { name: "Nightly sync", webhook: { url: "https://b.example" } },
+        },
+      ],
+      secrets: { missing: [], duplicates: [], unavailable: false },
+    });
+    const { user } = await reviewed();
+    await user.click(screen.getByRole("button", { name: "Unified" }));
+    const diff = screen.getByTestId("schedule-file-diff");
+    const old = within(diff).getByText("https://a.example");
+    const next = within(diff).getByText("https://b.example");
+    expect(old.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("C13: Cancel at Review discards everything and makes no apply request", async () => {
