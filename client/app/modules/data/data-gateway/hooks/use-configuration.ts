@@ -1,4 +1,7 @@
-import { IImportFile } from "@/modules/data/data-gateway/models/schema-import-export-notification";
+import {
+  IImportFile,
+  ISchemaDataExportPayload,
+} from "@/modules/data/data-gateway/models/schema-import-export-notification";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -792,6 +795,14 @@ export const useSchemaExport = () => {
   return useMutation({
     mutationFn: (payload: ISchemaExportPayload) =>
       configurationService.exportSchema(payload),
+  });
+};
+
+/** Starts a schema data export (`POST schema-exchange/export-data`). */
+export const useSchemaDataExport = () => {
+  return useMutation({
+    mutationFn: (payload: ISchemaDataExportPayload) =>
+      configurationService.exportSchemaData(payload),
   });
 };
 

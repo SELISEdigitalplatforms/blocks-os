@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui-kits/tooltip/tooltip";
 
 const executeGraphQL = vi.fn();
+const exportSchemaData = vi.fn();
 const projection = vi.hoisted(() => ({ fields: ["name"] }));
 
 vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
   useExecuteGraphQL: () => ({ mutateAsync: executeGraphQL }),
+  useSchemaDataExport: () => ({ mutateAsync: exportSchemaData, isPending: false }),
 }));
 
 vi.mock("@seliseblocks/genesis-os", async () => ({
@@ -2005,5 +2007,74 @@ describe("SchemaDataTab #144 fallback access lists and list-query errors", () =>
     expect(fetchMock).not.toHaveBeenCalled();
     await expectMenuState(user, { edit: false, del: true, reason: REASONS.unavailable });
     expect(executeGraphQL).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SchemaDataTab Export data button (#346)", () => {
+  const exportButton = () => screen.getByRole("button", { name: "Export data" });
+
+  beforeEach(async () => {
+    executeGraphQL.mockReset();
+    exportSchemaData.mockReset();
+    // The button records the token's project, so the impersonation state must be known.
+    const { useImpersonateStore } = await import("@seliseblocks/genesis-os");
+    useImpersonateStore.setState({
+      isInitialized: true,
+      isImpersonated: true,
+      impersonatedTenantId: "p1",
+      originalTenantId: "root",
+      detachedReason: null,
+    });
+  });
+
+  it("is enabled once records loaded, immediately before Refresh, and sends nothing until clicked (H1, §5 a)", async () => {
+    executeGraphQL.mockResolvedValue({
+      data: { getUsers: { items: [{ name: "Alice" }], totalCount: 1 } },
+    });
+    renderTab();
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+
+    expect(exportButton()).toBeEnabled();
+    expect(exportButton()).toHaveAttribute("title", "Export data");
+    expect(exportButton().nextElementSibling).toBe(screen.getByRole("button", { name: "Refresh data" }));
+    expect(exportSchemaData).not.toHaveBeenCalled();
+  });
+
+  it("posts the schema's name when clicked (H2)", async () => {
+    executeGraphQL.mockResolvedValue({
+      data: { getUsers: { items: [{ name: "Alice" }], totalCount: 1 } },
+    });
+    exportSchemaData.mockResolvedValue({ isSuccess: false });
+    renderTab();
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+
+    await userEvent.click(exportButton());
+    expect(exportSchemaData).toHaveBeenCalledWith({
+      schemaName: "User",
+      messageCoRelationId: expect.any(String),
+    });
+  });
+
+  it("is disabled while the list is loading (C1)", async () => {
+    executeGraphQL.mockReturnValue(new Promise(() => {}));
+    renderTab();
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalled());
+    expect(exportButton()).toBeDisabled();
+  });
+
+  it("is disabled with 0 records, also when a filter matches nothing (C1)", async () => {
+    executeGraphQL.mockResolvedValue({ data: { getUsers: { items: [], totalCount: 0 } } });
+    renderTab();
+    expect(await screen.findByText("No data found")).toBeInTheDocument();
+    expect(exportButton()).toBeDisabled();
+  });
+
+  it("is disabled when the list shows an error (C1)", async () => {
+    executeGraphQL.mockRejectedValue(new Error("boom"));
+    renderTab();
+    expect(await screen.findByText("Failed to fetch data")).toBeInTheDocument();
+    expect(exportButton()).toBeDisabled();
+    await userEvent.click(exportButton());
+    expect(exportSchemaData).not.toHaveBeenCalled();
   });
 });
