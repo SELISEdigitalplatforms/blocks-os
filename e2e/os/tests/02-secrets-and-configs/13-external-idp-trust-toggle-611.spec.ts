@@ -91,14 +91,16 @@ async function listProviders(page: Page, headers: ApiHeaders): Promise<ProviderR
   return [];
 }
 
-async function deleteProviderById(
-  page: Page,
-  headers: ApiHeaders,
-  itemId: string,
-): Promise<void> {
-  const { status } = await pageApi(page, headers, "POST", "/api/Project/DeleteThirdPartyJwtProvider", {
-    itemId,
-  });
+async function deleteProviderById(page: Page, headers: ApiHeaders, itemId: string): Promise<void> {
+  const { status } = await pageApi(
+    page,
+    headers,
+    "POST",
+    "/api/Project/DeleteThirdPartyJwtProvider",
+    {
+      itemId,
+    },
+  );
   expect(status, `DeleteThirdPartyJwtProvider HTTP ${status}`).toBeLessThan(300);
 }
 

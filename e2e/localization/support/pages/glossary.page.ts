@@ -85,7 +85,10 @@ export class GlossaryPage {
   async expectEditorSectionsInOrder() {
     const headings = this.editorSheet.getByRole("heading", { level: 3 });
     await expect(headings).toHaveText(["Glossary", "Translations", "Meaning", "Scope"]);
-    await expect(this.editorSheet.getByRole("button", { name: "Internal Note" })).toBeVisible();
+    // Exact: the section's "About internal note" info button (FieldInfo, d7b38645) also matches "Internal Note".
+    await expect(
+      this.editorSheet.getByRole("button", { name: "Internal Note", exact: true }),
+    ).toBeVisible();
   }
 
   async expectAddGlossaryDialogLoaded() {
@@ -130,7 +133,11 @@ export class GlossaryPage {
 
   /** Scope "Specific modules" tags the given modules, or the first available one. */
   async setScope(scope: "Whole project" | "Specific modules", modules?: string[]) {
-    await this.editorSheet.getByRole("radio", { name: scope }).click();
+    // Drift d7b38645: the scope options are ChoiceCards too; their stretched label covers the radio.
+    const radio = this.editorSheet.getByRole("radio", { name: scope });
+    const id = await radio.getAttribute("id");
+    await this.editorSheet.locator(`label[for="${id}"]`).click();
+    await expect(radio).toBeChecked();
     if (scope === "Whole project" || modules?.length === 0) return;
     await this.editorSheet.getByRole("combobox", { name: "Tag modules" }).click();
     if (modules) {
@@ -197,9 +204,11 @@ export class GlossaryPage {
   async addForbidden(code: string, value: string) {
     const input = this.editorSheet.locator(`input[id="glossary-forbidden-${code}"]`);
     if (!(await input.isVisible())) {
-      // Translate rule: the forbidden alternatives sit in a collapsed section per language.
+      // Translate rule: the forbidden alternatives sit in a collapsed section per language. The input sits in
+      // a row with its AI-suggest button (glossary-editor-sheet.tsx renderTranslationRow, d7b38645), so the
+      // section is a sibling of the input's parent: search the language block, two levels up.
       await this.translationInput(code)
-        .locator("xpath=..")
+        .locator("xpath=../..")
         .getByRole("button", { name: /Forbidden alternatives/ })
         .click();
     }
@@ -346,7 +355,8 @@ export class GlossaryPage {
   }
 
   async clickEditButton() {
-    await this.page.getByRole("button", { name: "Edit" }).click();
+    // Exact: the details page also has one "Edit <language> translation" button per language row.
+    await this.page.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(this.editDialog).toBeVisible();
   }
 
@@ -393,7 +403,11 @@ export class GlossaryPage {
   }
 
   async goBackToList() {
-    await this.page.getByRole("link", { name: "Glossaries" }).click();
+    // Drift b27f4611 (resolved breadcrumb routing): the breadcrumb names the list "Glossary" (NAVIGATION.GLOSSARY).
+    await this.page
+      .getByRole("navigation", { name: "breadcrumb" })
+      .getByRole("link", { name: "Glossary", exact: true })
+      .click();
     await expect(this.heading).toBeVisible({ timeout: 15_000 });
   }
 
@@ -476,14 +490,18 @@ export class GlossaryPage {
     });
     expect(visibleText).toBe(code);
     await chip.focus();
-    await expect(this.page.getByRole("tooltip").filter({ hasText: `${code} is missing` })).toBeVisible();
+    await expect(
+      this.page.getByRole("tooltip").filter({ hasText: `${code} is missing` }),
+    ).toBeVisible();
     await chip.blur();
   }
 
   async expectNoTaggedKeys() {
     await expect(
       // The wording depends on the glossary's scope (only tagged, global, or module).
-      this.page.getByText(/^No keys are tagged with this glossary( directly| or belong to its modules)?\.$/),
+      this.page.getByText(
+        /^No keys are tagged with this glossary( directly| or belong to its modules)?\.$/,
+      ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(this.page.getByText("Failed to load keys.", { exact: true })).toBeHidden();
   }
@@ -547,9 +565,7 @@ export class GlossaryPage {
     return this.page.getByRole("toolbar");
   }
 
-  bulkAction(
-    name: "Approve" | "Deprecate" | "Tag to module" | "Set whole project" | "Delete",
-  ) {
+  bulkAction(name: "Approve" | "Deprecate" | "Tag to module" | "Set whole project" | "Delete") {
     return this.bulkToolbar.getByRole("button", { name, exact: true });
   }
 
@@ -594,7 +610,10 @@ export class GlossaryPage {
 
   async addUsageExample(text: string) {
     await this.editorSheet.getByRole("button", { name: "Add example" }).click();
-    await this.editorSheet.getByRole("textbox", { name: /^Usage example \d+$/ }).last().fill(text);
+    await this.editorSheet
+      .getByRole("textbox", { name: /^Usage example \d+$/ })
+      .last()
+      .fill(text);
   }
 
   // --- Details page ---

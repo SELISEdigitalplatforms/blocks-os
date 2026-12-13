@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Blocks.Genesis;
+using Configuration.DomainService.Organizations;
 using Blocks.Genesis.DataAccess.Rules;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -650,6 +652,139 @@ namespace Scheduler.DomainService.Tests
 
             result.IsSuccess.Should().BeFalse();
             result.Errors.Should().Equal(new Dictionary<string, string> { ["validation_failed"] = message });
+        }
+
+        // ---------- Create fields and fixes (spec #285 6.1, D23) ----------
+
+        private ScheduleService ServiceWith(IOrganizationReader? organizations) =>
+            new(_scheduleRepository.Object, _messageClient.Object, Mock.Of<ILogger<ScheduleService>>(), organizationReader: organizations);
+
+        [Fact]
+        public void EmptyJsonBindsCreateActiveAndUpdateInactive()
+        {
+            var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+            JsonSerializer.Deserialize<CreateScheduleRequestDto>("{}", options)!.IsActive.Should().BeTrue();
+            JsonSerializer.Deserialize<UpdateScheduleRequestDto>("{}", options)!.IsActive.Should().BeFalse();
+            JsonSerializer.Deserialize<UpdateScheduleRequestDto>("{\"isActive\":true}", options)!.IsActive.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task CreateWithoutTheNewFieldsStoresActiveDefaultOrganizationNoTagsAndQueuesTheRegistrationAsync()
+        {
+            var result = await _service.CreateScheduleAsync(CreateWebhookRequest());
+
+            result.IsSuccess.Should().BeTrue();
+            _scheduleRepository.Verify(r => r.CreateAsync(It.Is<Schedule>(s =>
+                s.IsActive && s.OrganizationId == "default" && s.Tags.Count == 0 && s.Language == null)), Times.Once);
+            _messageClient.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<ScheduleJobUpsertedEvent>>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task CreateInactiveStoresItInactiveAndSendsNoRegistrationAsync()
+        {
+            var request = CreateWebhookRequest();
+            request.IsActive = false;
+
+            var result = await _service.CreateScheduleAsync(request);
+
+            result.IsSuccess.Should().BeTrue();
+            result.ItemId.Should().NotBeNullOrEmpty();
+            _scheduleRepository.Verify(r => r.CreateAsync(It.Is<Schedule>(s => !s.IsActive)), Times.Once);
+            _messageClient.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task CreateStoresOrganizationTagsAndLanguageAsync()
+        {
+            var organizations = new Mock<IOrganizationReader>(MockBehavior.Strict);
+            organizations.Setup(o => o.ExistsEnabledAsync("org-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var request = CreateWebhookRequest();
+            request.OrganizationId = " org-1 ";
+            request.Tags = ["a", "b"];
+            request.Language = "de";
+
+            var result = await ServiceWith(organizations.Object).CreateScheduleAsync(request);
+
+            result.IsSuccess.Should().BeTrue();
+            _scheduleRepository.Verify(r => r.CreateAsync(It.Is<Schedule>(s =>
+                s.OrganizationId == "org-1" && s.Tags.Count == 2 && s.Tags[0] == "a" && s.Tags[1] == "b" && s.Language == "de")), Times.Once);
+        }
+
+        [Fact]
+        public async Task CreateWithAnOrganizationNotEnabledIsOrganizationNotFoundAndWritesNothingAsync()
+        {
+            var organizations = new Mock<IOrganizationReader>(MockBehavior.Strict);
+            organizations.Setup(o => o.ExistsEnabledAsync("nope", It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            var request = CreateWebhookRequest();
+            request.OrganizationId = "nope";
+
+            var result = await ServiceWith(organizations.Object).CreateScheduleAsync(request);
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().Equal(new Dictionary<string, string> { ["organization_not_found"] = "Organization was not found" });
+            _scheduleRepository.VerifyNoOtherCalls();
+            _messageClient.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task CreateWithANonDefaultOrganizationAndNoReaderFailsClosedAsync()
+        {
+            var request = CreateWebhookRequest();
+            request.OrganizationId = "org-1";
+
+            var result = await _service.CreateScheduleAsync(request);
+
+            result.Errors.Should().ContainKey("organization_not_found");
+            _scheduleRepository.VerifyNoOtherCalls();
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("  ")]
+        [InlineData("default")]
+        public async Task CreateWithTheDefaultOrganizationReadsNoOrganizationAsync(string? organizationId)
+        {
+            var organizations = new Mock<IOrganizationReader>(MockBehavior.Strict);
+            var request = CreateWebhookRequest();
+            request.OrganizationId = organizationId;
+
+            var result = await ServiceWith(organizations.Object).CreateScheduleAsync(request);
+
+            result.IsSuccess.Should().BeTrue();
+            organizations.VerifyNoOtherCalls();
+            _scheduleRepository.Verify(r => r.CreateAsync(It.Is<Schedule>(s => s.OrganizationId == "default")), Times.Once);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task CreateWithoutANameIsValidationFailedAndWritesNothingAsync(string? name)
+        {
+            var request = CreateWebhookRequest();
+            request.Name = name!;
+
+            var result = await _service.CreateScheduleAsync(request);
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().Equal(new Dictionary<string, string> { ["validation_failed"] = "Name is required" });
+            _scheduleRepository.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task CreateThatFailsToQueueReturnsEnqueueFailedWithTheSavedIdAsync()
+        {
+            _messageClient.Setup(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<ScheduleJobUpsertedEvent>>())).ThrowsAsync(new InvalidOperationException("broker"));
+            Schedule? saved = null;
+            _scheduleRepository.Setup(r => r.CreateAsync(It.IsAny<Schedule>())).Callback((Schedule s) => saved = s).Returns(Task.CompletedTask);
+
+            var result = await _service.CreateScheduleAsync(CreateWebhookRequest());
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().ContainKey("enqueue_failed");
+            result.ItemId.Should().Be(saved!.ItemId);
         }
     }
 }

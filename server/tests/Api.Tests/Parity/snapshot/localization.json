@@ -309,6 +309,27 @@
   },
   {
     "area": "localization",
+    "method": "POST",
+    "template": "api/Key/UilmImportReview",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/UilmImportOpenReview",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Key/UilmImportCancelReview",
+    "anonymous": false,
+    "source": "blocks-localization/server/Api/Controllers/KeyController.cs (KeyController)"
+  },
+  {
+    "area": "localization",
     "method": "DELETE",
     "template": "api/Language/Delete",
     "anonymous": false,

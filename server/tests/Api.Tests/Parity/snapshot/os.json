@@ -92,6 +92,13 @@
   },
   {
     "area": "os",
+    "method": "GET",
+    "template": "api/Domain/Certificates",
+    "anonymous": false,
+    "source": "blocks-os-net-react#340 (DomainController)"
+  },
+  {
+    "area": "os",
     "method": "POST",
     "template": "api/Domain/Configure",
     "anonymous": false,
@@ -103,6 +110,13 @@
     "template": "api/Domain/ConfigureStream",
     "anonymous": false,
     "source": "blocks-os/server/Api/Controllers/DomainController.cs (DomainController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Domain/RecheckCertificates",
+    "anonymous": false,
+    "source": "blocks-os-net-react#340 (DomainController)"
   },
   {
     "area": "os",

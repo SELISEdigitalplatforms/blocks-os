@@ -197,9 +197,7 @@ export async function expectConfigurationRowFlow(
     const row = configurationRow(page, name);
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row.getByTestId("max-uses")).toHaveText(cells.maxUses);
-    await expect(row.getByTestId("existing-user-password")).toHaveText(
-      cells.existingUserPassword,
-    );
+    await expect(row.getByTestId("existing-user-password")).toHaveText(cells.existingUserPassword);
   };
 
   try {

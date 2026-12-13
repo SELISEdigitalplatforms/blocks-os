@@ -5,8 +5,9 @@ import {
 } from "@/modules/logic/workflow/hooks";
 import { Background, BackgroundVariant, ReactFlow } from "@xyflow/react";
 import { useEffect, useState } from "react";
-import { Loader2, Play, ScrollText } from "lucide-react";
+import { Loader2, Play, ScrollText, SquareDashedMousePointer } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-kits/tooltip/tooltip";
 import { ExecutionLogsPanel } from "@/modules/logic/workflow/components/workflow-execution/execution-logs-panel";
 import {
   WorkflowEditorDefaultEdgeOptions,
@@ -23,14 +24,18 @@ import { EditorFitConfig, WorkflowEditorControls } from "@/modules/logic/workflo
 import { getStatusConfig, shownExecutionStatus, WorkflowExecutionStatus } from "@/modules/logic/workflow/utils/workflow-execution-list.util";
 import { WorkflowExecutionMode } from "@/modules/logic/workflow/models/workflow.model";
 import { WorkflowExecution } from "@/modules/logic/workflow/types/workflow.service.type";
+import { Workflow } from "@/modules/logic/workflow/models/workflow.model";
 import { cn } from "@/lib/utils";
 import { upgradeNode } from "@/modules/logic/workflow/utils/node-upgraders";
 import { useT } from "@seliseblocks/genesis-os";
 
 export const WorkflowExecutionEditor = ({
   execution,
+  onCopyToEditor,
 }: {
   execution?: WorkflowExecution;
+  /** Puts this run's workflow (as it was when the run started) into the editor. */
+  onCopyToEditor?: (snapshot: Workflow) => void;
 }) => {
   const { t } = useT("logic.workflow");
   const id = execution?.id || "";
@@ -201,16 +206,44 @@ export const WorkflowExecutionEditor = ({
               </span>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-2 bg-background/95"
-            onClick={toggleLogs}
-            aria-pressed={logsOpen}
-            data-testid="execution-logs-button"
-          >
-            <ScrollText className="h-4 w-4" /> {t("WORKFLOW_EXECUTION_EDITOR.EXECUTION_LOGS")}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 w-9 p-0 bg-background/95"
+                onClick={toggleLogs}
+                aria-pressed={logsOpen}
+                aria-label={t("WORKFLOW_EXECUTION_EDITOR.EXECUTION_LOGS")}
+                data-testid="execution-logs-button"
+              >
+                <ScrollText className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>{t("WORKFLOW_EXECUTION_EDITOR.EXECUTION_LOGS")}</p>
+            </TooltipContent>
+          </Tooltip>
+          {onCopyToEditor && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 w-9 p-0 bg-background/95"
+                  onClick={() => data?.workflowSnapshot && onCopyToEditor(data.workflowSnapshot)}
+                  disabled={!data?.workflowSnapshot}
+                  aria-label={t("WORKFLOW_EXECUTION_EDITOR.COPY_TO_EDITOR")}
+                  data-testid="execution-copy-to-editor-button"
+                >
+                  <SquareDashedMousePointer className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{t("WORKFLOW_EXECUTION_EDITOR.COPY_TO_EDITOR")}</p>
+              </TooltipContent>
+            </Tooltip>
+          )}
           {canResume && (
             <Button
               variant="outline"

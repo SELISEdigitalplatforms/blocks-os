@@ -317,7 +317,9 @@ test.describe("OIDC client application type (#680)", () => {
         await expect(updatedToast(page)).toBeVisible({ timeout: 15_000 });
         // As above: wait out IAM's read-after-write cache before reading the stored client.
         await expect
-          .poll(async () => String((await api!.get(id)).clientType).toLowerCase(), { timeout: 20_000 })
+          .poll(async () => String((await api!.get(id)).clientType).toLowerCase(), {
+            timeout: 20_000,
+          })
           .toBe("confidential");
         const stored = await api!.get(id);
         expect(String(stored.clientType).toLowerCase()).toBe("confidential");

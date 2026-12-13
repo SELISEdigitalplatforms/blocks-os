@@ -30,11 +30,13 @@ namespace Localization.DomainService.Services
             List<Occurrence> FindBanned(string value, bool caseInsensitive) =>
                 Find(value, caseInsensitive).Where(o => EndsForbiddenWord(searchable, o, value, culture)).ToList();
             bool ContainsApproved(string value) => ContainsApprovedTranslation(searchable, value, culture);
+            Occurrence? FindVariant(string form) => GlossarySpelling.FindVariants(searchable, form, culture)
+                .Select(v => (Occurrence?)new Occurrence(v.Start, v.Length)).FirstOrDefault();
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var group in TerminologyPromptBuilder.GroupByGlossary(ruleMatches))
             {
-                foreach (var violation in GlossaryViolations(text, group, culture, Find, FindBanned, ContainsApproved))
+                foreach (var violation in GlossaryViolations(text, group, culture, Find, FindBanned, ContainsApproved, FindVariant))
                 {
                     var id = string.Join('\0', violation.GlossaryId, violation.Kind, violation.Found ?? violation.Expected ?? "");
                     if (seen.Add(id)) violations.Add(violation);
@@ -49,7 +51,8 @@ namespace Localization.DomainService.Services
             string targetCulture,
             Func<string, bool, List<Occurrence>> find,
             Func<string, bool, List<Occurrence>> findBanned,
-            Func<string, bool> containsApproved)
+            Func<string, bool> containsApproved,
+            Func<string, Occurrence?> findVariant)
         {
             var terminology = group.Matches[0].Terminology;
             var glossaryId = group.Glossary.ItemId ?? "";
@@ -57,11 +60,20 @@ namespace Localization.DomainService.Services
 
             if (terminology.Rule == GlossaryRule.Keep)
             {
-                // Every matched source surface must appear unchanged.
-                foreach (var surface in group.Surfaces)
+                // Every matched source surface must appear in its stored spelling ("selise", "Reg Doc Blocks" ->
+                // the stored "SELISE", "RegDocBlocks"). Found: the other spelling the text used, which Fix replaces.
+                foreach (var form in group.Surfaces.Select(s => TerminologyPromptBuilder.KeepForm(group, s)).Distinct(StringComparer.Ordinal))
                 {
-                    if (find(surface, false).Count == 0)
-                        yield return new GlossaryViolationDto { GlossaryId = glossaryId, Term = term, Kind = GlossaryViolationKinds.MissingKeep, Expected = surface };
+                    if (find(form, false).Count > 0) continue;
+                    var variant = findVariant(form);
+                    yield return new GlossaryViolationDto
+                    {
+                        GlossaryId = glossaryId,
+                        Term = term,
+                        Kind = GlossaryViolationKinds.MissingKeep,
+                        Expected = form,
+                        Found = variant == null ? null : text.Substring(variant.Value.Start, variant.Value.Length)
+                    };
                 }
                 yield break;
             }
@@ -231,6 +243,13 @@ namespace Localization.DomainService.Services
         /// limited by <see cref="EndsForbiddenWord"/>. No-space languages, or
         /// <paramref name="anywhere"/>: substring.
         /// </summary>
+        /// <summary>
+        /// <see cref="FindAll"/> as (start, length) pairs: where <paramref name="value"/> starts a word in
+        /// <paramref name="text"/> (any position in a no-space language). The text is searched as given.
+        /// </summary>
+        internal static List<(int Start, int Length)> FindOccurrences(string text, string value, bool caseInsensitive, string? targetCulture) =>
+            FindAll(text, value, caseInsensitive, targetCulture ?? "").Select(o => (o.Start, o.Length)).ToList();
+
         private static List<Occurrence> FindAll(string text, string value, bool caseInsensitive, string targetCulture, bool anywhere = false)
         {
             var needle = NormalizeNfc(value);

@@ -36,17 +36,25 @@ vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({
   workflowService: svc,
 }));
 const exportHook = vi.hoisted(() => ({
-  exportWorkflow: vi.fn(),
-  isExporting: false,
+  startExport: vi.fn(),
+  pendingSelection: undefined as unknown,
 }));
-vi.mock("@/modules/logic/workflow/hooks/use-export-workflow", () => ({
-  useExportWorkflow: () => exportHook,
+vi.mock("@/modules/logic/workflow/hooks/use-workflow-transfer", () => ({
+  useWorkflowExport: () => exportHook,
 }));
 // The editor canvas and the other tabs are covered by their own tests.
-vi.mock("@/modules/logic/workflow/components/workflow-editor", () => ({ WorkflowEditor: () => null }));
-vi.mock("@/modules/logic/workflow/components/workflow-version", () => ({ WorkflowVersions: () => null }));
-vi.mock("@/modules/logic/workflow/components/publish-workflow-action", () => ({ PublishWorkflowAction: () => null }));
-vi.mock("@/modules/logic/workflow/components/workflow-execution", () => ({ WorkflowExecutions: () => null }));
+vi.mock("@/modules/logic/workflow/components/workflow-editor", () => ({
+  WorkflowEditor: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/workflow-version", () => ({
+  WorkflowVersions: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/publish-workflow-action", () => ({
+  PublishWorkflowAction: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/workflow-execution", () => ({
+  WorkflowExecutions: () => null,
+}));
 
 import { WorkflowDetails } from "@/modules/logic/workflow/pages/workflow-details/workflow-details";
 
@@ -131,27 +139,31 @@ describe("WorkflowDetails", () => {
     const user = userEvent.setup();
     renderPage();
     const menu = await openMenu(user);
-    const items = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent);
     expect(items).toEqual(["Rename", "Duplicate", "Settings", "Export", "Delete"]);
   });
 
-  it("exports the current workflow", async () => {
+  it("H1: Export in the editor menu starts an export of the current workflow", async () => {
     const user = userEvent.setup();
     renderPage();
     const menu = await openMenu(user);
     await user.click(within(menu).getByRole("menuitem", { name: "Export" }));
-    expect(exportHook.exportWorkflow).toHaveBeenCalledWith("wf1");
+    expect(exportHook.startExport).toHaveBeenCalledWith({ workflowIds: ["wf1"] });
   });
 
   it("disables export while an export is running", async () => {
-    exportHook.isExporting = true;
+    exportHook.pendingSelection = { workflowIds: ["wf1"] };
     try {
       const user = userEvent.setup();
       renderPage();
       const menu = await openMenu(user);
-      expect(within(menu).getByRole("menuitem", { name: "Export" }).getAttribute("aria-disabled")).toBe("true");
+      expect(
+        within(menu).getByRole("menuitem", { name: "Export" }).getAttribute("aria-disabled"),
+      ).toBe("true");
     } finally {
-      exportHook.isExporting = false;
+      exportHook.pendingSelection = undefined;
     }
   });
 
@@ -169,7 +181,9 @@ describe("WorkflowDetails", () => {
 
     await waitFor(() => expect(svc.updateWorkflow).toHaveBeenCalled());
     expect(svc.updateWorkflow.mock.calls[0][0]).toEqual({ itemId: "wf1", name: "Invoice sync v2" });
-    expect(toasts.showSuccessToast).toHaveBeenCalledWith({ description: "Workflow successfully renamed." });
+    expect(toasts.showSuccessToast).toHaveBeenCalledWith({
+      description: "Workflow successfully renamed.",
+    });
   });
 
   it("does not rename to an empty name", async () => {
@@ -233,7 +247,9 @@ describe("WorkflowDetails", () => {
     await user.click(within(menu).getByRole("menuitem", { name: "Delete" }));
     await user.click(await screen.findByRole("button", { name: "Yes" }));
 
-    await waitFor(() => expect(toasts.showErrorToast).toHaveBeenCalledWith({ errors: "Not allowed" }));
+    await waitFor(() =>
+      expect(toasts.showErrorToast).toHaveBeenCalledWith({ errors: "Not allowed" }),
+    );
     expect(navigate).not.toHaveBeenCalled();
   });
 });

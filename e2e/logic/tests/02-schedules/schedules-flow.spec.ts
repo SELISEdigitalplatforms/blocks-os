@@ -1,6 +1,18 @@
-import test, { expect } from "@playwright/test";
+import test, { expect, request } from "@playwright/test";
 import { openSharedProjectDashboard } from "../../support/suite-helpers";
 import { readLogicProject } from "../../support/logic-project";
+import { sharedProjectBase, signedInConsoleApi, type ConsoleApi } from "../../support/console-api";
+import {
+  SCHEDULER_API,
+  applyScheduleImport,
+  chooseScheduleImportFile,
+  deleteSchedulesStartingWith,
+  expectScheduleReview,
+  openScheduleImportDialog,
+  scheduleExportFile,
+  searchSchedules,
+} from "../../support/schedule-transfer";
+import { expectFinishedToastOrBlocked, isPost, recordToast } from "../../support/workflow-transfer";
 import {
   ClipboardComponent,
   ConfirmationModalComponent,
@@ -37,6 +49,8 @@ import {
  *  18. Details Custom Headers empty-state text
  *  19. Edit form pre-fills + Save Changes persists + Cancel discards
  *  20. Details Delete → Yes → success toast + returns to list
+ *
+ * Separate tests: time zone, execution history, and schedule export and import (#285).
  */
 
 const SCHEDULE_NAME_PREFIX = "e2e-shared-schedule";
@@ -101,6 +115,13 @@ test.describe("flow: Schedules menu", () => {
     });
 
     await test.step("Sidebar: clicking Schedules lands on the Schedules page with heading visible", async () => {
+      // Opening the collapsed "Logic" group (revealLink above) already opens the group's first page, Schedules
+      // (genesis-os sidebar; diag-sched-r3 2026-12-11). Go back to Overview so the Schedules click below is what
+      // navigates.
+      if (/\/schedule$/.test(new URL(page.url()).pathname)) {
+        await sidebar.clickLink("Overview");
+        await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
+      }
       const dashboardUrl = page.url();
       await sidebar.clickLink("Schedules");
       await expect(page).not.toHaveURL(dashboardUrl);
@@ -771,5 +792,323 @@ test.describe("flow: Schedules menu", () => {
         await toast.expectSuccessVisible("Schedule deleted successfully");
       }
     });
+  });
+
+  /**
+   * Schedule export and import (blocks-os-net-react#285 §10, story #258 S4). Dev has one E2E project, so the round
+   * trip imports into the same project (names are not unique). Export files cannot be downloaded, so the import
+   * steps use a file built like the export of the setup schedule (support/schedule-transfer.ts), and the imported
+   * schedule is found by name. The "finished" toasts need S2's seed-root.js steps on dev, so they are recorded as
+   * `blocked` when missing, never as failures. Not E2E-observable on dev (server tests): C9, C10, C11, C12, C17, H15.
+   */
+  test("Schedule export and import", async ({ page }, testInfo) => {
+    test.setTimeout(20 * 60_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const form = new ScheduleFormPage(page);
+    const details = new ScheduleDetailsPage(page);
+    const list = new SchedulesListPage(page);
+    const stamp = Date.now();
+    const name = `e2e-transfer-${stamp}`;
+    const missingSecret = `e2eMissing${stamp}`;
+    const jobWait = 2 * 60_000;
+
+    let api: ConsoleApi | undefined;
+    let scheduleId = "";
+    let importedId = "";
+    const exported = scheduleExportFile({
+      name,
+      cronExpression: "0 9 * * *",
+      timeZone: "Asia/Dhaka",
+      payload: `{"t":"{{$VAR.${missingSecret}}}"}`,
+      webhookUrl: "https://example.com/hook",
+      maskedHeader: "X-Api-Key",
+      secretNames: [missingSecret],
+    });
+    const exportedText = JSON.stringify(exported, null, 2);
+
+    const screenshot = async (file: string) =>
+      testInfo.attach(file, { body: await page.screenshot(), contentType: "image/png" });
+
+    try {
+      await test.step("Setup: create the schedule through the form (Asia/Dhaka, header, $VAR payload, signing secret)", async () => {
+        api = await signedInConsoleApi(page, {
+          route: "schedule",
+          pathPattern: /\/Scheduler\/GetSchedules$/,
+        });
+        await gotoScheduleNew(form, page);
+        await form.fillRequiredFields(name, "https://example.com/hook", "0 9 * * *");
+        await form.selectTimezone("dhaka", "Asia/Dhaka");
+        // The create form starts with no header row (scheduleFormDefaultValues.webhook.headers is []).
+        await form.clickAddHeader();
+        await form.fillHeaderKey("X-Api-Key");
+        await form.fillHeaderValue("abc123");
+        await form.writeJsonPayload(`{"t":"{{$VAR.${missingSecret}}}"}`);
+        await form.fillSigningSecret("s3cret");
+        await form.clickSubmit();
+        await expect(page).toHaveURL(SCHEDULE_DETAILS_URL, { timeout: 15_000 });
+        scheduleId = new URL(page.url()).pathname.split("/").pop() ?? "";
+        expect(scheduleId).not.toBe("");
+      });
+
+      await test.step("Export one: details Export → Export started → the export ready toast (H2, H3)", async () => {
+        await details.expectHeading(name, false);
+        const started = page.waitForResponse(isPost(/\/Scheduler\/StartScheduleExport$/), {
+          timeout: 60_000,
+        });
+        await details.exportButton.click();
+        const response = await started;
+        expect(response.status(), "Scheduler/StartScheduleExport").toBe(200);
+        await expect(
+          page
+            .getByText("Export started. You will get a notification when the file is ready.", {
+              exact: true,
+            })
+            .first(),
+        ).toBeVisible();
+
+        await expectFinishedToastOrBlocked(page, "Your export is ready", testInfo, jobWait);
+      });
+
+      await test.step("Select and export: the row → Export selected (1) → Export started (H2, H14)", async () => {
+        await gotoScheduleList(list, page);
+        await expect(list.importButton).toBeVisible({ timeout: 30_000 });
+        await list.searchBy(name);
+        await expect(list.rowCheckbox(name)).toBeVisible({ timeout: 30_000 });
+        await expect(list.exportButton).toHaveText("Export all");
+        await list.rowCheckbox(name).click();
+        await expect(list.exportButton).toHaveText("Export selected (1)");
+        await screenshot("title-row-one-selected-1280");
+
+        const started = page.waitForResponse(isPost(/\/Scheduler\/StartScheduleExport$/), {
+          timeout: 60_000,
+        });
+        await list.exportButton.click();
+        const response = await started;
+        expect(response.status(), "Scheduler/StartScheduleExport").toBe(200);
+        await expect(
+          page
+            .getByText("Export started. You will get a notification when the file is ready.", {
+              exact: true,
+            })
+            .first(),
+        ).toBeVisible();
+        await expect(list.exportButton).toHaveText("Export all");
+      });
+
+      await test.step("Preview and cancel: New, same-name hint, missing secret, masked value, inactive note; nothing saved (H6, H7, C13, C16)", async () => {
+        const dialog = await openScheduleImportDialog(page);
+        await chooseScheduleImportFile(dialog, `${name}.json`, exportedText);
+        await expectScheduleReview(dialog);
+
+        const rows = dialog.getByTestId("schedule-import-row");
+        await expect(rows).toHaveCount(1);
+        await expect(rows.first()).toContainText(name);
+        await expect(rows.first().getByText("New", { exact: true })).toBeVisible();
+        await expect(
+          rows
+            .first()
+            .getByText("A schedule with this name already exists here. Both will be kept."),
+        ).toBeVisible();
+        await expect(
+          rows
+            .first()
+            .getByText(
+              "The value of webhook.headers.X-Api-Key was hidden in the file. Set it after the import.",
+            ),
+        ).toBeVisible();
+        await expect(
+          dialog.getByTestId("import-secret-checklist").getByText(missingSecret, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          dialog.getByText(
+            "Imported schedules are created inactive. Check each one, then activate it.",
+          ),
+        ).toBeVisible();
+        await screenshot("review-1280");
+
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(dialog).toBeHidden();
+        expect((await searchSchedules(api!, name)).totalCount, "Cancel created nothing").toBe(1);
+      });
+
+      await test.step("Import with a change: Check values → URL hook2 → Import → a new schedule; Inactive, Asia/Dhaka, hook2 (H8, H9, H10, H11)", async () => {
+        const dialog = await openScheduleImportDialog(page);
+        await chooseScheduleImportFile(dialog, `${name}.json`, exportedText);
+        await expectScheduleReview(dialog);
+        const row = dialog.getByTestId("schedule-import-row").first();
+        await row.getByRole("button", { name: "Check values" }).click();
+        await row.getByRole("textbox", { name: "webhook.url" }).fill("https://example.com/hook2");
+
+        // The console keeps one toast at a time (use-toast TOAST_LIMIT 1) and a fast job's "Your import finished"
+        // replaces "Import started" within about half a second (diag-sched-import-r1), so record it from the click on.
+        const importStarted = await recordToast(page, "Import started");
+        await applyScheduleImport(page, dialog);
+        await expect
+          .poll(importStarted, { message: "the Import started toast was shown" })
+          .toBe(true);
+        const finishedToast = expectFinishedToastOrBlocked(
+          page,
+          "Your import finished",
+          testInfo,
+          jobWait,
+        );
+        await expect
+          .poll(
+            async () => {
+              const { data } = await searchSchedules(api!, name);
+              importedId = data.find((item) => item.itemId !== scheduleId)?.itemId ?? "";
+              return importedId;
+            },
+            { timeout: 5 * 60_000, intervals: [3_000, 5_000], message: "the imported schedule" },
+          )
+          .not.toBe("");
+        await finishedToast;
+
+        await page.goto(`${sharedProjectBase()}/schedule/${importedId}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await details.expectHeading(name, false);
+        await expect(details.inactiveBadge).toBeVisible();
+        await details.expectEvaluatedIn("Asia/Dhaka");
+        await details.expectEndpointUrl("https://example.com/hook2");
+      });
+
+      await test.step("Activate: Status switch → Active; after a reload the time zone is still Asia/Dhaka (H12)", async () => {
+        await details.statusSwitch.click();
+        await expect(details.activeBadge).toBeVisible({ timeout: 15_000 });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(details.activeBadge).toBeVisible({ timeout: 30_000 });
+        await details.expectEvaluatedIn("Asia/Dhaka");
+        const stored = (await searchSchedules(api!, name)).data.find(
+          (item) => item.itemId === importedId,
+        );
+        expect(stored?.isActive).toBe(true);
+        expect(stored?.timeZone).toBe("Asia/Dhaka");
+      });
+
+      await test.step("API negatives with the built file (C1, C3, C4, C6, C7, C14, C20)", async () => {
+        const file = exported;
+        const previewWith = async (change: Record<string, unknown>) => {
+          const item = { ...file.items[0], ...change };
+          const response = await api!.post(`${SCHEDULER_API}/PreviewScheduleImport`, {
+            items: [item],
+            maskedValues: file.maskedValues,
+            sourceVersion: 1,
+          });
+          expect(response.status(), "PreviewScheduleImport").toBe(200);
+          const body = (await response.json()) as {
+            rows: { status: string; reasonCode?: string | null }[];
+          };
+          return body.rows[0];
+        };
+        expect(await previewWith({ cronExpression: "0 0 9 * * *" })).toMatchObject({
+          status: "blocked",
+          reasonCode: "CRON_INVALID",
+        });
+        expect(
+          await previewWith({
+            startDate: "2027-01-02T00:00:00Z",
+            endDate: "2027-01-01T00:00:00Z",
+          }),
+        ).toMatchObject({ status: "blocked", reasonCode: "DATE_RANGE_INVALID" });
+        const webhook = file.items[0].webhook as Record<string, unknown>;
+        expect(await previewWith({ webhook: { ...webhook, url: "ftp://x" } })).toMatchObject({
+          status: "blocked",
+          reasonCode: "URL_INVALID",
+        });
+
+        const wrongFormat = await api!.postMultipart(`${SCHEDULER_API}/ReadScheduleImportFile`, {
+          file: {
+            name: "wrong.json",
+            mimeType: "application/json",
+            buffer: Buffer.from(
+              JSON.stringify({ ...file, format: "blocks.logic.workflow-export" }),
+              "utf8",
+            ),
+          },
+        });
+        expect(wrongFormat.status(), "ReadScheduleImportFile, wrong format").toBe(400);
+        expect(((await wrongFormat.json()) as { code: string }).code).toBe("WRONG_FORMAT");
+
+        const missing = await api!.post(`${SCHEDULER_API}/StartScheduleExport`, {
+          itemIds: [`e2e-missing-${stamp}`],
+        });
+        expect(missing.status(), "StartScheduleExport, unknown id").toBe(400);
+        expect(((await missing.json()) as { code: string }).code).toBe("SCHEDULE_NOT_FOUND");
+
+        const badKey = await api!.post(`${SCHEDULER_API}/ApplyScheduleImport`, {
+          items: file.items,
+          maskedValues: file.maskedValues,
+          sourceVersion: 1,
+          rows: [{ key: "5", action: "create" }],
+        });
+        expect(badKey.status(), "ApplyScheduleImport, unknown key").toBe(400);
+        expect(((await badKey.json()) as { code: string }).code).toBe("INVALID_CHOICES");
+
+        const anonymous = await request.newContext();
+        try {
+          for (const action of [
+            "StartScheduleExport",
+            "ReadScheduleImportFile",
+            "PreviewScheduleImport",
+            "ApplyScheduleImport",
+          ]) {
+            // ReadScheduleImportFile takes a multipart `file` (DataTransferRequestSizeLimit(Multipart = true), 4300f126):
+            // a JSON body is refused with 415 before the sign-in check, so send the form the dialog sends.
+            const body =
+              action === "ReadScheduleImportFile"
+                ? {
+                    multipart: {
+                      file: {
+                        name: "e2e.json",
+                        mimeType: "application/json",
+                        buffer: Buffer.from("{}"),
+                      },
+                    },
+                  }
+                : { data: {} };
+            const response = await anonymous.post(`${api!.origin}${SCHEDULER_API}/${action}`, body);
+            expect(response.status(), `${action} without sign-in`).toBe(401);
+          }
+        } finally {
+          await anonymous.dispose();
+        }
+      });
+
+      await test.step("Create regressions: no isActive → active; blank name → validation_failed; unknown organization → organization_not_found (H13, C5, C18)", async () => {
+        const create = async (body: Record<string, unknown>) => {
+          const response = await api!.post(`${SCHEDULER_API}/CreateSchedule`, {
+            payload: "{}",
+            cronExpression: "0 9 * * *",
+            webhook: { url: "https://example.com/hook", method: "POST" },
+            ...body,
+          });
+          return (await response.json()) as {
+            isSuccess: boolean;
+            errors?: Record<string, string> | null;
+          };
+        };
+
+        expect((await create({ name: `${name}-plain` })).isSuccess).toBe(true);
+        const plain = (await searchSchedules(api!, `${name}-plain`)).data;
+        expect(plain).toHaveLength(1);
+        expect(plain[0].isActive, "omitted isActive stores an active schedule").toBe(true);
+
+        const blank = await create({ name: " " });
+        expect(blank.isSuccess).toBe(false);
+        expect(Object.keys(blank.errors ?? {})).toContain("validation_failed");
+
+        const orgName = `${name}-org`;
+        const unknownOrg = await create({ name: orgName, organizationId: "e2e-missing-org" });
+        expect(unknownOrg.isSuccess).toBe(false);
+        expect(Object.keys(unknownOrg.errors ?? {})).toContain("organization_not_found");
+        expect((await searchSchedules(api!, orgName)).totalCount, "nothing created").toBe(0);
+      });
+    } finally {
+      await test.step("Cleanup: delete every e2e-transfer-<ts>* schedule", async () => {
+        if (api) await deleteSchedulesStartingWith(api, name);
+      });
+    }
   });
 });

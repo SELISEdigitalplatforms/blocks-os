@@ -71,7 +71,10 @@ namespace Storage.DomainService.Services
                 && !string.Equals(version.ExpectedContentType, metadata.ContentType, StringComparison.OrdinalIgnoreCase))
                 return Rejected("stored_content_type_does_not_match_declared_content_type", candidateKey);
 
-            var initialBytes = await storageService.ReadCandidateInitialBytesAsync(candidateKey, InitialByteReadCount);
+            // An empty object has no bytes to read, and Azure and S3 answer a ranged read of it with 416 (story #258, D32).
+            var initialBytes = metadata.SizeInBytes == 0
+                ? Array.Empty<byte>()
+                : await storageService.ReadCandidateInitialBytesAsync(candidateKey, InitialByteReadCount);
             if (!RealFileTypeDetector.MatchesDeclaredExtension(Path.GetExtension(fileName), initialBytes))
                 return Rejected("real_file_type_does_not_match_extension", candidateKey);
 

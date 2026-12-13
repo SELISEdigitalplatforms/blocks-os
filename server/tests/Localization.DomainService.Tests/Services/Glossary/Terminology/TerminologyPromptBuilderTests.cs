@@ -181,15 +181,43 @@ namespace Localization.DomainService.Tests.Terminology
         }
 
         [Fact]
-        public void Keep_gets_one_line_per_distinct_surface()
+        public void Keep_gets_one_line_per_distinct_stored_spelling()
         {
             var selise = Glossary("s", "SELISE", Meta(new { rule = "keep", variants = new[] { "Selise" }, caseSensitive = true }));
 
             var prompt = Build(new[] { selise }, "SELISE and Selise and SELISE");
 
             prompt.Context.Split((char)10).Where(l => l.StartsWith("- ", StringComparison.Ordinal)).Should().Equal(
-                "- Keep \"SELISE\" exactly as written; do not translate it.",
-                "- Keep \"Selise\" exactly as written; do not translate it.");
+                "- Keep \"SELISE\" exactly as written; do not translate it. " + TerminologyPromptBuilder.SameCharacters,
+                "- Keep \"Selise\" exactly as written; do not translate it. " + TerminologyPromptBuilder.SameCharacters);
+        }
+
+        [Fact]
+        public void Keep_asks_for_the_stored_spelling_where_the_source_writes_it_another_way()
+        {
+            var selise = Glossary("s", "SELISE", Meta(new { rule = "keep", variants = new[] { "Blocks" } }));
+
+            var prompt = Build(new[] { selise }, "selise and Selise and SELISE on blocks");
+
+            prompt.Context.Split((char)10).Where(l => l.StartsWith("- ", StringComparison.Ordinal)).Should().Equal(
+                "- Keep \"SELISE\" exactly as written; do not translate it. Where the text has \"selise\" or \"Selise\", write \"SELISE\". " + TerminologyPromptBuilder.SameCharacters,
+                "- Keep \"Blocks\" exactly as written; do not translate it. Where the text has \"blocks\", write \"Blocks\". " + TerminologyPromptBuilder.SameCharacters);
+        }
+
+        [Fact]
+        public void Keep_forbids_transliteration_into_a_non_latin_target_script()
+        {
+            // Bengali: "Portal works" came back as "পোর্টাল কাজ করছে" with only "do not translate it".
+            var portal = Glossary("p", "Portal", Meta(new { rule = "keep" }));
+
+            var prompt = Build(new[] { portal }, "Portal works", target: "bn");
+            var correction = TerminologyPromptBuilder.BuildCorrection(prompt, new List<GlossaryViolationDto>
+            {
+                new() { GlossaryId = "p", Term = "Portal", Kind = GlossaryViolationKinds.MissingKeep, Expected = "Portal" }
+            });
+
+            prompt.Context.Should().Contain("never transliterate it into the target language's script");
+            correction.Should().Contain("- Keep \"Portal\" exactly as written. " + TerminologyPromptBuilder.SameCharacters + NL);
         }
 
         [Fact]
@@ -205,7 +233,7 @@ namespace Localization.DomainService.Tests.Terminology
 
             var prompt = Build(new[] { selise }, "SELISE login");
 
-            prompt.Context.Should().Be(Default + NL + NL + Rules + NL + "- Keep \"SELISE\" exactly as written; do not translate it." + NL);
+            prompt.Context.Should().Be(Default + NL + NL + Rules + NL + "- Keep \"SELISE\" exactly as written; do not translate it. " + TerminologyPromptBuilder.SameCharacters + NL);
             prompt.AppliedTerms.Single().Should().Match<AppliedTerm>(a => a.Rule == "keep" && a.Expected == null);
         }
 
@@ -235,7 +263,7 @@ namespace Localization.DomainService.Tests.Terminology
             var prompt = Build(new[] { Workspace(), keep, forbidden }, "Workspace SELISE Werk", target: null);
 
             prompt.Context.Should().NotContain("Translate \"Workspace\"");
-            prompt.Context.Should().Contain("- Keep \"SELISE\" exactly as written; do not translate it.");
+            prompt.Context.Should().Contain("- Keep \"SELISE\" exactly as written; do not translate it. " + TerminologyPromptBuilder.SameCharacters);
             prompt.Context.Should().Contain("- Do not use \"Werk\" in the translation.");
         }
 
@@ -323,8 +351,8 @@ namespace Localization.DomainService.Tests.Terminology
                 prompt.Context +
                 "CORRECTION: Your previous answer broke these rules:" + NL +
                 "- Use \"Arbeitsbereich\" for \"Workspace\"." + NL +
-                "- Keep \"SELISE\" exactly as written." + NL +
-                "- Keep \"SELISE\" exactly as written." + NL +
+                "- Keep \"SELISE\" exactly as written. " + TerminologyPromptBuilder.SameCharacters + NL +
+                "- Keep \"SELISE\" exactly as written. " + TerminologyPromptBuilder.SameCharacters + NL +
                 "- Do not use \"Werkbereich\"." + NL +
                 "Return only the corrected translation." + NL +
                 FinalLine);
@@ -339,7 +367,7 @@ namespace Localization.DomainService.Tests.Terminology
 
             var prompt = Build(new[] { portal }, "Go to Customer Portal");
 
-            prompt.Context.Should().Be(Default + NL + NL + Rules + NL + $"- Keep \"{value}\" exactly as written; do not translate it." + NL);
+            prompt.Context.Should().Be(Default + NL + NL + Rules + NL + $"- Keep \"{value}\" exactly as written; do not translate it. " + TerminologyPromptBuilder.SameCharacters + NL);
             prompt.AppliedTerms.Single().Should().Match<AppliedTerm>(a => a.Rule == "translate" && a.Expected == value);
             prompt.RuleMatches.Should().ContainSingle();
         }
@@ -355,7 +383,7 @@ namespace Localization.DomainService.Tests.Terminology
             };
 
             TerminologyPromptBuilder.BuildCorrection(prompt, violations).Should().Contain(
-                "CORRECTION: Your previous answer broke these rules:" + NL + "- Keep \"Portal\" exactly as written." + NL);
+                "CORRECTION: Your previous answer broke these rules:" + NL + "- Keep \"Portal\" exactly as written. " + TerminologyPromptBuilder.SameCharacters + NL);
         }
 
         [Fact]

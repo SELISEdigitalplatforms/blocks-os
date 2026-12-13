@@ -32,6 +32,13 @@ namespace Workflow.DomainService.Repositories
         /// </summary>
         Task<List<WorkflowEntity>> GetWorkflowsUsingFunctionAsync(string tenantId, string functionId, int limit = 50);
 
+        /// <summary>
+        /// The ids of the workflows the caller may see (row access as <see cref="GetWorkflowsCountAsync"/>): those among
+        /// <paramref name="ids"/>, or every visible one when <paramref name="ids"/> is null. Empty when the read is denied.
+        /// </summary>
+        /// <param name="hasErrorTrigger">True: only workflows with an Error Trigger (as <see cref="GetAllWorkflowsAsync"/>).</param>
+        Task<List<string>> GetVisibleWorkflowIdsAsync(string tenantId, IReadOnlyCollection<string>? ids, bool? hasErrorTrigger);
+
         Task<WorkflowEntity> GetWorkflowAsync(string tenantId, string workflowId);
         /// <summary>As the caller may see it: properties a View column rule hides are cleared. Never save it back.</summary>
         Task<WorkflowEntity> GetWorkflowForViewAsync(string tenantId, string workflowId);

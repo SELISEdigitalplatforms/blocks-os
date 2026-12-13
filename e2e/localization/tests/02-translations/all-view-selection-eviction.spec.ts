@@ -28,13 +28,22 @@ test("All-view selection retains evicted IDs for bulk Delete", async ({ page }) 
     await expect(selectedCount).toContainText("100 of 6,000 keys selected");
 
     for (let attempt = 0; attempt < 70; attempt += 1) {
-      const before = Number(((await selectedCount.textContent()) ?? "").split(" of ")[0].replace(/\D/g, ""));
+      const before = Number(
+        ((await selectedCount.textContent()) ?? "").split(" of ")[0].replace(/\D/g, ""),
+      );
       if (before === 6_000) break;
-      await viewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-      await expect.poll(async () => {
-        const label = (await selectedCount.textContent()) ?? "";
-        return Number(label.split(" of ")[0].replace(/\D/g, ""));
-      }, { timeout: 30_000 }).toBeGreaterThan(before);
+      await viewport.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      await expect
+        .poll(
+          async () => {
+            const label = (await selectedCount.textContent()) ?? "";
+            return Number(label.split(" of ")[0].replace(/\D/g, ""));
+          },
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThan(before);
     }
     // Drift (4a6d98f0): the disabled Bulk edit button has a sibling tooltip trigger whose
     // aria-label (the reason text, which mentions "Back to top") contains both names.
@@ -47,8 +56,9 @@ test("All-view selection retains evicted IDs for bulk Delete", async ({ page }) 
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Delete language keys?" });
     await expect(dialog).toContainText("5999");
-    const deleteRequest = page.waitForRequest((request) =>
-      request.url().includes("/Key/DeleteKeys") && request.method() === "DELETE");
+    const deleteRequest = page.waitForRequest(
+      (request) => request.url().includes("/Key/DeleteKeys") && request.method() === "DELETE",
+    );
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     const body = (await deleteRequest).postDataJSON() as { itemIds: string[] };
     expect(body.itemIds).toHaveLength(5_999);

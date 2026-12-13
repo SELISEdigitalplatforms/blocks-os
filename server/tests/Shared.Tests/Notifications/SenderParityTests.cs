@@ -32,6 +32,9 @@ public class SenderParityTests
         "logic-mail-send-failed", "logic-schedule-registration-failed", "logic-function-changed-by-other",
     ];
 
+    // New in story #258 (no old sender): the export and import jobs every area shares.
+    private static readonly string[] TransferNames = ["export-finished", "import-finished"];
+
     private readonly List<NotificationRequest> _published = [];
 
     private BuiltInNotificationSender Sender()
@@ -48,7 +51,7 @@ public class SenderParityTests
     [Fact]
     public void The_names_are_the_union_of_os_and_logic_with_no_name_changed()
     {
-        ConstNames().Should().BeEquivalentTo(OsNames.Concat(LogicNames));
+        ConstNames().Should().BeEquivalentTo(OsNames.Concat(LogicNames).Concat(TransferNames));
     }
 
     [Theory]

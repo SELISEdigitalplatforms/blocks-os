@@ -106,6 +106,17 @@ namespace Localization.DomainService.Tests.Registration
         }
 
         [Fact]
+        public void Issue304_H13_registers_the_import_download_client_with_its_timeout()
+        {
+            using var provider = Build();
+
+            using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(global::Localization.DomainService.Services.Import.UilmImportFileReader.HttpClientName);
+
+            client.Timeout.Should().Be(TimeSpan.FromMinutes(10));
+            global::Localization.DomainService.Services.Import.UilmImportLimits.DownloadTimeout.Should().Be(TimeSpan.FromMinutes(10));
+        }
+
+        [Fact]
         public void Registers_each_service_once()
         {
             var services = HostServices();

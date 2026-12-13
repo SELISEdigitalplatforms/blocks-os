@@ -1,8 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { IEnvRepository } from "@seliseblocks/genesis-os/models";
-import type { IProject } from "@/models/project.model";
+import type { IEnvRepository, IProject } from "@/models/project.model";
 
 // The point of this file is the REAL ProjectRepoList: the synthetic parent in
 // repo-table.test.tsx proves the pattern, but only this proves the component that ships.
@@ -37,7 +36,30 @@ vi.mock("@seliseblocks/genesis-os/components", () => ({
 }));
 
 vi.mock("@seliseblocks/genesis-os/utils", () => ({ formatFullDate: () => "FMT-DATE" }));
-vi.mock("../custom-domain/dialog", () => ({ SetCustomDomainDialog: () => null }));
+// Stands in for the dialog and its local state: the marker survives only if the dialog
+// stays mounted, which is what keeps a refused save's row errors on screen (#330 D6).
+vi.mock("../custom-domain/dialog", async () => {
+  const { useState } = await import("react");
+  return {
+    SetCustomDomainDialog: ({
+      open,
+      repo,
+      onOpenChange,
+    }: {
+      open: boolean;
+      repo: IEnvRepository | null;
+      onOpenChange: (open: boolean) => void;
+    }) => {
+      const [mountedFor] = useState(() => repo?.repoName ?? "none");
+      return open ? (
+        <div data-testid="domain-dialog">
+          dialog:{repo?.repoName} mounted-for:{mountedFor}
+          <button onClick={() => onOpenChange(false)}>close dialog</button>
+        </div>
+      ) : null;
+    },
+  };
+});
 
 import { ProjectRepoList } from "./repo-list";
 
@@ -125,5 +147,36 @@ describe("ProjectRepoList", () => {
     expect(remountedInput.value).toBe("REPO-12");
     expect(screen.getByText("repo-12")).toBeTruthy();
     expect(screen.queryByText("repo-1")).toBeNull();
+  });
+  it("keeps the Custom domains dialog open across the refetch a save starts (#330 D6)", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ProjectRepoList project={project} isLoading={false} />);
+
+    await user.click(screen.getAllByRole("button", { name: "Set" })[0]);
+    const before = screen.getByTestId("domain-dialog").textContent;
+    expect(before).toContain("dialog:repo-1");
+
+    h.isFetching = true;
+    rerender(<ProjectRepoList project={project} isLoading={false} />);
+    expect(screen.getByTestId("domain-dialog").textContent).toBe(before);
+
+    h.isFetching = false;
+    rerender(<ProjectRepoList project={project} isLoading={false} />);
+    expect(screen.getByTestId("domain-dialog").textContent).toBe(before);
+
+    await user.click(screen.getByRole("button", { name: "close dialog" }));
+    expect(screen.queryByTestId("domain-dialog")).toBeNull();
+  });
+
+  it("keeps the #repositories target while the list refetches (#330 H12)", () => {
+    const { container, rerender } = render(<ProjectRepoList project={project} isLoading={false} />);
+    expect(container.querySelector("section#repositories")).not.toBeNull();
+
+    h.isFetching = true;
+    rerender(<ProjectRepoList project={project} isLoading={false} />);
+    expect(container.querySelector("section#repositories")).not.toBeNull();
+
+    rerender(<ProjectRepoList project={project} isLoading />);
+    expect(container.querySelector("section#repositories")).not.toBeNull();
   });
 });

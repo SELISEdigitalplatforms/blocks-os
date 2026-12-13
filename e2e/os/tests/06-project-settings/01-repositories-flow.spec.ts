@@ -20,12 +20,10 @@ test.describe("flows", () => {
 
     // The shared E2E project has had a repository connected since 12/10/2026:
     // assert the empty state only when none is connected, else the list.
-    const repositoriesBefore = await test.step(
-      "Empty state when no repository is connected, else the connected list with its controls",
-      async () => {
+    const repositoriesBefore =
+      await test.step("Empty state when no repository is connected, else the connected list with its controls", async () => {
         return await verifyEmptyStateOrConnectedListFlow(page);
-      },
-    );
+      });
 
     const dialogKind = await test.step("Open 'Add'", async () => {
       return await openAddRepositoryDialogFlow(page);

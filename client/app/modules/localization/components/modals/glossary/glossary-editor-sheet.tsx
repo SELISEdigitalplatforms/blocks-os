@@ -70,7 +70,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui-kits/select/select";
-import { Popover, PopoverContent, PopoverTrigger } from "@/modules/localization/components/shared/popover/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/modules/localization/components/shared/popover/popover";
 import {
   Tooltip,
   TooltipContent,
@@ -108,6 +112,7 @@ import {
 import { GlossaryMeta, GlossaryRule } from "@/modules/localization/models/glossary-meta";
 import {
   findDuplicateGlossary,
+  findSameTermGlossary,
   normalizeGlossaryName,
 } from "@/modules/localization/utils/glossary-name";
 import { parseGlossaryMeta } from "@/modules/localization/utils/glossary-meta";
@@ -695,6 +700,12 @@ const GlossaryEditorForm: FC<GlossaryEditorFormProps> = ({
     isNameSettled && !isDuplicateCheckError
       ? findDuplicateGlossary(debouncedName, nameMatches?.items, glossary?.itemId)
       : undefined;
+  // The same term written another way ("Reg Doc Blocks" for "RegDocBlocks"): the server refuses it.
+  const sameTermGlossary =
+    isNameSettled && !isDuplicateCheckError && !duplicateGlossary
+      ? findSameTermGlossary(debouncedName, nameMatches?.items, glossary?.itemId)
+      : undefined;
+  const existingGlossary = duplicateGlossary ?? sameTermGlossary;
 
   const openDuplicateGlossary = (itemId: string) => {
     onClose();
@@ -1090,20 +1101,24 @@ const GlossaryEditorForm: FC<GlossaryEditorFormProps> = ({
                               {...field}
                             />
                           </FormControl>
-                          {duplicateGlossary && (
+                          {existingGlossary && (
                             <FormDescription className="flex items-start gap-1.5 text-warning-700">
                               <TriangleAlert
                                 className="mt-0.5 h-3.5 w-3.5 shrink-0"
                                 aria-hidden="true"
                               />
                               <span>
-                                {t("GLOSSARY_EDITOR_SHEET.DUPLICATE_EXISTS", {
-                                  name: duplicateGlossary.name,
-                                })}{" "}
+                                {duplicateGlossary
+                                  ? t("GLOSSARY_EDITOR_SHEET.DUPLICATE_EXISTS", {
+                                      name: existingGlossary.name,
+                                    })
+                                  : t("GLOSSARY_EDITOR_SHEET.SAME_TERM_EXISTS", {
+                                      name: existingGlossary.name,
+                                    })}{" "}
                                 <button
                                   type="button"
                                   className="font-medium underline underline-offset-4 hover:no-underline"
-                                  onClick={() => resolveDuplicateGlossary(duplicateGlossary)}
+                                  onClick={() => resolveDuplicateGlossary(existingGlossary)}
                                 >
                                   {onSelectExisting
                                     ? t("GLOSSARY_EDITOR_SHEET.SELECT_IT")

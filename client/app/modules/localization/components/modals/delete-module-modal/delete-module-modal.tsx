@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { useT } from "@seliseblocks/genesis-os/i18n";
-import { AlertTriangle, Check, ChevronsUpDown, Eye, Info } from "lucide-react";
+import { AlertTriangle, Check, ChevronsUpDown, Eye, Info, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import {
@@ -23,7 +24,6 @@ import {
 import { Label } from "@/components/ui-kits/label/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/modules/localization/components/shared/popover/popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui-kits/radio-group/radio-group";
-import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { cn } from "@/lib/utils";
 import {
   useDeleteLanguageModule,
@@ -34,6 +34,25 @@ import { getHttpErrorMessage } from "@/modules/localization/lib/error";
 import { IModuleGets } from "@/modules/localization/models/language";
 
 type KeyAction = "move" | "delete";
+
+/** A key count that arrives within this time shows no spinner, so quick answers don't flicker. */
+export const KEY_COUNT_SPINNER_DELAY_MS = 300;
+/** How long the key choices take to grow into view when the count arrives after the dialog opened. */
+const KEY_ACTIONS_REVEAL_SECONDS = 0.2;
+
+/** True once `active` has stayed true for `delayMs`; false again as soon as it turns false. */
+const useDelayedFlag = (active: boolean, delayMs: number) => {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(() => setShown(true), delayMs);
+    return () => {
+      clearTimeout(timer);
+      setShown(false);
+    };
+  }, [active, delayMs]);
+  return active && shown;
+};
 
 // Replaces the marker in a translated sentence with the module name shown in bold.
 const NAME_MARKER = "\u0001";
@@ -69,8 +88,17 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
   const {
     data: keyCount,
     isLoading: isKeyCountLoading,
+    isFetching: isKeyCountFetching,
     refetch: refetchKeyCount,
   } = useGetModuleKeyCount(module.itemId);
+  const showKeyCountSpinner = useDelayedFlag(isKeyCountLoading, KEY_COUNT_SPINNER_DELAY_MS);
+  // The key choices only grow into view when the count arrives after the dialog opened. When the row
+  // menu already fetched it, the dialog opens complete and nothing moves.
+  const [openedWhileLoading] = useState(isKeyCountLoading);
+  const reduceMotion = useReducedMotion();
+  const [isRevealDone, setIsRevealDone] = useState(!openedWhileLoading);
+  // A cached count that is being checked again may be out of date, so the delete actions wait for it.
+  const isCheckingKeys = isKeyCountLoading || !!isKeyCountFetching;
 
   const hasKeys = (keyCount ?? 0) > 0;
   const keyCountLabel = t("DELETE_MODULE_MODAL.KEY_COUNT", { count: keyCount ?? 0 });
@@ -133,12 +161,21 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
   const renderDescription = () => {
     if (isKeyCountLoading) {
       return (
-        <>
-          {withBoldName(
-            t("DELETE_MODULE_MODAL.CHECKING_KEYS", { name: NAME_MARKER }),
-            module.moduleName,
+        <span className="inline-flex items-center gap-2">
+          {showKeyCountSpinner && (
+            <Loader2
+              className="h-4 w-4 shrink-0 animate-spin text-medium-emphasis motion-reduce:animate-none"
+              aria-hidden="true"
+              data-testid="module-key-count-loading"
+            />
           )}
-        </>
+          <span>
+            {withBoldName(
+              t("DELETE_MODULE_MODAL.CHECKING_KEYS", { name: NAME_MARKER }),
+              module.moduleName,
+            )}
+          </span>
+        </span>
       );
     }
 
@@ -163,17 +200,20 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
     );
   };
 
-  const renderKeyCountLoading = () => (
-    <div className="space-y-3" aria-busy="true" data-testid="module-key-count-loading">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="h-6 w-14 rounded-full" />
-        </div>
-        <Skeleton className="h-4 w-20" />
-      </div>
-      <Skeleton className="h-[37px] w-full" />
-    </div>
+  // The negative margin cancels the dialog's row gap while the block is still collapsed, so the
+  // footer moves only as fast as the block grows. Clipping is lifted once it has fully grown, so the
+  // target module list (rendered inside the dialog) is never cut off.
+  const renderKeyActionsReveal = () => (
+    <motion.div
+      className={cn("-mt-4", !isRevealDone && "overflow-hidden")}
+      initial={openedWhileLoading ? { height: 0, opacity: 0 } : false}
+      animate={{ height: "auto", opacity: 1 }}
+      transition={{ duration: reduceMotion ? 0 : KEY_ACTIONS_REVEAL_SECONDS, ease: "easeOut" }}
+      onAnimationComplete={() => setIsRevealDone(true)}
+      data-testid="module-key-actions"
+    >
+      <div className="pt-4">{renderKeyActions()}</div>
+    </motion.div>
   );
 
   const renderKeysHeader = (label?: string) => (
@@ -304,7 +344,7 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
       <Button
         type="button"
         variant="destructive"
-        disabled={!selectedTarget || isPending}
+        disabled={!selectedTarget || isPending || isCheckingKeys}
         onClick={() => handleSubmit(selectedTarget)}
       >
         {isPending
@@ -315,7 +355,7 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
       <Button
         type="button"
         variant="destructive"
-        disabled={isPending}
+        disabled={isPending || isCheckingKeys}
         onClick={() => handleSubmit(undefined, true)}
       >
         {isPending
@@ -328,10 +368,12 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
     <DialogContent>
       <DialogHeader>
         <DialogTitle>{t("DELETE_MODULE_MODAL.TITLE")}</DialogTitle>
-        <DialogDescription>{renderDescription()}</DialogDescription>
+        <DialogDescription aria-busy={isKeyCountLoading || undefined}>
+          {renderDescription()}
+        </DialogDescription>
       </DialogHeader>
 
-      {isKeyCountLoading ? renderKeyCountLoading() : hasKeys && renderKeyActions()}
+      {!isKeyCountLoading && hasKeys && renderKeyActionsReveal()}
 
       <DialogFooter className="mt-6">
         <Button
@@ -347,7 +389,7 @@ const DeleteModuleModal: React.FC<DeleteModuleModalProps> = ({ module, modules, 
         ) : (
           <Button
             variant="destructive"
-            disabled={isPending || isKeyCountLoading}
+            disabled={isPending || isCheckingKeys}
             onClick={() => handleSubmit()}
           >
             {isPending ? t("DELETE_MODULE_MODAL.DELETING") : t("common:DELETE")}

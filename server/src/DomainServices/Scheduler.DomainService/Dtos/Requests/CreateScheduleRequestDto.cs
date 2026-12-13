@@ -16,5 +16,16 @@ namespace Scheduler.DomainService.Dtos.Requests
         /// <summary>IANA time zone id (e.g. "Asia/Dhaka"). Null, empty, "UTC" or "Etc/UTC" = UTC.
         /// Update replaces the whole schedule: omitting it on update stores UTC.</summary>
         public string? TimeZone { get; set; }
+
+        /// <summary>Omitted = true (active). The import creates every schedule inactive.</summary>
+        public bool IsActive { get; set; } = true;
+
+        /// <summary>Omitted, blank or "default" = the Default organization; another id must be an enabled organization.</summary>
+        public string? OrganizationId { get; set; }
+
+        /// <summary>Omitted = no tags.</summary>
+        public IReadOnlyList<string>? Tags { get; set; }
+
+        public string? Language { get; set; }
     }
 }

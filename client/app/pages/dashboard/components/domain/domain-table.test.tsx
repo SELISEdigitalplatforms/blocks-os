@@ -16,6 +16,10 @@ vi.mock("@/hooks/use-project", () => ({
 }));
 vi.mock("@/hooks/use-domain-setup", () => ({
   useDomainSetupGuide: () => ({ data: setupGuide.current, isLoading: false }),
+  useProjectTenantId: () => ({ isInitialized: true, tenantId: "PROJECT-1" }),
+}));
+vi.mock("@/hooks/use-domain-certificates", () => ({
+  useRecheckDomainCertificates: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@seliseblocks/genesis-os/utils", () => ({ showErrorToast, showSuccessToast }));
 vi.mock("@seliseblocks/genesis-os/components", () => ({
@@ -57,8 +61,11 @@ vi.mock("../domain-setup", () => ({
   ),
 }));
 
-import { DomainTable } from "./domain-table";
+import { createRef } from "react";
+import { DomainTable, type DomainTableHandle } from "./domain-table";
 import type { IDomain } from "@/models/project.model";
+import type { IDomainCertificateItem } from "@/models/domain-certificate.model";
+import type { CertificatesView } from "./certificate-lock";
 
 const domains = [
   { domain: "verified.com", isDomainVerified: true, cookieDomain: ".verified.com" },
@@ -284,6 +291,106 @@ describe("DomainTable", () => {
     await waitFor(() => expect(showErrorToast).toHaveBeenCalled());
   });
 
+  describe("refused while a repository uses the domain (#330 G1, G2)", () => {
+    const inUse =
+      "https://verified.com is a custom domain of org/app. Deleting it removes its proxy site and certificate, so that app would go offline. Remove it from the repository first, then delete it here.";
+
+    const deleteFirstDomain = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getAllByTitle("Delete domain")[0]);
+      await user.click(await screen.findByRole("button", { name: "Delete" }));
+    };
+
+    it("H10: opens 'Can't delete this domain' with the server's message instead of a toast", async () => {
+      mutateAsync.mockResolvedValueOnce({
+        isSuccess: false,
+        errors: { domain_used_by_repository: inUse },
+      });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+
+      await deleteFirstDomain(user);
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(within(dialog).getByText("Can't delete this domain")).toBeTruthy();
+      expect(within(dialog).getByText(inUse)).toBeTruthy();
+      expect(dialog.getAttribute("aria-labelledby")).toBeTruthy();
+      expect(dialog.getAttribute("aria-describedby")).toBeTruthy();
+      expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
+      expect(within(dialog).getByRole("button", { name: "Go to Repositories" })).toBeTruthy();
+      // The delete confirmation closed as before, and no toast was shown.
+      expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+      expect(showErrorToast).not.toHaveBeenCalled();
+      expect(showSuccessToast).not.toHaveBeenCalled();
+    });
+
+    it("H12: 'Go to Repositories' closes the dialog and scrolls the Repositories section into view", async () => {
+      const section = document.createElement("section");
+      section.id = "repositories";
+      document.body.appendChild(section);
+      const scrollIntoView = vi.fn();
+      section.scrollIntoView = scrollIntoView;
+      mutateAsync.mockResolvedValueOnce({
+        isSuccess: false,
+        errors: { domain_used_by_repository: inUse },
+      });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+      await deleteFirstDomain(user);
+
+      await user.click(await screen.findByRole("button", { name: "Go to Repositories" }));
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() =>
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" }),
+      );
+      section.remove();
+    });
+
+    it("Close returns focus to the Domains table", async () => {
+      mutateAsync.mockResolvedValueOnce({
+        isSuccess: false,
+        errors: { domain_used_by_repository: inUse },
+      });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+      await deleteFirstDomain(user);
+
+      await user.click(await screen.findByRole("button", { name: "Close" }));
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => expect(document.activeElement?.querySelector("table")).toBeTruthy());
+    });
+
+    it("G2: a failed usage check keeps today's error toast and opens no dialog", async () => {
+      const errors = {
+        domain_usage_check_failed:
+          "Couldn't check whether a repository uses this domain. Try again.",
+      };
+      mutateAsync.mockResolvedValueOnce({ isSuccess: false, errors });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+
+      await deleteFirstDomain(user);
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith({ errors }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("C14: a domain of another project keeps today's error toast", async () => {
+      const errors = {
+        domain_in_use: "The domain verified.com is already used by another project",
+      };
+      mutateAsync.mockResolvedValueOnce({ isSuccess: false, errors });
+      const user = userEvent.setup();
+      render(<DomainTable data={domains} />);
+
+      await deleteFirstDomain(user);
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith({ errors }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+  });
+
   it("shows an error toast when deletion throws", async () => {
     mutateAsync.mockRejectedValueOnce(new Error("boom"));
     const user = userEvent.setup();
@@ -463,5 +570,184 @@ describe("DomainTable pagination", () => {
     // data array instead of the row model would open the first one.
     await user.click(screen.getAllByTitle("Set up domain")[0]);
     expect(screen.getByTestId("setup-dialog").getAttribute("data-domain")).toBe("domain-6.com");
+  });
+});
+
+// ─── Certificates (#340) ──────────────────────────────────────────────────────
+
+const verifiedDomains = (count: number) =>
+  Array.from({ length: count }, (_item, index) => ({
+    domain: `domain-${index + 1}.com`,
+    isDomainVerified: true,
+    domainType: "Custom",
+    cookieDomain: `.domain-${index + 1}.com`,
+  })) as unknown as IDomain[];
+
+const certificateItem = (
+  domain: string,
+  state: IDomainCertificateItem["state"] = "valid",
+): IDomainCertificateItem => {
+  const certificate = {
+    host: domain,
+    state,
+    problem: null,
+    expiresAt: "2027-02-21T03:12:00Z",
+    daysRemaining: state === "expiring" ? 3 : 73,
+    issuer: "Let's Encrypt",
+    servedFor: null,
+    checkedAt: "2026-12-10T11:48:00Z",
+  };
+  return {
+    domain,
+    state,
+    domainCertificate: certificate,
+    apiCertificate: { ...certificate, host: `blocksapi.${domain}`, state: "valid" },
+  };
+};
+
+const ready = (items: IDomainCertificateItem[]): CertificatesView => ({
+  status: "ready",
+  byDomain: new Map(items.map((item) => [item.domain, item])),
+});
+
+const locks = () => screen.queryAllByRole("button", { name: /^Certificates for / });
+
+describe("DomainTable certificates", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("puts a lock after each verified custom domain the answer covers (H4, C1)", () => {
+    const data = [
+      ...verifiedDomains(1),
+      { domain: "pending.com", isDomainVerified: false, domainType: "Custom" },
+      { domain: "x.seliseblocks.com", isDomainVerified: true, domainType: "PlatformSubdomain" },
+      { domain: "new.com", isDomainVerified: true, domainType: "Custom" },
+    ] as unknown as IDomain[];
+
+    render(
+      <DomainTable
+        data={data}
+        certificates={ready([certificateItem("domain-1.com", "expiring")])}
+      />,
+    );
+
+    expect(locks().map((lock) => lock.getAttribute("aria-label"))).toEqual([
+      "Certificates for domain-1.com: domain certificate expires in 3 days. Show details",
+    ]);
+    expect(visibleDomains()[0]).toBe("domain-1.com");
+  });
+
+  it("shows nothing while there is nothing to check", () => {
+    render(<DomainTable data={verifiedDomains(2)} />);
+    expect(locks()).toHaveLength(0);
+    expect(screen.queryByTestId("certificate-lock-pending")).toBeNull();
+  });
+
+  it("shows a spinner on the expected rows while the first answer is pending (C12)", () => {
+    render(
+      <DomainTable
+        data={[...verifiedDomains(2), ...domains]}
+        certificates={{ status: "pending" }}
+      />,
+    );
+    expect(screen.getAllByTestId("certificate-lock-pending")).toHaveLength(3);
+    expect(visibleDomains()).toHaveLength(4);
+  });
+
+  it("shows grey locks and keeps the table when the certificates could not be loaded (C13)", () => {
+    render(<DomainTable data={verifiedDomains(2)} certificates={{ status: "error" }} />);
+    expect(locks()).toHaveLength(2);
+    expect(locks()[0].getAttribute("aria-label")).toBe(
+      "Certificates for domain-1.com: couldn't check the certificates right now. Show details",
+    );
+    expect(visibleDomains()).toEqual(["domain-1.com", "domain-2.com"]);
+  });
+
+  it("keeps one certificate popover open at a time", async () => {
+    const user = userEvent.setup();
+    const data = verifiedDomains(2);
+    render(
+      <DomainTable
+        data={data}
+        certificates={ready(data.map((domain) => certificateItem(domain.domain)))}
+      />,
+    );
+
+    await user.click(locks()[0]);
+    expect(screen.getByRole("dialog", { name: "Certificates for domain-1.com" })).toBeTruthy();
+    await user.click(locks()[1]);
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label")),
+      ).toEqual(["Certificates for domain-2.com"]),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  describe("pill handle (H9)", () => {
+    const data = verifiedDomains(12);
+    const view = ready(data.map((domain) => certificateItem(domain.domain)));
+
+    it("locates a row on this page, on another page, or hidden by the search", async () => {
+      const user = userEvent.setup();
+      const ref = createRef<DomainTableHandle>();
+      render(<DomainTable ref={ref} data={data} certificates={view} />);
+
+      expect(ref.current?.locate("domain-2.com")).toEqual({ page: 1, isOnCurrentPage: true });
+      expect(ref.current?.locate("domain-7.com")).toEqual({ page: 2, isOnCurrentPage: false });
+      expect(ref.current?.locate("missing.com")).toBeNull();
+
+      await user.type(screen.getByPlaceholderText("Search domains..."), "domain-1");
+      await waitFor(() =>
+        expect(visibleDomains()).toEqual([
+          "domain-1.com",
+          "domain-10.com",
+          "domain-11.com",
+          "domain-12.com",
+        ]),
+      );
+
+      expect(ref.current?.locate("domain-12.com")).toEqual({ page: 1, isOnCurrentPage: true });
+      expect(ref.current?.locate("domain-7.com")).toEqual({ page: 2, isOnCurrentPage: false });
+    });
+
+    it("moves to the row's page and opens its popover", async () => {
+      const ref = createRef<DomainTableHandle>();
+      render(<DomainTable ref={ref} data={data} certificates={view} />);
+
+      act(() => ref.current?.show("domain-7.com"));
+
+      await waitFor(() => expect(pageIndicator().textContent).toBe("Page 2 of 3"));
+      expect(screen.getByRole("dialog", { name: "Certificates for domain-7.com" })).toBeTruthy();
+    });
+
+    it("clears a search that hides the row first", async () => {
+      const user = userEvent.setup();
+      const ref = createRef<DomainTableHandle>();
+      render(<DomainTable ref={ref} data={data} certificates={view} />);
+      const search = screen.getByPlaceholderText("Search domains...") as HTMLInputElement;
+      await user.type(search, "domain-1");
+      await waitFor(() => expect(visibleDomains()).toHaveLength(4));
+
+      act(() => ref.current?.show("domain-12.com"));
+      await waitFor(() =>
+        expect(screen.getByRole("dialog", { name: "Certificates for domain-12.com" })).toBeTruthy(),
+      );
+      expect(search.value).toBe("domain-1");
+
+      act(() => ref.current?.show("domain-7.com"));
+
+      await waitFor(() => expect(search.value).toBe(""));
+      await waitFor(() => expect(pageIndicator().textContent).toBe("Page 2 of 3"));
+      expect(screen.getByRole("dialog", { name: "Certificates for domain-7.com" })).toBeTruthy();
+    });
+
+    it("ignores a domain that is no longer on the project", () => {
+      const ref = createRef<DomainTableHandle>();
+      render(<DomainTable ref={ref} data={data} certificates={view} />);
+      act(() => ref.current?.show("missing.com"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 });

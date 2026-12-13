@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { DashboardSectionCard } from "@seliseblocks/genesis-os/components";
 import { DomainFormDialog } from "./domain-form-dialog";
-import { DomainTable } from "./domain-table";
+import { DomainTable, type DomainTableHandle } from "./domain-table";
 import type { IDomain } from "@/models/project.model";
 import { useT } from "@seliseblocks/genesis-os";
+import { useDomainCertificates } from "@/hooks/use-domain-certificates";
+import { useProjectTenantId } from "@/hooks/use-domain-setup";
+import type { CertificatesView } from "./certificate-lock";
+import { CertificatesPill } from "./certificates-pill";
 
 interface DomainsSectionProps {
   applications: IDomain[];
@@ -14,6 +18,23 @@ interface DomainsSectionProps {
 export const DomainsSection = ({ applications }: DomainsSectionProps) => {
   const { t } = useT("os.dashboard");
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const tableRef = useRef<DomainTableHandle>(null);
+  const { tenantId } = useProjectTenantId();
+  const certificates = useDomainCertificates(applications);
+  const { data, isError, isLoading } = certificates;
+
+  // The table renders from the project's domains whatever the certificates request is doing (C13).
+  const certificatesView = useMemo<CertificatesView>(() => {
+    if (data?.isSuccess) {
+      return {
+        status: "ready",
+        byDomain: new Map(data.domains.map((item) => [item.domain, item])),
+      };
+    }
+    if (isError || data?.isSuccess === false) return { status: "error" };
+    if (isLoading) return { status: "pending" };
+    return { status: "idle" };
+  }, [data, isError, isLoading]);
 
   return (
     <>
@@ -24,24 +45,37 @@ export const DomainsSection = ({ applications }: DomainsSectionProps) => {
         // No application prop → add mode
       />
 
-      <DashboardSectionCard
-        title={t("DOMAIN_SECTION.DOMAINS")}
-        description={t("DOMAIN_SECTION.DOMAINS_WHERE_YOUR_APPS_ARE")}
-        contentClassName="p-0"
-        headerRight={
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={() => setAddDialogOpen(true)}
-          >
-            <Plus className="h-4 w-4" />
-            {t("DOMAIN_SECTION.ADD_DOMAIN")}
-          </Button>
-        }
-      >
-        <DomainTable data={applications} />
-      </DashboardSectionCard>
+      {/* The "Go to Domains" target of the Repositories section's Custom domains dialog. */}
+      <section id="domains">
+        <DashboardSectionCard
+          title={t("DOMAIN_SECTION.DOMAINS")}
+          description={t("DOMAIN_SECTION.DOMAINS_WHERE_YOUR_APPS_ARE")}
+          contentClassName="p-0"
+          headerRight={
+            <div className="flex flex-wrap items-center gap-2">
+              {certificatesView.status === "ready" && data && (
+                <CertificatesPill
+                  items={data.domains}
+                  tenantId={tenantId ?? ""}
+                  locate={(domain) => tableRef.current?.locate(domain) ?? null}
+                  onShow={(domain) => tableRef.current?.show(domain)}
+                />
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => setAddDialogOpen(true)}
+              >
+                <Plus className="h-4 w-4" />
+                {t("DOMAIN_SECTION.ADD_DOMAIN")}
+              </Button>
+            </div>
+          }
+        >
+          <DomainTable ref={tableRef} data={applications} certificates={certificatesView} />
+        </DashboardSectionCard>
+      </section>
     </>
   );
 };

@@ -76,7 +76,9 @@ export async function createSecretWithMissingUser(
   });
 
   await page.getByPlaceholder("payment-gateway-key").fill(secretName);
-  await page.getByPlaceholder("What this secret is for").fill("os#765 missing user in the access list.");
+  await page
+    .getByPlaceholder("What this secret is for")
+    .fill("os#765 missing user in the access list.");
   await page.getByPlaceholder("Paste the secret value").fill("os-765-missing-user-value");
   const created = page.waitForResponse(
     (response) => SECRET_SET_URL.test(response.url()) && response.request().method() === "POST",
@@ -86,7 +88,9 @@ export async function createSecretWithMissingUser(
   await page.unroute(SECRET_SET_URL);
 
   expect(response.ok(), `create secret answered ${response.status()}`).toBeTruthy();
-  await expect(page.getByRole("heading", { name: "Create secret" })).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Create secret" })).toBeHidden({
+    timeout: 15_000,
+  });
   return String(sentType);
 }
 

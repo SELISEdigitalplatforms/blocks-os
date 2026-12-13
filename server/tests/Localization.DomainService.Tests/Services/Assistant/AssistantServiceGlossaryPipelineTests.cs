@@ -269,6 +269,132 @@ namespace Localization.DomainService.Tests.Services.Assistant
             result.AppliedTerms.Should().ContainSingle(t => t.GlossaryId == "g1");
         }
 
+        private static BlocksGlossary KeepTerm(string id, string name) => new()
+        {
+            ItemId = id,
+            Name = name,
+            IsGlobal = true,
+            SchemaVersion = 2,
+            Status = GlossaryStatus.Approved,
+            Rule = GlossaryRule.Keep,
+            CaseSensitive = false
+        };
+
+        private static SuggestLanguageRequest KeepRequest(string sourceText, string language, string code) => new()
+        {
+            SourceText = sourceText,
+            CurrentLanguage = "English",
+            CurrentLanguageCode = "en-US",
+            DestinationLanguage = language,
+            DestinationLanguageCode = code,
+            Temperature = 0.1
+        };
+
+        [Fact]
+        public async Task A_keep_term_in_another_case_gets_its_stored_spelling_without_a_correction_attempt()
+        {
+            // Stored "SELISE", case-insensitive; the source says "Selise" and the model copies it.
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "SELISE")), "Selise", "never used");
+
+            var result = await service.SuggestTranslation(KeepRequest("Selise", "German", "de-DE"));
+
+            service.Prompts.Should().ContainSingle();
+            result.Content.Should().Be("SELISE");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task A_keep_term_written_with_other_spacing_gets_its_stored_spelling()
+        {
+            // Stored "RegDocBlocks"; the source writes "Reg Doc Blocks" and the model copies it.
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "RegDocBlocks")),
+                "Öffne Reg Doc Blocks", "never used");
+
+            var result = await service.SuggestTranslation(KeepRequest("Open Reg Doc Blocks", "German", "de-DE"));
+
+            service.Prompts.Should().ContainSingle().Which.Should()
+                .Contain("- Keep \"RegDocBlocks\" exactly as written; do not translate it. Where the text has \"Reg Doc Blocks\", write \"RegDocBlocks\".");
+            result.Content.Should().Be("Öffne RegDocBlocks");
+            result.AppliedTerms.Should().ContainSingle(t => t.GlossaryId == "k1" && t.Rule == "keep");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task A_transliterated_spaced_keep_term_is_masked_and_restored_in_its_stored_spelling()
+        {
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "RegDocBlocks")),
+                "রেগ ডক ব্লকস খুলুন", "{{GLOSSARY_KEEP_1}} খুলুন");
+
+            var result = await service.SuggestTranslation(KeepRequest("Open RegDoc Blocks", "Bengali", "bn-BD"));
+
+            service.Prompts[1].Should().EndWith("\nOpen {{GLOSSARY_KEEP_1}}\n```");
+            result.Content.Should().Be("RegDocBlocks খুলুন");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task A_capital_run_keep_term_written_as_two_words_is_kept_in_its_stored_spelling()
+        {
+            // Stored "DELTAgroup"; the source says "delta group testing" and the model translates the term.
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "DELTAgroup")),
+                "Delta-Gruppe-Testen", "{{GLOSSARY_KEEP_1}}-Tests");
+
+            var result = await service.SuggestTranslation(KeepRequest("delta group testing", "German", "de-DE"));
+
+            service.Prompts[0].Should().Contain("- Keep \"DELTAgroup\" exactly as written; do not translate it. Where the text has \"delta group\", write \"DELTAgroup\".");
+            service.Prompts[1].Should().EndWith("\n{{GLOSSARY_KEEP_1}} testing\n```");
+            result.Content.Should().Be("DELTAgroup-Tests");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task A_transliterated_keep_term_is_masked_in_the_correction_and_restored()
+        {
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "Portal")),
+                "পোর্টাল পরীক্ষা", "{{GLOSSARY_KEEP_1}} পরীক্ষা", "never used");
+
+            var result = await service.SuggestTranslation(KeepRequest("Portal test", "Bengali", "bn-BD"));
+
+            service.Prompts.Should().HaveCount(2);
+            service.Prompts[1].Should().Contain(KeepTermEnforcer.PlaceholderLine)
+                .And.EndWith("\n{{GLOSSARY_KEEP_1}} test\n```")
+                .And.NotContain(TerminologyPromptBuilder.CorrectionHeading);
+            result.Content.Should().Be("Portal পরীক্ষা");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task A_masked_correction_that_drops_the_placeholder_keeps_the_first_answer()
+        {
+            // The placeholder check retries once, then refuses the answer; the first answer and its violation stay.
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "Portal")),
+                "পোর্টাল পরীক্ষা", "পোর্টাল পরীক্ষা", "পোর্টাল পরীক্ষা");
+
+            var result = await service.SuggestTranslation(KeepRequest("Portal test", "Bengali", "bn-BD"));
+
+            result.Content.Should().Be("পোর্টাল পরীক্ষা");
+            result.GlossaryViolations.Should().ContainSingle(v => v.Kind == GlossaryViolationKinds.MissingKeep && v.Expected == "Portal");
+        }
+
+        [Fact]
+        public async Task A_masked_correction_still_lists_the_other_rules_it_broke()
+        {
+            var service = new ScriptedAssistantService(Config(true), _repository.Object, Cache(KeepTerm("k1", "Portal"), Workspace()),
+                "Öffne das Portál Werkbereich", "Öffne das {{GLOSSARY_KEEP_1}} Arbeitsbereich");
+
+            var result = await service.SuggestTranslation(KeepRequest("Open the portal Workspace", "German", "de-DE"));
+
+            service.Prompts.Should().HaveCount(2);
+            service.Prompts[1].Should().Contain(TerminologyPromptBuilder.CorrectionHeading)
+                .And.Contain("- Do not use \"Werkbereich\".")
+                .And.NotContain("- Keep \"Portal\" exactly as written. ")
+                .And.Contain(KeepTermEnforcer.PlaceholderLine)
+                .And.EndWith("\nOpen the {{GLOSSARY_KEEP_1}} Workspace\n```");
+            // The source wrote "portal"; the stored spelling "Portal" is restored.
+            result.Content.Should().Be("Öffne das Portal Arbeitsbereich");
+            result.GlossaryViolations.Should().BeEmpty();
+        }
+
         [Fact]
         public async Task An_empty_first_answer_returns_null_content_without_a_correction()
         {

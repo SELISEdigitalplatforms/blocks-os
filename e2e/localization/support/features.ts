@@ -3,11 +3,11 @@
  * The runner reads features.mjs; this file is for IDE autocomplete in specs if needed.
  */
 export type FlowFeature = {
-  id: string
-  name: string
-  enabled: boolean
-  spec: string
-}
+  id: string;
+  name: string;
+  enabled: boolean;
+  spec: string;
+};
 
 export const FLOW_FEATURES: FlowFeature[] = [
   {
@@ -58,4 +58,4 @@ export const FLOW_FEATURES: FlowFeature[] = [
     enabled: true,
     spec: "tests/06-extension-guides/extension-guides.spec.ts",
   },
-]
+];

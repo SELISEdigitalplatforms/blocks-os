@@ -59,9 +59,7 @@ export async function verifyNameValidationFlow(page: Page) {
 
   await nameInput.fill("ab");
   if (
-    await page
-      .getByText("Project name must be at least 3 characters")
-      .isVisible({ timeout: 5000 })
+    await page.getByText("Project name must be at least 3 characters").isVisible({ timeout: 5000 })
   ) {
     await expect(updateButton).toBeDisabled();
   }
@@ -116,7 +114,7 @@ export async function verifyEnvironmentsTableFlow(page: Page) {
 }
 
 export async function copyEnvironmentKeyFlow(page: Page): Promise<boolean> {
-  const copyButton = page.locator('button:has(svg.lucide-copy)').first();
+  const copyButton = page.locator("button:has(svg.lucide-copy)").first();
   if (!(await copyButton.isVisible({ timeout: 15_000 }))) {
     return false;
   }
@@ -129,7 +127,7 @@ export async function copyEnvironmentKeyFlow(page: Page): Promise<boolean> {
     origin: new URL(page.url()).origin,
   });
   await copyButton.click();
-  await expect(page.locator('svg.lucide-check').first()).toBeVisible({ timeout: 5000 });
+  await expect(page.locator("svg.lucide-check").first()).toBeVisible({ timeout: 5000 });
   return true;
 }
 

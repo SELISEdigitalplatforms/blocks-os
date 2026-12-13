@@ -219,10 +219,33 @@ namespace Localization.DomainService.Repositories
         Task<List<BlocksLanguageKey>> GetUilmResourceKeys(Expression<Func<BlocksLanguageKey, bool>> expression, string tenantId);
 
         /// <summary>
-        /// The stored keys of an import: every key whose ModuleId is one of <paramref name="moduleIds"/> and whose KeyName
-        /// is one of <paramref name="keyNames"/> (the caller matches the exact pairs). Queried in batches of 1,000 names.
+        /// The stored keys of an import: exactly the keys of the given (module id, key name) pairs, never a key of one
+        /// pair's module with another pair's name. Queried <see cref="Services.Import.UilmImportLimits.LookupChunkSize"/>
+        /// pairs at a time, each query an <c>$or</c> of <c>{ ModuleId, KeyName: { $in } }</c> per module, with only the
+        /// fields the import compares and the timeline keeps: ItemId, ModuleId, KeyName, Resources, Routes,
+        /// IsPartiallyTranslated, CreateDate and LastUpdateDate.
         /// </summary>
-        Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<string> moduleIds, IReadOnlyCollection<string> keyNames);
+        Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs);
+
+        /// <summary>
+        /// As <see cref="GetKeysForImportAsync"/>, with only ItemId, ModuleId, KeyName and LastUpdateDate: what an import's
+        /// review fingerprint is computed from.
+        /// </summary>
+        Task<List<BlocksLanguageKey>> GetKeyVersionsForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs);
+
+        /// <summary>
+        /// The update of one chunk of imported keys, in one unordered bulk write: by ItemId, upserting, setting the same
+        /// fields as <see cref="UpdateUilmResourceKeys"/> (GlossaryViolations only when not null). Returns the modified
+        /// count. An empty list makes no database call.
+        /// </summary>
+        Task<long> UpdateImportedKeysAsync(IReadOnlyCollection<BlocksLanguageKey> keys);
+
+        /// <summary>
+        /// Sets NumberOfKeys of the given modules as <see cref="UpdateKeysCountOfAppAsync"/> does for each of them, with
+        /// one aggregate (counts grouped by AppId; 0 for a module with no key) and one unordered bulk write per target
+        /// collection. An empty list makes no database call.
+        /// </summary>
+        Task UpdateKeysCountOfAppsAsync(IReadOnlyCollection<string> appIds, bool isExternal, string tenantId, string organizationId);
         Task<List<T>> GetUilmResourceKeys<T>(Expression<Func<BlocksLanguageKey, bool>> expression);
         Task<BlocksLanguage> GetLanguageSettingAsync(string clientTenantId);
         Task<List<BlocksLanguage>> GetAllLanguagesAsync(string clientTenantId);

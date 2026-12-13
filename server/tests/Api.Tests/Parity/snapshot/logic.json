@@ -758,6 +758,13 @@
   {
     "area": "logic",
     "method": "POST",
+    "template": "api/Scheduler/ApplyScheduleImport",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
     "template": "api/Scheduler/CreateSchedule",
     "anonymous": false,
     "source": "blocks-logic/server/Api/Controllers/SchedulerController.cs (SchedulerController)"
@@ -793,9 +800,30 @@
   {
     "area": "logic",
     "method": "POST",
+    "template": "api/Scheduler/PreviewScheduleImport",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
     "template": "api/Scheduler/PreviewScheduleRuns",
     "anonymous": false,
     "source": "blocks-logic/server/Api/Controllers/SchedulerController.cs (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/ReadScheduleImportFile",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (SchedulerController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/StartScheduleExport",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (SchedulerController)"
   },
   {
     "area": "logic",
@@ -890,6 +918,13 @@
   },
   {
     "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (WorkflowController)"
+  },
+  {
+    "area": "logic",
     "method": "GET",
     "template": "api/Workflow/Get",
     "anonymous": false,
@@ -943,6 +978,27 @@
     "template": "api/Workflow/Import",
     "anonymous": false,
     "source": "blocks-logic/server/Api/Controllers/WorkflowController.cs (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (WorkflowController)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/ImportRead",
+    "anonymous": false,
+    "source": "blocks-os-net-react#258 (WorkflowController)"
   },
   {
     "area": "logic",

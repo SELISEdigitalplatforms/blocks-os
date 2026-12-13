@@ -1,3 +1,4 @@
+using Blocks.DataTransfer.Jobs;
 using Blocks.Genesis;
 using Blocks.Genesis.Notifications;
 using Mail.DomainService.Utilities;
@@ -120,6 +121,8 @@ namespace Workflow.DomainService.Utils
                                              ConsumerSubscription.BindToQueue(SchedulerTriggerQueue,10),
                                              ConsumerSubscription.BindToQueue(ErrorTriggerQueue,10),
                                              ConsumerSubscription.BindToQueue(WorkflowImportQueue),
+                                             // Shared data transfer jobs (story #258): exports and imports of every area.
+                                             ConsumerSubscription.BindToQueue(DataTransferQueues.Jobs),
                                              ConsumerSubscription.BindToQueue(LogicMailQueueName),
                                              ConsumerSubscription.BindToQueue(CommunicationConstants.MailStatusQueueName),
                                              ConsumerSubscription.BindToQueue(MigrationCompletionTopic),
@@ -142,7 +145,7 @@ namespace Workflow.DomainService.Utils
             {
                 AzureServiceBusConfiguration = new AzureServiceBusConfiguration
                 {
-                    Queues = [.. AllNodeQueues, EmailTriggerQueue, DataTriggerQueue, ActionWorkflowQueue, ActionFunctionQueue, SchedulerTriggerQueue, ErrorTriggerQueue, WorkflowImportQueue, LogicMailQueueName, CommunicationConstants.MailStatusQueueName, NotificationQueues.Push, .. registry],
+                    Queues = [.. AllNodeQueues, EmailTriggerQueue, DataTriggerQueue, ActionWorkflowQueue, ActionFunctionQueue, SchedulerTriggerQueue, ErrorTriggerQueue, WorkflowImportQueue, DataTransferQueues.Jobs, LogicMailQueueName, CommunicationConstants.MailStatusQueueName, NotificationQueues.Push, .. registry],
                     Topics = [MigrationCompletionTopic],
                     QueuePrefetchCount = 40,
                     MaxConcurrentCalls = 40

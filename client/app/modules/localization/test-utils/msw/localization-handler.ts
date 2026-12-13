@@ -5,6 +5,7 @@ import type {
   ILanguageImportReviewKeysRequest,
 } from "@/modules/localization/models/language";
 import {
+  analysingReview,
   exampleReview,
   exampleReviewKeysPage,
 } from "@/modules/localization/test-utils/helpers/import-result";
@@ -25,6 +26,13 @@ export const UILM_IMPORT_REVIEW_KEYS_PATTERN = endsWith(
   LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_REVIEW_KEYS,
 );
 export const UILM_IMPORT_PATTERN = endsWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT);
+export const UILM_IMPORT_REVIEW_PATTERN = endsWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_REVIEW);
+export const UILM_IMPORT_OPEN_REVIEW_PATTERN = endsWith(
+  LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_OPEN_REVIEW,
+);
+export const UILM_IMPORT_CANCEL_REVIEW_PATTERN = endsWith(
+  LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_CANCEL_REVIEW,
+);
 
 type Reply = { status?: number; body: JsonBodyType };
 
@@ -38,9 +46,11 @@ export const importErrorBody = (
   errors: problems ? { [field]: code, problems } : { [field]: code },
 });
 
-/** `POST /Key/UilmImportPreview`; records each request body in `calls`. */
+/** `POST /Key/UilmImportPreview`; answers `analysing` (#305 §6.3); records each request body in `calls`. */
 export const uilmImportPreviewHandler = (
-  reply: (body: { fileId: string }) => Reply = () => ({ body: exampleReview() }),
+  reply: (body: { fileId: string }) => Reply = (body) => ({
+    body: analysingReview({ fileId: body.fileId }),
+  }),
   calls: { fileId: string }[] = [],
 ) =>
   http.post(UILM_IMPORT_PREVIEW_PATTERN, async ({ request }) => {
@@ -59,6 +69,46 @@ export const uilmImportReviewKeysHandler = (
 ) =>
   http.post(UILM_IMPORT_REVIEW_KEYS_PATTERN, async ({ request }) => {
     const body = (await request.json()) as ILanguageImportReviewKeysRequest;
+    calls.push(body);
+    const { status = 200, body: response } = reply(body);
+    return HttpResponse.json(response, { status });
+  });
+
+/** `POST /Key/UilmImportReview`; answers the review `ready` by default; records each request body. */
+export const uilmImportReviewHandler = (
+  reply: (body: { reviewId: string }) => Reply = (body) => ({
+    body: exampleReview({ reviewId: body.reviewId }),
+  }),
+  calls: { reviewId: string }[] = [],
+) =>
+  http.post(UILM_IMPORT_REVIEW_PATTERN, async ({ request }) => {
+    const body = (await request.json()) as { reviewId: string };
+    calls.push(body);
+    const { status = 200, body: response } = reply(body);
+    return HttpResponse.json(response, { status });
+  });
+
+/** `POST /Key/UilmImportOpenReview`; answers 404 REVIEW_NOT_FOUND (no open review) by default. */
+export const uilmImportOpenReviewHandler = (
+  reply: () => Reply = () => ({
+    status: 404,
+    body: importErrorBody("REVIEW_NOT_FOUND", "ReviewId"),
+  }),
+  calls: unknown[] = [],
+) =>
+  http.post(UILM_IMPORT_OPEN_REVIEW_PATTERN, async ({ request }) => {
+    calls.push(await request.json());
+    const { status = 200, body: response } = reply();
+    return HttpResponse.json(response, { status });
+  });
+
+/** `POST /Key/UilmImportCancelReview`; answers 200 by default; records each request body in `calls`. */
+export const uilmImportCancelReviewHandler = (
+  reply: (body: { reviewId: string }) => Reply = () => ({ body: { isSuccess: true } }),
+  calls: { reviewId: string }[] = [],
+) =>
+  http.post(UILM_IMPORT_CANCEL_REVIEW_PATTERN, async ({ request }) => {
+    const body = (await request.json()) as { reviewId: string };
     calls.push(body);
     const { status = 200, body: response } = reply(body);
     return HttpResponse.json(response, { status });

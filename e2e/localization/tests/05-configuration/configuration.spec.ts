@@ -38,7 +38,12 @@ test.describe("Configuration", () => {
       const result = await config.waitForLanguageResult("Arabic");
       expect(result).not.toBeNull();
 
-      if (await config.page.getByText(/Language is already added/i).isVisible().catch(() => false)) {
+      if (
+        await config.page
+          .getByText(/Language is already added/i)
+          .isVisible()
+          .catch(() => false)
+      ) {
         await config.page.getByRole("button", { name: "Close" }).click();
       }
 

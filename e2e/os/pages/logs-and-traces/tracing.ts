@@ -110,10 +110,7 @@ export async function paginateTracesFlow(page: Page) {
   await expect(page).toHaveURL(/[?&]page=1/, { timeout: 8_000 });
 }
 
-export async function openTraceDetailsFlow(
-  page: Page,
-  gotoLmtChild: () => Promise<void>,
-) {
+export async function openTraceDetailsFlow(page: Page, gotoLmtChild: () => Promise<void>) {
   const firstTrace = page.getByRole("row").nth(1);
   await expect(firstTrace).toBeVisible({ timeout: 8_000 });
   await firstTrace.click();
@@ -137,9 +134,7 @@ export async function openTraceDetailsFlow(
 
     // Collapse then re-expand the right-hand insights panel.
     const panelToggle = page
-      .locator(
-        "button:has(svg.lucide-panel-right-close), button:has(svg.lucide-panel-right-open)",
-      )
+      .locator("button:has(svg.lucide-panel-right-close), button:has(svg.lucide-panel-right-open)")
       .first();
     if (await panelToggle.isVisible({ timeout: 5_000 })) {
       await panelToggle.click();

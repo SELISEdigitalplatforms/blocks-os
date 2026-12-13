@@ -323,7 +323,7 @@ public static class VisibilityExpressionTranslator
         if (!operand.IsNumeric)
             return null;
         var size = operand.ToDouble();
-        if (size < 0 || size != Math.Floor(size) || size > int.MaxValue)
+        if (size < 0 || !double.IsInteger(size) || size > int.MaxValue)
             return null;
 
         var count = (int)size;

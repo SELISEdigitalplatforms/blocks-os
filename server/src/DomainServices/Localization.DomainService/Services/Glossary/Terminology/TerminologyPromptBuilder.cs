@@ -54,7 +54,7 @@ namespace Localization.DomainService.Services
             };
         }
 
-        private static List<MissingGlossaryTranslation> CollectMissingTranslations(List<MatchedGlossaryGroup> groups, string? target)
+        internal static List<MissingGlossaryTranslation> CollectMissingTranslations(List<MatchedGlossaryGroup> groups, string? target)
         {
             if (string.IsNullOrEmpty(target)) return new List<MissingGlossaryTranslation>();
             return groups
@@ -64,7 +64,7 @@ namespace Localization.DomainService.Services
                 .ToList();
         }
 
-        private static List<(string GlossaryId, string Line)> CollectRuleLines(List<MatchedGlossaryGroup> groups, string? target)
+        internal static List<(string GlossaryId, string Line)> CollectRuleLines(List<MatchedGlossaryGroup> groups, string? target)
         {
             var ruleLines = new List<(string GlossaryId, string Line)>();
             foreach (var group in groups)
@@ -75,7 +75,7 @@ namespace Localization.DomainService.Services
             return ruleLines;
         }
 
-        private static List<string> CollectMeaningLines(List<MatchedGlossaryGroup> groups)
+        internal static List<string> CollectMeaningLines(List<MatchedGlossaryGroup> groups)
         {
             var meaningLines = new List<string>();
             foreach (var group in groups)
@@ -127,7 +127,7 @@ namespace Localization.DomainService.Services
             return context;
         }
 
-        private static AppliedTerm ToAppliedTerm(string id, MatchedGlossaryGroup group, string? target)
+        internal static AppliedTerm ToAppliedTerm(string id, MatchedGlossaryGroup group, string? target)
         {
             var terminology = group.Matches[0].Terminology;
             var expected = terminology.ActiveTranslation(target);
@@ -152,9 +152,9 @@ namespace Localization.DomainService.Services
                 var expected = Sanitize(violation.Expected);
                 var line = violation.Kind switch
                 {
-                    GlossaryViolationKinds.MissingTranslation when IsUnchanged(term, expected) => $"- Keep \"{expected}\" exactly as written.",
+                    GlossaryViolationKinds.MissingTranslation when IsUnchanged(term, expected) => $"- Keep \"{expected}\" exactly as written. {SameCharacters}",
                     GlossaryViolationKinds.MissingTranslation => $"- Use \"{expected}\" for \"{term}\".",
-                    GlossaryViolationKinds.MissingKeep => $"- Keep \"{FirstNonEmpty(Sanitize(violation.Expected), term)}\" exactly as written.",
+                    GlossaryViolationKinds.MissingKeep => $"- Keep \"{FirstNonEmpty(Sanitize(violation.Expected), term)}\" exactly as written. {SameCharacters}",
                     _ => $"- Do not use \"{Sanitize(violation.Found)}\"."
                 };
                 builder.Append(line).Append('\n');
@@ -238,7 +238,18 @@ namespace Localization.DomainService.Services
 
         private static string FirstNonEmpty(string first, string second) => first.Length > 0 ? first : second;
 
-        private static string KeepLine(string value) => $"- Keep \"{value}\" exactly as written; do not translate it.";
+        /// <summary>
+        /// The Keep instruction. "Do not translate" alone lets a model rewrite the term in the target script
+        /// (Portal → পোর্টাল in Bengali), so the line also forbids transliteration and asks for the same characters.
+        /// </summary>
+        private static string KeepLine(string value) => $"- Keep \"{value}\" exactly as written; do not translate it. {SameCharacters}";
+
+        private static string KeepLine(string value, IReadOnlyList<string> otherSurfaces) => otherSurfaces.Count == 0
+            ? KeepLine(value)
+            : $"- Keep \"{value}\" exactly as written; do not translate it. Where the text has {string.Join(" or ", otherSurfaces.Select(s => $"\"{s}\""))}, write \"{value}\". {SameCharacters}";
+
+        /// <summary>Appended to every Keep instruction, in the first prompt and in the correction.</summary>
+        public const string SameCharacters = "Copy it character for character in its original script; never transliterate it into the target language's script.";
 
         /// <summary>True when an approved translation is the term itself (case aside), as the validator compares it.</summary>
         private static bool IsUnchanged(string term, string value) =>
@@ -292,12 +303,58 @@ namespace Localization.DomainService.Services
             return lines;
         }
 
-        private static List<string> BuildKeepLines(MatchedGlossaryGroup group) => group.Surfaces
-            .Select(s => Sanitize(s))
-            .Distinct(StringComparer.Ordinal)
-            .Where(surface => surface.Length > 0)
-            .Select(KeepLine)
-            .ToList();
+        /// <summary>
+        /// One line per stored spelling the source used. When the source writes it another way ("Selise" for a
+        /// case-insensitive "SELISE"), the line also says to write the stored spelling there.
+        /// </summary>
+        private static List<string> BuildKeepLines(MatchedGlossaryGroup group)
+        {
+            var otherSurfacesByForm = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var forms = new List<string>();
+            foreach (var rawSurface in group.Surfaces)
+            {
+                var form = Sanitize(KeepForm(group, rawSurface));
+                var surface = Sanitize(rawSurface);
+                if (form.Length == 0) continue;
+                if (!otherSurfacesByForm.TryGetValue(form, out var others))
+                {
+                    otherSurfacesByForm[form] = others = new List<string>();
+                    forms.Add(form);
+                }
+                if (surface.Length > 0 && !string.Equals(surface, form, StringComparison.Ordinal) && !others.Contains(surface, StringComparer.Ordinal))
+                    others.Add(surface);
+            }
+            return forms.Select(form => KeepLine(form, otherSurfacesByForm[form])).ToList();
+        }
+
+        /// <summary>
+        /// The spelling a Keep term must have in the translation: the stored name or variant the source surface
+        /// matched, exactly as stored (a case-insensitive "SELISE" turns "selise" into "SELISE", and "Reg Doc Blocks"
+        /// becomes "RegDocBlocks", see <see cref="GlossarySpelling"/>). An exact match wins over one that differs only
+        /// in case, which wins over one written with other spacing; the surface itself when none is found.
+        /// </summary>
+        internal static string KeepForm(MatchedGlossaryGroup group, string surface)
+        {
+            ArgumentNullException.ThrowIfNull(group);
+            var normalized = NormalizeNfc(surface ?? "");
+            var stored = GlossaryMatcher.Alternatives(group.Glossary, group.Matches[0].Terminology).ToList();
+            return stored.FirstOrDefault(v => string.Equals(v, normalized, StringComparison.Ordinal))
+                ?? stored.FirstOrDefault(v => string.Equals(v, normalized, StringComparison.OrdinalIgnoreCase))
+                ?? stored.FirstOrDefault(v => GlossarySpelling.IsSameTerm(v, normalized))
+                ?? surface ?? "";
+        }
+
+        private static string NormalizeNfc(string value)
+        {
+            try
+            {
+                return value.Normalize(NormalizationForm.FormC);
+            }
+            catch (ArgumentException)
+            {
+                return value;
+            }
+        }
 
         /// <summary>The Translate or Forbidden line for the term itself; null when there is nothing to send.</summary>
         private static string? BuildTermRuleLine(EffectiveTerminology terminology, string term, string? target)

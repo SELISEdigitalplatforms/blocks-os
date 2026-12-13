@@ -23,6 +23,7 @@ public class HeavyConsumerCapTests
         ["GenerateUilmFiles"] = typeof(GenerateUilmFilesEvent),
         ["TranslateAll"] = typeof(TranslateAllEvent),
         ["UilmImport"] = typeof(UilmImportEvent),
+        ["UilmImportAnalysis"] = typeof(Localization.DomainService.Shared.Events.UilmImportAnalysisEvent),
         ["UilmExport"] = typeof(UilmExportEvent),
         ["EnvironmentDataMigration"] = typeof(Localization.DomainService.Shared.Events.EnvironmentDataMigrationEvent),
         ["SchemaImport"] = typeof(SchemaImportEvent),
@@ -91,6 +92,20 @@ public class HeavyConsumerCapTests
 
         var thrown = await check.Invoking(c => c.StartAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
         thrown.Which.Message.Should().Be($"Worker:HeavyJobs:UilmImport:Max is '{value}': it must be a whole number of 1 or more.");
+    }
+
+    [Fact]
+    public void Data_transfer_jobs_run_behind_their_gate_with_a_default_cap_of_two()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddGatedConsumer<Blocks.DataTransfer.Jobs.DataTransferJobMessage, Logic.Worker.Consumers.DataTransfer.DataTransferJobConsumer>(
+            Blocks.DataTransfer.Jobs.DataTransferQueues.GateKind);
+
+        var descriptor = services.Single(d => d.ServiceType == typeof(IConsumer<Blocks.DataTransfer.Jobs.DataTransferJobMessage>));
+        descriptor.ImplementationType!.GetGenericTypeDefinition().Should().Be(typeof(GatedConsumer<,>));
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredKeyedService<HeavyJobGate>("DataTransfer").Max.Should().Be(2);
     }
 
     [Fact]

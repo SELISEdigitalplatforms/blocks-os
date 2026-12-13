@@ -53,6 +53,19 @@ namespace Workflow.DomainService.Repositories
             return scope.Granted ? await collection.CountDocumentsAsync(scope.Filter) : 0;
         }
 
+        public async Task<List<string>> GetVisibleWorkflowIdsAsync(string tenantId, IReadOnlyCollection<string>? ids, bool? hasErrorTrigger)
+        {
+            var collection = GetCollection(tenantId);
+            var filter = ListFilter(null, null, hasErrorTrigger, null);
+            if (ids is not null)
+            {
+                filter &= Builders<WorkflowEntity>.Filter.In(w => w.ItemId, ids);
+            }
+            var scope = await ReadAsync(tenantId, filter, "GetVisibleWorkflowIds").ConfigureAwait(false);
+            if (!scope.Granted) return [];
+            return await collection.Find(scope.Filter).Project(w => w.ItemId).ToListAsync().ConfigureAwait(false);
+        }
+
         public async Task<List<WorkflowEntity>> GetAllWorkflowsAsync(string tenantId, int pageSize, int pageNumber, string? search, bool? isPublished, bool? hasErrorTrigger, string? excludeItemId)
         {
             var collection = GetCollection(tenantId);

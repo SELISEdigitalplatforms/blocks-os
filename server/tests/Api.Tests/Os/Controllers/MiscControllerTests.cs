@@ -86,7 +86,7 @@ namespace Api.Tests.Os.Controllers
     public class DomainControllerTests
     {
         private readonly Mock<IDomainManagementService> _service = new();
-        private DomainController Controller() => new(_service.Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<DomainController>.Instance);
+        private DomainController Controller() => new(_service.Object, Mock.Of<Identifier.DomainService.Shared.Certificates.ICustomDomainCertificateService>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DomainController>.Instance);
 
         [Fact]
         public async Task Configure_EmptyDomain_ReturnsError()
@@ -231,6 +231,8 @@ namespace Api.Tests.Os.Controllers
         [InlineData(typeof(DomainController), nameof(DomainController.Configure), "blocks-os::project::mutate-domain")]
         [InlineData(typeof(DomainController), nameof(DomainController.SetupGuide), "blocks-os::project::domain")]
         [InlineData(typeof(DomainController), nameof(DomainController.ConfigureStream), "blocks-os::project::mutate-domain")]
+        [InlineData(typeof(DomainController), nameof(DomainController.Certificates), "blocks-os::project::domain")]
+        [InlineData(typeof(DomainController), nameof(DomainController.RecheckCertificates), "blocks-os::project::domain")]
         [InlineData(typeof(LogAndTraceRestoreController), nameof(LogAndTraceRestoreController.StartColdRestoreProcess), "blocks-os::lmt-restore::start-cold")]
         [InlineData(typeof(LogAndTraceRestoreController), nameof(LogAndTraceRestoreController.StartArchiveRestoreProcess), "blocks-os::lmt-restore::start-archive")]
         [InlineData(typeof(LogAndTraceRestoreController), nameof(LogAndTraceRestoreController.Status), "blocks-os::lmt-restore::status")]

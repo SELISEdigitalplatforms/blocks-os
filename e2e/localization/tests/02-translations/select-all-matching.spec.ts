@@ -2,7 +2,11 @@ import { test, expect } from "../../support/test-base";
 import { BulkKeyApi, fixtureKeyName, largeFixturesEnabled } from "../../support/bulk-key-api";
 import { TranslationsPage } from "../../support/pages/translations.page";
 
-async function openAllForModule(page: import("@playwright/test").Page, moduleName: string, count: number) {
+async function openAllForModule(
+  page: import("@playwright/test").Page,
+  moduleName: string,
+  count: number,
+) {
   await page.reload();
   const translations = new TranslationsPage(page);
   await translations.expectPageLoaded();
@@ -43,8 +47,9 @@ test("Select all matching deletes the filtered target minus unticked rows", asyn
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Delete language keys?" });
     await expect(dialog).toContainText("933 language keys matching the current filters");
-    const requestPromise = page.waitForRequest((request) =>
-      request.url().includes("/Key/DeleteKeys") && request.method() === "DELETE");
+    const requestPromise = page.waitForRequest(
+      (request) => request.url().includes("/Key/DeleteKeys") && request.method() === "DELETE",
+    );
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     const body = (await requestPromise).postDataJSON() as {
       filter: { moduleIds: string[] };
@@ -79,8 +84,10 @@ test("Select all matching refuses a changed count before deleting", async ({ pag
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Delete language keys?" });
     await expect(dialog).toContainText("120 language keys matching the current filters");
-    const responsePromise = page.waitForResponse((response) =>
-      response.url().includes("/Key/DeleteKeys") && response.request().method() === "DELETE");
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.url().includes("/Key/DeleteKeys") && response.request().method() === "DELETE",
+    );
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     expect((await responsePromise).status()).toBe(409);
     await expect(page.getByText(/matching your filters changed \(now 121\)/)).toBeVisible();
@@ -101,7 +108,9 @@ test("All matching shows the cap instead of the escalation link", async ({ page 
     await api.seedKeys(moduleId, moduleName, 10_050, await api.defaultCulture());
     await expect.poll(() => api.countKeys(moduleId), { timeout: 300_000 }).toBe(10_050);
     await openAllForModule(page, moduleName, 10_050);
-    await expect(page.getByText("More than 10,000 keys match. Narrow the filters to act on all of them.")).toBeVisible();
+    await expect(
+      page.getByText("More than 10,000 keys match. Narrow the filters to act on all of them."),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: /Select all 10,050 keys/ })).toHaveCount(0);
   } finally {
     await api.removeModule(moduleId);

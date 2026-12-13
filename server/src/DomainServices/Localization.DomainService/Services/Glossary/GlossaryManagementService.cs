@@ -57,6 +57,8 @@ namespace Localization.DomainService.Services
                 if (string.IsNullOrEmpty(glossary.ItemId))
                 {
                     var created = MapNewGlossary(glossary);
+                    var createConflict = await FindSameTermConflictAsync(created, null).ConfigureAwait(false);
+                    if (createConflict != null) return createConflict;
                     await _glossaryRepository.InsertAsync(created);
                     InvalidateMatcher();
                     await TriggerRecheckAsync(created.ItemId);
@@ -71,7 +73,11 @@ namespace Localization.DomainService.Services
                 if (glossary.Version.HasValue && glossary.Version.Value != existing.Version)
                     return ValidationError(nameof(Glossary.Version), VersionConflictMessage);
 
-                var matched = await _glossaryRepository.ReplaceAsync(MapUpdatedGlossary(glossary, existing), glossary.Version);
+                var updated = MapUpdatedGlossary(glossary, existing);
+                var updateConflict = await FindSameTermConflictAsync(updated, existing).ConfigureAwait(false);
+                if (updateConflict != null) return updateConflict;
+
+                var matched = await _glossaryRepository.ReplaceAsync(updated, glossary.Version);
                 if (!matched)
                 {
                     // A concurrent save won the versioned replace, or the glossary was deleted meanwhile.
@@ -212,6 +218,55 @@ namespace Localization.DomainService.Services
             _logger.LogInformation("Deleting glossary end -- Success");
             return new BaseMutationResponse { IsSuccess = true };
         }
+
+        /// <summary>
+        /// The error when a name or variant the save adds is the same term as another glossary's name or variant:
+        /// equal once letter case and the spacing between its word parts are ignored ("Reg Doc Blocks" and
+        /// "RegDocBlocks", see <see cref="GlossarySpelling"/>). Two glossaries for one term would compete for the same
+        /// text. Spellings the glossary already had are not checked again, so older data can still be edited, and
+        /// Deprecated glossaries (never matched) are ignored. Null when there is no conflict.
+        /// </summary>
+        private async Task<ApiResponse?> FindSameTermConflictAsync(BlocksGlossary candidate, BlocksGlossary? existing)
+        {
+            var previous = existing == null
+                ? new List<string>()
+                : GlossaryMatcher.Alternatives(existing, GlossaryTerminologyResolver.Resolve(existing)).ToList();
+            var name = candidate.Name ?? "";
+            var added = GlossaryMatcher.Alternatives(candidate, GlossaryTerminologyResolver.Resolve(candidate))
+                .Where(value => !previous.Any(old => GlossarySpelling.IsSameTerm(old, value)))
+                .ToList();
+            if (added.Count == 0) return null;
+
+            var others = await _glossaryRepository.GetAllEntitiesAsync(CurrentTenantId).ConfigureAwait(false) ?? new List<BlocksGlossary>();
+            foreach (var other in others)
+            {
+                if (other == null || string.Equals(other.ItemId, candidate.ItemId, StringComparison.Ordinal)) continue;
+                var conflict = SameTermConflictWith(other, added, name);
+                if (conflict != null) return conflict;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The error when one of the <paramref name="added"/> spellings is the same term as a name or variant of
+        /// <paramref name="other"/>; null when there is none or <paramref name="other"/> is Deprecated.
+        /// </summary>
+        private static ApiResponse? SameTermConflictWith(BlocksGlossary other, List<string> added, string name)
+        {
+            var terminology = GlossaryTerminologyResolver.Resolve(other);
+            if (terminology.Status == GlossaryStatus.Deprecated) return null;
+            foreach (var spelling in GlossaryMatcher.Alternatives(other, terminology))
+            {
+                var value = added.FirstOrDefault(a => GlossarySpelling.IsSameTerm(a, spelling));
+                if (value == null) continue;
+                var property = string.Equals(value, name, StringComparison.Ordinal) ? nameof(Glossary.Name) : nameof(Glossary.Variants);
+                return ValidationError(property, SameTermMessage(value, other.Name ?? spelling));
+            }
+            return null;
+        }
+
+        internal static string SameTermMessage(string value, string existingName) =>
+            $"\"{value}\" is the same term as the glossary \"{existingName}\" (only letter case or spacing differ). Edit that glossary or add this spelling to its variants.";
 
         private static ApiResponse ValidationError(string propertyName, string message) =>
             new(string.Empty, new List<ValidationFailure> { new(propertyName, message) });

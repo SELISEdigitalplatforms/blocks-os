@@ -85,6 +85,7 @@ import {
 } from "@/modules/localization/store/use-language-view-store";
 import { shortGuidGenerator } from "@/components/create-project/utils";
 import ImportKeysDialog from "../../components/import-language-file/import-file-modal";
+import { useImportReviewNotice } from "../../components/import-language-file/use-import-review-notice";
 import LocalizationTimeline from "../localization-timeline/localization-timeline";
 import { Pagination } from "@/modules/localization/components/shared/pagination/pagination";
 import ConfirmationModal from "@/modules/localization/components/shared/confirmation-modal/confirmation-modal";
@@ -802,6 +803,7 @@ export function LanguageTable() {
   const scoped = useScopedPath();
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
+  const { onReviewStarted } = useImportReviewNotice(isImportDialogOpen);
   const [isAutoTranslateDialogOpen, setIsAutoTranslateDialogOpen] = useState(false);
   const [tabId, setTabId] = useQueryState("languageActivity", {
     defaultValue: "keys",
@@ -1555,6 +1557,8 @@ export function LanguageTable() {
                       onClose={() => setIsImportDialogOpen(false)}
                       onImportStarted={onImportStarted}
                       onImportRequestFailed={onImportRequestFailed}
+                      onReviewStarted={onReviewStarted}
+                      languageModules={languageModules}
                     />
                   )}
                 </Dialog>

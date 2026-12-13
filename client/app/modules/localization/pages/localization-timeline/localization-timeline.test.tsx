@@ -168,4 +168,76 @@ describe("language-module/localization-timeline", () => {
       expect(screen.getByText("New")).toBeTruthy();
     },
   );
+
+  describe("import that changed no keys (#304 H7, C13)", () => {
+    const noChangeOperation = {
+      operationId: "imp",
+      logFrom: "UilmImport.NoChange",
+      userName: "Ana",
+      createDate: "2026-12-07T10:00:00Z",
+      affectedKeysCount: 1,
+    };
+
+    it("shows the no-change entry without a count badge", () => {
+      mockTimeline.mockReturnValue({
+        isLoading: false,
+        data: { totalCount: 1, operations: [noChangeOperation] },
+      } as never);
+      renderWithProviders(<LocalizationTimeline />);
+      expect(screen.getByText("Imported by Ana, no key changes")).toBeTruthy();
+      expect(screen.queryByText("1 key")).toBeNull();
+    });
+
+    it("shows the no-change detail in the operation dialog", () => {
+      mockTimeline.mockReturnValue({
+        isLoading: false,
+        data: { totalCount: 1, operations: [noChangeOperation] },
+      } as never);
+      mockByOp.mockReturnValue({
+        isLoading: false,
+        data: {
+          totalCount: 1,
+          timelines: [
+            {
+              itemId: "t1",
+              logFrom: "UilmImport.NoChange",
+              userName: "Ana",
+              createDate: "2026-12-07T10:00:00Z",
+              previousData: null,
+              currentData: null,
+            },
+          ],
+        },
+      } as never);
+      renderWithProviders(<LocalizationTimeline />);
+      fireEvent.click(screen.getByText("Imported by Ana, no key changes"));
+      expect(screen.getByText("No key changes")).toBeTruthy();
+      expect(screen.getByText("This import changed no keys.")).toBeTruthy();
+      expect(screen.queryByText("No changes published")).toBeNull();
+    });
+
+    it("keeps the import texts and the default for an unknown source", () => {
+      mockTimeline.mockReturnValue({
+        isLoading: false,
+        data: {
+          totalCount: 3,
+          operations: [
+            {
+              ...noChangeOperation,
+              operationId: "a",
+              logFrom: "UilmImport.Update",
+              affectedKeysCount: 2,
+            },
+            { ...noChangeOperation, operationId: "b", logFrom: "UilmImport.Insert" },
+            { ...noChangeOperation, operationId: "c", logFrom: "Something.New" },
+          ],
+        },
+      } as never);
+      renderWithProviders(<LocalizationTimeline />);
+      expect(screen.getByText("Updated by import by Ana")).toBeTruthy();
+      expect(screen.getByText("Inserted by import by Ana")).toBeTruthy();
+      expect(screen.getByText("A translation action occurred")).toBeTruthy();
+      expect(screen.getByText("2 keys")).toBeTruthy();
+    });
+  });
 });

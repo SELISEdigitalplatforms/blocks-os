@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import type { IEnvRepository } from "@seliseblocks/genesis-os/models";
+import type { IEnvRepository } from "@/models/project.model";
 
 vi.mock("@seliseblocks/genesis-os/utils", () => ({
   formatFullDate: () => "FMT-DATE",
@@ -18,11 +18,6 @@ vi.mock("@/components/ui-kits/tooltip/tooltip", () => {
   };
 });
 
-vi.mock("../custom-domain/dialog", () => ({
-  SetCustomDomainDialog: ({ open, repo }: { open: boolean; repo: IEnvRepository | null }) =>
-    open ? <div data-testid="domain-dialog">dialog:{repo?.repoName}</div> : null,
-}));
-
 import { ProjectRepoTable } from "./repo-table";
 
 const repo = (over: Partial<IEnvRepository> = {}): IEnvRepository =>
@@ -34,9 +29,11 @@ const repo = (over: Partial<IEnvRepository> = {}): IEnvRepository =>
     ...over,
   }) as IEnvRepository;
 
-/** Mirrors production: the page index lives in the parent (ProjectRepoList), because the
- *  table itself is unmounted and remounted on every background refetch. */
+/** Mirrors production: the page index and the Custom domains dialog live in the parent
+ *  (ProjectRepoList), because the table itself is unmounted and remounted on every
+ *  background refetch. The marker stands in for the dialog the parent opens. */
 const RepoTableHarness = ({ data }: { data: IEnvRepository[] }) => {
+  const [target, setTarget] = useState<IEnvRepository | null>(null);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const handleSearchChange = (value: string) => {
@@ -44,16 +41,17 @@ const RepoTableHarness = ({ data }: { data: IEnvRepository[] }) => {
     setSearch(value);
   };
   return (
-    <ProjectRepoTable
-      data={data}
-      domains={[]}
-      projectKey="pk"
-      projectEnv="dev"
-      page={page}
-      onPageChange={setPage}
-      search={search}
-      onSearchChange={handleSearchChange}
-    />
+    <>
+      {target && <div data-testid="domain-dialog">dialog:{target.repoName}</div>}
+      <ProjectRepoTable
+        data={data}
+        onEditCustomDomains={setTarget}
+        page={page}
+        onPageChange={setPage}
+        search={search}
+        onSearchChange={handleSearchChange}
+      />
+    </>
   );
 };
 
@@ -97,6 +95,40 @@ describe("ProjectRepoTable", () => {
     expect((editButton as HTMLButtonElement).disabled).toBe(false);
     await user.click(editButton);
     expect(screen.getByTestId("domain-dialog").textContent).toContain("has-domain");
+  });
+
+  it("heads the column 'Custom domains' (#330 T1-T4)", () => {
+    renderTable([repo()]);
+    expect(screen.getByRole("columnheader", { name: "Custom domains" })).toBeTruthy();
+  });
+
+  it("enables 'Edit custom domains' for a repository that only has the list (#330 C16)", async () => {
+    const user = userEvent.setup();
+    renderTable([
+      repo({
+        repoName: "list-only",
+        customDeploymentUrl: null,
+        customDeploymentUrls: ["https://one.example.com", "https://two.example.com"],
+      }),
+    ]);
+    expect(screen.getByRole("link", { name: "one.example.com" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "two.example.com" })).toBeTruthy();
+    const editButton = screen.getByRole("button", { name: "Edit custom domains" });
+    expect((editButton as HTMLButtonElement).disabled).toBe(false);
+    await user.click(editButton);
+    expect(screen.getByTestId("domain-dialog").textContent).toContain("list-only");
+  });
+
+  it("makes no request when a row's domains expand or collapse (#330 C15, P2)", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    renderTable([
+      repo({ customDeploymentUrls: ["a", "b", "c"].map((name) => `https://${name}.example.com`) }),
+    ]);
+    await user.click(screen.getByRole("button", { name: "+1 more" }));
+    await user.click(screen.getByRole("button", { name: "Show less" }));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 
   it("disables the edit action for a repo without a custom domain", () => {

@@ -251,7 +251,7 @@
       {
         "kind": "missing-keep",
         "glossaryId": "a1",
-        "value": "Admin"
+        "value": "admin"
       }
     ]
   },
@@ -462,14 +462,36 @@
       {
         "kind": "missing-keep",
         "glossaryId": "s1",
-        "value": "SELISE"
+        "value": "SELISE",
+        "found": "selise"
       }
     ]
   },
   {
-    "id": "keep-requires-the-source-surface",
+    "id": "keep-writes-the-stored-spelling",
     "source": "Welcome to Selise",
     "target": "Willkommen bei SELISE",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "s1",
+        "name": "SELISE",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "s1",
+        "start": 11,
+        "surface": "Selise"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "keep-source-casing-is-not-enough",
+    "source": "Welcome to Selise",
+    "target": "Willkommen bei Selise",
     "culture": "de-DE",
     "glossaries": [
       {
@@ -489,7 +511,73 @@
       {
         "kind": "missing-keep",
         "glossaryId": "s1",
-        "value": "Selise"
+        "value": "SELISE",
+        "found": "Selise"
+      }
+    ]
+  },
+  {
+    "id": "keep-variant-keeps-its-own-stored-spelling",
+    "source": "blocks by selise",
+    "target": "Blocks von SELISE",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "s3",
+        "name": "SELISE",
+        "rule": "keep",
+        "variants": [
+          "Blocks"
+        ]
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "s3",
+        "start": 0,
+        "surface": "blocks"
+      },
+      {
+        "glossaryId": "s3",
+        "start": 10,
+        "surface": "selise"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "keep-variant-in-source-casing-is-missing",
+    "source": "blocks by selise",
+    "target": "blocks von SELISE",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "s3",
+        "name": "SELISE",
+        "rule": "keep",
+        "variants": [
+          "Blocks"
+        ]
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "s3",
+        "start": 0,
+        "surface": "blocks"
+      },
+      {
+        "glossaryId": "s3",
+        "start": 10,
+        "surface": "selise"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "s3",
+        "value": "Blocks",
+        "found": "blocks"
       }
     ]
   },
@@ -1269,7 +1357,8 @@
       {
         "kind": "missing-keep",
         "glossaryId": "s2",
-        "value": "SELISE"
+        "value": "SELISE",
+        "found": "selise"
       }
     ]
   },
@@ -1329,5 +1418,262 @@
         "value": "istanbul"
       }
     ]
+  },
+  {
+    "id": "spelling-spaced-parts-match-joined-term",
+    "source": "Open Reg Doc Blocks now",
+    "target": "Öffne RegDocBlocks jetzt",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "r1",
+        "name": "RegDocBlocks",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "r1",
+        "start": 5,
+        "surface": "Reg Doc Blocks"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "spelling-partly-joined-and-hyphenated-match",
+    "source": "RegDoc Blocks and Reg-Doc-Blocks",
+    "target": "RegDocBlocks und RegDocBlocks",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "r1",
+        "name": "RegDocBlocks",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "r1",
+        "start": 0,
+        "surface": "RegDoc Blocks"
+      },
+      {
+        "glossaryId": "r1",
+        "start": 18,
+        "surface": "Reg-Doc-Blocks"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "spelling-keep-spaced-variant-in-target-is-missing",
+    "source": "RegDoc Blocks",
+    "target": "Öffne Reg Doc Blocks",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "r1",
+        "name": "RegDocBlocks",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "r1",
+        "start": 0,
+        "surface": "RegDoc Blocks"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "r1",
+        "value": "RegDocBlocks",
+        "found": "Reg Doc Blocks"
+      }
+    ]
+  },
+  {
+    "id": "spelling-keep-lowercase-joined-variant-is-missing",
+    "source": "Use regdocblocks",
+    "target": "Nutze regdocblocks",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "r1",
+        "name": "RegDocBlocks",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "r1",
+        "start": 4,
+        "surface": "regdocblocks"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "r1",
+        "value": "RegDocBlocks",
+        "found": "regdocblocks"
+      }
+    ]
+  },
+  {
+    "id": "spelling-split-inside-a-part-does-not-match",
+    "source": "Re gDoc Blocks",
+    "target": "Re gDoc Blocks",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "r1",
+        "name": "RegDocBlocks",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [],
+    "expectedViolations": []
+  },
+  {
+    "id": "spelling-one-part-term-does-not-match-split-words",
+    "source": "Set up your account",
+    "target": "Richte dein Konto ein",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "u1",
+        "name": "Setup",
+        "rule": "translate",
+        "translations": {
+          "de-DE": "Einrichtung"
+        }
+      }
+    ],
+    "expectedMatches": [],
+    "expectedViolations": []
+  },
+  {
+    "id": "spelling-spaced-term-matches-joined-text",
+    "source": "Open the Workspace",
+    "target": "Öffne den Arbeitsbereich",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "w1",
+        "name": "Work Space",
+        "rule": "translate",
+        "translations": {
+          "de-DE": "Arbeitsbereich"
+        }
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "w1",
+        "start": 9,
+        "surface": "Workspace"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "spelling-capital-run-then-word-matches-spaced-source",
+    "source": "delta group testing",
+    "target": "DELTAgroup-Tests",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "d1",
+        "name": "DELTAgroup",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "d1",
+        "start": 0,
+        "surface": "delta group"
+      }
+    ],
+    "expectedViolations": []
+  },
+  {
+    "id": "spelling-capital-run-then-word-translated-is-missing",
+    "source": "delta group testing",
+    "target": "Delta-Gruppe-Testen",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "d1",
+        "name": "DELTAgroup",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "d1",
+        "start": 0,
+        "surface": "delta group"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "d1",
+        "value": "DELTAgroup"
+      }
+    ]
+  },
+  {
+    "id": "spelling-capital-run-then-word-spaced-in-target-is-missing",
+    "source": "DELTA group",
+    "target": "DELTA group Tests",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "d1",
+        "name": "DELTAgroup",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "d1",
+        "start": 0,
+        "surface": "DELTA group"
+      }
+    ],
+    "expectedViolations": [
+      {
+        "kind": "missing-keep",
+        "glossaryId": "d1",
+        "value": "DELTAgroup",
+        "found": "DELTA group"
+      }
+    ]
+  },
+  {
+    "id": "spelling-capital-run-before-a-capitalized-word-still-matches",
+    "source": "Use the HTML Parser",
+    "target": "Nutze den HTMLParser",
+    "culture": "de-DE",
+    "glossaries": [
+      {
+        "id": "h1",
+        "name": "HTMLParser",
+        "rule": "keep"
+      }
+    ],
+    "expectedMatches": [
+      {
+        "glossaryId": "h1",
+        "start": 8,
+        "surface": "HTML Parser"
+      }
+    ],
+    "expectedViolations": []
   }
 ]

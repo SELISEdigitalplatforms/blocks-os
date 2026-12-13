@@ -4,6 +4,7 @@ import { GlossaryMatch } from "@/modules/localization/models/glossary-match";
 import { GlossaryMeta } from "@/modules/localization/models/glossary-meta";
 import { maskPlaceholders } from "@/modules/localization/utils/glossary-placeholders";
 import { normalizeGlossaryName } from "@/modules/localization/utils/glossary-name";
+import { findSpellingVariants, isSameTerm } from "@/modules/localization/utils/glossary-spelling";
 import {
   findCultureEntry,
   isNoSpaceCulture,
@@ -55,9 +56,12 @@ export interface GlossaryViolation {
   glossaryId: string;
   term: string;
   kind: GlossaryViolationKind;
-  /** missing-translation: the approved value; missing-keep: the source surface to keep. */
+  /** missing-translation: the approved value; missing-keep: the stored spelling to keep (see keepForm). */
   expected?: string;
-  /** forbidden-used: the text as it appears in the output. */
+  /**
+   * forbidden-used: the text as it appears in the output. missing-keep: another spelling of the
+   * term the output used ("Reg Doc Blocks" for "RegDocBlocks"), which Fix replaces.
+   */
   found?: string;
 }
 
@@ -275,16 +279,58 @@ type ContainsApproved = (value: string) => boolean;
 
 type ViolationBase = Pick<GlossaryViolation, "glossaryId" | "term">;
 
-/** Keep rule: every matched source surface must appear unchanged. */
+const nfc = (value: string) => {
+  try {
+    return value.normalize("NFC");
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * The spelling a Keep term must have in the translation: the stored name or variant the source
+ * surface matched, exactly as stored (a case-insensitive "SELISE" turns "selise" into "SELISE",
+ * and "Reg Doc Blocks" becomes "RegDocBlocks", see utils/glossary-spelling.ts). An exact match wins
+ * over one that differs only in case, which wins over one written with other spacing; the surface
+ * itself when none is found. Same as the server's TerminologyPromptBuilder.KeepForm.
+ */
+export const keepForm = (match: GlossaryMatch, surface: string): string => {
+  const stored = [...new Set(alternativesOf(match).map(nfc))];
+  const normalized = nfc(surface);
+  return (
+    stored.find((value) => value === normalized) ??
+    stored.find((value) => value.toLowerCase() === normalized.toLowerCase()) ??
+    stored.find((value) => isSameTerm(value, normalized)) ??
+    surface
+  );
+};
+
+/** The first other spelling of a Keep form in the searched text, or null. */
+type FindVariant = (form: string) => Occurrence | null;
+
+/**
+ * Keep rule: every matched source surface must appear in its stored spelling. When the text
+ * has the term spelled another way, `found` is that spelling, so Fix can put the stored one.
+ */
 const keepViolations = (
+  text: string,
+  match: GlossaryMatch,
   surfaces: Iterable<string>,
   base: ViolationBase,
   find: FindValue,
+  findVariant: FindVariant,
 ): GlossaryViolation[] => {
   const violations: GlossaryViolation[] = [];
-  for (const surface of surfaces) {
-    if (find(surface, false).length === 0)
-      violations.push({ ...base, kind: "missing-keep", expected: surface });
+  const forms = new Set([...surfaces].map((surface) => keepForm(match, surface)));
+  for (const form of forms) {
+    if (find(form, false).length > 0) continue;
+    const variant = findVariant(form);
+    violations.push({
+      ...base,
+      kind: "missing-keep",
+      expected: form,
+      ...(variant ? { found: text.slice(variant.start, variant.start + variant.length) } : {}),
+    });
   }
   return violations;
 };
@@ -352,11 +398,12 @@ const glossaryViolations = (
   find: FindValue,
   findBanned: FindValue,
   containsApproved: ContainsApproved,
+  findVariant: FindVariant,
 ): GlossaryViolation[] => {
   const [match] = glossaryMatches;
   const { glossary, meta } = match;
   const base: ViolationBase = { glossaryId: glossary.itemId, term: glossary.name };
-  if (meta.rule === "keep") return keepViolations(surfaces, base, find);
+  if (meta.rule === "keep") return keepViolations(text, match, surfaces, base, find, findVariant);
   return [
     ...(meta.rule === "translate"
       ? translationViolations(match, targetCulture, base, containsApproved)
@@ -387,6 +434,8 @@ export const validateTranslation = (
     );
   const containsApproved: ContainsApproved = (value) =>
     containsApprovedIn(searchable, value, targetCulture);
+  const findVariant: FindVariant = (form) =>
+    findSpellingVariants(searchable, form, targetCulture)[0] ?? null;
   const violations: GlossaryViolation[] = [];
   const seen = new Set<string>();
   for (const group of groupMatchesByGlossary(matches)) {
@@ -397,6 +446,7 @@ export const validateTranslation = (
       find,
       findBanned,
       containsApproved,
+      findVariant,
     )) {
       const id = [
         violation.glossaryId,
@@ -414,14 +464,20 @@ export const validateTranslation = (
 const findGlossaryMatch = (matches: GlossaryMatch[], glossaryId: string) =>
   matches.find((match) => match.glossary.itemId === glossaryId);
 
-/** The approved translation Fix would insert, or null when no deterministic fix exists (A5). */
+/**
+ * What Fix would insert, or null when no deterministic fix exists (A5): the approved translation
+ * for a forbidden word, or the stored spelling of a Keep term the text spelled another way.
+ */
 export const getFixReplacement = (
   violation: GlossaryViolation,
   matches: GlossaryMatch[],
   targetCulture: string,
 ): string | null => {
-  if (violation.kind !== "forbidden-used" || !violation.found) return null;
+  if (!violation.found) return null;
   const match = findGlossaryMatch(matches, violation.glossaryId);
+  if (violation.kind === "missing-keep")
+    return match?.meta.rule === "keep" && violation.expected ? violation.expected : null;
+  if (violation.kind !== "forbidden-used") return null;
   if (match?.meta.rule !== "translate") return null;
   return findCultureEntry(match.meta.translations, targetCulture)?.trim() || null;
 };
@@ -433,7 +489,7 @@ export const canApplyFix = (
 ): boolean => getFixReplacement(violation, matches, targetCulture) !== null;
 
 /**
- * Fix for a forbidden-used violation: replaces the first case-insensitive occurrence of
+ * Fix for a forbidden-used violation (a missing-keep one: see fixKeepSpelling): replaces the first case-insensitive occurrence of
  * the found span (preferring one at a word start) with the approved translation. Letters
  * after the span stay, so "Werkbereichs" becomes "Arbeitsbereichs". An occurrence inside
  * the approved translation is never replaced ("Portalseite" stays). Returns null when the
@@ -451,6 +507,8 @@ export const applyFix = (
   const normalized = (text ?? "").normalize("NFC");
   // Placeholders and tags are never rewritten ("{user}" stays "{user}").
   const searchable = maskPlaceholders(normalized);
+  if (violation.kind === "missing-keep")
+    return fixKeepSpelling(normalized, searchable, replacement, targetCulture);
   const options: FindOptions = { caseInsensitive: true, targetCulture };
   const approvedSpans = findAllInTarget(searchable, replacement, { ...options, anywhere: true });
   const replaceable = (candidate: Occurrence) =>
@@ -466,6 +524,25 @@ export const applyFix = (
   );
 };
 
+/**
+ * Fix for a Keep term spelled another way: every other spelling of the stored form ("Reg Doc
+ * Blocks", "regdocblocks") becomes the stored form ("RegDocBlocks"). Null when there is none.
+ */
+const fixKeepSpelling = (
+  normalized: string,
+  searchable: string,
+  form: string,
+  targetCulture: string,
+): string | null => {
+  const variants = findSpellingVariants(searchable, form, targetCulture);
+  if (variants.length === 0) return null;
+  // Last first, so earlier offsets stay valid.
+  return variants.reduceRight(
+    (result, { start, length }) => result.slice(0, start) + form + result.slice(start + length),
+    normalized,
+  );
+};
+
 export const formatViolationMessage = (violation: GlossaryViolation): string => {
   switch (violation.kind) {
     case "missing-translation":
@@ -474,9 +551,14 @@ export const formatViolationMessage = (violation: GlossaryViolation): string => 
         term: violation.term,
       });
     case "missing-keep":
-      return tStatic(LOCALIZATION_GLOSSARY_MODULE, "GLOSSARY_VALIDATION.KEEP_UNCHANGED", {
-        value: violation.expected ?? violation.term,
-      });
+      return violation.found
+        ? tStatic(LOCALIZATION_GLOSSARY_MODULE, "GLOSSARY_VALIDATION.KEEP_SPELLING", {
+            value: violation.expected ?? violation.term,
+            found: violation.found,
+          })
+        : tStatic(LOCALIZATION_GLOSSARY_MODULE, "GLOSSARY_VALIDATION.KEEP_UNCHANGED", {
+            value: violation.expected ?? violation.term,
+          });
     default:
       return tStatic(LOCALIZATION_GLOSSARY_MODULE, "GLOSSARY_VALIDATION.NOT_ALLOWED", {
         value: violation.found ?? violation.term,

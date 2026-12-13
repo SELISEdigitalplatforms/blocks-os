@@ -447,25 +447,49 @@ export const useSaveLanguageModule = () => {
   });
 };
 
+/**
+ * How long a module's key count is reused without asking the server again. The row menu fetches it
+ * ahead of time so the Delete module dialog opens with it. Key edits made in this app invalidate it
+ * at once (they refresh every `languageKeys` query); the limit covers changes made elsewhere.
+ */
+export const MODULE_KEY_COUNT_STALE_MS = 15_000;
+
+const moduleKeyCountQuery = (tenantId: string, moduleId: string) => ({
+  queryKey: localizationQueryKeys.languageKeys.countByModule(tenantId, moduleId),
+  queryFn: () =>
+    languageManagerService.fetchBlocksLanguageKey({
+      pageNumber: 0,
+      pageSize: 1,
+      searchKey: "",
+      moduleIds: [moduleId],
+      isPartiallyTranslated: false,
+      sortProperty: "KeyName",
+      isDescending: false,
+    }),
+  staleTime: MODULE_KEY_COUNT_STALE_MS,
+});
+
 export const useGetModuleKeyCount = (moduleId: string) => {
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
   return useQuery({
-    queryKey: localizationQueryKeys.languageKeys.countByModule(tenantId, moduleId),
-    queryFn: () =>
-      languageManagerService.fetchBlocksLanguageKey({
-        pageNumber: 0,
-        pageSize: 1,
-        searchKey: "",
-        moduleIds: [moduleId],
-        isPartiallyTranslated: false,
-        sortProperty: "KeyName",
-        isDescending: false,
-      }),
+    ...moduleKeyCountQuery(tenantId, moduleId),
     select: (data) => data.totalCount,
     enabled: !!moduleId,
-    staleTime: 0,
-    refetchOnMount: "always",
   });
+};
+
+/** Fetches a module's key count ahead of time (e.g. when its row menu opens). Errors are ignored here; the dialog retries. */
+export const usePrefetchModuleKeyCount = () => {
+  const queryClient = useQueryClient();
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
+  return useCallback(
+    (moduleId: string) => {
+      if (!moduleId) return;
+      // Reuses a count that is still fresh and fetches otherwise.
+      queryClient.query(moduleKeyCountQuery(tenantId, moduleId)).catch(noop);
+    },
+    [queryClient, tenantId],
+  );
 };
 
 export const useDeleteLanguageModule = () => {
@@ -879,11 +903,32 @@ export const useImportLanguageFile = () => {
   });
 };
 
-/** Reviews an uploaded import file; writes nothing (SPEC20 §6.2). */
+/** Starts the background review of an uploaded import file; writes nothing (#305 §6.3). */
 export const usePreviewLanguageImport = () =>
   useMutation({
     mutationKey: ["preview-language-import"],
     mutationFn: languageManagerService.previewLanguageImport,
+  });
+
+/** Reads a review's status; the dialog calls it every 3 s while `analysing` (#305 §6.9). */
+export const useGetLanguageImportReview = () =>
+  useMutation({
+    mutationKey: ["get-language-import-review"],
+    mutationFn: languageManagerService.getLanguageImportReview,
+  });
+
+/** Reads the caller's newest open review when the dialog opens (#305 §6.9). */
+export const useGetOpenLanguageImportReview = () =>
+  useMutation({
+    mutationKey: ["get-open-language-import-review"],
+    mutationFn: languageManagerService.getOpenLanguageImportReview,
+  });
+
+/** Cancels a review that is being analysed (#305 §6.9). */
+export const useCancelLanguageImportReview = () =>
+  useMutation({
+    mutationKey: ["cancel-language-import-review"],
+    mutationFn: languageManagerService.cancelLanguageImportReview,
   });
 
 /**

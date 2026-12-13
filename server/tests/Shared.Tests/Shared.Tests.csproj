@@ -28,6 +28,7 @@
     <ProjectReference Include="..\Blocks.TestSupport\Blocks.TestSupport.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
     <ProjectReference Include="..\..\src\Shared\Blocks.Lmt\Blocks.Lmt.csproj" />
+    <ProjectReference Include="..\..\src\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the storage driver depends on. -->
     <ProjectReference Include="..\..\src\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
   </ItemGroup>

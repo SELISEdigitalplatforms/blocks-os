@@ -20,6 +20,20 @@ namespace Localization.DomainService.Services.Import
         public string? Search { get; set; }
     }
 
+    /// <summary>The body of <c>POST /Key/UilmImportReview</c> and <c>POST /Key/UilmImportCancelReview</c>.</summary>
+    public sealed class UilmImportReviewIdRequest
+    {
+        public string? ReviewId { get; set; }
+    }
+
+    /// <summary>The statuses of a stored review.</summary>
+    public static class UilmImportReviewStatus
+    {
+        public const string Analysing = "analysing";
+        public const string Ready = "ready";
+        public const string Failed = "failed";
+    }
+
     /// <summary>The key statuses of a review.</summary>
     public static class UilmImportKeyStatus
     {
@@ -99,10 +113,18 @@ namespace Localization.DomainService.Services.Import
         public IReadOnlyList<UilmImportKeyChange> Changes { get; set; } = Array.Empty<UilmImportKeyChange>();
     }
 
-    /// <summary>The preview's answer: the review, or <see cref="BaseMutationResponse.Errors"/> and <see cref="Problems"/>.</summary>
+    /// <summary>
+    /// A review: the preview's answer (<c>analysing</c>), a review's status (<c>analysing</c>, <c>ready</c> with the
+    /// comparison, <c>failed</c> with <see cref="ErrorCode"/> and <see cref="Problems"/>), or a refusal in
+    /// <see cref="BaseMutationResponse.Errors"/> and <see cref="Problems"/>.
+    /// </summary>
     public sealed class UilmImportReviewResponse : BaseMutationResponse
     {
         public string? ReviewId { get; set; }
+        public string? Status { get; set; }
+        public string? FileId { get; set; }
+        public DateTime? CreatedAt { get; set; }
+        public string? ErrorCode { get; set; }
         public DateTime? ExpiresAt { get; set; }
         public string? FileName { get; set; }
         public string? Format { get; set; }

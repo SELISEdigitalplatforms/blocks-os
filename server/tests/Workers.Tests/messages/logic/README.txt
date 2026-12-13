@@ -12,3 +12,6 @@ Genesis's message clients serialize a payload. The files are its output, unedite
 They live in their own folder because PublishScheduleCommand and BlocksAction already have os/localization fixtures of the
 same name in messages/ (localization's PublishScheduleCommand is a different type). LogicHost/LogicMessageCompatTests
 reads them.
+
+DataTransferJobMessage.json is NOT from a cut-off type: the shared data transfer job message (story #258, new in
+2026-12) has no old sender. It is the body the Api sends on blocks_logic_data_transfer_listener: the job id only.

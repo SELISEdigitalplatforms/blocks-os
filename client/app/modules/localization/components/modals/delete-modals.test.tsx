@@ -180,10 +180,10 @@ describe("modals/delete-module-modal", () => {
     );
   });
 
-  it("should show a loading placeholder instead of the move step while the key count loads", () => {
+  it("should hold back the move step, without a placeholder, while the key count loads", () => {
     setKeyCount(undefined, true);
     render(withDialog(<DeleteModuleModal module={module} modules={modules} onClose={vi.fn()} />));
-    expect(screen.getByTestId("module-key-count-loading").getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByTestId("module-key-actions")).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Target module" })).toBeNull();
     expect(screen.queryByRole("button", { name: "View keys" })).toBeNull();
   });

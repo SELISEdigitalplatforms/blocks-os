@@ -104,9 +104,7 @@ export const useDeleteWorkflow = () => {
   });
 };
 
-export const useGetWorkflowExecutions = (
-  payload: IGetWorkflowExecutionsPayload,
-) => {
+export const useGetWorkflowExecutions = (payload: IGetWorkflowExecutionsPayload) => {
   return useQuery({
     queryKey: ["workflow-executions", payload],
     queryFn: () => workflowService.getWorkflowExecutions(payload),
@@ -115,9 +113,7 @@ export const useGetWorkflowExecutions = (
   });
 };
 
-export const useGetWorkflowExecutionById = (
-  payload: IGetWorkflowExecutionByIdPayload,
-) => {
+export const useGetWorkflowExecutionById = (payload: IGetWorkflowExecutionByIdPayload) => {
   return useQuery({
     queryKey: ["workflow-execution", payload],
     queryFn: () => workflowService.getWorkflowExecutionById(payload),
@@ -263,16 +259,16 @@ export const useStepExecutionHandler = () => {
         setStepExecutionData(data);
       }
     } catch (e) {
-      showErrorToast({ errors: (e instanceof Error ? e.message : "") || t("USE_WORKFLOW_API.FAILED_TO_FETCH_STEP") });
+      showErrorToast({
+        errors: (e instanceof Error ? e.message : "") || t("USE_WORKFLOW_API.FAILED_TO_FETCH_STEP"),
+      });
     }
   };
 
   return { handleExecuteStep };
 };
 
-export const useGetLastSuccessfulExecution = (
-  payload: IGetLastSuccessfulExecutionPayload,
-) => {
+export const useGetLastSuccessfulExecution = (payload: IGetLastSuccessfulExecutionPayload) => {
   return useQuery({
     queryKey: ["workflow-last-successful-execution", payload],
     queryFn: () => workflowService.getLastSuccessfulExecution(payload),
@@ -299,7 +295,15 @@ export const useExecuteTriggerListener = () => {
 
   return useMutation({
     mutationKey: ["workflow", "trigger-listener"],
-    mutationFn: async ({ triggerId, enableListener, completionNodeId }: { triggerId: string; enableListener: boolean; completionNodeId?: string }) => {
+    mutationFn: async ({
+      triggerId,
+      enableListener,
+      completionNodeId,
+    }: {
+      triggerId: string;
+      enableListener: boolean;
+      completionNodeId?: string;
+    }) => {
       if (!workflowId) return;
       return workflowService.triggerListener({
         WorkflowId: workflowId,
@@ -308,13 +312,6 @@ export const useExecuteTriggerListener = () => {
         ...(completionNodeId && { CompletionNodeId: completionNodeId }),
       });
     },
-  });
-};
-
-export const useEnqueueWorkflowImport = () => {
-  return useMutation({
-    mutationKey: ["workflow", "import"],
-    mutationFn: workflowService.importWorkflow,
   });
 };
 
@@ -513,15 +510,15 @@ export const useWorkflowExecutionHistory = (workflowId: string) => {
 
   useEffect(() => {
     const pull = newerQuery.data;
-    if (!pull || pull.workflowId !== workflowId || newerQuery.dataUpdatedAt === mergedAtRef.current) {
+    if (
+      !pull ||
+      pull.workflowId !== workflowId ||
+      newerQuery.dataUpdatedAt === mergedAtRef.current
+    ) {
       return;
     }
     mergedAtRef.current = newerQuery.dataUpdatedAt;
-    const { next, prepended } = mergeExecutionRows(
-      rowsRef.current,
-      pull.collected,
-      pull.refreshed,
-    );
+    const { next, prepended } = mergeExecutionRows(rowsRef.current, pull.collected, pull.refreshed);
     if (next === rowsRef.current) return;
     if (prepended > 0) setPrependCount((count) => count + 1);
     setRows(next);

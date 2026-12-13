@@ -242,7 +242,18 @@ test.describe("Glossary — visual evidence", () => {
     page,
   }, testInfo) => {
     test.setTimeout(120_000);
-    const codes = ["de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pt-PT", "pl-PL", "sv-SE", "da-DK", "fi-FI"];
+    const codes = [
+      "de-DE",
+      "fr-FR",
+      "es-ES",
+      "it-IT",
+      "nl-NL",
+      "pt-PT",
+      "pl-PL",
+      "sv-SE",
+      "da-DK",
+      "fi-FI",
+    ];
     const languages = [
       { languageName: "English", languageCode: "en-US", isDefault: true },
       ...codes.map((code) => ({ languageName: code, languageCode: code, isDefault: false })),

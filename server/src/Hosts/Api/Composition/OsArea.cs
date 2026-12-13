@@ -5,6 +5,7 @@ using Blocks.Hosting.Web;
 using Blocks.Lmt.Utilities;
 using Cloud.DomainService.Utilities;
 using Configuration.DomainService.Shared.Utilities;
+using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,6 +28,8 @@ public static class OsArea
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(areas);
 
+        // Before AddApplicationServices, which only adds its no-op default when nothing is registered yet.
+        services.AddSingleton<IRepositoryDomainUsage, RepositoryDomainUsageAdapter>();
         services.AddApplicationServices();
         services.AddCloudDomainServices();
         services.AddCloudLmtServices();

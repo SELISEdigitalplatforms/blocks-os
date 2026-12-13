@@ -14,11 +14,13 @@ using Identifier.DomainService.People;
 using Identifier.DomainService.Preference;
 using Identifier.DomainService.Preference.Services;
 using Identifier.DomainService.Projects;
+using Identifier.DomainService.Shared.Certificates;
 using Identifier.DomainService.Shared.Services;
 using Identifier.DomainService.Shared.Utilities;
 using Identifier.DomainService.Subscription.Services;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Storage.DomainService.Services;
 using Storage.DomainService.Storage;
 using Storage.DomainService.Storage.Validators;
@@ -40,12 +42,16 @@ namespace Identifier.DomainService.Shared
 
    // Register services
             services.AddSingleton<IProjectManagementService, ProjectManagementService>();
+            // The domain delete guard's lookup. The Api registers its Release adapter before calling this; a host
+            // without the Release driver (the Worker, which never updates a project) keeps the no-op.
+            services.TryAddSingleton<IRepositoryDomainUsage, NoRepositoryDomainUsage>();
             services.AddSingleton<IDataGatewayRootProvisioner, DataGatewayRootProvisioner>();
             services.AddSingleton<IStorageConfigurationSeedCopier, StorageConfigurationSeedCopier>();
             services.AddSingleton<IMailConfigurationSeedCopier, MailConfigurationSeedCopier>();
             services.AddSingleton<IProjectRepository, ProjectRepository>();
 
             services.AddSingleton<IDomainManagementService, DomainManagementService>();
+            services.AddSingleton<ICustomDomainCertificateService, CustomDomainCertificateService>();
             services.AddSingleton<ICertificateManager, CertificateManager>();
             services.AddSingleton<ICertificateStorageFactory, CertificateStorageFactory>();
             services.AddSingleton<IEncodingService, EncodingService>();

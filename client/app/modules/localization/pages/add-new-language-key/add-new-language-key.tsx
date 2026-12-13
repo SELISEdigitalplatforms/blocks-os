@@ -39,6 +39,7 @@ import { useT, type TFunction } from "@seliseblocks/genesis-os/i18n";
 import NewModule from "@/modules/localization/components/modals/new-module/new-module";
 import { useGlossarySuggestionRows } from "@/modules/localization/components/glossary/glossary-violation-list";
 import { GlossaryTargetChecklist } from "@/modules/localization/components/glossary/glossary-target-checklist";
+import { SourceSpellingHint } from "@/modules/localization/components/glossary/source-spelling-hint";
 import {
   NO_MATCHES,
   useSourceGlossaryMatches,
@@ -588,6 +589,16 @@ function AddNewLanguageKey() {
                               {...field}
                             />
                           </FormControl>
+                          <SourceSpellingHint
+                            text={field.value ?? ""}
+                            matches={sourceMatches}
+                            onReplace={(value) =>
+                              form.setValue("resources.0.value", value, {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              })
+                            }
+                          />
                           <FormMessage className="text-xs leading-4" />
                         </FormItem>
                       )}
