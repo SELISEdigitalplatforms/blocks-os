@@ -557,10 +557,17 @@ test.describe("feature: Data tab record edit and soft delete (#55)", () => {
             [390, 844],
           ]) {
             await page.setViewportSize({ width, height });
-            // C16: the details wrap inside their box; the page's own overflow is recorded.
-            const detailsOverflow = await detailsText.evaluate(
-              (el) => el.scrollWidth - el.clientWidth,
+            // A narrow layout may render the tab again: re-expand the details and find them anew.
+            const showDetails = page.getByRole("button", { name: "Show details" });
+            if (await showDetails.isVisible()) await showDetails.click();
+            const expanded = page.getByRole("button", { name: "Hide details" });
+            await expect(expanded).toHaveAttribute("aria-expanded", "true");
+            const shown = page.locator(`[id="${await expanded.getAttribute("aria-controls")}"]`);
+            await expect(shown).toContainText(
+              "A composite type always needs to specify a selection set",
             );
+            // C16: the details wrap inside their box; the page's own overflow is recorded.
+            const detailsOverflow = await shown.evaluate((el) => el.scrollWidth - el.clientWidth);
             expect(detailsOverflow, `details overflow at ${width}px`).toBeLessThanOrEqual(0);
             const pageOverflow = await page.evaluate(
               () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
