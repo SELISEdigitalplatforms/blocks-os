@@ -1,14 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, Loader2 } from "lucide-react";
+import { AlertTriangle, FileJson, Loader2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Alert, AlertDescription } from "@/modules/logic/components/ui-kits/alert/alert";
 import { Button } from "@/components/ui-kits/button/button";
-import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui-kits/collapsible/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -17,36 +11,27 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kits/dialog/dialog";
-import { Input } from "@/components/ui-kits/input/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui-kits/select/select";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import {
+  ImportActionSelect,
   ImportDropZone,
   ImportFileCard,
+  ImportReviewList,
+  defaultImportAction,
+  type ImportAction,
   ImportSecretChecklist,
   ImportStatusChip,
   ImportSteps,
-  ImportValuePair,
   type ImportPreview,
   type ImportRowChoice,
-  type JsonValue,
-  type PreviewField,
   type PreviewRow,
   type PreviewWarning,
   type UnwrappedEnvelope,
 } from "@/components/import-review";
 import { formatDate } from "@/lib/utils";
-import { TimezoneSelect } from "@/modules/logic/scheduler/components/timezone-select";
 import { useScheduleImport } from "@/modules/logic/scheduler/hooks/use-schedule-transfer";
+import { organizationNotFound } from "@/modules/logic/scheduler/utils/schedule-diff";
 import {
-  EDITABLE_FIELDS,
   changedFields,
   fieldText,
   rowErrors,
@@ -56,15 +41,11 @@ import {
   type FieldDrafts,
 } from "@/modules/logic/scheduler/utils/schedule-transfer";
 import type { ScheduleTransferItem } from "@/modules/logic/scheduler/types/schedule.service.type";
+import { ScheduleFileDiff, type DiffView } from "./schedule-file-diff";
 
 const LOGIC_SCHEDULER_MODULE = "logic.scheduler";
 
 type Envelope = UnwrappedEnvelope<ScheduleTransferItem>;
-
-const display = (value: JsonValue): string | null => {
-  if (value === null || value === undefined) return null;
-  return typeof value === "string" ? value : JSON.stringify(value);
-};
 
 const ErrorAlert = ({ children }: Readonly<{ children: ReactNode }>) => (
   <Alert variant="destructive" role="alert">
@@ -80,220 +61,170 @@ const WarningLine = ({ warning }: Readonly<{ warning: PreviewWarning }>) => (
   </li>
 );
 
-type FieldProps = Readonly<{
-  field: PreviewField;
-  value: string;
-  error?: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}>;
-
-/** The editor of one Keep + Check field, prefilled with the file value. */
-const FieldEditor = ({ field, value, disabled, onChange }: Omit<FieldProps, "error">) => {
-  const { t } = useT(LOGIC_SCHEDULER_MODULE);
-  const options = field.options ?? [];
-  if (options.length) {
-    const fileValue = fieldText(field);
-    const keepFileValue = !!fileValue && !options.some((o) => String(o.value) === fileValue);
-    return (
-      <Select disabled={disabled} value={value} onValueChange={onChange}>
-        <SelectTrigger aria-label={field.field} className="h-9 text-xs">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {keepFileValue ? (
-            <SelectItem value={fileValue}>
-              {t("SCHEDULE_TRANSFER.KEEP_FILE_VALUE", { value: fileValue })}
-            </SelectItem>
-          ) : null}
-          {options.map((option, index) => (
-            <SelectItem key={`${field.field}-${index}`} value={String(option.value)}>
-              {option.label ?? display(option.value)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    );
-  }
-  if (field.field === "timeZone") {
-    return <TimezoneSelect value={value} disabled={disabled} onChange={onChange} />;
-  }
-  if (field.field === "payload" || field.field === "webhook.headers") {
-    return (
-      <Textarea
-        aria-label={field.field}
-        className="font-mono text-xs"
-        rows={4}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  }
-  return (
-    <Input
-      aria-label={field.field}
-      className="h-9 font-mono text-xs"
-      value={value}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
-    />
-  );
-};
-
-/** One Keep + Check field: its editor (or, for a field that cannot change, file vs target), warning and error. */
-const FieldCheck = ({ field, value, error, disabled, onChange }: FieldProps) => (
-  <div className="flex flex-col gap-1.5 rounded-md border p-3">
-    <p className="break-all font-mono text-xs font-semibold">{field.field}</p>
-    {EDITABLE_FIELDS.has(field.field) ? (
-      <FieldEditor field={field} value={value} disabled={disabled} onChange={onChange} />
-    ) : null}
-    {display(field.targetValue) !== null || !EDITABLE_FIELDS.has(field.field) ? (
-      <ImportValuePair mine={display(field.targetValue)} incoming={display(field.fileValue)} />
-    ) : null}
-    {field.warning ? (
-      <ul>
-        <WarningLine warning={field.warning} />
-      </ul>
-    ) : null}
-    {error ? <p className="text-xs text-destructive">{error}</p> : null}
-  </div>
-);
-
-/** The Keep fields (spec 6.5): shown from the item, never editable. */
-const KEEP_FIELDS = ["description", "webhook.method", "tags", "language"] as const;
-
-const keepValue = (item: ScheduleTransferItem | undefined, path: string): string | null => {
-  const value =
-    path === "webhook.method"
-      ? (item?.webhook as Record<string, unknown> | null | undefined)?.method
-      : item?.[path];
-  if (Array.isArray(value)) return value.length ? value.join(", ") : null;
-  return value === "" ? null : display(value);
-};
-
-type RowProps = Readonly<{
+type DetailProps = Readonly<{
   row: PreviewRow;
   item: ScheduleTransferItem | undefined;
-  create: boolean;
+  envelope: Envelope;
+  action: ImportAction;
   drafts: FieldDrafts;
   errors: FieldDrafts;
   disabled: boolean;
-  onCreateChange: (create: boolean) => void;
-  onFieldChange: (field: string, value: string) => void;
+  onActionChange: (action: ImportAction) => void;
+  onFieldChange: (field: string, value: string | undefined) => void;
 }>;
 
-/** One schedule of the file: name, status, create or skip, warnings, needed secrets and Check values. */
-const ImportRow = ({
+const VIEWS: { value: DiffView; label: string }[] = [
+  { value: "split", label: "SCHEDULE_TRANSFER.DIFF_SPLIT" },
+  { value: "unified", label: "SCHEDULE_TRANSFER.DIFF_UNIFIED" },
+];
+
+/** The selected schedule: its action, and the schedule as a file diff whose values can be set for this project. */
+const ImportDetail = ({
   row,
   item,
-  create,
+  envelope,
+  action,
   drafts,
   errors,
   disabled,
-  onCreateChange,
+  onActionChange,
   onFieldChange,
-}: RowProps) => {
+}: DetailProps) => {
   const { t } = useT(LOGIC_SCHEDULER_MODULE);
+  const [view, setView] = useState<DiffView>("split");
+  const [editing, setEditing] = useState<string | null>(null);
   const blocked = row.status === "blocked";
+  const matched = row.status === "changed" || row.status === "same";
+  const writes = action !== "skip";
   const name = row.name ?? "";
-  const secrets = row.requires.filter((item) => item.kind === "secret").map((item) => item.name);
-  const fieldWarningShown = (field: PreviewField) =>
-    row.warnings.some(
-      (warning) => warning.code === field.warning?.code && warning.field === field.warning?.field,
-    );
+  const secrets = row.requires.filter((need) => need.kind === "secret").map((need) => need.name);
+  const orgField = organizationNotFound(row, drafts);
+  const warnings = row.warnings.filter(
+    (warning) =>
+      warning.field !== "organizationId" &&
+      !(warning.code === "SAME_NAME_EXISTS" && action === "update"),
+  );
+  const masked = envelope.maskedValues.filter((value) => value.itemKey === row.key).length;
+  const notes = [
+    masked ? t("SCHEDULE_TRANSFER.MASKED_NOTE", { count: masked }) : null,
+    t("SCHEDULE_TRANSFER.SIGNING_SECRET_NOTE"),
+    action === "update"
+      ? t("SCHEDULE_TRANSFER.KEEPS_STATE_NOTE")
+      : t("SCHEDULE_TRANSFER.INACTIVE_NOTE"),
+  ].filter(Boolean);
+
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3" data-testid="schedule-import-row">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 break-words text-sm font-semibold">{name}</span>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="schedule-import-row">
+      <div className="flex h-14 shrink-0 flex-wrap items-center gap-2.5 border-b px-5">
+        <h3 className="truncate text-base font-semibold">{name}</h3>
         <ImportStatusChip status={row.status} />
-        <label className="flex items-center gap-2 text-xs">
-          <Checkbox
-            checked={create}
-            disabled={blocked || disabled}
-            aria-label={t("SCHEDULE_TRANSFER.CREATE_ROW", { name })}
-            onCheckedChange={(checked) => onCreateChange(checked === true)}
+        {matched ? (
+          <ImportActionSelect
+            name={name}
+            value={action}
+            disabled={disabled}
+            onChange={onActionChange}
           />
-          {t("common:CREATE")}
-        </label>
+        ) : null}
+        {row.status === "changed" && action !== "copy" ? (
+          <div
+            role="group"
+            aria-label={t("SCHEDULE_TRANSFER.DIFF_VIEW")}
+            className="ms-auto flex gap-0.5 rounded-md bg-muted p-0.5"
+          >
+            {VIEWS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={view === option.value}
+                onClick={() => setView(option.value)}
+                className={
+                  view === option.value
+                    ? "h-7 rounded-sm bg-background px-2.5 text-xs font-medium shadow-sm"
+                    : "h-7 rounded-sm px-2.5 text-xs font-medium text-medium-emphasis"
+                }
+              >
+                {t(option.label)}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
-      {blocked ? <p className="text-xs">{scheduleBlockedText(row.reasonCode)}</p> : null}
-      {row.warnings.length ? (
-        <ul className="flex flex-col gap-1">
-          {row.warnings.map((warning, index) => (
-            <WarningLine
-              key={`${warning.code}-${warning.field ?? ""}-${index}`}
-              warning={warning}
-            />
-          ))}
-        </ul>
-      ) : null}
-      {secrets.length ? (
-        <p className="break-words text-xs">
-          {t("SCHEDULE_TRANSFER.NEEDS_SECRETS", { names: secrets.join(", ") })}
-        </p>
-      ) : null}
-      {!blocked && row.fields.length ? (
-        <Collapsible className="flex flex-col gap-3">
-          <CollapsibleTrigger asChild>
-            <Button type="button" size="xs" variant="ghost" className="w-fit gap-1 px-2">
-              <ChevronDown className="h-4 w-4" aria-hidden="true" />
-              {t("SCHEDULE_TRANSFER.CHECK_VALUES")}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-muted/30 px-5 py-4">
+        {blocked ? <p className="text-sm">{scheduleBlockedText(row.reasonCode)}</p> : null}
+        {!blocked && writes && orgField ? (
+          <div className="flex items-center gap-2.5 rounded-lg border border-error/30 bg-error/5 px-3 py-2">
+            <i aria-hidden="true" className="block h-2 w-2 shrink-0 rounded-full bg-error" />
+            <span className="flex-1 text-sm">
+              {t("SCHEDULE_TRANSFER.DIFF_ORG_BAR", { value: fieldText(orgField) })}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="destructive"
+              disabled={disabled}
+              onClick={() => setEditing("organizationId")}
+            >
+              {t("SCHEDULE_TRANSFER.CHOOSE_ORGANIZATION")}
             </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="flex flex-col gap-3">
-            {KEEP_FIELDS.map((path) => {
-              const value = keepValue(item, path);
-              return value === null ? null : (
-                <p key={path} className="break-words text-xs">
-                  <span className="font-mono font-semibold">{path}</span> <span>{value}</span>
-                </p>
-              );
-            })}
-            {row.fields.map((field) => (
-              <FieldCheck
-                key={field.field}
-                field={fieldWarningShown(field) ? { ...field, warning: null } : field}
-                value={drafts[field.field] ?? fieldText(field)}
-                error={create ? errors[field.field] : undefined}
-                disabled={!create || disabled}
-                onChange={(value) => onFieldChange(field.field, value)}
+          </div>
+        ) : null}
+        {!blocked && writes && warnings.length ? (
+          <ul className="flex flex-col gap-1">
+            {warnings.map((warning, index) => (
+              <WarningLine
+                key={`${warning.code}-${warning.field ?? ""}-${index}`}
+                warning={warning}
               />
             ))}
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
+          </ul>
+        ) : null}
+        {!blocked && writes && secrets.length ? (
+          <p className="break-words text-xs">
+            {t("SCHEDULE_TRANSFER.NEEDS_SECRETS", { names: secrets.join(", ") })}
+          </p>
+        ) : null}
+        <ScheduleFileDiff
+          row={row}
+          current={matched && action !== "copy" ? row.current : null}
+          incoming={row.incoming ?? item}
+          drafts={drafts}
+          errors={errors}
+          view={view}
+          editable={!blocked && writes && !disabled}
+          editing={editing}
+          onEditingChange={setEditing}
+          onFieldChange={onFieldChange}
+        />
+        {!blocked && writes ? (
+          <ul className="flex flex-col gap-0.5 text-xs text-medium-emphasis">
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
     </div>
   );
 };
 
-/** Where the file came from, how many schedules it holds, and the notes that apply to every import. */
-const SourceInfo = ({ envelope }: Readonly<{ envelope: Envelope }>) => {
+/** Where the file came from and when it was exported, next to the title. */
+const SourceLine = ({ envelope }: Readonly<{ envelope: Envelope }>) => {
   const { t } = useT(LOGIC_SCHEDULER_MODULE);
-  const source = envelope.source;
-  return (
-    <div className="flex flex-col gap-1 text-xs text-medium-emphasis">
-      <p>
-        {source
-          ? `${t("SCHEDULE_TRANSFER.SOURCE", {
-              environment: source.environment,
-              projectName: source.projectName,
-            })} · `
-          : null}
-        {envelope.exportedAt
-          ? `${t("SCHEDULE_TRANSFER.EXPORTED_AT", {
-              date: formatDate(new Date(envelope.exportedAt)),
-            })} · `
-          : null}
-        {t("SCHEDULE_TRANSFER.ITEM_COUNT", { count: envelope.items.length })}
-      </p>
-      {envelope.maskedValues.length ? (
-        <p>{t("SCHEDULE_TRANSFER.MASKED_NOTE", { count: envelope.maskedValues.length })}</p>
-      ) : null}
-      <p>{t("SCHEDULE_TRANSFER.SIGNING_SECRET_NOTE")}</p>
-      <p className="font-semibold text-high-emphasis">{t("SCHEDULE_TRANSFER.INACTIVE_NOTE")}</p>
-    </div>
-  );
+  const { source, exportedAt } = envelope;
+  const parts = [
+    source
+      ? t("SCHEDULE_TRANSFER.SOURCE", {
+          environment: source.environment,
+          projectName: source.projectName,
+        })
+      : null,
+    exportedAt
+      ? t("SCHEDULE_TRANSFER.EXPORTED_AT", { date: formatDate(new Date(exportedAt)) })
+      : null,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return <p className="truncate text-xs text-medium-emphasis">{parts.join(" · ")}</p>;
 };
 
 type Props = {
@@ -302,9 +233,10 @@ type Props = {
 };
 
 /**
- * Import schedules from an export file (story #258 S4): read the file once, show the server's preview, let the user
- * pick create or skip per row and check the Keep + Check values, then queue the import. Nothing is saved before
- * Import; the job checks everything again and creates the schedules inactive.
+ * Import schedules from an export file (story #258 S4, revision 2026-12-13): read the file, show the server's preview
+ * as a list next to the selected schedule's changes and values, let the user choose create, update, copy or skip per
+ * row, then queue the import. Nothing is saved before Import; created schedules start inactive, updated ones keep
+ * their state, and an update of a schedule changed since the review fails that row.
  */
 export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
   const { t } = useT(LOGIC_SCHEDULER_MODULE);
@@ -314,7 +246,8 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
   const [picked, setPicked] = useState<{ name: string; size: number } | null>(null);
   const [envelope, setEnvelope] = useState<Envelope | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [creates, setCreates] = useState<Record<string, boolean>>({});
+  const [actions, setActions] = useState<Record<string, ImportAction>>({});
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, FieldDrafts>>({});
   const [readError, setReadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -326,7 +259,8 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
     setPicked(null);
     setEnvelope(null);
     setPreview(null);
-    setCreates({});
+    setActions({});
+    setSelectedKey(null);
     setDrafts({});
     setReadError(null);
     setPreviewError(null);
@@ -344,7 +278,8 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
       const answer = await previewMutation.mutateAsync(next);
       if (mine !== ticket.current) return;
       setPreview(answer);
-      setCreates(Object.fromEntries(answer.rows.map((row) => [row.key, row.status === "new"])));
+      setActions(Object.fromEntries(answer.rows.map((row) => [row.key, defaultImportAction(row)])));
+      setSelectedKey(answer.rows[0]?.key ?? null);
     } catch (error) {
       if (mine === ticket.current) setPreviewError(scheduleTransferErrorText(error));
     }
@@ -374,26 +309,33 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
     await runPreview(next, mine);
   };
 
-  const setDraft = (key: string, field: string, value: string) =>
-    setDrafts((current) => ({ ...current, [key]: { ...current[key], [field]: value } }));
+  const setDraft = (key: string, field: string, value: string | undefined) =>
+    setDrafts((current) => {
+      const next = { ...current[key] };
+      if (value === undefined) delete next[field];
+      else next[field] = value;
+      return { ...current, [key]: next };
+    });
 
-  const isCreate = (row: PreviewRow) => row.status === "new" && !!creates[row.key];
+  const rows = preview?.rows ?? [];
+  const actionOf = (row: PreviewRow): ImportAction =>
+    row.status === "blocked" ? "skip" : (actions[row.key] ?? "skip");
+  const written = rows.filter((row) => actionOf(row) !== "skip");
   const errorsByRow = Object.fromEntries(
-    (preview?.rows ?? []).map((row) => [row.key, rowErrors(row, drafts[row.key])]),
+    rows.map((row) => [row.key, rowErrors(row, drafts[row.key])]),
   );
-  const hasErrors = (preview?.rows ?? []).some(
-    (row) => isCreate(row) && Object.keys(errorsByRow[row.key]).length > 0,
-  );
+  const withErrors = written.find((row) => Object.keys(errorsByRow[row.key]).length > 0);
 
   const confirm = async () => {
     if (!envelope || !preview) return;
     setApplyError(null);
-    const rows: ImportRowChoice[] = preview.rows.map((row) => {
-      const create = isCreate(row);
+    const choices: ImportRowChoice[] = rows.map((row) => {
+      const action = actionOf(row);
       return {
         key: row.key,
-        action: create ? "create" : "skip",
-        fields: create ? changedFields(row, drafts[row.key]) : undefined,
+        action,
+        currentHash: action === "update" ? row.currentHash : undefined,
+        fields: action === "skip" ? undefined : changedFields(row, drafts[row.key]),
       };
     });
     try {
@@ -401,7 +343,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
         items: envelope.items,
         maskedValues: envelope.maskedValues,
         sourceVersion: envelope.schemaVersion,
-        rows,
+        rows: choices,
       });
       close();
     } catch (error) {
@@ -411,7 +353,20 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
 
   const reading = read.isPending || previewMutation.isPending;
   const busy = reading || apply.isPending;
-  const createCount = preview?.rows.filter(isCreate).length;
+  const selected = rows.find((row) => row.key === selectedKey) ?? null;
+  const reviewing = !!(preview && envelope);
+
+  const describe = (row: PreviewRow) => {
+    if (row.status === "blocked")
+      return { text: scheduleBlockedText(row.reasonCode), problem: true };
+    if (actionOf(row) !== "skip" && Object.keys(errorsByRow[row.key]).length) {
+      return { text: t("SCHEDULE_TRANSFER.NEEDS_FIX"), problem: true };
+    }
+    if (row.status === "same") return { text: t("SCHEDULE_TRANSFER.LINE_SAME") };
+    if (row.status === "changed")
+      return { text: t("SCHEDULE_TRANSFER.LINE_CHANGED", { count: row.changes?.length ?? 0 }) };
+    return { text: t("SCHEDULE_TRANSFER.LINE_NEW") };
+  };
 
   return (
     <Dialog
@@ -421,110 +376,175 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
         else if (!apply.isPending) close();
       }}
     >
-      <DialogContent className="max-h-[90vh] w-[min(96vw,900px)] max-w-none overflow-y-auto">
-        <DialogHeader>
+      <DialogContent
+        className={
+          reviewing
+            ? "flex h-[min(92vh,820px)] w-[min(96vw,1120px)] max-w-none flex-col gap-0 overflow-hidden p-0"
+            : "max-h-[90vh] w-[min(96vw,640px)] max-w-none overflow-y-auto"
+        }
+      >
+        <DialogHeader
+          className={
+            reviewing ? "flex-row items-center gap-3 space-y-0 border-b px-5 py-3 pe-12" : undefined
+          }
+        >
           <DialogTitle>{t("SCHEDULE_TRANSFER.IMPORT_TITLE")}</DialogTitle>
-          <DialogDescription>{t("SCHEDULE_TRANSFER.IMPORT_DESCRIPTION")}</DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-4">
-          <ImportSteps current={preview ? 1 : 0} />
-
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            aria-label={t("SCHEDULE_TRANSFER.FILE")}
-            onChange={(event) => {
-              void pick([...(event.target.files ?? [])]);
-              event.target.value = "";
-            }}
-          />
-
-          {picked ? (
-            <ImportFileCard
-              name={picked.name}
-              size={picked.size}
-              checking={reading}
-              disabled={apply.isPending}
-              onReplace={() => inputRef.current?.click()}
-              onRemove={reset}
-            />
-          ) : (
-            <ImportDropZone
-              disabled={busy}
-              title={t("SCHEDULE_TRANSFER.DROP_TITLE")}
-              ariaLabel={t("SCHEDULE_TRANSFER.DROP_LABEL")}
-              onBrowse={() => inputRef.current?.click()}
-              onDropFiles={(files) => void pick(files)}
-            />
-          )}
-
-          {readError ? <ErrorAlert>{readError}</ErrorAlert> : null}
-
-          {previewError && envelope ? (
-            <ErrorAlert>
-              {previewError}{" "}
+          {reviewing ? (
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs text-medium-emphasis">
+                <FileJson aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{picked?.name}</span>
+              </span>
+              <SourceLine envelope={envelope} />
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
-                className="ms-2"
-                onClick={() => void runPreview(envelope)}
+                variant="ghost"
+                disabled={apply.isPending}
+                onClick={() => inputRef.current?.click()}
               >
-                {t("common:RETRY")}
+                {t("os.import-review:IMPORT_FILE_PARTS.REPLACE")}
               </Button>
-            </ErrorAlert>
-          ) : null}
-
-          {reading ? (
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
             </div>
-          ) : null}
+          ) : (
+            <DialogDescription>{t("SCHEDULE_TRANSFER.IMPORT_DESCRIPTION")}</DialogDescription>
+          )}
+        </DialogHeader>
 
-          {preview && envelope ? (
-            <div className="flex flex-col gap-3" data-testid="schedule-import-review">
-              <SourceInfo envelope={envelope} />
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          aria-label={t("SCHEDULE_TRANSFER.FILE")}
+          onChange={(event) => {
+            void pick([...(event.target.files ?? [])]);
+            event.target.value = "";
+          }}
+        />
+
+        {reviewing ? (
+          <div className="flex min-h-0 flex-1" data-testid="schedule-import-review">
+            <ImportReviewList
+              rows={rows}
+              actions={actions}
+              selectedKey={selectedKey}
+              describe={describe}
+              disabled={apply.isPending}
+              onSelect={setSelectedKey}
+              onActionChange={(key, action) =>
+                setActions((current) => ({ ...current, [key]: action }))
+              }
+            />
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <ImportSecretChecklist
                 missing={preview.secrets.missing}
                 duplicate={preview.secrets.duplicates}
                 unchecked={preview.secrets.unavailable}
               />
-              {preview.rows.map((row) => (
-                <ImportRow
-                  key={row.key}
-                  row={row}
-                  item={envelope.items[Number(row.key)]}
-                  create={isCreate(row)}
-                  drafts={drafts[row.key] ?? {}}
-                  errors={errorsByRow[row.key]}
+              {selected ? (
+                <ImportDetail
+                  key={selected.key}
+                  row={selected}
+                  item={envelope.items[Number(selected.key)]}
+                  envelope={envelope}
+                  action={actionOf(selected)}
+                  drafts={drafts[selected.key] ?? {}}
+                  errors={errorsByRow[selected.key]}
                   disabled={apply.isPending}
-                  onCreateChange={(create) =>
-                    setCreates((current) => ({ ...current, [row.key]: create }))
+                  onActionChange={(action) =>
+                    setActions((current) => ({ ...current, [selected.key]: action }))
                   }
-                  onFieldChange={(field, value) => setDraft(row.key, field, value)}
+                  onFieldChange={(field, value) => setDraft(selected.key, field, value)}
                 />
-              ))}
+              ) : null}
             </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <ImportSteps current={0} />
+            {picked ? (
+              <ImportFileCard
+                name={picked.name}
+                size={picked.size}
+                checking={reading}
+                disabled={apply.isPending}
+                onReplace={() => inputRef.current?.click()}
+                onRemove={reset}
+              />
+            ) : (
+              <ImportDropZone
+                disabled={busy}
+                title={t("SCHEDULE_TRANSFER.DROP_TITLE")}
+                ariaLabel={t("SCHEDULE_TRANSFER.DROP_LABEL")}
+                onBrowse={() => inputRef.current?.click()}
+                onDropFiles={(files) => void pick(files)}
+              />
+            )}
+            {readError ? <ErrorAlert>{readError}</ErrorAlert> : null}
+            {previewError && envelope ? (
+              <ErrorAlert>
+                {previewError}{" "}
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="ms-2"
+                  onClick={() => void runPreview(envelope)}
+                >
+                  {t("common:RETRY")}
+                </Button>
+              </ErrorAlert>
+            ) : null}
+            {reading ? (
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : null}
+          </div>
+        )}
+
+        <DialogFooter
+          className={
+            reviewing
+              ? "flex-row items-center gap-2.5 border-t bg-muted/50 px-5 py-3 sm:space-x-0"
+              : undefined
+          }
+        >
+          {reviewing ? (
+            <span className="me-auto flex flex-wrap items-center gap-3 text-sm text-medium-emphasis">
+              <span>
+                {t("os.import-review:IMPORT_REVIEW_LIST.SELECTED", {
+                  count: written.length,
+                  total: rows.length,
+                })}
+              </span>
+              {withErrors ? (
+                <span className="flex items-center gap-1.5 text-error">
+                  <i aria-hidden="true" className="block h-1.5 w-1.5 rounded-full bg-error" />
+                  {t("SCHEDULE_TRANSFER.ROW_NEEDS_FIX", { name: withErrors.name ?? "" })}
+                </span>
+              ) : null}
+              {applyError ? (
+                <span className="text-error" role="alert">
+                  {applyError}
+                </span>
+              ) : null}
+            </span>
           ) : null}
-
-          {applyError ? <ErrorAlert>{applyError}</ErrorAlert> : null}
-        </div>
-
-        <DialogFooter>
           <Button type="button" variant="outline" disabled={apply.isPending} onClick={close}>
             {t("common:CANCEL")}
           </Button>
           <Button
             type="button"
-            disabled={!createCount || busy || hasErrors}
+            disabled={!written.length || busy || !!withErrors}
             onClick={() => void confirm()}
           >
             {apply.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {t("SCHEDULE_TRANSFER.IMPORT")}
+            {written.length
+              ? t("SCHEDULE_TRANSFER.IMPORT_COUNT", { count: written.length })
+              : t("SCHEDULE_TRANSFER.IMPORT")}
           </Button>
         </DialogFooter>
       </DialogContent>

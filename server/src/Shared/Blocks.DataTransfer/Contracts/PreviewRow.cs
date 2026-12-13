@@ -7,6 +7,10 @@ public sealed class PreviewRow
 {
     public const string StatusNew = "new";
     public const string StatusBlocked = "blocked";
+    /// <summary>The item matches an existing target item and differs from it.</summary>
+    public const string StatusChanged = "changed";
+    /// <summary>The item matches an existing target item and has the same content.</summary>
+    public const string StatusSame = "same";
 
     /// <summary>The item's zero-based index in <c>items</c>, as a string.</summary>
     public string Key { get; set; } = string.Empty;
@@ -24,6 +28,21 @@ public sealed class PreviewRow
 
     /// <summary>The Keep + Check fields.</summary>
     public IReadOnlyList<PreviewField> Fields { get; set; } = [];
+
+    /// <summary>The matched target item's id, for <c>changed</c> and <c>same</c>.</summary>
+    public string? TargetId { get; set; }
+
+    /// <summary>The matched target item's hash (<see cref="IDataTransferHelper.ComputeHash{T}"/>), sent back with an update.</summary>
+    public string? CurrentHash { get; set; }
+
+    /// <summary>What an update would change, for <c>changed</c>.</summary>
+    public IReadOnlyList<FieldChange> Changes { get; set; } = [];
+
+    /// <summary>The matched target item as the export would write it, for the side-by-side compare.</summary>
+    public JsonNode? Current { get; set; }
+
+    /// <summary>The item as the import would save it over the matched item, for the side-by-side compare.</summary>
+    public JsonNode? Incoming { get; set; }
 }
 
 public sealed class PreviewWarning

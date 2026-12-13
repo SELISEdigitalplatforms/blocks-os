@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Contracts;
@@ -18,6 +17,9 @@ namespace Workflow.DomainService.Transfer
     /// </summary>
     public sealed class WorkflowExportHandler : ITransferExportHandler
     {
+        /// <summary>Left out of each item's hash: where it came from, not what it is.</summary>
+        private static readonly string[] HashIgnore = ["sourceId"];
+
         private readonly IWorkflowRepository _workflows;
         private readonly IDataTransferHelper _helper;
         private readonly TimeProvider _time;
@@ -42,7 +44,6 @@ namespace Workflow.DomainService.Transfer
             var items = new List<JsonObject>(ids.Count);
             var masked = new List<MaskedValue>();
             var secretNames = new List<string>();
-            string? firstName = null;
             foreach (var id in ids)
             {
                 ct.ThrowIfCancellationRequested();
@@ -54,22 +55,21 @@ namespace Workflow.DomainService.Transfer
                 var item = ToItem(view);
                 masked.AddRange(WorkflowTransferPaths.Cleared(ToItem(stored), item)
                     .Select(path => new MaskedValue { ItemKey = itemKey, Field = path, Kind = MaskedValue.KindCleared }));
-                masked.AddRange(MaskCredentials(item)
+                masked.AddRange(MaskCredentials(item, _helper)
                     .Select(path => new MaskedValue { ItemKey = itemKey, Field = path, Kind = MaskedValue.KindMasked }));
                 foreach (var node in WorkflowImportFieldRules.Nodes(item))
                 {
                     secretNames.AddRange(_helper.FindSecretNames(node.Parameters).Where(n => !secretNames.Contains(n, StringComparer.Ordinal)));
                 }
 
-                firstName ??= view.Name;
                 items.Add(item);
             }
 
             var source = await _helper.GetSourceAsync(ct).ConfigureAwait(false);
-            var envelope = _helper.Wrap(WorkflowTransferFormat.Name, WorkflowTransferFormat.CurrentVersion, items, secretNames, masked, source);
+            var envelope = _helper.Wrap(WorkflowTransferFormat.Name, WorkflowTransferFormat.CurrentVersion, items, secretNames, masked, source, HashIgnore);
             var bytes = _helper.Serialize(envelope);
             await context.Output.WriteAsync(bytes, ct).ConfigureAwait(false);
-            return new TransferExportOutcome(FileName(items.Count == 1 ? firstName : null), WorkflowTransferFormat.ContentType, items.Count);
+            return new TransferExportOutcome(FileName(), WorkflowTransferFormat.ContentType, items.Count);
         }
 
         /// <summary>The stored ids, all visible; or every visible id for <c>all</c>. A stored id no longer visible fails the job.</summary>
@@ -88,7 +88,7 @@ namespace Workflow.DomainService.Transfer
             return stored;
         }
 
-        private static JsonObject ToItem(WorkflowEntity workflow)
+        internal static JsonObject ToItem(WorkflowEntity workflow)
         {
             WorkflowProcessor.Sanitize(workflow);
             return WorkflowTransferItem.From(workflow).ToJson();
@@ -98,7 +98,8 @@ namespace Workflow.DomainService.Transfer
         /// Masks literal credentials in the item (S1 Secrets): values under sensitive keys in header and query maps and in
         /// JSON bodies, and URL credentials. <c>{{$VAR.name}}</c> values are kept. Returns the masked paths.
         /// </summary>
-        private List<string> MaskCredentials(JsonObject item)
+        /// <summary>Masks literal credentials in the item as the export does and answers the masked paths.</summary>
+        internal static List<string> MaskCredentials(JsonObject item, IDataTransferHelper helper)
         {
             var paths = new List<string>();
             foreach (var node in WorkflowImportFieldRules.Nodes(item))
@@ -111,15 +112,15 @@ namespace Workflow.DomainService.Transfer
                         case JsonObject map when WorkflowImportFieldRules.MapKeys.Contains(key):
                             foreach (var (entryKey, entryValue) in map.ToList())
                             {
-                                MaskValue(map, entryKey, entryValue, WorkflowTransferPaths.Child(path, entryKey), paths);
+                                MaskValue(map, entryKey, entryValue, WorkflowTransferPaths.Child(path, entryKey), paths, helper);
                             }
 
                             break;
                         case JsonObject or JsonArray when string.Equals(key, "body", StringComparison.OrdinalIgnoreCase):
-                            MaskBody(value, path, paths);
+                            MaskBody(value, path, paths, helper);
                             break;
                         case JsonValue when string.Equals(key, "url", StringComparison.OrdinalIgnoreCase) && WorkflowTransferPaths.Text(value) is { } url:
-                            var shown = _helper.MaskUrlCredentials(url, out var changed);
+                            var shown = helper.MaskUrlCredentials(url, out var changed);
                             if (changed)
                             {
                                 node.Parameters[key] = shown;
@@ -134,7 +135,7 @@ namespace Workflow.DomainService.Transfer
             return paths;
         }
 
-        private void MaskBody(JsonNode? node, string path, List<string> paths)
+        private static void MaskBody(JsonNode? node, string path, List<string> paths, IDataTransferHelper helper)
         {
             switch (node)
             {
@@ -142,52 +143,33 @@ namespace Workflow.DomainService.Transfer
                     foreach (var (key, value) in obj.ToList())
                     {
                         var childPath = WorkflowTransferPaths.Child(path, key);
-                        if (value is JsonValue) MaskValue(obj, key, value, childPath, paths);
-                        else MaskBody(value, childPath, paths);
+                        if (value is JsonValue) MaskValue(obj, key, value, childPath, paths, helper);
+                        else MaskBody(value, childPath, paths, helper);
                     }
 
                     break;
                 case JsonArray array:
                     for (var i = 0; i < array.Count; i++)
                     {
-                        MaskBody(array[i], $"{path}[{i}]", paths);
+                        MaskBody(array[i], $"{path}[{i}]", paths, helper);
                     }
 
                     break;
             }
         }
 
-        private void MaskValue(JsonObject parent, string key, JsonNode? value, string path, List<string> paths)
+        private static void MaskValue(JsonObject parent, string key, JsonNode? value, string path, List<string> paths, IDataTransferHelper helper)
         {
             var text = WorkflowTransferPaths.Text(value);
             if (text is null) return;
-            var shown = _helper.MaskValue(key, text);
+            var shown = helper.MaskValue(key, text);
             if (string.Equals(shown, text, StringComparison.Ordinal)) return;
             parent[key] = shown;
             paths.Add(path);
         }
 
-        /// <summary><c>{slug(name)}-{yyyy-MM-dd}.json</c> for one workflow, <c>workflows-{yyyy-MM-dd}.json</c> for more (UTC).</summary>
-        private string FileName(string? singleName)
-        {
-            var date = _time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (singleName is null) return $"workflows-{date}.json";
-            var slug = Slug(singleName);
-            return $"{(slug.Length == 0 ? "workflow" : slug)}-{date}.json";
-        }
-
-        /// <summary>Lower case; runs of anything but a-z and 0-9 become one <c>-</c>; no leading or trailing <c>-</c>.</summary>
-        internal static string Slug(string name)
-        {
-            var builder = new StringBuilder();
-            foreach (var c in name)
-            {
-                if (c is >= 'A' and <= 'Z') builder.Append((char)(c + ('a' - 'A')));
-                else if (c is (>= 'a' and <= 'z') or (>= '0' and <= '9')) builder.Append(c);
-                else if (builder.Length > 0 && builder[^1] != '-') builder.Append('-');
-            }
-
-            return builder.ToString().TrimEnd('-');
-        }
+        /// <summary><c>workflow_export_{yyyyMMddHHmmss}.json</c> (UTC), as the schema export names its file.</summary>
+        private string FileName() =>
+            $"workflow_export_{_time.GetUtcNow().UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}.json";
     }
 }

@@ -46,13 +46,13 @@ public sealed class ScheduleExportHandlerTests : IDisposable
 
         var outcome = await Handler().RunAsync(Context(output), CancellationToken.None);
 
-        outcome.Should().Be(new TransferExportOutcome("schedules-20261210-093005.json", "application/json", 2));
+        outcome.Should().Be(new TransferExportOutcome("schedule_export_20261210093005.json", "application/json", 2));
         var file = File(output);
         file["format"]!.GetValue<string>().Should().Be("blocks.logic.schedule-export");
         file["schemaVersion"]!.GetValue<int>().Should().Be(1);
         var item = file["items"]!.AsArray()[0]!.AsObject();
         item.Select(p => p.Key).Should().BeEquivalentTo(
-            "name", "description", "organizationId", "tags", "language", "cronExpression", "timeZone", "startDate", "endDate", "payload", "webhook");
+            "sourceId", "name", "description", "organizationId", "tags", "language", "cronExpression", "timeZone", "startDate", "endDate", "payload", "webhook");
         item["webhook"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("url", "method", "headers");
         item["timeZone"]!.GetValue<string>().Should().Be("Asia/Dhaka");
         item["startDate"]!.GetValue<string>().Should().Be("2026-12-01T00:00:00.0000000Z");

@@ -3,6 +3,7 @@
  * wire types.
  */
 export { DataTransferProvider } from "@/components/data-transfer/data-transfer-provider";
+export { TransferIconButton } from "@/components/data-transfer/transfer-icon-button";
 export { transferErrorBody } from "@/components/data-transfer/data-transfer.service";
 export {
   DATA_TRANSFER_MODULE,

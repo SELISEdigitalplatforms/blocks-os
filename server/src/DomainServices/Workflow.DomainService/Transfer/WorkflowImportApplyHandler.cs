@@ -11,15 +11,18 @@ using Blocks.Genesis.Entities.Logic;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using Workflow.DomainService.Import;
+using Workflow.DomainService.Dtos;
 using Workflow.DomainService.Repositories;
+using Workflow.DomainService.Services;
 using Workflow.DomainService.Utils;
 
 namespace Workflow.DomainService.Transfer
 {
     /// <summary>
-    /// The workflow import job (spec #284 6.7), run by S2 in the requester's context. Trusts nothing computed before:
-    /// recomputes every row, checks the choices again, and creates the chosen rows in file order with new ids, unpublished.
-    /// A row's failure is a failed row; the next row goes on. Only ids and codes are logged.
+    /// The workflow import job (spec #284 6.7, revision 6.12), run by S2 in the requester's context. Trusts nothing computed
+    /// before: recomputes every row and its match, checks the choices again, then in file order creates the chosen new rows
+    /// and copies with new ids, unpublished, and updates the chosen matched workflows (republishing those that were
+    /// published). A row's failure is a failed row; the next row goes on. Only ids and codes are logged.
     /// </summary>
     public sealed partial class WorkflowImportApplyHandler : ITransferImportHandler
     {
@@ -28,19 +31,24 @@ namespace Workflow.DomainService.Transfer
         private readonly IWorkflowRepository _workflows;
         private readonly TimeProvider _time;
         private readonly ILogger<WorkflowImportApplyHandler> _logger;
+        private readonly IWorkflowService? _publisher;
+        private readonly WorkflowImportMatcher _matcher;
 
         public WorkflowImportApplyHandler(
             WorkflowImportFieldRules rules,
             IDataTransferHelper helper,
             IWorkflowRepository workflows,
             TimeProvider time,
-            ILogger<WorkflowImportApplyHandler> logger)
+            ILogger<WorkflowImportApplyHandler> logger,
+            IWorkflowService? publisher = null)
         {
             _rules = rules;
             _helper = helper;
             _workflows = workflows;
             _time = time;
             _logger = logger;
+            _publisher = publisher;
+            _matcher = new WorkflowImportMatcher(workflows, helper, time);
         }
 
         public string Area => TransferAreas.Workflow;
@@ -52,9 +60,11 @@ namespace Workflow.DomainService.Transfer
             var tenantId = blocksContext?.TenantId ?? string.Empty;
             var userId = string.IsNullOrWhiteSpace(blocksContext?.UserId) ? "system" : blocksContext.UserId;
 
-            // 1. Rows recomputed from the items, and the choices checked against them.
+            // 1. Rows and matches recomputed from the items, and the choices checked against them (an update whose
+            //    workflow changed since the preview is TARGET_CHANGED).
             var items = context.Items.Select(i => i?.DeepClone() as JsonObject ?? []).ToList();
             var check = await _rules.CheckAsync(items, context.MaskedValues, ct).ConfigureAwait(false);
+            await _matcher.MatchAsync(items, check.Rows, check.AlertTargets, tenantId, ct).ConfigureAwait(false);
             var choices = _helper.ValidateChoices(
                 new ImportApplyRequest<JsonObject> { Items = items, MaskedValues = context.MaskedValues, SourceVersion = context.SourceVersion, Rows = context.Rows },
                 check.Rows);
@@ -62,7 +72,7 @@ namespace Workflow.DomainService.Transfer
             // 2. The chosen field values, then the must-exist values checked again with them.
             for (var i = 0; i < items.Count; i++)
             {
-                if (IsCreate(choices[i]))
+                if (Writes(choices[i]))
                 {
                     foreach (var (field, value) in choices[i].Fields) WorkflowImportFieldRules.SetField(items[i], field, value);
                 }
@@ -73,7 +83,8 @@ namespace Workflow.DomainService.Transfer
             for (var i = 0; i < items.Count; i++)
             {
                 var row = recheck.Rows[i];
-                if (choices[i].Action != ImportRowChoice.ActionCreate)
+                row.Name ??= check.Rows[i].Name;
+                if (choices[i].Action == ImportRowChoice.ActionSkip)
                 {
                     results[i] = Result(row, ImportResultRow.OutcomeSkipped, DataTransferCodes.SkippedByUser);
                 }
@@ -88,50 +99,50 @@ namespace Workflow.DomainService.Transfer
                 }
             }
 
-            // 3. New ids for the create set, and the alert targets among it (rows with an Error Trigger).
+            // 3. The id of each written row (new for a create or a copy, the matched one for an update), and the alert
+            //    targets among them (rows with an Error Trigger).
             var newIds = new Dictionary<int, string>();
             var targets = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < items.Count; i++)
             {
                 if (results[i] is not null) continue;
-                newIds[i] = Guid.NewGuid().ToString("N");
+                newIds[i] = choices[i].Action == ImportRowChoice.ActionUpdate ? check.Rows[i].TargetId! : Guid.NewGuid().ToString("N");
                 if (WorkflowTransferPaths.Text(items[i]["sourceId"]) is { Length: > 0 } sourceId && WorkflowImportFieldRules.HasErrorTrigger(items[i]))
                 {
                     targets.TryAdd(sourceId, i);
                 }
             }
 
-            // 4. Create in file order.
+            // 4. Write in file order.
             for (var i = 0; i < items.Count; i++)
             {
                 if (results[i] is not null) continue;
                 var settings = Settings(items[i], newIds, targets, results, recheck.AlertTargets);
-                results[i] = await CreateAsync(context.JobId, recheck.Rows[i], items[i], newIds[i], settings, tenantId, userId).ConfigureAwait(false);
+                results[i] = choices[i].Action == ImportRowChoice.ActionUpdate
+                    ? await UpdateAsync(context.JobId, recheck.Rows[i], items[i], newIds[i], choices[i].CurrentHash, settings, tenantId, userId).ConfigureAwait(false)
+                    : await CreateAsync(context.JobId, recheck.Rows[i], items[i], newIds[i], settings, tenantId, userId).ConfigureAwait(false);
             }
 
             return ImportResult.From(WorkflowTransferFormat.Name, results.Select(r => r!).ToList());
         }
 
-        private static bool IsCreate(ImportRowChoiceCheck choice) => choice.Action == ImportRowChoice.ActionCreate && choice.ReasonCode is null;
+        private static bool Writes(ImportRowChoiceCheck choice) => choice.Action != ImportRowChoice.ActionSkip && choice.ReasonCode is null;
 
         [SuppressMessage("Design", "CA1031", Justification = "Any other failure of one row is CREATE_FAILED for that row; the next row goes on (spec 6.7).")]
         private async Task<ImportResultRow> CreateAsync(string jobId, PreviewRow row, JsonObject item, string newId, WorkflowSettings settings, string tenantId, string userId)
         {
             try
             {
-                var workflow = Build(item, newId, settings, tenantId, userId);
+                var workflow = WorkflowImportBuilder.Build(item, newId, settings, tenantId, userId, _time.GetUtcNow().UtcDateTime, keepStepIds: false);
                 await _workflows.CreateWorkflowAsync(workflow).ConfigureAwait(false);
                 var created = Result(row, ImportResultRow.OutcomeCreated, null);
                 created.NewId = newId;
-                created.WebhookUrls = WebhookUrls(workflow, tenantId);
+                created.WebhookUrls = WorkflowImportBuilder.WebhookUrls(workflow, tenantId);
                 return created;
             }
             catch (DataValidationException ex)
             {
-                // The rule's field names only, never the values or messages.
-                var fields = new JsonArray(ex.ToErrors().Select(e => (JsonNode?)e.Key).ToArray());
-                return Result(row, ImportResultRow.OutcomeFailed, DataTransferCodes.ValidationFailed,
-                    new Dictionary<string, JsonNode?>(StringComparer.Ordinal) { ["fields"] = fields });
+                return ValidationFailed(row, ex);
             }
             catch (UnauthorizedAccessException)
             {
@@ -144,66 +155,95 @@ namespace Workflow.DomainService.Transfer
             }
         }
 
-        /// <summary>The entity of one row (6.6): new ids, target tenant, the import's clears, unpublished.</summary>
-        private WorkflowEntity Build(JsonObject item, string newId, WorkflowSettings settings, string tenantId, string userId)
+        /// <summary>
+        /// Replaces the matched workflow's draft with the imported one, keeping its id, step ids, creation, publish state,
+        /// row access, versions and executions; a workflow that was published is published again as a new version (D38).
+        /// </summary>
+        [SuppressMessage("Design", "CA1031", Justification = "Any other failure of one row is UPDATE_FAILED for that row; the next row goes on.")]
+        private async Task<ImportResultRow> UpdateAsync(string jobId, PreviewRow row, JsonObject item, string targetId, string? previewHash, WorkflowSettings settings, string tenantId, string userId)
         {
-            foreach (var node in WorkflowImportFieldRules.Nodes(item)) node.Node.Remove("pinData");
-            var remapped = WorkflowImportFieldRules.Remap(item) ?? throw new InvalidOperationException("The item has no importable nodes.");
-            foreach (var node in remapped.Nodes)
+            try
             {
-                Clear(node);
-            }
+                var existing = await _workflows.GetWorkflowAsync(tenantId, targetId).ConfigureAwait(false);
+                var hashNow = await _matcher.CurrentHashAsync(tenantId, targetId).ConfigureAwait(false);
+                if (existing is null || hashNow is null || !string.Equals(hashNow, previewHash, StringComparison.Ordinal))
+                {
+                    return Result(row, ImportResultRow.OutcomeFailed, DataTransferCodes.TargetChanged);
+                }
 
-            WorkflowImportMapper.RewriteProjectIdentity(remapped.Nodes, tenantId);
-            var now = _time.GetUtcNow().UtcDateTime;
-            var workflow = new WorkflowEntity
+                var now = _time.GetUtcNow().UtcDateTime;
+                var workflow = WorkflowImportBuilder.Build(item, targetId, settings, tenantId, userId, now, keepStepIds: true);
+                workflow.CreatedDate = existing.CreatedDate;
+                workflow.CreatedBy = existing.CreatedBy;
+                workflow.IsPublished = existing.IsPublished;
+                workflow.PublishedVersionId = existing.PublishedVersionId;
+                workflow.LastPublishedVersionId = existing.LastPublishedVersionId;
+                workflow.PublishedMeta = existing.PublishedMeta;
+                workflow.TestMeta = existing.TestMeta;
+                workflow.Create = existing.Create;
+                workflow.Read = existing.Read;
+                workflow.Update = existing.Update;
+                workflow.Delete = existing.Delete;
+                await _workflows.UpdateWorkflowAsync(workflow).ConfigureAwait(false);
+
+                var updated = Result(row, ImportResultRow.OutcomeUpdated, null);
+                updated.NewId = targetId;
+                updated.WebhookUrls = WorkflowImportBuilder.WebhookUrls(workflow, tenantId);
+                if (existing.IsPublished && !await PublishAsync(jobId, row, tenantId, targetId, now).ConfigureAwait(false))
+                {
+                    updated.ReasonCode = WorkflowTransferCodes.PublishFailed;
+                }
+
+                return updated;
+            }
+            catch (DataValidationException ex)
             {
-                ItemId = newId,
-                TenantId = tenantId,
-                Name = WorkflowTransferPaths.Text(item["name"]) ?? string.Empty,
-                Description = WorkflowTransferPaths.Text(item["description"]) ?? string.Empty,
-                OrganizationId = WorkflowTransferPaths.Text(item["organizationId"]) is { Length: > 0 } organization ? organization : "default",
-                Tags = (item["tags"] as JsonArray ?? []).Select(WorkflowTransferPaths.Text).OfType<string>().ToList(),
-                Language = WorkflowTransferPaths.Text(item["language"]),
-                Nodes = remapped.Nodes,
-                Edges = remapped.Edges,
-                Settings = settings,
-                IsDirty = true,
-                IsPublished = false,
-                PublishedVersionId = null,
-                LastPublishedVersionId = null,
-                PublishedMeta = null,
-                TestMeta = null,
-                CreatedDate = now,
-                LastUpdatedDate = now,
-                CreatedBy = userId,
-                LastUpdatedBy = userId,
-            };
-            WorkflowProcessor.Sanitize(workflow);
-            return workflow;
+                return ValidationFailed(row, ex);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Result(row, ImportResultRow.OutcomeFailed, DataTransferCodes.UpdateNotAllowed);
+            }
+            catch (Exception ex)
+            {
+                LogUpdateFailed(_logger, jobId, row.Key, ex.GetType().Name);
+                return Result(row, ImportResultRow.OutcomeFailed, DataTransferCodes.UpdateFailed);
+            }
         }
 
-        /// <summary>The values the import always clears (email mailbox, agent) or drops (schedule item id).</summary>
-        private static void Clear(NodeEntity node)
+        [SuppressMessage("Design", "CA1031", Justification = "A failed publish leaves the updated draft; the row reports PUBLISH_FAILED.")]
+        private async Task<bool> PublishAsync(string jobId, PreviewRow row, string tenantId, string workflowId, DateTime now)
         {
-            node.Parameters ??= new BsonDocument();
-            var (_, keys) = WorkflowImportFieldRules.ClearedKeys(node.Type ?? string.Empty);
-            foreach (var name in node.Parameters.Names.Where(n => keys.Any(k => string.Equals(n, k, StringComparison.OrdinalIgnoreCase))).ToList())
+            if (_publisher is null) return false;
+            try
             {
-                node.Parameters[name] = string.Empty;
+                var answer = await _publisher.PublishNewVersionAsync(tenantId, new WorkflowPublishNewVersionRequestDto
+                {
+                    WorkflowId = workflowId,
+                    Name = $"Imported {now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)} UTC",
+                }).ConfigureAwait(false);
+                return answer?.IsSuccess == true;
             }
+            catch (Exception ex)
+            {
+                LogPublishFailed(_logger, jobId, row.Key, ex.GetType().Name);
+                return false;
+            }
+        }
 
-            foreach (var name in node.Parameters.Names.Where(n => string.Equals(n, "scheduleItemId", StringComparison.OrdinalIgnoreCase)).ToList())
-            {
-                node.Parameters.Remove(name);
-            }
+        private static ImportResultRow ValidationFailed(PreviewRow row, DataValidationException ex)
+        {
+            // The rule's field names only, never the values or messages.
+            var fields = new JsonArray(ex.ToErrors().Select(e => (JsonNode?)e.Key).ToArray());
+            return Result(row, ImportResultRow.OutcomeFailed, DataTransferCodes.ValidationFailed,
+                new Dictionary<string, JsonNode?>(StringComparer.Ordinal) { ["fields"] = fields });
         }
 
         /// <summary>
         /// The file's settings with the alert rule of 6.6: remapped to a created row with an Error Trigger (unless that row
         /// already failed), kept for a visible target workflow with an Error Trigger, else cleared and disabled.
         /// </summary>
-        private static WorkflowSettings Settings(JsonObject item, Dictionary<int, string> newIds, Dictionary<string, int> targets,
+        internal static WorkflowSettings Settings(JsonObject item, Dictionary<int, string> newIds, Dictionary<string, int> targets,
             ImportResultRow?[] results, IReadOnlySet<string> existingTargets)
         {
             if (item["settings"] is not JsonObject settings || settings["alert"] is not JsonObject alertJson) return new WorkflowSettings();
@@ -211,7 +251,7 @@ namespace Workflow.DomainService.Transfer
             var alert = new WorkflowAlert
             {
                 IsEnabled = alertJson["isEnabled"] is not JsonValue enabled || !enabled.TryGetValue<bool>(out var isEnabled) || isEnabled,
-                Mode = Mode(alertJson["mode"]),
+                Mode = WorkflowImportBuilder.Mode(alertJson["mode"]),
                 WorkflowId = WorkflowImportFieldRules.AlertWorkflowId(item),
             };
 
@@ -232,27 +272,6 @@ namespace Workflow.DomainService.Transfer
             return new WorkflowSettings { Alert = alert };
         }
 
-        private static WorkflowAlertMode Mode(JsonNode? mode) => mode switch
-        {
-            JsonValue value when value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var number) && Enum.IsDefined(typeof(WorkflowAlertMode), number) => (WorkflowAlertMode)number,
-            JsonValue value when Enum.TryParse<WorkflowAlertMode>(WorkflowTransferPaths.Text(value), ignoreCase: true, out var named) && Enum.IsDefined(named) => named,
-            _ => WorkflowAlertMode.Workflow,
-        };
-
-        /// <summary>Both webhook URL shapes (D27) for each webhook trigger node of the created workflow, with the new ids.</summary>
-        private static List<ImportWebhookUrl>? WebhookUrls(WorkflowEntity workflow, string tenantId)
-        {
-            var urls = workflow.Nodes
-                .Where(n => n.Type == LogicConstants.WebhookTriggerNodeType && n.Category == LogicConstants.TriggerCategory)
-                .SelectMany(n => new[]
-                {
-                    new ImportWebhookUrl { NodeId = n.Id, Kind = ImportWebhookUrl.KindTenantInPath, Url = $"/api/Workflow/Webhook/{tenantId}/{workflow.ItemId}/{n.Id}" },
-                    new ImportWebhookUrl { NodeId = n.Id, Kind = ImportWebhookUrl.KindTenantFromHeader, Url = $"/api/Workflow/Webhook/{workflow.ItemId}/{n.Id}" },
-                })
-                .ToList();
-            return urls.Count == 0 ? null : urls;
-        }
-
         private static ImportResultRow Result(PreviewRow row, string outcome, string? reasonCode, IReadOnlyDictionary<string, JsonNode?>? values = null) => new()
         {
             Key = row.Key,
@@ -264,5 +283,11 @@ namespace Workflow.DomainService.Transfer
 
         [LoggerMessage(Level = LogLevel.Error, Message = "Workflow import job {JobId}: row {RowKey} was not created ({ExceptionType}).")]
         private static partial void LogCreateFailed(ILogger logger, string jobId, string rowKey, string exceptionType);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Workflow import job {JobId}: row {RowKey} was not updated ({ExceptionType}).")]
+        private static partial void LogUpdateFailed(ILogger logger, string jobId, string rowKey, string exceptionType);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow import job {JobId}: row {RowKey} was updated but not published ({ExceptionType}).")]
+        private static partial void LogPublishFailed(ILogger logger, string jobId, string rowKey, string exceptionType);
     }
 }

@@ -48,13 +48,14 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
     }
 
     public DataTransferEnvelope<TItem> Wrap<TItem>(string format, int schemaVersion, IReadOnlyList<TItem> items,
-        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source)
+        IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source, IEnumerable<string>? hashIgnore = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(format);
         ArgumentOutOfRangeException.ThrowIfLessThan(schemaVersion, 1);
         var count = items?.Count ?? 0;
         if (count == 0) throw Errors.ExportNoItems();
         if (count > limits.MaxImportItems) throw Errors.ExportTooManyItems(count, limits.MaxImportItems);
+        var ignore = hashIgnore?.ToList();
 
         return new DataTransferEnvelope<TItem>
         {
@@ -63,6 +64,7 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             ExportedAt = time.GetUtcNow().UtcDateTime,
             Source = source,
             Items = items!.ToList(),
+            ItemHashes = items!.Select(item => ItemHash.Compute(item, ignore)).ToList(),
             SecretNames = (secretNames ?? []).Distinct(StringComparer.Ordinal).ToList(),
             MaskedValues = (maskedValues ?? []).ToList(),
         };
@@ -135,6 +137,7 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             ExportedAt = Date(obj["exportedAt"]),
             Source = Source(obj["source"]),
             Items = items,
+            ItemHashes = ItemHashes(obj["itemHashes"], items.Count),
             SecretNames = SecretNames(obj["secretNames"]),
             MaskedValues = MaskedValues(obj["maskedValues"]),
         };
@@ -157,7 +160,7 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             var key = choice?.Key ?? string.Empty;
             if (choice is null
                 || !TryIndex(key, itemCount, out var index)
-                || (choice.Action != ImportRowChoice.ActionCreate && choice.Action != ImportRowChoice.ActionSkip)
+                || !_knownActions.Contains(choice.Action ?? string.Empty)
                 || !choices.TryAdd(index, choice))
             {
                 throw Errors.InvalidChoices(key);
@@ -180,16 +183,22 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             {
                 Key = key,
                 Action = choice?.Action ?? ImportRowChoice.ActionSkip,
+                CurrentHash = choice?.CurrentHash,
                 Fields = fields,
             };
 
-            if (check.Action == ImportRowChoice.ActionCreate)
+            if (check.Action != ImportRowChoice.ActionSkip)
             {
                 rows.TryGetValue(key, out var row);
                 var allowed = row?.Fields?.Select(f => f.Field).ToHashSet(StringComparer.Ordinal) ?? [];
-                if (row is null || row.Status == PreviewRow.StatusBlocked || fields.Keys.Any(f => !allowed.Contains(f)))
+                if (row is null || !ActionFits(check.Action, row.Status) || fields.Keys.Any(f => !allowed.Contains(f)))
                 {
                     check.ReasonCode = DataTransferCodes.ChoiceNotAllowed;
+                }
+                else if (check.Action == ImportRowChoice.ActionUpdate
+                    && !string.Equals(check.CurrentHash, row.CurrentHash, StringComparison.Ordinal))
+                {
+                    check.ReasonCode = DataTransferCodes.TargetChanged;
                 }
             }
 
@@ -198,6 +207,22 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
 
         return checks;
     }
+
+    private static readonly HashSet<string> _knownActions = new(StringComparer.Ordinal)
+    {
+        ImportRowChoice.ActionCreate, ImportRowChoice.ActionSkip, ImportRowChoice.ActionUpdate, ImportRowChoice.ActionCopy,
+    };
+
+    /// <summary>
+    /// <c>create</c> only for a new row; <c>update</c> and <c>copy</c> only for a row that matches a target item
+    /// (an area in create-only mode never returns such rows); never anything but skip for a blocked row.
+    /// </summary>
+    private static bool ActionFits(string action, string status) => action switch
+    {
+        ImportRowChoice.ActionCreate => status == PreviewRow.StatusNew,
+        ImportRowChoice.ActionUpdate or ImportRowChoice.ActionCopy => status is PreviewRow.StatusChanged or PreviewRow.StatusSame,
+        _ => false,
+    };
 
     private static string Key(int index) => index.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -254,6 +279,16 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
         node is JsonArray array
             ? array.Select(Text).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).Distinct(StringComparer.Ordinal).ToList()
             : [];
+
+    /// <summary>The hashes when there is exactly one 64-character lowercase hex hash per item; otherwise none.</summary>
+    private static List<string> ItemHashes(JsonNode? node, int itemCount)
+    {
+        if (node is not JsonArray array || array.Count != itemCount) return [];
+        var hashes = array.Select(Text).ToList();
+        return hashes.All(h => h is { Length: 64 } && h.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'))
+            ? hashes.Select(h => h!).ToList()
+            : [];
+    }
 
     private static List<MaskedValue> MaskedValues(JsonNode? node)
     {
