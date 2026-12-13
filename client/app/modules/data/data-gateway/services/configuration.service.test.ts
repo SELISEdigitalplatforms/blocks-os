@@ -390,6 +390,22 @@ describe("ConfigurationService", () => {
     });
   });
 
+  // ─── exportSchemaData ───────────────────────────────────────────────────────
+  describe("exportSchemaData", () => {
+    it("should POST the schema name and correlation id to the export-data endpoint", async () => {
+      const payload = { schemaName: "Order", messageCoRelationId: "c1" };
+      vi.mocked(http.post).mockResolvedValue({ isSuccess: true, data: { itemId: "f1" } });
+
+      const result = await configurationService.exportSchemaData(payload);
+
+      expect(http.post).toHaveBeenCalledWith(
+        `${API_BASES.UDS}/schema-exchange/export-data`,
+        payload,
+      );
+      expect(result).toEqual({ isSuccess: true, data: { itemId: "f1" } });
+    });
+  });
+
   // ─── deleteSchemaFieldValidation ────────────────────────────────────────────
   describe("deleteSchemaFieldValidation", () => {
     it("should DELETE the data-validations endpoint with a validationId param", async () => {

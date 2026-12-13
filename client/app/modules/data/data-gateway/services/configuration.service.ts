@@ -1,6 +1,7 @@
 import { API_BASES } from "@/modules/data/constants/endpoint.constant";
 import {
   IImportFile,
+  ISchemaDataExportPayload,
   ISchemaImportPreviewRequest,
   ISchemaImportPreviewResponse,
 } from "@/modules/data/data-gateway/models/schema-import-export-notification";
@@ -235,6 +236,11 @@ class ConfigurationService {
 
   exportSchema(payload: ISchemaExportPayload): Promise<ISchemaExportResponse> {
     return http.post(`${API_BASES.UDS}/schema-exchange/export`, payload);
+  }
+
+  /** Starts the export of every record of one schema; the file arrives with a `schema-export` notification. */
+  exportSchemaData(payload: ISchemaDataExportPayload): Promise<ISchemaExportResponse> {
+    return http.post(`${API_BASES.UDS}/schema-exchange/export-data`, payload);
   }
 
   deleteSchemaFieldValidation(

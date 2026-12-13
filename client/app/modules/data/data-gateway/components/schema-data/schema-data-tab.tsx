@@ -36,6 +36,7 @@ import { FilterPopover } from "@/modules/data/data-gateway/components/schema-dat
 import { ProjectionPopover } from "@/modules/data/data-gateway/components/schema-data/toolbar/projection-popover";
 import { SortPopover } from "@/modules/data/data-gateway/components/schema-data/toolbar/sort-popover";
 import { ResetButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/reset-button";
+import { ExportDataButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/export-data-button";
 import { DataPagination } from "@/modules/data/data-gateway/components/schema-data/toolbar/data-pagination";
 import {
   isBaseEntityAccessField,
@@ -969,8 +970,9 @@ export function SchemaDataTab({
         {/* Spacer */}
         <div className="flex-1" />
 
-        {/* Right group: refresh + view toggles */}
+        {/* Right group: export data + refresh + view toggles */}
         <div className="flex items-center gap-1">
+          <ExportDataButton schemaName={schemaName} disabled={!showPagination} />
           <Button
             size="icon"
             variant="ghost"
