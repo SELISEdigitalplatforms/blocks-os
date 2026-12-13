@@ -38,9 +38,13 @@ const loadStorageService = (): Promise<StorageServiceModule> => {
   return storageServiceLoad;
 };
 
-const fetchDownloadUrl = async (fileId: string, projectKey: string) => {
+/** Fetches the download URL and clicks it; false when there is no URL to download. */
+const fetchAndDownload = async (fileId: string, projectKey: string): Promise<boolean> => {
   const { storageService } = await loadStorageService();
-  return storageService.file.getFilesDownloadUrl({ fileId, projectKey });
+  const file = await storageService.file.getFilesDownloadUrl({ fileId, projectKey });
+  if (!file?.isSuccess || !file.url) return false;
+  clickDownload(file.url, file.name?.trim() ?? "");
+  return true;
 };
 
 const clickDownload = (url: string, name: string) => {
@@ -60,16 +64,7 @@ const clickDownload = (url: string, name: string) => {
 const downloadExport = async ({ fileId, projectKey }: PendingSchemaDataExport) => {
   const store = useSchemaDataExportStore.getState();
   if (!store.claimDownload(fileId)) return;
-  let downloaded = false;
-  try {
-    const file = await fetchDownloadUrl(fileId, projectKey);
-    if (file?.isSuccess && file.url) {
-      clickDownload(file.url, file.name?.trim() ?? "");
-      downloaded = true;
-    }
-  } catch {
-    downloaded = false;
-  }
+  const downloaded = await fetchAndDownload(fileId, projectKey).catch(() => false);
   store.remove(fileId);
   if (downloaded) {
     toast({
