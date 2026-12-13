@@ -19,7 +19,9 @@ import { DataTabRecordActions } from "../../components/DataTabRecordActions";
 import { PlaygroundPage } from "../../pages/PlaygroundPage";
 
 /**
- * #55 (Data tab: edit and soft-delete a single record) §10 steps 1-10 and 12.
+ * #55 (Data tab: edit and soft-delete a single record) §10 steps 1-10 and 12. Step 12 is extended by #162
+ * (the fix spec of story #144): with introspection blocked the list query selects the access lists and
+ * lists the same records; steps 12b/12c make the real gateway reject the list query (a 200 with errors).
  *
  * Open questions on #55 (not decided here, see the weekend report):
  * - Q3 (isLive null -> the published introspection decides): Edit/Delete being enabled, and step 12's
@@ -431,16 +433,57 @@ test.describe("feature: Data tab record edit and soft delete (#55)", () => {
       await expect(ui.drawer()).toBeHidden({ timeout: 10_000 });
     });
 
-    await test.step("#55 step 12: introspection unavailable -> Edit disabled with the reason, no request; Delete works (C9)", async () => {
+    await test.step("#55 step 12 (#162): introspection unavailable -> the form-built list selects the access lists and lists the same records; Edit disabled with the reason, no request; Delete works (C9)", async () => {
+      type ListResult = { items: Array<Record<string, unknown>>; totalCount: number };
+      const listOf = (body: GqlBody) => body.data?.[listField] as ListResult | null | undefined;
+      const accessFields = ["Create", "Read", "Update", "Delete"];
+
+      // Baseline with introspection available: the list query built from the published type (#162 H12).
+      const baselineResponse = page.waitForResponse((r) => isListRequest(r.request()), {
+        timeout: 60_000,
+      });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await openDataTab();
+      const baselineBody = (await (await baselineResponse).json()) as GqlBody;
+      expect(baselineBody.errors ?? []).toEqual([]);
+      const baseline = listOf(baselineBody);
+      expect(baseline?.items.length).toBeGreaterThan(0);
+
       const abortIntrospection = (route: Route) =>
         (route.request().postData() ?? "").includes("__schema") ? route.abort() : route.fallback();
       await page.route("**/gateway", abortIntrospection);
       try {
+        // #162 H1, H5, C11: the list goes out after the client's 15 s introspection wait.
+        const fallbackResponse = page.waitForResponse((r) => isListRequest(r.request()), {
+          timeout: 45_000,
+        });
         await page.reload({ waitUntil: "domcontentloaded" });
         await openDataTab();
+        const fallback = await fallbackResponse;
+        const { query } = JSON.parse(fallback.request().postData() ?? "{}") as { query?: string };
+        // #162 H1: each access field carries { Roles UserIds Permissions }, never a bare line.
+        for (const name of accessFields) {
+          const block = (query ?? "").split(`${name} {`)[1]?.split("}")[0] ?? "";
+          expect(block, `${name} selection`).toMatch(/\bRoles\b/);
+          expect(block, `${name} selection`).toMatch(/\bUserIds\b/);
+          expect(block, `${name} selection`).toMatch(/\bPermissions\b/);
+        }
+        // #162 H5: status 200, no errors, the same records as with introspection.
+        expect(fallback.status()).toBe(200);
+        const fallbackBody = (await fallback.json()) as GqlBody;
+        expect(fallbackBody.errors ?? []).toEqual([]);
+        const rows = listOf(fallbackBody);
+        expect(rows?.totalCount).toBe(baseline?.totalCount);
+        expect(rows?.items.map((i) => i.ItemId)).toEqual(baseline?.items.map((i) => i.ItemId));
+        for (const item of rows?.items ?? []) {
+          expect(item).toEqual(baseline?.items.find((b) => b.ItemId === item.ItemId));
+        }
+        await expect(ui.rowMenus()).toHaveCount(rows?.items.length ?? -1, { timeout: 15_000 });
+        await expect(page.getByText("No data found")).toBeHidden();
+
+        // #55 C9 / #162 H13, C13: Edit disabled with the reason, no request; Delete works.
         const reason =
           "The published schema couldn't be loaded, so records can't be edited. Reload the page to try again.";
-        // Past the client's 15 s introspection wait.
         await expect(async () => {
           await ui.rowMenus().first().click();
           await expect(ui.menu().getByText(reason)).toBeVisible({ timeout: 2_000 });
@@ -470,6 +513,111 @@ test.describe("feature: Data tab record edit and soft delete (#55)", () => {
           });
           await page.keyboard.press("Escape");
         }
+
+        // #162 step 12b (H6, H7, C1, C7, C10, C16): the pre-fix query (bare Create), sent to the real gateway.
+        const bareCreate = (route: Route) => {
+          if (!isListRequest(route.request())) return route.fallback();
+          const body = JSON.parse(route.request().postData() ?? "{}") as { query: string };
+          body.query = body.query.replace(/\bCreate \{[^}]*\}/g, "Create");
+          return route.continue({ postData: JSON.stringify(body) });
+        };
+        await page.route("**/gateway", bareCreate);
+        try {
+          const rejected = page.waitForResponse((r) => isListRequest(r.request()), {
+            timeout: 30_000,
+          });
+          await ui.refreshButton().click();
+          const response = await rejected;
+          expect(response.status()).toBe(200);
+          const body = (await response.json()) as GqlBody;
+          expect(body.errors?.length ?? 0).toBeGreaterThan(0);
+          expect(listOf(body) ?? null).toBeNull();
+          await expect(page.getByText("Failed to fetch data")).toBeVisible({ timeout: 15_000 });
+          await expect(page.getByText("The gateway couldn't run the list query.")).toBeVisible();
+          await expect(page.getByText("No data found")).toBeHidden();
+          const details = page.getByRole("button", { name: "Show details" });
+          await expect(details).toHaveAttribute("aria-expanded", "false");
+          // H7: keyboard toggle.
+          await details.focus();
+          await page.keyboard.press("Enter");
+          const toggle = page.getByRole("button", { name: "Hide details" });
+          await expect(toggle).toHaveAttribute("aria-expanded", "true");
+          const detailsText = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
+          await expect(detailsText).toContainText(
+            "A composite type always needs to specify a selection set",
+          );
+          // C7: the error state sends nothing on its own.
+          const lists = record(page, isListRequest);
+          await page.waitForTimeout(5_000);
+          lists.stop();
+          expect(lists.seen).toHaveLength(0);
+          // C16 / design review: the expanded state at both representative viewports.
+          for (const [width, height] of [
+            [1440, 900],
+            [390, 844],
+          ]) {
+            await page.setViewportSize({ width, height });
+            // C16: the details wrap inside their box; the page's own overflow is recorded.
+            const detailsOverflow = await detailsText.evaluate(
+              (el) => el.scrollWidth - el.clientWidth,
+            );
+            expect(detailsOverflow, `details overflow at ${width}px`).toBeLessThanOrEqual(0);
+            const pageOverflow = await page.evaluate(
+              () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            );
+            test.info().annotations.push({
+              type: "step 12b page overflow",
+              description: `${width}x${height}: ${pageOverflow}px`,
+            });
+            await test.info().attach(`step-12b-rejected-${width}x${height}.png`, {
+              body: await page.screenshot(),
+              contentType: "image/png",
+            });
+          }
+          await page.setViewportSize({ width: 1440, height: 900 });
+        } finally {
+          await page.unroute("**/gateway", bareCreate);
+        }
+
+        // #162 step 12c (H9, real gateway, status-agnostic): an unpublished field in the list query.
+        const missingField = (route: Route) => {
+          if (!isListRequest(route.request())) return route.fallback();
+          const body = JSON.parse(route.request().postData() ?? "{}") as { query: string };
+          body.query = body.query.replace(/\bItemId\b/, "ItemId\n      ZzMissing144");
+          return route.continue({ postData: JSON.stringify(body) });
+        };
+        await page.route("**/gateway", missingField);
+        try {
+          const missing = page.waitForResponse((r) => isListRequest(r.request()), {
+            timeout: 30_000,
+          });
+          await ui.refreshButton().click();
+          const response = await missing;
+          test.info().annotations.push({
+            type: "step 12c status",
+            description: `list response status ${response.status()} (200: #162 path; 400: existing path)`,
+          });
+          await expect(
+            page.getByText("The live version doesn't have these fields yet:"),
+          ).toBeVisible({
+            timeout: 15_000,
+          });
+          await expect(page.getByText(/^ZzMissing144 \(on .+\)$/)).toBeVisible();
+        } finally {
+          await page.unroute("**/gateway", missingField);
+        }
+
+        // #162 H11: recovery with introspection still blocked: one list request, rows, no error.
+        const lists = record(page, isListRequest);
+        const recovered = page.waitForResponse((r) => isListRequest(r.request()), {
+          timeout: 30_000,
+        });
+        await ui.refreshButton().click();
+        expect((await recovered).status()).toBe(200);
+        await expect(ui.rowMenus().first()).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByText("Failed to fetch data")).toBeHidden();
+        lists.stop();
+        expect(lists.seen).toHaveLength(1);
       } finally {
         await page.unroute("**/gateway", abortIntrospection);
       }
