@@ -76,6 +76,17 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEmptyWorkflowIsCreatedEmptyAsync()
+    {
+        var result = await Apply([Item("Empty", [])], Create("0"));
+
+        (result.Created, result.Failed).Should().Be((1, 0));
+        _created.Should().ContainSingle().Which.Name.Should().Be("Empty");
+        _created[0].Nodes.Should().BeEmpty();
+        _created[0].Edges.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task AlertRemappedToCreatedErrorFlowKeptWhenVisibleElseClearedAndDisabledAsync()
     {
         _reader.AlertTargets.Add("visible");
@@ -161,7 +172,7 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
     [Fact]
     public async Task FieldNotOfferedOrBlockedRowIsChoiceNotAllowedAsync()
     {
-        var blocked = Item("B", []);
+        var blocked = Item("B", [new JsonObject { ["id"] = "x" }]);
 
         var result = await Apply([Simple("A"), blocked], Create("0", new() { ["name"] = "hacked" }), Create("1"));
 
