@@ -28,7 +28,6 @@ import {
   ImportSecretChecklist,
   ImportStatusChip,
   ImportSteps,
-  ImportValuePair,
   defaultImportAction,
   type ImportAction,
   type ImportPreview,
@@ -39,7 +38,7 @@ import {
   type PreviewWarning,
   type UnwrappedEnvelope,
 } from "@/components/import-review";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import {
   useWorkflowImport,
   workflowBlockedText,
@@ -69,6 +68,14 @@ const display = (value: JsonValue): string | null => {
   return typeof value === "string" ? value : JSON.stringify(value);
 };
 
+/** A value as shown; null for no value (missing, empty text, empty list or object). */
+const shownText = (value: JsonValue): string | null => {
+  if (value === null || value === undefined || value === "") return null;
+  if (Array.isArray(value)) return value.length ? value.join(", ") : null;
+  if (typeof value === "object") return Object.keys(value).length ? JSON.stringify(value) : null;
+  return String(value);
+};
+
 const WarningLine = ({ warning }: Readonly<{ warning: PreviewWarning }>) => (
   <li className="flex items-start gap-1.5 text-xs">
     <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-700" />
@@ -85,46 +92,67 @@ type FieldProps = Readonly<{
   onChoose: (value: JsonValue) => void;
 }>;
 
-/** One Keep + Check field: the file value next to the target value, or a picker of target values. */
+/** One Keep + Check field as a row: its name, the value it will have, and a picker when there is a choice. */
 const FieldCheck = ({ field, label, chosen, disabled, onChoose }: FieldProps) => {
   const { t } = useT(LOGIC_WORKFLOW_MODULE);
   const options = field.options ?? [];
   const selected = options.findIndex((option) => option.value === chosen);
+  const fileText = display(field.fileValue);
+  const missing = field.warning?.code === "REFERENCE_MISSING" && selected < 0;
+  const here = shownText(field.targetValue);
+  const file = shownText(field.fileValue);
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border p-3">
-      <p className="break-words text-xs font-semibold">{label}</p>
-      {options.length ? (
-        <Select
-          disabled={disabled}
-          value={selected >= 0 ? String(selected) : KEEP_FILE_VALUE}
-          onValueChange={(value) =>
-            onChoose(value === KEEP_FILE_VALUE ? undefined : options[Number(value)].value)
-          }
-        >
-          <SelectTrigger aria-label={label} className="h-9 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={KEEP_FILE_VALUE}>
-              {t("WORKFLOW_TRANSFER.KEEP_FILE_VALUE", { value: display(field.fileValue) ?? "" })}
-            </SelectItem>
-            {options.map((option, index) => (
-              <SelectItem key={`${field.field}-${index}`} value={String(index)}>
-                {option.label ?? display(option.value)}
+    <div className="flex flex-col gap-1 px-3 py-2.5" data-testid="workflow-import-field">
+      <div className="flex items-center gap-3">
+        <span className="w-48 shrink-0 truncate text-xs text-medium-emphasis" title={label}>
+          {label}
+        </span>
+        {options.length ? (
+          <Select
+            disabled={disabled}
+            value={selected >= 0 ? String(selected) : KEEP_FILE_VALUE}
+            onValueChange={(value) =>
+              onChoose(value === KEEP_FILE_VALUE ? undefined : options[Number(value)].value)
+            }
+          >
+            <SelectTrigger
+              aria-label={label}
+              className={cn("h-8 max-w-xs flex-1 text-xs", missing && "border-error")}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={KEEP_FILE_VALUE}>
+                {t("WORKFLOW_TRANSFER.KEEP_FILE_VALUE", { value: fileText ?? "" })}
               </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : (
-        <ImportValuePair mine={display(field.targetValue)} incoming={display(field.fileValue)} />
-      )}
+              {options.map((option, index) => (
+                <SelectItem key={`${field.field}-${index}`} value={String(index)}>
+                  {option.label ?? display(option.value)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span className="min-w-0 flex-1 break-all font-mono text-xs">
+            {here !== null && here !== file ? (
+              <>
+                <del className="rounded-sm bg-error/10 px-1 text-error">{here}</del>
+                {" → "}
+                <ins className="rounded-sm bg-success/10 px-1 text-success no-underline">
+                  {file ?? "—"}
+                </ins>
+              </>
+            ) : (
+              (file ?? "—")
+            )}
+          </span>
+        )}
+      </div>
       {field.warning ? (
-        <ul>
-          <WarningLine warning={field.warning} />
-        </ul>
-      ) : null}
-      {field.warning?.code === "REFERENCE_MISSING" ? (
-        <p className="text-xs font-semibold">{t("WORKFLOW_TRANSFER.REFERENCE_MISSING_HINT")}</p>
+        <p className={cn("ps-[204px] text-xs", missing ? "text-error" : "text-medium-emphasis")}>
+          {workflowWarningText(field.warning)}
+          {missing ? ` ${t("WORKFLOW_TRANSFER.REFERENCE_MISSING_HINT")}` : null}
+        </p>
       ) : null}
     </div>
   );
@@ -165,17 +193,24 @@ const withFieldValue = (
 const needsLook = (field: PreviewField) =>
   !!field.options?.length ||
   !!field.warning ||
-  display(field.targetValue) !== display(field.fileValue);
+  shownText(field.targetValue) !== shownText(field.fileValue);
 
 const FIELD_PATH = /^nodes\[([^\]]+)\]\.parameters\.(.+)$/;
 
-/** "nodes[<id>].parameters.url" → "<step name> · url"; other paths as they are. */
+/** "organizationId" → "organization", "webhookUrl" → "webhook url". */
+const words = (path: string) => {
+  const last = path.split(".").pop() ?? path;
+  const spaced = last.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  return spaced.endsWith(" id") ? spaced.slice(0, -3) : spaced;
+};
+
+/** "nodes[<id>].parameters.organizationId" → "<step name> · organization"; other paths in words. */
 const fieldLabel = (field: string, item: WorkflowTransferItem | undefined) => {
   const match = FIELD_PATH.exec(field);
-  if (!match) return field;
+  if (!match) return words(field);
   const nodes = (item?.nodes as { id?: string; name?: string }[] | undefined) ?? [];
   const name = nodes.find((node) => node.id === match[1])?.name ?? match[1];
-  return `${name} · ${match[2]}`;
+  return `${name} · ${words(match[2])}`;
 };
 
 /** The first thing that stops a written row from importing cleanly: a missing reference with no value picked. */
@@ -282,11 +317,15 @@ const ImportDetail = ({
   const { t } = useT(LOGIC_WORKFLOW_MODULE);
   const matched = row.status === "changed" || row.status === "same";
   const { lines, nodeMarks, edgeMarks } = readChanges(row.changes, row.current, row.incoming);
-  const fields = row.fields.filter(needsLook);
-  const warnings = row.warnings.filter(
-    (warning) =>
-      !row.fields.some((f) => f.warning?.code === warning.code && f.field === warning.field),
-  );
+  const writes = action !== "skip";
+  const fields = writes ? row.fields.filter(needsLook) : [];
+  const warnings = writes
+    ? row.warnings.filter(
+        (warning) =>
+          !row.fields.some((f) => f.warning?.code === warning.code && f.field === warning.field) &&
+          !(warning.code === "SAME_NAME_EXISTS" && matched && action !== "copy"),
+      )
+    : [];
   const name = row.name ?? "";
 
   let canvases: ReactNode = null;
@@ -373,16 +412,20 @@ const ImportDetail = ({
                 ))}
               </ul>
             ) : null}
-            {fields.map((field) => (
-              <FieldCheck
-                key={field.field}
-                field={field}
-                label={fieldLabel(field.field, item)}
-                chosen={fieldValues[field.field]}
-                disabled={action === "skip" || disabled}
-                onChoose={(value) => onFieldChange(field.field, value)}
-              />
-            ))}
+            {fields.length ? (
+              <div className="divide-y rounded-lg border bg-card text-card-foreground">
+                {fields.map((field) => (
+                  <FieldCheck
+                    key={field.field}
+                    field={field}
+                    label={fieldLabel(field.field, item)}
+                    chosen={fieldValues[field.field]}
+                    disabled={action === "skip" || disabled}
+                    onChoose={(value) => onFieldChange(field.field, value)}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
         {matched ? (
@@ -652,7 +695,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
         <DialogFooter
           className={
             reviewing
-              ? "flex-row items-center gap-2.5 border-t bg-neutral-50 px-5 py-3 sm:space-x-0"
+              ? "flex-row items-center gap-2.5 border-t bg-muted/50 px-5 py-3 sm:space-x-0"
               : undefined
           }
         >
@@ -706,7 +749,7 @@ const ReviewHeader = ({
   const { t } = useT(LOGIC_WORKFLOW_MODULE);
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3">
-      <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-neutral-100 px-2.5 py-1 text-xs text-medium-emphasis">
+      <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs text-medium-emphasis">
         <FileJson aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate">{name}</span>
       </span>

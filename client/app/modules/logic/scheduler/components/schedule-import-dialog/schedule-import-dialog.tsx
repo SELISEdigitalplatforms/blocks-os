@@ -99,7 +99,11 @@ const ImportDetail = ({
   const name = row.name ?? "";
   const secrets = row.requires.filter((need) => need.kind === "secret").map((need) => need.name);
   const orgField = organizationNotFound(row, drafts);
-  const warnings = row.warnings.filter((warning) => warning.field !== "organizationId");
+  const warnings = row.warnings.filter(
+    (warning) =>
+      warning.field !== "organizationId" &&
+      !(warning.code === "SAME_NAME_EXISTS" && action === "update"),
+  );
   const masked = envelope.maskedValues.filter((value) => value.itemKey === row.key).length;
   const notes = [
     masked ? t("SCHEDULE_TRANSFER.MASKED_NOTE", { count: masked }) : null,
@@ -122,11 +126,11 @@ const ImportDetail = ({
             onChange={onActionChange}
           />
         ) : null}
-        {matched && action !== "copy" ? (
+        {row.status === "changed" && action !== "copy" ? (
           <div
             role="group"
             aria-label={t("SCHEDULE_TRANSFER.DIFF_VIEW")}
-            className="ms-auto flex gap-0.5 rounded-md bg-neutral-100 p-0.5"
+            className="ms-auto flex gap-0.5 rounded-md bg-muted p-0.5"
           >
             {VIEWS.map((option) => (
               <button
@@ -136,7 +140,7 @@ const ImportDetail = ({
                 onClick={() => setView(option.value)}
                 className={
                   view === option.value
-                    ? "h-7 rounded-sm bg-white px-2.5 text-xs font-medium shadow-sm"
+                    ? "h-7 rounded-sm bg-background px-2.5 text-xs font-medium shadow-sm"
                     : "h-7 rounded-sm px-2.5 text-xs font-medium text-medium-emphasis"
                 }
               >
@@ -146,7 +150,7 @@ const ImportDetail = ({
           </div>
         ) : null}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-neutral-50 px-5 py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-muted/30 px-5 py-4">
         {blocked ? <p className="text-sm">{scheduleBlockedText(row.reasonCode)}</p> : null}
         {!blocked && writes && orgField ? (
           <div className="flex items-center gap-2.5 rounded-lg border border-error/30 bg-error/5 px-3 py-2">
@@ -387,7 +391,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
           <DialogTitle>{t("SCHEDULE_TRANSFER.IMPORT_TITLE")}</DialogTitle>
           {reviewing ? (
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-neutral-100 px-2.5 py-1 text-xs text-medium-emphasis">
+              <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs text-medium-emphasis">
                 <FileJson aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">{picked?.name}</span>
               </span>
@@ -504,7 +508,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
         <DialogFooter
           className={
             reviewing
-              ? "flex-row items-center gap-2.5 border-t bg-neutral-50 px-5 py-3 sm:space-x-0"
+              ? "flex-row items-center gap-2.5 border-t bg-muted/50 px-5 py-3 sm:space-x-0"
               : undefined
           }
         >
