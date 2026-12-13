@@ -18,12 +18,14 @@ namespace Workflow.DomainService.Transfer
         private readonly IDataTransferHelper _helper;
         private readonly WorkflowImportFieldRules _rules;
         private readonly IDataTransferJobService _jobs;
+        private readonly WorkflowImportMatcher? _matcher;
 
-        public WorkflowImportPreviewService(IDataTransferHelper helper, WorkflowImportFieldRules rules, IDataTransferJobService jobs)
+        public WorkflowImportPreviewService(IDataTransferHelper helper, WorkflowImportFieldRules rules, IDataTransferJobService jobs, WorkflowImportMatcher? matcher = null)
         {
             _helper = helper;
             _rules = rules;
             _jobs = jobs;
+            _matcher = matcher;
         }
 
         internal static EnvelopeReadOptions ReadOptions { get; } = new()
@@ -56,7 +58,12 @@ namespace Workflow.DomainService.Transfer
             var items = request?.Items ?? [];
             _helper.EnsureItemCount(items.Count);
             var check = await _rules.CheckAsync(items, request?.MaskedValues ?? [], ct).ConfigureAwait(false);
-            return new ImportPreview { Rows = check.Rows, Secrets = check.Secrets };
+            if (_matcher is null) return new ImportPreview { Rows = check.Rows, Secrets = check.Secrets };
+
+            // Revision 6.12: rows that match a workflow of this project become changed or same.
+            var tenantId = Blocks.Genesis.BlocksContext.GetContext()?.TenantId ?? string.Empty;
+            await _matcher.MatchAsync(items, check.Rows, check.AlertTargets, tenantId, ct).ConfigureAwait(false);
+            return new ImportPreview { Rows = check.Rows, Secrets = check.Secrets, Mode = WorkflowImportMatcher.Mode };
         }
 
         /// <summary>

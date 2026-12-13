@@ -15,7 +15,7 @@ type Props = {
 };
 
 /**
- * The Schedules title row's transfer buttons, icon-only as in the Data Gateway: Import, and Export, which exports
+ * The Schedules title row's transfer buttons, with an icon and a label: Import, and Export, which exports
  * the selected schedules, or all of them when none is selected.
  */
 export const ScheduleTransferActions = ({ selectedIds, canExport, onExported }: Props) => {
@@ -33,7 +33,8 @@ export const ScheduleTransferActions = ({ selectedIds, canExport, onExported }: 
     <div className="flex flex-wrap items-center justify-end gap-1">
       <TransferIconButton
         label={t("SCHEDULE_TRANSFER.IMPORT")}
-        icon={<FolderInput className="h-4 w-4" aria-hidden="true" />}
+        text={t("SCHEDULE_TRANSFER.IMPORT")}
+        icon={<FolderInput className="h-3.5 w-3.5" aria-hidden="true" />}
         onClick={() => setImportOpen(true)}
       />
       <TransferIconButton
@@ -44,11 +45,12 @@ export const ScheduleTransferActions = ({ selectedIds, canExport, onExported }: 
         }
         icon={
           isExporting ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
           ) : (
-            <Download className="h-4 w-4" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
           )
         }
+        text={t("SCHEDULE_TRANSFER.EXPORT")}
         count={count}
         disabled={!canExport || isExporting}
         onClick={() => void exportSchedules()}

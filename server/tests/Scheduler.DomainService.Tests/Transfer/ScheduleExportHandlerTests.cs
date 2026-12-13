@@ -52,7 +52,7 @@ public sealed class ScheduleExportHandlerTests : IDisposable
         file["schemaVersion"]!.GetValue<int>().Should().Be(1);
         var item = file["items"]!.AsArray()[0]!.AsObject();
         item.Select(p => p.Key).Should().BeEquivalentTo(
-            "name", "description", "organizationId", "tags", "language", "cronExpression", "timeZone", "startDate", "endDate", "payload", "webhook");
+            "sourceId", "name", "description", "organizationId", "tags", "language", "cronExpression", "timeZone", "startDate", "endDate", "payload", "webhook");
         item["webhook"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("url", "method", "headers");
         item["timeZone"]!.GetValue<string>().Should().Be("Asia/Dhaka");
         item["startDate"]!.GetValue<string>().Should().Be("2026-12-01T00:00:00.0000000Z");

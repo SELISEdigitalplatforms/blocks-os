@@ -160,7 +160,7 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             var key = choice?.Key ?? string.Empty;
             if (choice is null
                 || !TryIndex(key, itemCount, out var index)
-                || (choice.Action != ImportRowChoice.ActionCreate && choice.Action != ImportRowChoice.ActionSkip)
+                || !_knownActions.Contains(choice.Action ?? string.Empty)
                 || !choices.TryAdd(index, choice))
             {
                 throw Errors.InvalidChoices(key);
@@ -183,16 +183,22 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
             {
                 Key = key,
                 Action = choice?.Action ?? ImportRowChoice.ActionSkip,
+                CurrentHash = choice?.CurrentHash,
                 Fields = fields,
             };
 
-            if (check.Action == ImportRowChoice.ActionCreate)
+            if (check.Action != ImportRowChoice.ActionSkip)
             {
                 rows.TryGetValue(key, out var row);
                 var allowed = row?.Fields?.Select(f => f.Field).ToHashSet(StringComparer.Ordinal) ?? [];
-                if (row is null || row.Status == PreviewRow.StatusBlocked || fields.Keys.Any(f => !allowed.Contains(f)))
+                if (row is null || !ActionFits(check.Action, row.Status) || fields.Keys.Any(f => !allowed.Contains(f)))
                 {
                     check.ReasonCode = DataTransferCodes.ChoiceNotAllowed;
+                }
+                else if (check.Action == ImportRowChoice.ActionUpdate
+                    && !string.Equals(check.CurrentHash, row.CurrentHash, StringComparison.Ordinal))
+                {
+                    check.ReasonCode = DataTransferCodes.TargetChanged;
                 }
             }
 
@@ -201,6 +207,22 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
 
         return checks;
     }
+
+    private static readonly HashSet<string> _knownActions = new(StringComparer.Ordinal)
+    {
+        ImportRowChoice.ActionCreate, ImportRowChoice.ActionSkip, ImportRowChoice.ActionUpdate, ImportRowChoice.ActionCopy,
+    };
+
+    /// <summary>
+    /// <c>create</c> only for a new row; <c>update</c> and <c>copy</c> only for a row that matches a target item
+    /// (an area in create-only mode never returns such rows); never anything but skip for a blocked row.
+    /// </summary>
+    private static bool ActionFits(string action, string status) => action switch
+    {
+        ImportRowChoice.ActionCreate => status == PreviewRow.StatusNew,
+        ImportRowChoice.ActionUpdate or ImportRowChoice.ActionCopy => status is PreviewRow.StatusChanged or PreviewRow.StatusSame,
+        _ => false,
+    };
 
     private static string Key(int index) => index.ToString(System.Globalization.CultureInfo.InvariantCulture);
 

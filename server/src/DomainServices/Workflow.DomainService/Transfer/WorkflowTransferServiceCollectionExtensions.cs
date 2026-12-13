@@ -16,6 +16,8 @@ namespace Workflow.DomainService.Transfer
             services.TryAddScoped<WorkflowExportService>();
             services.TryAddScoped<WorkflowImportPreviewService>();
             services.TryAddScoped<WorkflowImportFieldRules>();
+            services.TryAddScoped<WorkflowImportMatcher>();
+            services.TryAddSingleton(TimeProvider.System);
             return services;
         }
     }
