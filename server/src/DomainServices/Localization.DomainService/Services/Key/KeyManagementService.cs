@@ -993,6 +993,8 @@ namespace Localization.DomainService.Services
 
         public async Task<TranslationRunResult> ChangeAll(TranslateAllEvent request)
         {
+            // One model for the whole run, all pages included.
+            await using var modelScope = await _assistantService.BeginModelScopeAsync();
             List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
             // The source is the tenant's default language, resolved before any read: without one (or with an
@@ -1115,6 +1117,8 @@ namespace Localization.DomainService.Services
             string? sourceLanguage = null;
             try
             {
+                // One model for the whole event.
+                await using var modelScope = await _assistantService.BeginModelScopeAsync();
                 List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
                 sourceLanguage = ResolveSourceLanguage(languageSetting, request.DefaultLanguage);
@@ -1180,6 +1184,8 @@ namespace Localization.DomainService.Services
             string? sourceLanguage = null;
             try
             {
+                // One model for the whole event (at most 1,000 keys).
+                await using var modelScope = await _assistantService.BeginModelScopeAsync();
                 List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
                 sourceLanguage = ResolveSourceLanguage(languageSetting, request.DefaultLanguage);
