@@ -35,7 +35,14 @@ const titles = ["r1", "r2", "r3"];
 const createdSchemas: string[] = [];
 const createdFiles: string[] = [];
 const BLOCKED_REASON = "blocked: permission row not seeded (Rule 8)";
-const EXPORT_FILE = /_data_\d{14}\.json/;
+/** This run's export file only (`<schema>_data_<yyyyMMddHHmmss>.json` anywhere in the URL), never an older run's. */
+const FILE_STAMP = /^\d{14}\.json/;
+const isExportFile = (url: URL) => {
+  // The schema name and the stamp are plain ASCII, so the URL needs no decoding.
+  const prefix = `${schema}_data_`;
+  const at = url.href.indexOf(prefix);
+  return at >= 0 && FILE_STAMP.test(url.href.slice(at + prefix.length));
+};
 
 type ExportFile = { count: number; records: Array<Record<string, unknown>> };
 
@@ -51,7 +58,7 @@ async function armDataExportFileCapture(page: Page) {
     url = route.request().url();
     return route.fulfill({ status: 204 });
   };
-  await page.route(EXPORT_FILE, handler);
+  await page.route(isExportFile, handler);
   return {
     url: async (timeout: number): Promise<string> => {
       await expect
@@ -60,10 +67,10 @@ async function armDataExportFileCapture(page: Page) {
           message: "the data export file URL (schema-export notification)",
         })
         .not.toBeNull();
-      await page.unroute(EXPORT_FILE, handler);
+      await page.unroute(isExportFile, handler);
       return url as unknown as string;
     },
-    dispose: () => page.unroute(EXPORT_FILE, handler).catch(() => undefined),
+    dispose: () => page.unroute(isExportFile, handler).catch(() => undefined),
   };
 }
 
