@@ -9,5 +9,12 @@ namespace Localization.DomainService.Services
         /// A database failure is thrown.
         /// </summary>
         Task<BlocksAgentModel?> FindAsync(string catalogTenantId, string modelId, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// The entries among <paramref name="modelIds"/> that exist, in one query, with only <c>Id</c>, <c>ModelName</c>
+        /// and <c>ModelNameLabel</c> read (no endpoint, key or version). In no particular order. A database failure is thrown.
+        /// </summary>
+        Task<IReadOnlyList<BlocksAgentModel>> FindNamesAsync(string catalogTenantId, IReadOnlyCollection<string> modelIds,
+            CancellationToken cancellationToken);
     }
 }

@@ -1,3 +1,4 @@
+using Localization.DomainService.Repositories.LocalizationAi;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
@@ -13,6 +14,11 @@ namespace Localization.DomainService.Services
     /// Each project's result, success or failure, is kept for <see cref="CacheLifetime"/>; concurrent requests of one
     /// project share one resolution, and expired entries are removed whenever any project is looked up. A failure logs
     /// one warning when it is produced, so at most one per project and cause per period.
+    /// <para>
+    /// While <c>Ai:ModelSelectionEnabled</c> is on, the project's saved model (spec #375 §6.2) is read first, inside the
+    /// same limit: an allowed saved model replaces the default, anything else leaves the default, and a failed read is
+    /// <c>store_unreachable</c>. While it is off, no project setting is read.
+    /// </para>
     /// </summary>
     public sealed class TranslationModelResolver : ITranslationModelResolver
     {
@@ -37,11 +43,14 @@ namespace Localization.DomainService.Services
         private readonly IBlocksAgentsModelKeyStore _keyStore;
         private readonly ILogger<TranslationModelResolver> _logger;
         private readonly TimeProvider _timeProvider;
+        private readonly ILocalizationAiSettingsRepository? _projectSettings;
         private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
 
         public TranslationModelResolver(IConfiguration configuration, IBlocksAgentsModelCatalog catalog, IBlocksAgentsModelKeyStore keyStore,
-            ILogger<TranslationModelResolver> logger, TimeProvider? timeProvider = null)
+            ILogger<TranslationModelResolver> logger, TimeProvider? timeProvider = null,
+            ILocalizationAiSettingsRepository? projectSettings = null)
         {
+            _projectSettings = projectSettings;
             _configuration = configuration;
             _catalog = catalog;
             _keyStore = keyStore;
@@ -68,6 +77,8 @@ namespace Localization.DomainService.Services
             }
         }
 
+        public void Forget(string projectId) => _cache.TryRemove(projectId ?? string.Empty, out _);
+
         private async Task<TranslationModelResolution> ProduceAsync(string projectId, CacheEntry entry)
         {
             TranslationModelResolution resolution;
@@ -90,17 +101,20 @@ namespace Localization.DomainService.Services
         private async Task<TranslationModelResolution> ResolveUncachedAsync(string projectId, LocalizationAiSettings settings)
         {
             var modelId = settings.DefaultModelId;
-            if (modelId.Length == 0)
-                return TranslationModelResolution.Failure(TranslationModelCauses.NoDefaultModel, null);
-            if (!settings.IsAllowed(modelId))
-                return TranslationModelResolution.Failure(TranslationModelCauses.ModelNotAllowed, modelId);
+            var readsProject = settings.ModelSelectionEnabled && projectId.Length > 0 && _projectSettings != null;
+            if (!readsProject && CheckModelId(settings, modelId) is { } failure)
+                return failure;
+            // With a project setting the model is only known once it is read.
+            var reportedModelId = readsProject ? null : modelId;
 
             // The limit cancels the lookup; the wait is bounded too, in case a driver ignores the cancellation. The
             // lookup runs on the pool, so synchronous driver work (a tenant connection, a DNS lookup) is inside the
             // limit and outside the cache entry's lock. The source is disposed once the lookup has ended, also when
             // it ends after the wait was abandoned.
             var limit = new CancellationTokenSource(ResolutionTimeout, _timeProvider);
-            var lookup = Task.Run(() => LookUpAsync(projectId, modelId, settings.CatalogTenantId, limit.Token), CancellationToken.None);
+            var lookup = readsProject
+                ? Task.Run(() => LookUpProjectModelAsync(projectId, settings, limit.Token), CancellationToken.None)
+                : Task.Run(() => LookUpAsync(projectId, modelId, settings.CatalogTenantId, limit.Token), CancellationToken.None);
             _ = lookup.ContinueWith(static (ended, state) =>
             {
                 ((CancellationTokenSource)state!).Dispose();
@@ -113,13 +127,54 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
             {
-                return TranslationModelResolution.Failure(TranslationModelCauses.Timeout, modelId, nameof(TimeoutException));
+                return TranslationModelResolution.Failure(TranslationModelCauses.Timeout, reportedModelId, nameof(TimeoutException));
             }
             catch (Exception ex)
             {
                 // A failure raised after the limit fired; only the type is kept, as in the lookup.
-                return TranslationModelResolution.Failure(TranslationModelCauses.StoreUnreachable, modelId, ex.GetType().Name);
+                return TranslationModelResolution.Failure(TranslationModelCauses.StoreUnreachable, reportedModelId, ex.GetType().Name);
             }
+        }
+
+        /// <summary>Steps 1 and 2 (no I/O): a model id, and one in the allowed list.</summary>
+        private static TranslationModelResolution? CheckModelId(LocalizationAiSettings settings, string modelId)
+        {
+            if (modelId.Length == 0)
+                return TranslationModelResolution.Failure(TranslationModelCauses.NoDefaultModel, null);
+            if (!settings.IsAllowed(modelId))
+                return TranslationModelResolution.Failure(TranslationModelCauses.ModelNotAllowed, modelId);
+            return null;
+        }
+
+        /// <summary>
+        /// Model selection on: the project's saved model when it is allowed, else the default (no warning: the Configure
+        /// card shows it), then steps 1 to 8. A failed read is <c>store_unreachable</c>.
+        /// </summary>
+        private async Task<TranslationModelResolution> LookUpProjectModelAsync(string projectId, LocalizationAiSettings settings,
+            CancellationToken cancellationToken)
+        {
+            string? saved;
+            try
+            {
+                saved = (await _projectSettings!.FindAsync(projectId, cancellationToken).ConfigureAwait(false))?.ModelId;
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Only the type is kept, as in the catalogue lookup.
+                return TranslationModelResolution.Failure(TranslationModelCauses.StoreUnreachable, null, ex.GetType().Name);
+            }
+
+            var modelId = ChooseModelId(saved, settings);
+            if (CheckModelId(settings, modelId) is { } failure)
+                return failure;
+            return await LookUpAsync(projectId, modelId, settings.CatalogTenantId, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>The saved model, trimmed, when it is set and allowed; otherwise the default model.</summary>
+        internal static string ChooseModelId(string? savedModelId, LocalizationAiSettings settings)
+        {
+            var saved = savedModelId?.Trim() ?? string.Empty;
+            return saved.Length > 0 && settings.IsAllowed(saved) ? saved : settings.DefaultModelId;
         }
 
         /// <summary>Steps 3 to 8: catalogue tenant, entry, provider, API version and key. A database or vault failure is <c>store_unreachable</c>.</summary>

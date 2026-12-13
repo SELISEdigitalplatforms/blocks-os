@@ -73,6 +73,11 @@ namespace Localization.DomainService.Tests.Services.Assistant.BlocksAgents
                 lock (Projects) Projects.Add(projectId);
                 return Task.FromResult(Answer(projectId));
             }
+
+            public void Forget(string projectId)
+            {
+                // The assistant never drops cached models; only a saved setting does.
+            }
         }
 
         /// <summary>Records the retry and pause delays instead of waiting them out.</summary>

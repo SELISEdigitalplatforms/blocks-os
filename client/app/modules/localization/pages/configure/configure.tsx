@@ -27,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui-kits/table/table";
+import { AiTranslationCard } from "@/modules/localization/components/configure/ai-translation-card";
 import NewLanguage from "@/modules/localization/components/modals/new-language/new-language";
 import {
   useDeleteLanguage,
@@ -660,6 +661,8 @@ function Configure() {
           </Form>
         </CardContent>
       </Card>
+
+      <AiTranslationCard />
 
       <Dialog open={isMakeDefaultDialogOpen} onOpenChange={setIsMakeDefaultDialogOpen}>
         <ConfirmationModal

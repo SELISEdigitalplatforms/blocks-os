@@ -35,6 +35,19 @@ namespace Localization.DomainService.Services
             return model;
         }
 
+        public async Task<IReadOnlyList<BlocksAgentModel>> FindNamesAsync(string catalogTenantId, IReadOnlyCollection<string> modelIds,
+            CancellationToken cancellationToken)
+        {
+            var collection = _services.GetRequiredService<IDbContextProvider>().GetCollection<BlocksAgentModel>(catalogTenantId, CollectionName);
+            var names = Builders<BlocksAgentModel>.Projection
+                .Include(m => m.Id)
+                .Include(m => m.ModelName)
+                .Include(m => m.ModelNameLabel);
+            return await collection.Find(Builders<BlocksAgentModel>.Filter.In(m => m.Id, modelIds))
+                .Project<BlocksAgentModel>(names)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         /// <summary>
         /// Blocks Studio's (and blocks-agents') rule: the UTF-8 text of a base64 value, or the value unchanged when it
         /// is empty, not base64, or decodes to text holding the replacement character U+FFFD.
