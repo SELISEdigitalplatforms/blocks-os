@@ -55,7 +55,7 @@ namespace Workflow.DomainService.Transfer
                 var item = ToItem(view);
                 masked.AddRange(WorkflowTransferPaths.Cleared(ToItem(stored), item)
                     .Select(path => new MaskedValue { ItemKey = itemKey, Field = path, Kind = MaskedValue.KindCleared }));
-                masked.AddRange(MaskCredentials(item)
+                masked.AddRange(MaskCredentials(item, _helper)
                     .Select(path => new MaskedValue { ItemKey = itemKey, Field = path, Kind = MaskedValue.KindMasked }));
                 foreach (var node in WorkflowImportFieldRules.Nodes(item))
                 {
@@ -88,7 +88,7 @@ namespace Workflow.DomainService.Transfer
             return stored;
         }
 
-        private static JsonObject ToItem(WorkflowEntity workflow)
+        internal static JsonObject ToItem(WorkflowEntity workflow)
         {
             WorkflowProcessor.Sanitize(workflow);
             return WorkflowTransferItem.From(workflow).ToJson();
@@ -98,7 +98,8 @@ namespace Workflow.DomainService.Transfer
         /// Masks literal credentials in the item (S1 Secrets): values under sensitive keys in header and query maps and in
         /// JSON bodies, and URL credentials. <c>{{$VAR.name}}</c> values are kept. Returns the masked paths.
         /// </summary>
-        private List<string> MaskCredentials(JsonObject item)
+        /// <summary>Masks literal credentials in the item as the export does and answers the masked paths.</summary>
+        internal static List<string> MaskCredentials(JsonObject item, IDataTransferHelper helper)
         {
             var paths = new List<string>();
             foreach (var node in WorkflowImportFieldRules.Nodes(item))
@@ -111,15 +112,15 @@ namespace Workflow.DomainService.Transfer
                         case JsonObject map when WorkflowImportFieldRules.MapKeys.Contains(key):
                             foreach (var (entryKey, entryValue) in map.ToList())
                             {
-                                MaskValue(map, entryKey, entryValue, WorkflowTransferPaths.Child(path, entryKey), paths);
+                                MaskValue(map, entryKey, entryValue, WorkflowTransferPaths.Child(path, entryKey), paths, helper);
                             }
 
                             break;
                         case JsonObject or JsonArray when string.Equals(key, "body", StringComparison.OrdinalIgnoreCase):
-                            MaskBody(value, path, paths);
+                            MaskBody(value, path, paths, helper);
                             break;
                         case JsonValue when string.Equals(key, "url", StringComparison.OrdinalIgnoreCase) && WorkflowTransferPaths.Text(value) is { } url:
-                            var shown = _helper.MaskUrlCredentials(url, out var changed);
+                            var shown = helper.MaskUrlCredentials(url, out var changed);
                             if (changed)
                             {
                                 node.Parameters[key] = shown;
@@ -134,7 +135,7 @@ namespace Workflow.DomainService.Transfer
             return paths;
         }
 
-        private void MaskBody(JsonNode? node, string path, List<string> paths)
+        private static void MaskBody(JsonNode? node, string path, List<string> paths, IDataTransferHelper helper)
         {
             switch (node)
             {
@@ -142,26 +143,26 @@ namespace Workflow.DomainService.Transfer
                     foreach (var (key, value) in obj.ToList())
                     {
                         var childPath = WorkflowTransferPaths.Child(path, key);
-                        if (value is JsonValue) MaskValue(obj, key, value, childPath, paths);
-                        else MaskBody(value, childPath, paths);
+                        if (value is JsonValue) MaskValue(obj, key, value, childPath, paths, helper);
+                        else MaskBody(value, childPath, paths, helper);
                     }
 
                     break;
                 case JsonArray array:
                     for (var i = 0; i < array.Count; i++)
                     {
-                        MaskBody(array[i], $"{path}[{i}]", paths);
+                        MaskBody(array[i], $"{path}[{i}]", paths, helper);
                     }
 
                     break;
             }
         }
 
-        private void MaskValue(JsonObject parent, string key, JsonNode? value, string path, List<string> paths)
+        private static void MaskValue(JsonObject parent, string key, JsonNode? value, string path, List<string> paths, IDataTransferHelper helper)
         {
             var text = WorkflowTransferPaths.Text(value);
             if (text is null) return;
-            var shown = _helper.MaskValue(key, text);
+            var shown = helper.MaskValue(key, text);
             if (string.Equals(shown, text, StringComparison.Ordinal)) return;
             parent[key] = shown;
             paths.Add(path);

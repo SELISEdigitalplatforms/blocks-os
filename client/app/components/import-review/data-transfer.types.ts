@@ -63,13 +63,33 @@ export type PreviewRow = {
   /** The item's zero-based index in `items`, as a string. */
   key: string;
   name?: string | null;
-  status: "new" | "blocked";
+  /** "changed" and "same": the item matches an item here (an area in update mode). */
+  status: "new" | "changed" | "same" | "blocked";
   /** Set when blocked. */
   reasonCode?: string | null;
   warnings: PreviewWarning[];
   requires: PreviewRequirement[];
   /** The Keep + Check fields. */
   fields: PreviewField[];
+  /** The matched item's id, for "changed" and "same". */
+  targetId?: string | null;
+  /** The matched item's hash; sent back with an update. */
+  currentHash?: string | null;
+  /** What an update would change. */
+  changes?: FieldChange[];
+  /** The matched item as it is here, for the side-by-side compare (absent when too large). */
+  current?: Record<string, JsonValue> | null;
+  /** The item as the import would save it over the matched one. */
+  incoming?: Record<string, JsonValue> | null;
+};
+
+export type FieldChange = {
+  /** The path, e.g. "name" or "nodes[<step id>].parameters.url". */
+  field: string;
+  /** The value here now. */
+  mine?: JsonValue;
+  /** The value after the import. */
+  incoming?: JsonValue;
 };
 
 export type SecretNameCheck = {
@@ -82,6 +102,8 @@ export type ImportPreview = {
   /** One per item, in item order. */
   rows: PreviewRow[];
   secrets: SecretNameCheck;
+  /** Whether this area can update existing items. */
+  mode?: "createOnly" | "createOrUpdate";
 };
 
 export type ImportPreviewRequest<TItem = Record<string, JsonValue>> = {
@@ -93,7 +115,10 @@ export type ImportPreviewRequest<TItem = Record<string, JsonValue>> = {
 
 export type ImportRowChoice = {
   key: string;
-  action: "create" | "skip";
+  /** "update" and "copy" only for a "changed" or "same" row; "create" only for a "new" row. */
+  action: "create" | "update" | "copy" | "skip";
+  /** With "update": the preview's currentHash, so a changed item is not overwritten. */
+  currentHash?: string | null;
   /** Keep + Check: the user's value per field; a field not listed keeps the file value. */
   fields?: Record<string, JsonValue> | null;
 };
@@ -113,7 +138,7 @@ export type ImportWebhookUrl = {
 export type ImportResultRow = {
   key: string;
   name?: string | null;
-  outcome: "created" | "skipped" | "failed";
+  outcome: "created" | "updated" | "skipped" | "failed";
   newId?: string | null;
   reasonCode?: string | null;
   values?: Record<string, JsonValue> | null;
@@ -124,6 +149,7 @@ export type ImportResultRow = {
 export type ImportResult = {
   format: string;
   created: number;
+  updated?: number;
   skipped: number;
   failed: number;
   /** One per item, in item order. */

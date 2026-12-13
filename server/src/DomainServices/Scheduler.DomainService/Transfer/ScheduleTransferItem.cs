@@ -11,6 +11,9 @@ namespace Scheduler.DomainService.Transfer
     /// </summary>
     public sealed class ScheduleTransferItem
     {
+        /// <summary>The schedule's id where it was exported; an import updates the schedule with this id when it is here.</summary>
+        public string? SourceId { get; set; }
+
         public string? Name { get; set; }
 
         public string? Description { get; set; }
@@ -38,6 +41,7 @@ namespace Scheduler.DomainService.Transfer
             ArgumentNullException.ThrowIfNull(schedule);
             return new ScheduleTransferItem
             {
+                SourceId = schedule.ItemId,
                 Name = schedule.Name,
                 Description = schedule.Description,
                 OrganizationId = schedule.OrganizationId,

@@ -27,6 +27,8 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
     {
         SetContext("t1", "u1", "admin");
         _repo.Setup(r => r.CreateWorkflowAsync(It.IsAny<WorkflowEntity>())).Callback((WorkflowEntity w) => _created.Add(w)).Returns(Task.CompletedTask);
+        // No workflow of the file is here unless a test says so: every row is new.
+        _repo.Setup(r => r.GetVisibleWorkflowIdsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<bool?>())).ReturnsAsync([]);
     }
 
     public void Dispose() => BlocksContext.ClearContext();

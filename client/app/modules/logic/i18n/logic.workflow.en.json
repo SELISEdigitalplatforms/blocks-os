@@ -241,5 +241,20 @@
   "WORKFLOW_VERSION_EDITOR.ACTION": "Action",
   "WORKFLOW_VERSION_EDITOR.SELECT_A_VERSION_TO": "Select a version to view details",
   "WORKFLOW_VERSION_EDITOR.UNNAMED_VERSION": "Unnamed Version",
-  "WORKFLOW_VERSION_EDITOR.VERSION": "Version:"
+  "WORKFLOW_VERSION_EDITOR.VERSION": "Version:",
+  "WORKFLOW_TRANSFER.HERE_NOW": "Here now",
+  "WORKFLOW_TRANSFER.AFTER_IMPORT": "After import",
+  "WORKFLOW_TRANSFER.IN_THE_FILE": "In the file",
+  "WORKFLOW_TRANSFER.WORKFLOW": "Workflow",
+  "WORKFLOW_TRANSFER.NEEDS_VALUE": "Needs a value",
+  "WORKFLOW_TRANSFER.LINE_SAME": "Already here, nothing to change",
+  "WORKFLOW_TRANSFER.LINE_NEW": "Will be added",
+  "WORKFLOW_TRANSFER.ROW_NEEDS_VALUE": "{{name}} needs a value",
+  "WORKFLOW_TRANSFER.EXPORT": "Export",
+  "WORKFLOW_TRANSFER.IMPORT_COUNT_one": "Import {{count}} workflow",
+  "WORKFLOW_TRANSFER.IMPORT_COUNT_other": "Import {{count}} workflows",
+  "WORKFLOW_TRANSFER.LINE_CHANGED_one": "Already here · {{count}} change",
+  "WORKFLOW_TRANSFER.LINE_CHANGED_other": "Already here · {{count}} changes",
+  "WORKFLOW_TRANSFER.IMPORT_COUNT": "Import {{count}} workflows",
+  "WORKFLOW_TRANSFER.LINE_CHANGED": "Already here · {{count}} changes"
 }
