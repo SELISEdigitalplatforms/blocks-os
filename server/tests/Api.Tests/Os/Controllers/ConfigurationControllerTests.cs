@@ -319,8 +319,8 @@ namespace Api.Tests.Os.Controllers
             _templateService.Verify(s => s.GetAllTemplatesAsync(It.IsAny<GetAllMailTemplatesRequest>()), Times.Never);
         }
 
-        [Fact] // story #373 Phase 3 H1, H2: page 1 (also the default) reaches the service unchanged
-        public async Task GetTemplates_PageOneAndTheDefault_ReachTheService()
+        [Fact] // story #373 Phase 3 H1, H2: the default page (1) and a later page reach the service unchanged
+        public async Task GetTemplates_TheDefaultPageAndALaterPage_ReachTheService()
         {
             _templateService.Setup(s => s.GetAllTemplatesAsync(It.IsAny<GetAllMailTemplatesRequest>()))
                             .ReturnsAsync(new GetAllMailTemplatesResponse());

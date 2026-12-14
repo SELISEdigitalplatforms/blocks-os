@@ -71,9 +71,8 @@ Also accepted (no client can see it): the SES receiver (`POST logic/SesEvents/Re
 3. In-group callers change in the same release with no deprecation window: the web console (this change),
    blocks-studio and blocks-agents' MCP catalog (D29, released by its own owner). The break for outside callers was
    signed off by Anubis308 (D7).
-4. Minimum CLI for `blocks pull`: the first `@seliseblocks/cli-os` release after 0.12.0 whose CHANGELOG lists the
-   1-based mail template pull (story #373). An older CLI's `blocks pull` sends page 0 and gets 400 once this change
-   is live.
+4. Minimum CLI for `blocks pull`: the first `@seliseblocks/cli-os` release after 0.12.0 whose CHANGELOG lists the 1-based mail template pull (story #373).
+   An older CLI's `blocks pull` sends page 0 and gets 400 once this change is live.
 
 ## Unchanged behaviour (not a difference)
 

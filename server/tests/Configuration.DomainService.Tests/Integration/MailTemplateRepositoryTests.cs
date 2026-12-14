@@ -126,7 +126,7 @@ namespace Configuration.DomainService.Tests.Integration
         }
 
         /// <summary>25 templates on one configuration, named so the default Name sort gives their order.</summary>
-        private async Task<string> SeedTwentyFiveAsync(MailTemplateRepository repo)
+        private static async Task<string> SeedTwentyFiveAsync(MailTemplateRepository repo)
         {
             var tag = Guid.NewGuid().ToString("N");
             var cfg = "cfg-" + tag;
