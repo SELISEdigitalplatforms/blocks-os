@@ -767,6 +767,34 @@ two-worker change. The topics here are `blocks_migration_topic` (os) and `blocks
 
 RabbitMQ is not affected: queues are shared by name, and the Api declares queues and binds no consumer.
 
+## Data import into a schema (story #362)
+
+`POST /api/data/schema-exchange/import-data` queues a `DataImportEvent` on `blocks_uds_import_export_listener`; the worker's
+data part (`DataImportEventConsumer`, gated kind `DataImport`) imports the JSON file all or nothing and answers with a
+`data-import` notification to the caller. Phase 1 (#385) is server only; the console (#386) calls it.
+
+- **(a) Apply the notification config row before the console change is promoted.** Add `notification-config:data-import`
+  to the root tenant's `KeyValueStores` on dev, stg and prod (the row is in
+  `server/tests/Identifier.DomainService.Tests/TestData/notification-configs.builtin.json`, after `schema-import`:
+  `Scope` 1 Console, `NotifyMethod` `data-import`, live, not push). Without it the console never hears the result.
+- **(b) Optional setting:** `Worker__HeavyJobs__DataImport__Max` (default 2 imports at once per worker pod; more wait in
+  the gate). A value below 1 or not a whole number stops the worker at startup naming the setting.
+- **(c) Transactions are required.** The import writes in one MongoDB transaction, so the project's data source must be a
+  replica set. A standalone data source answers 501 `ATOMIC_NOT_SUPPORTED` and nothing is queued.
+- **(d) Files are kept.** Imported files stay in the project's Storage (Data Gateway folder, Private) until someone deletes
+  them by hand; they count against Storage.
+- The worker now hosts the gateway engine, its transactions and the after-write queue (a hosted service) for the data
+  part, and reads the published-schema stores as the Api does. No new collection, index, secret or queue.
+
+Known limitations:
+
+- **(e) Console only.** Only the console's impersonated project session may call the endpoint. Scripts, the CLI, a project
+  user's own token and client-credentials tokens get 403 `IMPORT_NOT_ALLOWED`. The job writes as root (row and column rules
+  are not applied, schema validation is).
+- **(f) No per-schema lock.** Concurrent imports into one schema are settled by the ItemId and unique checks plus the
+  unique indexes inside the transaction; the loser fails with duplicate errors and writes nothing.
+- Redelivery runs the import again (see "Long jobs on redelivery").
+
 ## Long jobs on redelivery (design §9.2, checked)
 
 The broker redelivers a message only when its consumer crashed or the pod was killed before the ack (Genesis renews the
@@ -780,6 +808,7 @@ repeats paid work, so no job lock was added; the notification or webhook at the 
 | data schema import (`SchemaImportEventConsumer`) | The review (`POST .../schema-exchange/import/preview`) is read-only: it writes nothing, no change log and no audit row. The apply (`POST .../schema-exchange/import`) checks the selection (file hash, each schema's fingerprint, blocked rows, required schemas) and queues the event with the per-part hashes and the planned `IsUniqueData` index operations (`UniqueIndexOps`) it checked. The job runs the analysis again and resumes per part: a part already equal to the file is done and skipped, a part still equal to what the apply checked is written, anything else skips that schema as `changedAfterPreview`. Policies and validations are written as diffs; index drops and creates are idempotent (an index already there or already gone is not an error), and the `UniqueIndexOps` are replayed from the event, so a crash after the schema write is finished on redelivery. A second delivery reports the schemas as unchanged and writes no change log and no audit row. An event queued before the review existed (no `Items`) imports every schema of the file as before. | data unchanged; a no-op redelivery adds no change log or audit row; notification sent again |
 | data schema export (`SchemaExportEventConsumer`) | uploads the same file to the same `FileId` again | idempotent; notification sent again |
 | LMT archive restore (`ArchiveRestoreConsumer`) | `TryBeginProcessingAsync` claims the request with one conditional update (not in progress, not finished): a duplicate delivery loses and does nothing. A pod killed mid-restore leaves the request `InProgress`, so it is not resumed; ask for the restore again | never runs twice; an interrupted restore is requested again, as before |
+| data import into a schema (`DataImportEventConsumer`, #385) | runs the import again: records without ItemIds are inserted a second time; records with supplied ItemIds fail the second run with duplicate errors (`VALIDATION_FAILED`) and nothing more is written | accepted (story #362, D23); a second notification is sent (a failure one when ItemIds were supplied) |
 | logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (logic part section; follow-up in `docs/follow-ups.md`) |
 
 During a rolling deploy of the schema-import review (Phase 3), an old worker pod can take an import queued by a new Api pod and process it the old way: every schema in the file, no stale check, no index sync. This is accepted and matches the import before this change. Phase 3 and its console change (Phase 4) are promoted together; rolling back one means rolling back both.

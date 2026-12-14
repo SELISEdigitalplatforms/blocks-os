@@ -3,6 +3,8 @@ using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Services;
+using DataGateway.Rest.Import;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
@@ -71,6 +73,36 @@ namespace Api.Controllers.Data
             CancellationToken cancellationToken)
         {
             var response = await schemaDataExportService.InitiateExportAsync(request, cancellationToken);
+            return StatusCode(response.HttpStatusCode, response);
+        }
+
+        /// <summary>
+        /// Queues an all-or-nothing import of one JSON file of records (already uploaded to Storage) into one live schema
+        /// of the token's project (spec #385 §6.1). Only the console's impersonated project session may call it; it carries
+        /// no <c>ProtectedEndPoint</c> (anyone who can open the Data tab may import), so the service authenticates the
+        /// caller as the gateway does. The result is delivered by the <c>data-import</c> notification using
+        /// MessageCoRelationId.
+        /// </summary>
+        /// <param name="request">SchemaName, FileId and MessageCoRelationId.</param>
+        /// <param name="dataImportService">The data import service (from the action, so the constructor stays unchanged).</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>Acknowledged=true and the fileId; 400 INVALID_REQUEST; 401 AUTH_NOT_AUTHENTICATED; 403 IMPORT_NOT_ALLOWED;
+        /// 404 SCHEMA_NOT_LIVE or FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 501 ATOMIC_NOT_SUPPORTED; 500 IMPORT_NOT_QUEUED.</returns>
+        [HttpPost("import-data")]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status413PayloadTooLarge)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status501NotImplemented)]
+        public async Task<IActionResult> ImportData(
+            [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ImportDataRequest? request,
+            [FromServices] IDataImportRequestService dataImportService,
+            CancellationToken cancellationToken)
+        {
+            var response = await dataImportService.QueueAsync(HttpContext, request, cancellationToken);
             return StatusCode(response.HttpStatusCode, response);
         }
 

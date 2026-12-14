@@ -12,11 +12,11 @@ namespace Workers.Tests.DataHost;
 /// <summary>
 /// Data.Worker equals the old data worker where it ever ran: its three consumers, its two queues (§9.1), its Genesis
 /// name, its hosted services. <c>MigrationCompletionEvent</c> is not consumed (never ran: the old worker bound neither
-/// queue it is sent on). New since: the schema data export's consumer (#345), on the same import/export queue.
+/// queue it is sent on). New since: the schema data export's consumer (#345) and the data import's (#385), on the same import/export queue.
 /// </summary>
 public class ConsumerTableTests
 {
-    public static readonly string[] ConsumedMessages = ["SchemaExportEvent", "SchemaImportEvent", "CreateDefaultDirectoryEvent", "SchemaDataExportEvent"];
+    public static readonly string[] ConsumedMessages = ["SchemaExportEvent", "SchemaImportEvent", "CreateDefaultDirectoryEvent", "SchemaDataExportEvent", "DataImportEvent"];
 
     // Names verbatim.
     private static readonly string[] Queues = ["blocks_uds_import_export_listener", "blocks_storage_listener"];
@@ -32,14 +32,14 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Consumer_table_is_the_three_consumers_that_ran_and_the_data_export_and_not_the_migration_completion_one()
+    public void Consumer_table_is_the_three_consumers_that_ran_and_the_data_export_and_import_and_not_the_migration_completion_one()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "data");
 
         var routes = new RoutingTable(built.Services).Routes;
 
         routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
-        routes.Should().HaveCount(4).And.NotContainKey(nameof(MigrationCompletionEvent));
+        routes.Should().HaveCount(5).And.NotContainKey(nameof(MigrationCompletionEvent));
     }
 
     [Fact]
@@ -64,19 +64,21 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_the_old_ones_and_the_gate_check()
+    public void Hosted_services_are_the_old_ones_the_gate_check_and_the_after_write_queue()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "data");
 
         // The ping and the two off-by-default migration jobs, in the old registration order; the notification worker
         // comes from AddBlocksNotifications (Genesis) via RegisterSchemaServices. New: the heavy-job gate check, added
-        // with the schema import/export gates, which only checks Worker:HeavyJobs:<Kind>:Max at start.
+        // with the schema import/export gates, which only checks Worker:HeavyJobs:<Kind>:Max at start. New with the data
+        // import (#385): the gateway's after-write queue, which runs change events and write notifications after commit.
         built.HostedServiceTypes.Select(t => t!.FullName).Should().Equal(
             typeof(PeriodicPingBackgroundService).FullName,
             typeof(Data.Worker.Jobs.DataSourceSecretMigrationJob).FullName,
             typeof(Data.Worker.Jobs.StorageConfigMigrationJob).FullName,
             typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
-            "Blocks.Genesis.Notifications.NotificationWorker");
+            "Blocks.Genesis.Notifications.NotificationWorker",
+            typeof(DataGateway.DomainService.Services.AfterWriteQueue).FullName);
     }
 
     [Fact]
@@ -98,7 +100,7 @@ public class ConsumerTableTests
             .Select(d => d.ServiceType)
             .ToList();
         consumerTypes.Select(t => t.GetGenericArguments()[0]).Should().BeEquivalentTo(
-            [typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent)]);
+            [typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent), typeof(DataImportEvent)]);
 
         foreach (var consumerType in consumerTypes)
         {

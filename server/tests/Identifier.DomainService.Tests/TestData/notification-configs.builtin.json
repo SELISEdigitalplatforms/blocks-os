@@ -34,6 +34,23 @@
     "PushEnabled": false
   },
   {
+    "Name": "data-import",
+    "ChannelToNotify": 0,
+    "NotificationType": 2,
+    "NotifyMethod": "data-import",
+    "EnablePersistence": true,
+    "IsBuiltIn": true,
+    "Scope": 1,
+    "Description": "A data import into a schema finished: records imported, or nothing imported with the errors. Sent to the user who started the import.",
+    "Importance": 3,
+    "Kind": 1,
+    "SourceService": "blocks-data",
+    "ConsumerAppRecommendation": "Listen on \"data-import\" on the Notifier hub; act only on the payload whose CorrelationId is the one you sent; the payload carries ids, counts and error text, never record values.",
+    "ConsumerAppNote": "Portal only: sent when an import is started from the Data tab of the Blocks console.",
+    "LiveEnabled": true,
+    "PushEnabled": false
+  },
+  {
     "Name": "workflow-import",
     "ChannelToNotify": 0,
     "NotificationType": 2,

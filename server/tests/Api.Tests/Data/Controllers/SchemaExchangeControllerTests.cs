@@ -5,6 +5,8 @@ using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Services;
+using DataGateway.Rest.Import;
+using Microsoft.AspNetCore.Http;
 using FluentAssertions;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Mvc;
@@ -189,5 +191,35 @@ public class SchemaExchangeControllerTests
         parameters[1].GetCustomAttribute<FromServicesAttribute>().Should().NotBeNull();
         typeof(SchemaExchangeController).GetConstructors().Should().ContainSingle()
             .Which.GetParameters().Select(p => p.ParameterType).Should().Equal(typeof(ISchemaExportService), typeof(ISchemaImportService));
+    }
+
+    [Fact]
+    public async Task ImportData_ReturnsTheServiceStatusAndBody_AndPassesTheHttpContextBodyAndToken_385()
+    {
+        var request = new ImportDataRequest { SchemaName = "Product", FileId = "f-1", MessageCoRelationId = "c-1" };
+        var response = new ServiceResponse<ActionResponse>().SetErrors([], 403).SetErrorMessage("IMPORT_NOT_ALLOWED");
+        var http = new DefaultHttpContext();
+        _controller.ControllerContext = new ControllerContext { HttpContext = http };
+        var service = new Mock<IDataImportRequestService>();
+        using var cancellation = new CancellationTokenSource();
+        service.Setup(s => s.QueueAsync(http, request, cancellation.Token)).ReturnsAsync(response);
+
+        var result = (ObjectResult)await _controller.ImportData(request, service.Object, cancellation.Token);
+
+        result.StatusCode.Should().Be(403);
+        result.Value.Should().BeSameAs(response);
+        service.Verify(s => s.QueueAsync(http, request, cancellation.Token), Times.Once);
+    }
+
+    [Fact]
+    public void ImportData_IsAnAnonymousPost_WithoutProtectedEndPoint_WithTheBodyAndAnInjectedService_385()
+    {
+        var method = typeof(SchemaExchangeController).GetMethod(nameof(SchemaExchangeController.ImportData))!;
+
+        method.GetCustomAttribute<HttpPostAttribute>()!.Template.Should().Be("import-data");
+        method.GetCustomAttribute<ProtectedEndPointAttribute>().Should().BeNull("anyone who can open the Data tab may import; the service checks the caller");
+        var parameters = method.GetParameters();
+        parameters[0].GetCustomAttribute<FromBodyAttribute>()!.EmptyBodyBehavior.Should().Be(Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow);
+        parameters[1].GetCustomAttribute<FromServicesAttribute>().Should().NotBeNull();
     }
 }

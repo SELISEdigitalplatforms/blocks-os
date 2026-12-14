@@ -18,7 +18,7 @@ public class DataMessageCompatTests
 {
     private static readonly Dictionary<string, Type> Messages = new[]
     {
-        typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent),
+        typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent), typeof(DataImportEvent),
     }.ToDictionary(t => t.Name);
 
     public static TheoryData<string> Keys => new([.. Messages.Keys, "SchemaExportEvent.minimal", "SchemaExportEvent.schemanames", "SchemaImportEvent.items"]);
@@ -98,6 +98,19 @@ public class DataMessageCompatTests
         old.SchemaNames.Should().BeNull();
         selected.SchemaNames.Should().Equal("Order", "Customer");
         selected.ExportOption.Should().Be(SchemaExportOption.All);
+    }
+
+    [Fact]
+    public async Task Data_import_body_as_the_Api_sends_it_reaches_its_consumer_385()
+    {
+        var import = (DataImportEvent)await DeliverAsync(nameof(DataImportEvent));
+
+        import.Should().BeEquivalentTo(new DataImportEvent
+        {
+            FileId = "8c1f6a52-2d4e-4f0b-9d55-3e7b1c9a0f11", ProjectKey = "project-1", SchemaName = "Product",
+            MessageCoRelationId = "correlation-1", CallerUserId = "user-1", CallerTenantId = "tenant-1",
+            CallerOrganizationId = "org-1", CreatedAt = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc),
+        });
     }
 
     [Fact]

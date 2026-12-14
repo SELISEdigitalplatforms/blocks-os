@@ -78,6 +78,26 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
+        public async Task The_data_import_row_is_a_live_Console_built_in_right_after_schema_import_and_stays_out_of_projects_H14()
+        {
+            var seedConfigs = ReadSeedArray("notification-configs.builtin.json").Select(v => v.AsBsonDocument).ToList();
+            var names = seedConfigs.Select(c => c["Name"].AsString).ToList();
+            names.IndexOf("data-import").Should().Be(names.IndexOf("schema-import") + 1);
+            var row = seedConfigs.Single(c => c["Name"] == "data-import");
+            BsonSerializer.Deserialize<NotificationConfiguration>(row).Scope.Should().Be(NotificationScope.Console);
+            row["IsBuiltIn"].AsBoolean.Should().BeTrue();
+            row["NotifyMethod"].AsString.Should().Be("data-import");
+            row["SourceService"].AsString.Should().Be("blocks-data");
+            row["LiveEnabled"].AsBoolean.Should().BeTrue();
+            row["PushEnabled"].AsBoolean.Should().BeFalse();
+            await SeedConfigsAsync(seedConfigs);
+
+            await KeyValueSeedCopier.CopyAsync(_seed, _project, "creator");
+
+            (await ProjectConfigsAsync()).Select(c => c.Name).Should().NotContain("data-import").And.HaveCount(AppAndBothBuiltIns);
+        }
+
+        [Fact]
         public async Task Console_only_and_dropped_built_ins_never_reach_a_project_even_if_the_seed_still_has_them()
         {
             var console = new BsonDocument { { "Name", "data-schema-export" }, { "IsBuiltIn", true }, { "Scope", (int)NotificationScope.Console } };

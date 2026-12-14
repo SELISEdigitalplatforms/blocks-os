@@ -71,6 +71,8 @@ public static class ServiceRegistry
             sp.GetRequiredService<ISchemaImportDuplicateChecker>(),
             sp.GetService<IConfiguration>()));
         serviceCollection.AddSingleton<ISchemaImportFileReader, SchemaImportFileReader>();
+        // The data import (#385) reads its file in the Api (size only) and in the worker (content, up to 10 MB).
+        serviceCollection.AddSingleton<IDataImportFileReader, DataImportFileReader>();
         serviceCollection.AddSingleton<ISchemaImportService, SchemaImportService>();
         serviceCollection.AddSingleton<IGqlDbRepository, GqlDbRepository>();
 
@@ -121,6 +123,8 @@ public static class ServiceRegistry
             sp.GetRequiredService<IDataChangeEventPublisher>(),
             sp.GetRequiredService<IMutationNotifier>(),
             sp.GetRequiredService<IAfterWriteQueue>()));
+        // The data import's checks (#385) are the engine's own, collected instead of thrown.
+        serviceCollection.AddSingleton<IGatewayImportChecks>(sp => (IGatewayImportChecks)sp.GetRequiredService<IGatewayDataEngine>());
         // Cross-schema access rules: the gateway's own runner, registered as itself so the Genesis IAccessLookupRunner /
         // AccessLookupResolver registered by AddBlocksDataAccess (for DataAccessResolver) stay as they are; the step
         // builds its resolver on this runner. The step's per-request memo lives in HttpContext.Items.

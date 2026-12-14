@@ -29,6 +29,7 @@ public class HeavyConsumerCapTests
         ["SchemaImport"] = typeof(SchemaImportEvent),
         ["SchemaExport"] = typeof(SchemaExportEvent),
         ["SchemaDataExport"] = typeof(SchemaDataExportEvent),
+        ["DataImport"] = typeof(DataImportEvent),
     };
 
     public static TheoryData<string> Kinds => new(EventByKind.Keys);
@@ -149,6 +150,33 @@ public class HeavyConsumerCapTests
         inner.ReleaseOne();
         await Task.WhenAll(first, second, third).WaitAsync(TimeSpan.FromSeconds(5));
         inner.MaxRunning.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_bad_data_import_max_stops_the_host_naming_its_setting_H12()
+    {
+        using var provider = Registrations(new Dictionary<string, string?> { ["Worker:HeavyJobs:DataImport:Max"] = "0" }).BuildServiceProvider();
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<HeavyJobGateCheck>().Single();
+
+        var thrown = await check.Invoking(c => c.StartAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+        thrown.Which.Message.Should().Be("Worker:HeavyJobs:DataImport:Max is '0': it must be a whole number of 1 or more.");
+    }
+
+    [Fact]
+    public async Task Full_data_import_gate_holds_a_third_import_but_not_the_other_kinds_H12()
+    {
+        using var provider = Registrations().BuildServiceProvider();
+        var imports = provider.GetRequiredKeyedService<HeavyJobGate>("DataImport");
+        using var release = new SemaphoreSlim(0);
+        var running = new[] { imports.RunAsync(() => release.WaitAsync()), imports.RunAsync(() => release.WaitAsync()) };
+        var queued = imports.RunAsync(() => Task.CompletedTask);
+
+        await provider.GetRequiredKeyedService<HeavyJobGate>("SchemaDataExport").RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+        await provider.GetRequiredKeyedService<HeavyJobGate>("SchemaImport").RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+        queued.IsCompleted.Should().BeFalse("the third import waits for a free slot of its own kind (default 2 per pod)");
+
+        release.Release(2);
+        await Task.WhenAll([.. running, queued]).WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]
