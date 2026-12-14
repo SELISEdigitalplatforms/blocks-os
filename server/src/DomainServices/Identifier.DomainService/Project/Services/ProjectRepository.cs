@@ -110,11 +110,14 @@ namespace Identifier.DomainService.Projects
             var collection = _clientDb.GetCollection<Tenant>(IdentifierConstants.TenantCollectionName);
 
             // Domains are stored as "x", "http://x" or "https://x", with or without a trailing
-            // slash and in any case, so the match covers every form. Disabled projects count too:
-            // one can be restored with its domains.
+            // slash and in any case, so the match covers every form. Live projects only: disabling
+            // a project takes its hosts off the proxy, nothing turns a project back on, and
+            // GetByDomainAsync no longer routes to it, so its domains are free to reuse.
+            // Ne(true) rather than Eq(false): a row without the flag is live, which is how Genesis reads it.
             var pattern = new BsonRegularExpression($"^(https?://)?{Regex.Escape(normalizedDomain)}/?$", "i");
             var filter = Builders<Tenant>.Filter.ElemMatch(x => x.Applications, Builders<Applications>.Filter.Regex(a => a.Domain, pattern))
-                       & Builders<Tenant>.Filter.Ne(x => x.TenantId, tenantId);
+                       & Builders<Tenant>.Filter.Ne(x => x.TenantId, tenantId)
+                       & Builders<Tenant>.Filter.Ne(x => x.IsDisabled, true);
 
             return await collection.Find(filter).AnyAsync();
         }
