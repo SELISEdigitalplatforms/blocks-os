@@ -20,10 +20,12 @@ public sealed class BuiltWorkerHost(IHost host, IServiceCollection services, Blo
     public MessageConfiguration MessageConfiguration { get; } = messageConfiguration;
     /// <summary>
     /// Implementation types registered as <see cref="IHostedService"/> by the host's own code. Genesis's
-    /// <c>ConfigureWorker</c> (its message consumers) is replaced by the test seam and not listed.
+    /// <c>ConfigureWorker</c> (its message consumers) is replaced by the test seam and not listed. A service registered
+    /// by a factory is listed by the factory's return type (the gateway's after-write queue, #385).
     /// </summary>
     public IReadOnlyList<Type?> HostedServiceTypes =>
-        [.. Services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType)];
+        [.. Services.Where(d => d.ServiceType == typeof(IHostedService))
+            .Select(d => d.ImplementationType ?? d.ImplementationInstance?.GetType() ?? d.ImplementationFactory?.Method.ReturnType)];
 
     public IConfiguration Configuration => Host.Services.GetRequiredService<IConfiguration>();
 
