@@ -4,7 +4,6 @@ using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Services;
 using DataGateway.Rest.Import;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
@@ -83,7 +82,8 @@ namespace Api.Controllers.Data
         /// caller as the gateway does. The result is delivered by the <c>data-import</c> notification using
         /// MessageCoRelationId.
         /// </summary>
-        /// <param name="request">SchemaName, FileId and MessageCoRelationId.</param>
+        /// <remarks>The JSON body (SchemaName, FileId, MessageCoRelationId) is read by the service after the caller check,
+        /// so a malformed body never answers before 401/403 (spec §6.1 check order).</remarks>
         /// <param name="dataImportService">The data import service (from the action, so the constructor stays unchanged).</param>
         /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
         /// <returns>Acknowledged=true and the fileId; 400 INVALID_REQUEST; 401 AUTH_NOT_AUTHENTICATED; 403 IMPORT_NOT_ALLOWED;
@@ -98,11 +98,10 @@ namespace Api.Controllers.Data
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status500InternalServerError)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status501NotImplemented)]
         public async Task<IActionResult> ImportData(
-            [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ImportDataRequest? request,
             [FromServices] IDataImportRequestService dataImportService,
             CancellationToken cancellationToken)
         {
-            var response = await dataImportService.QueueAsync(HttpContext, request, cancellationToken);
+            var response = await dataImportService.QueueAsync(HttpContext, cancellationToken);
             return StatusCode(response.HttpStatusCode, response);
         }
 

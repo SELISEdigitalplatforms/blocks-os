@@ -17,10 +17,10 @@ public sealed class DataImportEndpointTests(ApiFactory api)
     private const string Path = "/api/data/schema-exchange/import-data";
     private const string Body = """{"schemaName":"Product","fileId":"f-1","messageCoRelationId":"c-1"}""";
 
-    private async Task<(HttpStatusCode Status, JsonElement Body)> PostAsync(string? token, bool blocksKey = true)
+    private async Task<(HttpStatusCode Status, JsonElement Body)> PostAsync(string? token, bool blocksKey = true, string body = Body)
     {
         using var client = api.CreateTenantClient();
-        using var request = new HttpRequestMessage(HttpMethod.Post, Path) { Content = new StringContent(Body, Encoding.UTF8, "application/json") };
+        using var request = new HttpRequestMessage(HttpMethod.Post, Path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         if (blocksKey)
             request.Headers.Add("x-blocks-key", api.TenantId);
         if (token is not null)
@@ -50,5 +50,16 @@ public sealed class DataImportEndpointTests(ApiFactory api)
         status.Should().Be(HttpStatusCode.Forbidden, body.GetRawText());
         body.GetProperty("message").GetString().Should().Be("IMPORT_NOT_ALLOWED");
         body.GetProperty("errors").GetArrayLength().Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("""{"schemaName":5}""")]
+    public async Task A_malformed_body_does_not_answer_before_the_caller_check_403_D25(string body)
+    {
+        var (status, response) = await PostAsync(api.IssueJwt("import-user"), body: body);
+
+        status.Should().Be(HttpStatusCode.Forbidden, response.GetRawText());
+        response.GetProperty("message").GetString().Should().Be("IMPORT_NOT_ALLOWED");
     }
 }

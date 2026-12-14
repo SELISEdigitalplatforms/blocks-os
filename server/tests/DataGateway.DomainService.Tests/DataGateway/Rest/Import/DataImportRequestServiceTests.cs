@@ -284,4 +284,65 @@ public sealed class DataImportRequestServiceTests : IDisposable
         response.Data.Should().BeNull();
         _logger.Errors.Should().ContainSingle().Which.Exception.Should().BeOfType<InvalidOperationException>();
     }
+
+    private static HttpContext WithBody(HttpContext http, string body)
+    {
+        http.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body));
+        return http;
+    }
+
+    [Fact]
+    public async Task The_body_is_read_from_the_request_with_names_ignoring_case()
+    {
+        var http = WithBody(ConsoleSession(), $$"""{"schemaName":"Product","FILEID":"{{FileId}}","messageCoRelationId":"c-9"}""");
+
+        var response = await Service().QueueAsync(http, CancellationToken.None);
+
+        response.HttpStatusCode.Should().Be(StatusCodes.Status200OK);
+        _queued.Single().Payload.MessageCoRelationId.Should().Be("c-9");
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("[1,2]")]
+    [InlineData("")]
+    public async Task A_body_that_is_not_a_JSON_object_is_400_naming_every_field(string body)
+    {
+        var response = await Service().QueueAsync(WithBody(ConsoleSession(), body), CancellationToken.None);
+
+        ShouldFail(response, StatusCodes.Status400BadRequest, "INVALID_REQUEST");
+        response.Errors.Select(e => e.PropertyName).Should().Equal("SchemaName", "FileId", "MessageCoRelationId");
+        NothingQueued();
+    }
+
+    [Fact]
+    public async Task A_field_that_is_not_a_string_is_400_naming_that_field()
+    {
+        var response = await Service().QueueAsync(
+            WithBody(ConsoleSession(), $$"""{"schemaName":5,"fileId":"{{FileId}}","messageCoRelationId":"c-1"}"""), CancellationToken.None);
+
+        ShouldFail(response, StatusCodes.Status400BadRequest, "INVALID_REQUEST");
+        response.Errors.Should().ContainSingle().Which.PropertyName.Should().Be("SchemaName");
+    }
+
+    [Fact]
+    public async Task A_malformed_body_from_a_caller_who_may_not_import_is_403_not_400_D25()
+    {
+        var http = WithBody(Request(), "{not json");
+        SetContext(userId: "u1", tenantId: BatchTestSupport.Tenant, impersonated: false);
+
+        var response = await Service().QueueAsync(http, CancellationToken.None);
+
+        ShouldFail(response, StatusCodes.Status403Forbidden, "IMPORT_NOT_ALLOWED");
+    }
+
+    [Fact]
+    public async Task A_body_over_64_KB_is_400()
+    {
+        var big = $$"""{"schemaName":"Product","fileId":"{{FileId}}","messageCoRelationId":"{{new string('c', 70_000)}}"}""";
+
+        var response = await Service().QueueAsync(WithBody(ConsoleSession(), big), CancellationToken.None);
+
+        ShouldFail(response, StatusCodes.Status400BadRequest, "INVALID_REQUEST");
+    }
 }

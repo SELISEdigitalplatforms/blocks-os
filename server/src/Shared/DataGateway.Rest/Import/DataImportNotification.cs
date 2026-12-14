@@ -33,6 +33,15 @@ public static class DataImportNotification
             OrganizationId: importEvent.CallerOrganizationId);
     }
 
+    /// <summary>At most <see cref="MaxMessageLength"/> characters, never ending in half a surrogate pair.</summary>
+    public static string Cut(string message)
+    {
+        if (message.Length <= MaxMessageLength)
+            return message;
+        var length = char.IsHighSurrogate(message[MaxMessageLength - 1]) ? MaxMessageLength - 1 : MaxMessageLength;
+        return message[..length];
+    }
+
     public static object Payload(DataImportEvent importEvent, DataImportOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(importEvent);
@@ -54,7 +63,7 @@ public static class DataImportNotification
                 {
                     e.Record,
                     e.Field,
-                    Message = e.Message.Length <= MaxMessageLength ? e.Message : e.Message[..MaxMessageLength],
+                    Message = Cut(e.Message),
                     e.ValidationType,
                 })
                 .ToArray(),

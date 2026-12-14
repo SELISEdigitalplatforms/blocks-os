@@ -95,7 +95,6 @@ public sealed partial class DataImportJob(
         using var document = Parse(bytes);
         if (document is null)
             return (Failed(DataImportCodes.InvalidFile), 0);
-        bytes = [];
 
         var items = document.RootElement.EnumerateArray().ToList();
         var outcome = await RunAsCallerAsync(importEvent, () => ImportRecordsAsync(importEvent, items, cancellationToken));
@@ -173,11 +172,25 @@ public sealed partial class DataImportJob(
             var again = await checks.CheckUniquenessAsync(entity, ReadRecords(items, entity).Records);
             var errors = again.Count > 0
                 ? ToErrors(again, items)
-                : ex.FieldErrors.Select(e => Clean(new DataImportError(ex.ItemIndex + 1, e.Field, e.Message, e.ValidationType), items)).ToList();
+                : ex.FieldErrors.Select(e => Clean(new DataImportError(RecordOf(ex.ItemIndex, e.Message), e.Field, e.Message, e.ValidationType), items)).ToList();
             LogRace(logger, errors.Count);
             return DataImportOutcome.Invalid(errors);
         }
     }
+
+    /// <summary>The 1-based record of an engine error: its item index, else the "Item n: " (0-based) its message starts with.</summary>
+    internal static int? RecordOf(int? itemIndex, string message)
+    {
+        if (itemIndex is { } index)
+            return index + 1;
+        var match = ItemNumber().Match(message);
+        return match.Success && int.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var item)
+            ? item + 1
+            : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^Item (\d{1,4}): ", System.Text.RegularExpressions.RegexOptions.CultureInvariant, 1000)]
+    private static partial System.Text.RegularExpressions.Regex ItemNumber();
 
     private DataImportOutcome TransactionFailed(GatewayTransactionException ex)
     {

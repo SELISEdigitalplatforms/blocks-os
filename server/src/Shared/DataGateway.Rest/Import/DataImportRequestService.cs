@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Blocks.Genesis;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Helpers;
@@ -17,7 +18,8 @@ namespace DataGateway.Rest.Import;
 /// <summary>Checks a data import request and queues its job (<c>POST schema-exchange/import-data</c>).</summary>
 public interface IDataImportRequestService
 {
-    Task<ServiceResponse<ActionResponse>> QueueAsync(HttpContext http, ImportDataRequest? request, CancellationToken cancellationToken);
+    /// <summary>Checks the request (its JSON body is read only after the caller check) and queues the import.</summary>
+    Task<ServiceResponse<ActionResponse>> QueueAsync(HttpContext http, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -44,12 +46,28 @@ public sealed class DataImportRequestService(
     /// <summary>The longest file id and correlation id accepted.</summary>
     public const int MaxIdLength = 128;
 
-    public async Task<ServiceResponse<ActionResponse>> QueueAsync(HttpContext http, ImportDataRequest? request, CancellationToken cancellationToken)
+    /// <summary>The largest request body read; a larger one is answered as an invalid body.</summary>
+    public const int MaxBodyBytes = 65_536;
+
+    public Task<ServiceResponse<ActionResponse>> QueueAsync(HttpContext http, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(http);
+        return RunAsync(http, () => ReadBodyAsync(http.Request, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>As <see cref="QueueAsync(HttpContext, CancellationToken)"/>, with the body already read (tests).</summary>
+    internal Task<ServiceResponse<ActionResponse>> QueueAsync(HttpContext http, ImportDataRequest? request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        return RunAsync(http, () => Task.FromResult(request), cancellationToken);
+    }
+
+    private async Task<ServiceResponse<ActionResponse>> RunAsync(HttpContext http, Func<Task<ImportDataRequest?>> readBody, CancellationToken cancellationToken)
+    {
+        ImportDataRequest? request = null;
         try
         {
-            return await CheckAndQueueAsync(http, request, cancellationToken);
+            return await CheckAndQueueAsync(http, async () => request = await readBody(), cancellationToken);
         }
         catch (Exception ex)
         {
@@ -59,7 +77,7 @@ public sealed class DataImportRequestService(
         }
     }
 
-    private async Task<ServiceResponse<ActionResponse>> CheckAndQueueAsync(HttpContext http, ImportDataRequest? request, CancellationToken cancellationToken)
+    private async Task<ServiceResponse<ActionResponse>> CheckAndQueueAsync(HttpContext http, Func<Task<ImportDataRequest?>> readBody, CancellationToken cancellationToken)
     {
         // 1. The caller.
         GatewayCaller caller;
@@ -77,7 +95,8 @@ public sealed class DataImportRequestService(
         if (context?.Impersonated != true)
             return Error(StatusCodes.Status403Forbidden, DataImportCodes.ImportNotAllowed);
 
-        // 2. The body.
+        // 2. The body, read only now so that a malformed one never answers before the caller check.
+        var request = await readBody();
         var failures = Validate(request);
         if (failures.Count > 0)
             return Error(StatusCodes.Status400BadRequest, DataImportCodes.InvalidRequest, failures);
@@ -131,6 +150,54 @@ public sealed class DataImportRequestService(
         logger.LogInformation("Data import queued: fileId={FileId}, projectKey={ProjectKey}, schemaName={SchemaName}",
             LogMasking.OneLine(fileId), caller.TenantId, entity.Schema.SchemaName);
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = fileId, TotalImpactedData = 0 });
+    }
+
+    /// <summary>
+    /// The body as a JSON object of strings. A field that is not a string reads as missing and a body that is not a JSON
+    /// object (or larger than <see cref="MaxBodyBytes"/>) as no body, so each is answered by <see cref="Validate"/> with
+    /// 400 <c>INVALID_REQUEST</c> instead of the framework's own 400.
+    /// </summary>
+    internal static async Task<ImportDataRequest?> ReadBodyAsync(HttpRequest httpRequest, CancellationToken cancellationToken)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        int read;
+        while ((read = await httpRequest.Body.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            if (buffer.Length + read > MaxBodyBytes)
+                return null;
+            buffer.Write(chunk, 0, read);
+        }
+        if (buffer.Length == 0)
+            return null;
+
+        try
+        {
+            using var document = JsonDocument.Parse(buffer.ToArray());
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            return new ImportDataRequest
+            {
+                SchemaName = Text(document.RootElement, nameof(ImportDataRequest.SchemaName)),
+                FileId = Text(document.RootElement, nameof(ImportDataRequest.FileId)),
+                MessageCoRelationId = Text(document.RootElement, nameof(ImportDataRequest.MessageCoRelationId)),
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A property's string value, its name matched ignoring case (as MVC binds); null when absent or not a string.</summary>
+    private static string? Text(JsonElement body, string name)
+    {
+        foreach (var property in body.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                return property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
+        }
+        return null;
     }
 
     /// <summary>One failure per field that breaks §6.1's rules, in body order.</summary>

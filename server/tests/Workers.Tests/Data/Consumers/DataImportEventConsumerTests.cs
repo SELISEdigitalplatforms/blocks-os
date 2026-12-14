@@ -169,4 +169,12 @@ public sealed class DataImportEventConsumerTests
         _job.Verify(j => j.RunAsync(It.IsAny<DataImportEvent>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         _sent.Should().HaveCount(2);
     }
+
+    [Fact]
+    public void A_cut_never_ends_in_half_a_surrogate_pair()
+    {
+        var message = new string('a', 299) + "\U0001F600" + "tail";
+
+        DataImportNotification.Cut(message).Should().Be(new string('a', 299));
+    }
 }
