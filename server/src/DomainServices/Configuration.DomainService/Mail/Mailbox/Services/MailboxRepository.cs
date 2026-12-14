@@ -198,12 +198,14 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
 
             var countResult = await baseAggregate.Count().FirstOrDefaultAsync();
             var totalCount = countResult?.Count ?? 0;
-            var pageNumber = request.PageNumber < 0 ? 0 : request.PageNumber;
             var pageSize = request.PageSize <= 0 ? 10 : request.PageSize;
+            // 1-based (story #373): page n skips n-1 pages, as a long so a far page cannot overflow. MailboxService
+            // refuses a page below 1, so one here is page 1.
+            var skip = ((long)Math.Max(request.PageNumber, 1) - 1) * pageSize;
 
             var mails = await baseAggregate
                 .Project<MailBoxEntityResponse>(projection)
-                .Skip(pageNumber * pageSize)
+                .Skip(skip)
                 .Limit(pageSize)
                 .ToListAsync();
 

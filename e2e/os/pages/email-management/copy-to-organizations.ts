@@ -61,7 +61,7 @@ export async function createCopyFixtures(page: Page, names: CopyFixtures) {
     page,
     api,
     "GET",
-    "GetTemplates?pageNumber=0&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
+    "GetTemplates?pageNumber=1&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
   );
   const language = sample.json.templates?.[0]?.language ?? "en-US";
   names.ids.ready = await saveTemplate(page, api, {
@@ -277,7 +277,7 @@ export async function deleteCopyFixtures(page: Page, names: CopyFixtures) {
   const { api, organizationId } = await consoleMailApi(page);
   const query = (organization: string) =>
     new URLSearchParams({
-      pageNumber: "0",
+      pageNumber: "1",
       pageSize: "50",
       searchKey: names.prefix,
       sortProperty: "Name",
