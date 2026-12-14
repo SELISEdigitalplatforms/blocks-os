@@ -18,17 +18,7 @@ internal static partial class ImportValueGuard
 
     public static bool ShowsAnyValue(string message, IEnumerable<JsonElement> records)
     {
-        if (DefaultReferenceMessage().IsMatch(message))
-            return true;
-        foreach (var record in records)
-        {
-            foreach (var value in Values(record))
-            {
-                if (Shows(message, value))
-                    return true;
-            }
-        }
-        return false;
+        return DefaultReferenceMessage().IsMatch(message) || records.SelectMany(Values).Any(value => Shows(message, value));
     }
 
     internal static bool Shows(string message, string value)
@@ -49,59 +39,40 @@ internal static partial class ImportValueGuard
         return false;
     }
 
-    private static IEnumerable<string> Values(JsonElement element)
+    private static IEnumerable<string> Values(JsonElement element) => element.ValueKind switch
     {
-        switch (element.ValueKind)
+        JsonValueKind.Object => element.EnumerateObject().SelectMany(property => Values(property.Value)),
+        JsonValueKind.Array => element.EnumerateArray().SelectMany(Values),
+        JsonValueKind.String => TextForms(element.GetString() ?? string.Empty),
+        JsonValueKind.Number => NumberForms(element),
+        JsonValueKind.True or JsonValueKind.False => [element.GetRawText(), element.GetBoolean().ToString(CultureInfo.InvariantCulture)],
+        _ => [],
+    };
+
+    /// <summary>A string as written, trimmed, and (when it is a date) as the gateway may print the date again.</summary>
+    private static IEnumerable<string> TextForms(string text)
+    {
+        yield return text;
+        yield return text.Trim();
+        if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date))
+            yield break;
+        foreach (var form in new[] { date, date.ToUniversalTime() })
         {
-            case JsonValueKind.Object:
-                foreach (var property in element.EnumerateObject())
-                {
-                    foreach (var value in Values(property.Value))
-                        yield return value;
-                }
-                break;
-            case JsonValueKind.Array:
-                foreach (var item in element.EnumerateArray())
-                {
-                    foreach (var value in Values(item))
-                        yield return value;
-                }
-                break;
-            case JsonValueKind.String:
-                var text = element.GetString() ?? string.Empty;
-                yield return text;
-                yield return text.Trim();
-                if (DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date))
-                {
-                    yield return date.ToString(CultureInfo.CurrentCulture);
-                    yield return date.ToString(CultureInfo.InvariantCulture);
-                    yield return date.ToUniversalTime().ToString(CultureInfo.CurrentCulture);
-                    yield return date.ToUniversalTime().ToString(CultureInfo.InvariantCulture);
-                }
-                break;
-            case JsonValueKind.Number:
-                yield return element.GetRawText();
-                if (element.TryGetInt64(out var whole))
-                {
-                    yield return whole.ToString(CultureInfo.InvariantCulture);
-                    yield return whole.ToString(CultureInfo.CurrentCulture);
-                }
-                if (element.TryGetDouble(out var real))
-                {
-                    yield return real.ToString(CultureInfo.InvariantCulture);
-                    yield return real.ToString(CultureInfo.CurrentCulture);
-                }
-                if (element.TryGetDecimal(out var exact))
-                {
-                    yield return exact.ToString(CultureInfo.InvariantCulture);
-                    yield return exact.ToString(CultureInfo.CurrentCulture);
-                }
-                break;
-            case JsonValueKind.True:
-            case JsonValueKind.False:
-                yield return element.GetRawText();
-                yield return element.GetBoolean().ToString(CultureInfo.InvariantCulture);
-                break;
+            yield return form.ToString(CultureInfo.CurrentCulture);
+            yield return form.ToString(CultureInfo.InvariantCulture);
         }
+    }
+
+    /// <summary>A number as written and as a whole, floating or decimal number written again.</summary>
+    private static IEnumerable<string> NumberForms(JsonElement element)
+    {
+        var forms = new List<string> { element.GetRawText() };
+        if (element.TryGetInt64(out var whole))
+            forms.AddRange([whole.ToString(CultureInfo.InvariantCulture), whole.ToString(CultureInfo.CurrentCulture)]);
+        if (element.TryGetDouble(out var real))
+            forms.AddRange([real.ToString(CultureInfo.InvariantCulture), real.ToString(CultureInfo.CurrentCulture)]);
+        if (element.TryGetDecimal(out var exact))
+            forms.AddRange([exact.ToString(CultureInfo.InvariantCulture), exact.ToString(CultureInfo.CurrentCulture)]);
+        return forms;
     }
 }

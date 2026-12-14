@@ -48,13 +48,15 @@ public sealed partial class DataImportJob(
     /// <summary>The most records one file may hold (the REST API's bulk limit, 362-D10).</summary>
     public const int MaxRecords = 1000;
 
+    private readonly ILogger<DataImportJob> _logger = logger;
+
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
 
     public async Task<DataImportOutcome> RunAsync(DataImportEvent importEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(importEvent);
         var watch = Stopwatch.StartNew();
-        LogStarted(logger, importEvent.FileId, importEvent.SchemaName, importEvent.ProjectKey);
+        LogStarted(_logger, importEvent.FileId, importEvent.SchemaName, importEvent.ProjectKey);
         var records = 0;
         DataImportOutcome outcome;
         try
@@ -64,11 +66,11 @@ public sealed partial class DataImportJob(
         catch (Exception ex)
         {
             // The type only in the message line: a store message could carry a value of the file.
-            LogUnexpected(logger, ex.GetType().Name, importEvent.FileId, importEvent.SchemaName, importEvent.ProjectKey);
+            LogUnexpected(_logger, ex.GetType().Name, importEvent.FileId, importEvent.SchemaName, importEvent.ProjectKey);
             outcome = DataImportOutcome.Failed(DataImportCodes.ImportFailed);
         }
 
-        LogFinished(logger, importEvent.FileId, importEvent.SchemaName, importEvent.ProjectKey, records, outcome.Errors.Count,
+        LogFinished(importEvent.FileId, importEvent.SchemaName, importEvent.ProjectKey, records, outcome.Errors.Count,
             outcome.ErrorCode ?? "OK", watch.ElapsedMilliseconds);
         return outcome;
     }
@@ -78,7 +80,7 @@ public sealed partial class DataImportJob(
         // Storage reads in the project of the message's security context: it must be the event's project.
         if (!string.Equals(BlocksContext.GetContext()?.TenantId, importEvent.ProjectKey, StringComparison.Ordinal))
         {
-            LogWrongProject(logger, importEvent.FileId, importEvent.ProjectKey);
+            LogWrongProject(_logger, importEvent.FileId, importEvent.ProjectKey);
             return (DataImportOutcome.Failed(DataImportCodes.ImportFailed), 0);
         }
 
@@ -173,7 +175,7 @@ public sealed partial class DataImportJob(
             var errors = again.Count > 0
                 ? ToErrors(again, items)
                 : ex.FieldErrors.Select(e => Clean(new DataImportError(RecordOf(ex.ItemIndex, e.Message), e.Field, e.Message, e.ValidationType), items)).ToList();
-            LogRace(logger, errors.Count);
+            LogRace(_logger, errors.Count);
             return DataImportOutcome.Invalid(errors);
         }
     }
@@ -203,7 +205,7 @@ public sealed partial class DataImportJob(
             _ => DataImportCodes.TransactionOutcomeUnknown,
         };
         if (code == DataImportCodes.TransactionOutcomeUnknown)
-            LogOutcomeUnknown(logger, ex.GetType().Name);
+            LogOutcomeUnknown(_logger, ex.GetType().Name);
         return Failed(code);
     }
 
@@ -341,7 +343,7 @@ public sealed partial class DataImportJob(
     private static partial void LogStarted(ILogger logger, string fileId, string schemaName, string projectKey);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Data import finished: fileId={FileId}, schemaName={SchemaName}, projectKey={ProjectKey}, records={RecordCount}, errors={ErrorCount}, outcome={Outcome}, durationMs={DurationMs}")]
-    private static partial void LogFinished(ILogger logger, string fileId, string schemaName, string projectKey, int recordCount, int errorCount, string outcome, long durationMs);
+    private partial void LogFinished(string fileId, string schemaName, string projectKey, int recordCount, int errorCount, string outcome, long durationMs);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Data import failed unexpectedly ({Failure}): fileId={FileId}, schemaName={SchemaName}, projectKey={ProjectKey}")]
     private static partial void LogUnexpected(ILogger logger, string failure, string fileId, string schemaName, string projectKey);

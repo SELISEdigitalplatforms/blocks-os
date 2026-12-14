@@ -166,7 +166,7 @@ public sealed class DataImportRequestService(
         {
             if (buffer.Length + read > MaxBodyBytes)
                 return null;
-            buffer.Write(chunk, 0, read);
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
         }
         if (buffer.Length == 0)
             return null;
@@ -192,12 +192,11 @@ public sealed class DataImportRequestService(
     /// <summary>A property's string value, its name matched ignoring case (as MVC binds); null when absent or not a string.</summary>
     private static string? Text(JsonElement body, string name)
     {
-        foreach (var property in body.EnumerateObject())
-        {
-            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-                return property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
-        }
-        return null;
+        var value = body.EnumerateObject()
+            .Where(property => string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Select(property => (JsonElement?)property.Value)
+            .FirstOrDefault();
+        return value is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
     }
 
     /// <summary>One failure per field that breaks §6.1's rules, in body order.</summary>

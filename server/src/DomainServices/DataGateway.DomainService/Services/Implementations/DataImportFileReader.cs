@@ -26,9 +26,9 @@ public sealed class DataImportFileReader : IDataImportFileReader
 
     private readonly SchemaImportFileReader _reader;
 
-    public DataImportFileReader(IFileManagementService fileManagementService, IHttpClientFactory httpClientFactory, ILogger<SchemaImportFileReader> logger)
+    public DataImportFileReader(IFileManagementService fileManagementService, IHttpClientFactory httpClientFactory, ILoggerFactory loggerFactory)
     {
-        _reader = new SchemaImportFileReader(fileManagementService, httpClientFactory, logger);
+        _reader = new SchemaImportFileReader(fileManagementService, httpClientFactory, loggerFactory.CreateLogger<SchemaImportFileReader>());
     }
 
     public async Task<long> CheckAsync(string fileId) => (await _reader.GetFileAsync(fileId, MaxFileBytes, Label)).SizeInBytes;
