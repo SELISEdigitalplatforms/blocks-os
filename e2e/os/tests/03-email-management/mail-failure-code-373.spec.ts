@@ -12,8 +12,11 @@ import {
   mailboxMail,
   occurrences,
   isSendSentence,
+  listCall,
   sendTestMailFromDetails,
+  templateListPagesFromOne,
   toastShowing,
+  withBase,
 } from "../../pages/email-management/mail-failure-code";
 import { deleteTemplate } from "../../pages/email-management/mail-template-subject";
 import { openEmailPageWithApi } from "../../pages/secrets-and-configs/assign-templates";
@@ -34,6 +37,10 @@ import {
  * #378 (story #373 Phase 2) §10 steps 2-5: the failed attempt is a metadata-only `Failed` row in
  * the mailbox, found by the mail id from `errors.Send`, and listed under Status → Failed with its
  * failure code on the details page. SES grouping and precedence need SNS on dev (§12 covers them).
+ *
+ * #379 (story #373 Phase 3) §10 steps 2-3: the os template and mailbox lists page from 1 (page 0 is
+ * 400, an omitted page is page 1), the logic area's routes keep page 0, the bare os-host path is the
+ * os action, and the console's template list asks for page 1 first and pages from there.
  */
 
 const CONFIG_PASSWORD = "SuperSecret123";
@@ -70,6 +77,63 @@ test.describe("Mail send failure code (#373)", () => {
           configId as string,
           names.subject,
         );
+      });
+
+      await test.step("#379 2: the os template and mailbox lists page from 1", async () => {
+        // The run's template is found by name, so the shared project's other templates don't matter.
+        const search = `searchKey=${encodeURIComponent(names.template)}`;
+        // H1
+        const first = await listCall(page, api, `GetTemplates?pageNumber=1&pageSize=100&${search}`);
+        expect(first.status, "GetTemplates?pageNumber=1").toBe(200);
+        expect(first.names).toContain(names.template);
+        // H2
+        const omitted = await listCall(page, api, `GetTemplates?pageSize=100&${search}`);
+        expect(omitted.status, "GetTemplates without a page").toBe(200);
+        expect(omitted.names).toEqual(first.names);
+        // C1
+        const zero = await listCall(page, api, "GetTemplates?pageNumber=0&pageSize=10");
+        expect(zero.status, "GetTemplates?pageNumber=0").toBe(400);
+        expect(zero.errors).toHaveProperty("PageNumber");
+        // H3
+        const mails = await listCall(
+          page,
+          api,
+          "GetMailBoxMails?IsInbound=false&PageNumber=1&PageSize=10",
+        );
+        expect(mails.status, "GetMailBoxMails?PageNumber=1").toBe(200);
+        // C2
+        const mailsZero = await listCall(page, api, "GetMailBoxMails?IsInbound=false&PageNumber=0");
+        expect(mailsZero.status, "GetMailBoxMails?PageNumber=0").toBe(400);
+        expect(mailsZero.errors).toHaveProperty("PageNumber");
+      });
+
+      await test.step("#379 2: the logic area stays 0-based, the bare os-host path does not", async () => {
+        // H8: the logic area's routes keep page 0 as the first page.
+        const logicTemplates = await listCall(
+          page,
+          withBase(api, "/api/logic/Template"),
+          "Gets?pageNumber=0&pageSize=10",
+        );
+        expect(logicTemplates.status, "/api/logic/Template/Gets?pageNumber=0").toBe(200);
+        const logicMails = await listCall(
+          page,
+          withBase(api, "/api/logic/Mail"),
+          "GetMailBoxMails?IsInbound=false&PageNumber=0&PageSize=10",
+        );
+        expect(logicMails.status, "/api/logic/Mail/GetMailBoxMails?PageNumber=0").toBe(200);
+        // H8, §6.4: the bare os-host path is the os action.
+        const bare = await listCall(
+          page,
+          withBase(api, "/api/Mail"),
+          "GetTemplates?pageNumber=0&pageSize=10",
+        );
+        expect(bare.status, "/api/Mail/GetTemplates?pageNumber=0").toBe(400);
+        expect(bare.errors).toHaveProperty("PageNumber");
+      });
+
+      await test.step("#379 3: Email Templates pages from 1 and finds the run's template", async () => {
+        // H6, H7
+        await templateListPagesFromOne(page, names.template);
       });
 
       await test.step("3-6: Send test Email answers 400 with a safe code, shown once", async () => {

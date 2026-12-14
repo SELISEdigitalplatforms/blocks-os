@@ -1,4 +1,11 @@
-import { expect, type Locator, type Page, type Response, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+  type TestInfo,
+} from "@playwright/test";
 import { openEmailManagement } from "../../../support/os-helpers";
 import { callMailApi, type MailApi } from "./mail-template-subject";
 
@@ -144,7 +151,7 @@ export async function createTemplateOnConfiguration(
     page,
     api,
     "GET",
-    "GetTemplates?pageNumber=0&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
+    "GetTemplates?pageNumber=1&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
   );
   const language = sample.json.templates?.[0]?.language ?? "en-US";
   const result = await callMailApi(page, api, "POST", "SaveTemplate", {
@@ -194,3 +201,75 @@ export const toastShowing = (page: Page, text: string): Locator =>
 /** How many times `needle` occurs in `haystack`. */
 export const occurrences = (haystack: string, needle: string): number =>
   needle.length === 0 ? 0 : haystack.split(needle).length - 1;
+
+/**
+ * #379 (story #373 Phase 3) §10 step 2: the Mail API with its base moved from `/api/os/Mail` to
+ * another path on the same host (the logic area, or the bare os-host path), same session.
+ */
+export const withBase = (api: MailApi, base: string): MailApi => ({
+  ...api,
+  base: api.base.replace(/\/api\/os\/Mail$/i, base),
+});
+
+/** One list call as §10 step 2 checks it: the status, the field errors and the template names. */
+export type ListCall = { status: number; errors: Record<string, string>; names: string[] };
+
+/** #379 §10 step 2: `GET <pathAndQuery>` on `api` with the console's session headers. */
+export async function listCall(page: Page, api: MailApi, pathAndQuery: string): Promise<ListCall> {
+  const result = await callMailApi(page, api, "GET", pathAndQuery);
+  return {
+    status: result.status,
+    errors: result.json.errors ?? {},
+    names: (result.json.templates ?? []).map((t) => t.name ?? ""),
+  };
+}
+
+const GET_TEMPLATES_URL = /\/api\/(?:os\/)?Mail\/GetTemplates\/?(\?.*)?$/i;
+
+/** The `pageNumber` a console GetTemplates request sends. */
+const pageNumberOf = (request: Request): string | null =>
+  new URL(request.url()).searchParams.get("pageNumber");
+
+/** The next GetTemplates request the console sends, or the next one for page `pageNumber`. */
+const nextTemplatesRequest = (page: Page, pageNumber?: string): Promise<Request> =>
+  page.waitForRequest(
+    (r: Request) =>
+      GET_TEMPLATES_URL.test(r.url()) &&
+      (pageNumber === undefined || pageNumberOf(r) === pageNumber),
+    { timeout: 60_000 },
+  );
+
+/**
+ * #379 §10 step 3: Email Templates asks for page 1 first (H6). When there is more than one page,
+ * page 2 asks for 2 and shows the rows after the first page, and going back asks for 1 again (H7).
+ * Then a search for `templateName` shows the run's template on the first page.
+ */
+export async function templateListPagesFromOne(page: Page, templateName: string) {
+  const first = nextTemplatesRequest(page);
+  await openEmailManagement(page);
+  expect(pageNumberOf(await first), "the list's first request").toBe("1");
+
+  const tabpanel = page.getByRole("tabpanel", { name: "Templates", exact: true });
+  const table = tabpanel.getByRole("table");
+  await expect(table).toBeVisible({ timeout: 30_000 });
+  const range = tabpanel.getByText(/^\d+–\d+ of \d+$/);
+  await expect(range).toHaveText(/^1–\d+ of \d+$/, { timeout: 15_000 });
+
+  const next = tabpanel.getByRole("button", { name: "Go to next page", exact: true });
+  if (await next.isEnabled()) {
+    const second = nextTemplatesRequest(page, "2");
+    await next.click();
+    await second;
+    await expect(range).not.toHaveText(/^1–/, { timeout: 15_000 });
+
+    const back = nextTemplatesRequest(page, "1");
+    await tabpanel.getByRole("button", { name: "Go to previous page", exact: true }).click();
+    await back;
+    await expect(range).toHaveText(/^1–\d+ of \d+$/, { timeout: 15_000 });
+  }
+
+  await tabpanel.getByPlaceholder("Search...").first().fill(templateName);
+  await expect(table.getByRole("cell", { name: templateName, exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+}
