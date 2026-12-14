@@ -68,6 +68,9 @@ export function ExportDataButton({ schemaName, disabled }: Readonly<ExportDataBu
   const label = t("SCHEMA_DATA_EXPORT.EXPORT_DATA");
   return (
     <Button
+      // The Data tab renders inside the schema structure <form>; a default (submit) button would
+      // also submit that form and open its "Save changes?" dialog.
+      type="button"
       size="icon"
       variant="ghost"
       className="h-8 w-8"

@@ -61,6 +61,19 @@ describe("ExportDataButton", () => {
     expect(button().querySelector("svg")).toHaveClass("h-4", "w-4");
   });
 
+  it("does not submit a surrounding form: the Data tab renders inside the schema structure form", async () => {
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <ExportDataButton schemaName="Order" disabled={false} />
+      </form>,
+    );
+    expect(button()).toHaveAttribute("type", "button");
+    await userEvent.click(button());
+    await waitFor(() => expect(exportSchemaData).toHaveBeenCalledTimes(1));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("is disabled when the tab has nothing to export, and sends nothing (C1)", async () => {
     render(<ExportDataButton schemaName="Order" disabled />);
     expect(button()).toBeDisabled();
