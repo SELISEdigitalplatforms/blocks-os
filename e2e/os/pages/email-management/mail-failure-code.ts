@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page, type Response } from "@playwright/test";
+import { expect, type Locator, type Page, type Response, type TestInfo } from "@playwright/test";
+import { openEmailManagement } from "../../../support/os-helpers";
 import { callMailApi, type MailApi } from "./mail-template-subject";
 
 /**
@@ -32,12 +33,87 @@ export function isSendSentence(send: string, code: string): boolean {
   return send.startsWith(prefix) && MAIL_ID.test(send.slice(prefix.length));
 }
 
-/** The names the test gives its configuration and template. */
+/** The names the test gives its configuration and template, and the template's subject. */
 export function failureFixtureNames(stamp = Date.now()) {
   return {
     config: `E2E-373 failing ${stamp}`,
     template: `E2E373Fail${stamp}`,
+    // #378: unique per run, because the mailbox keeps every attempt row in the shared project.
+    subject: `E2E failure code subject ${stamp}`,
   };
+}
+
+/** #378 §10 step 2: the mail id at the end of `errors.Send`. */
+export function mailIdOf(send: string): string {
+  return send.slice(send.lastIndexOf(" ") + 1);
+}
+
+/** The mailbox fields #378 §10 step 3 checks. */
+export type MailboxMail = {
+  itemId?: string;
+  messageId?: string;
+  mailId?: string | null;
+  status?: string;
+  failureCode?: string | null;
+  isTestMail?: boolean | null;
+  mailServerConfigurationId?: string | null;
+  purpose?: string | null;
+  body?: string | null;
+  rawMime?: string | null;
+};
+
+/** #378 §10 steps 3-4: `GET GetMailBoxMail?<key>=<id>` with the console's session headers. */
+export async function mailboxMail(
+  page: Page,
+  api: MailApi,
+  key: "MessageId" | "ItemId",
+  id: string,
+): Promise<{ status: number; mail?: MailboxMail }> {
+  const result = await callMailApi(
+    page,
+    api,
+    "GET",
+    `GetMailBoxMail?${key}=${encodeURIComponent(id)}`,
+  );
+  return { status: result.status, mail: (result.json as { mail?: MailboxMail }).mail };
+}
+
+/**
+ * #378 §10 step 5: Outgoing Mails filtered by Status → Failed and searched by `subject`; returns
+ * the row of that mail.
+ */
+export async function failedOutgoingRow(page: Page, subject: string): Promise<Locator> {
+  await openEmailManagement(page);
+  const outgoingTab = page.getByRole("tab", { name: "Outgoing Mails", exact: true });
+  await expect(outgoingTab).toBeVisible({ timeout: 15_000 });
+  await outgoingTab.click();
+  const tabpanel = page.getByRole("tabpanel", { name: "Outgoing Mails", exact: true });
+  await expect(tabpanel.getByRole("table")).toBeVisible({ timeout: 30_000 });
+
+  await tabpanel.getByRole("button", { name: "Status", exact: true }).click();
+  await page.getByRole("radio", { name: "Failed", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/[?&]status=Failed/, { timeout: 15_000 });
+
+  await tabpanel.getByPlaceholder("Search...").first().fill(subject);
+  const row = tabpanel.getByRole("link", { name: `Open ${subject}`, exact: true });
+  await expect(row).toHaveCount(1, { timeout: 30_000 });
+  return row;
+}
+
+/** #378 §4: the open page at 1440×900 and 390×844 (light theme), attached to the run. */
+export async function attachScreenshots(page: Page, testInfo: TestInfo, state: string) {
+  const original = page.viewportSize();
+  for (const [size, viewport] of [
+    ["1440x900", { width: 1440, height: 900 }],
+    ["390x844", { width: 390, height: 844 }],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    const path = testInfo.outputPath(`${state}-${size}.png`);
+    await page.screenshot({ path, fullPage: true });
+    await testInfo.attach(`${state}-${size}`, { path, contentType: "image/png" });
+  }
+  if (original) await page.setViewportSize(original);
 }
 
 type ConfigRow = { itemId: string; name?: string; configurationName?: string };
@@ -62,6 +138,7 @@ export async function createTemplateOnConfiguration(
   api: MailApi,
   name: string,
   mailConfigurationId: string,
+  subject = "E2E failure code subject",
 ): Promise<string> {
   const sample = await callMailApi(
     page,
@@ -76,7 +153,7 @@ export async function createTemplateOnConfiguration(
     language,
     organizationId: "default",
     mailConfigurationId,
-    templateSubject: "E2E failure code subject",
+    templateSubject: subject,
     templateBody: "<p>E2E failure code body.</p>",
   });
   expect(result.status, JSON.stringify(result.json?.errors ?? null)).toBe(200);
