@@ -37,7 +37,7 @@ namespace Api.Tests.Logic.Controllers
             _repository.Setup(r => r.GetEmailAdressOfUsers(It.IsAny<IEnumerable<string>>()))
                 .ReturnsAsync((IEnumerable<string> users) => users?.ToList() ?? []);
             ServeTemplateAndConfiguration();
-            _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(true);
+            _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(MailSendResult.Success());
         }
 
         public void Dispose() => BlocksContext.ClearContext();

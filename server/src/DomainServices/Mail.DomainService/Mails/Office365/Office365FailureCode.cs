@@ -1,20 +1,23 @@
 namespace Mail.DomainService.Mails.Office365
 {
     /// <summary>
-    /// The classified reason an Office 365 send failed. Log-only.
+    /// The classified reason an Office 365 send failed, by its long-standing member names.
     /// </summary>
     /// <remarks>
-    /// Callers keep the unchanged boolean result and the existing generic status error; this is
-    /// what an operator reads instead. Every code is safe to emit: none of them is derived from,
-    /// or carries, a secret, a token, a recipient or a raw provider response.
+    /// Each value is defined once, in <see cref="MailFailureCode"/>. An outbound send returns the
+    /// code to its caller and carries it on the status event, besides writing it to the log
+    /// (<see cref="Office365FailureLog"/>). That is safe because every code is a constant: none of
+    /// them is derived from, or carries, a secret, a token, a recipient or a raw provider response.
+    /// The codes the inbound poller writes (vault, secret and token failures) stay log-only: inbound
+    /// polling has no caller to return them to.
     /// </remarks>
     public static class Office365FailureCode
     {
         /// <summary>Runtime configuration or context validation failed.</summary>
-        public const string ConfigInvalid = "O365_CONFIG_INVALID";
+        public const string ConfigInvalid = MailFailureCode.O365ConfigInvalid;
 
         /// <summary>The secret is missing, denied, locked or deleted.</summary>
-        public const string SecretResolutionFailed = "O365_SECRET_RESOLUTION_FAILED";
+        public const string SecretResolutionFailed = MailFailureCode.O365SecretResolutionFailed;
 
         /// <summary>
         /// The secret store could not be reached.
@@ -25,18 +28,18 @@ namespace Mail.DomainService.Mails.Office365
         /// succeed, an unreachable store is transient — and an operator should not have to read an
         /// exception type to tell them apart.
         /// </remarks>
-        public const string VaultUnavailable = "O365_VAULT_UNAVAILABLE";
+        public const string VaultUnavailable = MailFailureCode.O365VaultUnavailable;
 
         /// <summary>The Azure credential or token request failed.</summary>
-        public const string TokenAcquisitionFailed = "O365_TOKEN_ACQUISITION_FAILED";
+        public const string TokenAcquisitionFailed = MailFailureCode.O365TokenAcquisitionFailed;
 
         /// <summary>TLS negotiation, certificate validation or transport setup failed.</summary>
-        public const string TlsFailed = "O365_TLS_FAILED";
+        public const string TlsFailed = MailFailureCode.O365TlsFailed;
 
         /// <summary>
         /// The credential was refused: SMTP password authentication, or a Graph 401 for the token.
         /// </summary>
-        public const string AuthenticationFailed = "O365_AUTHENTICATION_FAILED";
+        public const string AuthenticationFailed = MailFailureCode.O365AuthenticationFailed;
 
         /// <summary>
         /// Graph accepted the token but the application may not do this with the mailbox.
@@ -47,27 +50,27 @@ namespace Mail.DomainService.Mails.Office365
         /// <c>Mail.ReadWrite</c> missing for the draft it has to be built in. Inbound, it means
         /// <c>Mail.Read</c> is not granted or the access policy excludes the mailbox.
         /// </remarks>
-        public const string PermissionDenied = "O365_PERMISSION_DENIED";
+        public const string PermissionDenied = MailFailureCode.O365PermissionDenied;
 
         /// <summary>The configured mailbox does not exist, or has no Exchange Online mailbox.</summary>
-        public const string MailboxNotFound = "O365_MAILBOX_NOT_FOUND";
+        public const string MailboxNotFound = MailFailureCode.O365MailboxNotFound;
 
         /// <summary>Exchange refused the configured From identity.</summary>
-        public const string SendAsDenied = "O365_SEND_AS_DENIED";
+        public const string SendAsDenied = MailFailureCode.O365SendAsDenied;
 
         /// <summary>Exchange returned a throttling or transient rate response.</summary>
-        public const string Throttled = "O365_THROTTLED";
+        public const string Throttled = MailFailureCode.O365Throttled;
 
-        /// <summary>One or more recipients were rejected, or could not be parsed.</summary>
-        public const string RecipientRejected = "O365_RECIPIENT_REJECTED";
+        /// <summary>Exchange rejected one or more recipients.</summary>
+        public const string RecipientRejected = MailFailureCode.O365RecipientRejected;
 
         /// <summary>The message is over the mailbox's or the organization's size limit.</summary>
-        public const string MessageTooLarge = "O365_MESSAGE_TOO_LARGE";
+        public const string MessageTooLarge = MailFailureCode.O365MessageTooLarge;
 
         /// <summary>Any other SMTP or session failure.</summary>
-        public const string SmtpFailed = "O365_SMTP_FAILED";
+        public const string SmtpFailed = MailFailureCode.O365SmtpFailed;
 
         /// <summary>Any other Graph failure, including a request that never got a response.</summary>
-        public const string GraphFailed = "O365_GRAPH_FAILED";
+        public const string GraphFailed = MailFailureCode.O365GraphFailed;
     }
 }

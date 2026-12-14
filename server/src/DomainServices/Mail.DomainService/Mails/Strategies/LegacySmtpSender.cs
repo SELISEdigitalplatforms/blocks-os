@@ -25,7 +25,7 @@ namespace Mail.DomainService.Mails.Strategies
 
         public abstract MailServiceProvider Provider { get; }
 
-        public Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody) =>
+        public Task<MailSendResult> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody) =>
             _smtpClientProvider.GetSmtpClient(mailToBeSent).SendAsync(mailToBeSent, mailBody);
     }
 
