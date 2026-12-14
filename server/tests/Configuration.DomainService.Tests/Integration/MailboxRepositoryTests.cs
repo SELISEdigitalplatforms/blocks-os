@@ -336,5 +336,286 @@ namespace Configuration.DomainService.Tests.Integration
             finds.Should().ContainSingle();
             finds[0].Command["projection"].AsBsonDocument[nameof(MailBoxEntity.RawMime)].ToInt32().Should().Be(0);
         }
+
+        // ---- story #373 Phase 2: attempt rows join their SES rows (group key MailId ?? MessageId) ----
+
+        private static readonly DateTime T0 = new(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc);
+
+        /// <summary>The attempt row of mail <paramref name="mailId"/>: its id, message id and mail id are the mail id.</summary>
+        private static MailBoxEntity Attempt(string mailId, MailStatus status, DateTime date, string subject = "Caf\u00e9",
+            string? failureCode = null, string? configurationId = "cfg-1") => new()
+        {
+            ItemId = mailId,
+            MessageId = mailId,
+            MailId = mailId,
+            Subject = subject,
+            From = "no-reply@x.com",
+            To = "a@x.com, b@y.com",
+            Status = status,
+            Error = failureCode is null ? null! : $"The mail was not sent ({failureCode}).",
+            Date = date,
+            IsInbound = false,
+            MailServerConfigurationId = configurationId,
+            Purpose = "welcome",
+            Language = "en-US",
+            Provider = "AmazonSes",
+            FailureCode = failureCode,
+            CorrelationId = "corr-1",
+            IsTestMail = false,
+        };
+
+        /// <summary>An SES row of mail <paramref name="mailId"/> (null: written before the header existed).</summary>
+        private static MailBoxEntity Ses(string sesId, string? mailId, MailStatus status, DateTime date, string subject = "=?utf-8?q?Caf=C3=A9?=")
+        {
+            var row = Mail(sesId, subject, status, date, body: "", from: "\"Shop\" <no-reply@x.com>", to: "a@x.com");
+            row.MailId = mailId;
+            row.MailServerConfigurationId = null;
+            row.Error = status == MailStatus.Bounced ? "550 5.1.1 unknown" : null!;
+            return row;
+        }
+
+        private Task<(List<MailBoxEntityResponse> Mails, long TotalCount)> ListAsync(string search, string? status = null, string? configurationId = null)
+            => NewRepository().GetMailBoxAggregatedMailsAsync(new GetMailBoxMailsRequest
+            {
+                SearchText = search,
+                IsInbound = false,
+                Status = status,
+                MailServerConfigurationId = configurationId,
+                PageNumber = 0,
+                PageSize = 10
+            });
+
+        [Fact]
+        public async Task List_joins_the_attempt_row_and_its_SES_rows_into_one_mail()
+        {
+            // H8, Example 2: one item keyed by the mail id, the newest SES status, the full timeline (attempt first),
+            // and the attempt row's subject, sender, recipients, purpose and provider.
+            var mailId = Guid.NewGuid().ToString();
+            var sesId = "ses-" + Guid.NewGuid().ToString("N");
+            var subject = "Caf\u00e9 " + mailId;
+            await SeedAsync(
+                Attempt(mailId, MailStatus.Sent, T0.AddSeconds(1), subject),
+                Ses(sesId, mailId, MailStatus.Sent, T0),
+                Ses(sesId, mailId, MailStatus.Delivered, T0.AddSeconds(3)));
+
+            var (mails, total) = await ListAsync(mailId);
+            var mail = mails.Should().ContainSingle().Subject;
+
+            mail.Status.Should().Be(MailStatus.Delivered);
+            mail.MailId.Should().Be(mailId);
+            mail.Timeline.Select(t => (t.Status, t.Date)).Should().Equal(
+                (MailStatus.Sent, T0.AddSeconds(1)), (MailStatus.Sent, T0), (MailStatus.Delivered, T0.AddSeconds(3)));
+            mail.MessageId.Should().Be(mailId);
+            mail.Subject.Should().Be(subject);
+            mail.From.Should().Be("no-reply@x.com");
+            mail.To.Should().Be("a@x.com, b@y.com");
+            mail.Purpose.Should().Be("welcome");
+            mail.Provider.Should().Be("AmazonSes");
+            mail.FailureCode.Should().BeNull();
+            mail.MailServerConfigurationId.Should().Be("cfg-1");
+            total.Should().Be(1);
+        }
+
+        [Theory]
+        [InlineData(MailStatus.Delivered)]
+        [InlineData(MailStatus.Bounced)]
+        [InlineData(MailStatus.Complained)]
+        [InlineData(MailStatus.Rejected)]
+        public async Task An_attempt_row_newer_than_every_SES_row_never_hides_the_SES_status(MailStatus sesStatus)
+        {
+            // C16, Example 2a: the SES rows carry the accept time; the attempt row's outcome time is newer.
+            var mailId = Guid.NewGuid().ToString();
+            var sesId = "ses-" + Guid.NewGuid().ToString("N");
+            var subject = "Caf\u00e9 " + mailId;
+            await SeedAsync(
+                Attempt(mailId, MailStatus.Sent, T0.AddSeconds(1), subject),
+                Ses(sesId, mailId, MailStatus.Sent, T0),
+                Ses(sesId, mailId, sesStatus, T0));
+
+            var (all, _) = await ListAsync(mailId, configurationId: "cfg-1");
+            all.Should().ContainSingle().Which.Status.Should().Be(sesStatus);
+
+            (await ListAsync(mailId, status: sesStatus.ToString())).Mails.Should().ContainSingle(m => m.MessageId == mailId);
+            (await ListAsync(mailId, status: "Sent")).TotalCount.Should().Be(0);
+
+            // H18: the detail by mail id shows the SES status, date and error with the attempt row's metadata.
+            var detail = await NewRepository().GetMailBoxMailAsync(mailId);
+            detail!.Status.Should().Be(sesStatus);
+            detail.Date.Should().Be(T0);
+            detail.Error.Should().Be(sesStatus == MailStatus.Bounced ? "550 5.1.1 unknown" : null);
+            detail.MessageId.Should().Be(sesId);
+            detail.MailId.Should().Be(mailId);
+            detail.Purpose.Should().Be("welcome");
+            detail.Language.Should().Be("en-US");
+            detail.Provider.Should().Be("AmazonSes");
+            detail.CorrelationId.Should().Be("corr-1");
+            detail.IsTestMail.Should().BeFalse();
+            detail.MailServerConfigurationId.Should().Be("cfg-1");
+            detail.Subject.Should().Be(subject);
+            detail.From.Should().Be("no-reply@x.com");
+            detail.To.Should().Be("a@x.com, b@y.com");
+        }
+
+        [Fact]
+        public async Task A_failed_attempt_alone_is_listed_and_found_by_the_Failed_filter()
+        {
+            // H13, H17: a Failed row round-trips as "Failed", with its code.
+            var mailId = Guid.NewGuid().ToString();
+            await SeedAsync(Attempt(mailId, MailStatus.Failed, T0, subject: "Fail " + mailId, failureCode: "SMTP_CONNECT_FAILED"));
+
+            var (failed, total) = await ListAsync(mailId, status: "Failed");
+            var mail = failed.Should().ContainSingle().Subject;
+            total.Should().Be(1);
+            mail.Status.Should().Be(MailStatus.Failed);
+            mail.FailureCode.Should().Be("SMTP_CONNECT_FAILED");
+            mail.Error.Should().Be("The mail was not sent (SMTP_CONNECT_FAILED).");
+            mail.Timeline.Should().ContainSingle().Which.Status.Should().Be(MailStatus.Failed);
+            (await ListAsync(mailId, status: "Sent")).TotalCount.Should().Be(0);
+
+            var raw = await _fixture.Collection<BsonDocument>(CollectionName).Find(new BsonDocument("_id", mailId)).SingleAsync();
+            raw["Status"].AsString.Should().Be("Failed");
+        }
+
+        [Fact]
+        public async Task The_configuration_filter_applies_after_grouping()
+        {
+            // H9, Example 3: the SES rows have no configuration and stay in their mail's group.
+            var mailId = Guid.NewGuid().ToString();
+            var sesId = "ses-" + Guid.NewGuid().ToString("N");
+            await SeedAsync(
+                Attempt(mailId, MailStatus.Sent, T0, subject: "Cfg " + mailId),
+                Ses(sesId, mailId, MailStatus.Sent, T0, subject: "Cfg " + mailId),
+                Ses(sesId, mailId, MailStatus.Delivered, T0.AddSeconds(2), subject: "Cfg " + mailId));
+
+            var (cfg1, total1) = await ListAsync(mailId, configurationId: "cfg-1");
+            total1.Should().Be(1);
+            cfg1.Single().Status.Should().Be(MailStatus.Delivered);
+            cfg1.Single().Timeline.Should().HaveCount(3);
+            (await ListAsync(mailId, configurationId: "cfg-2")).TotalCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task Rows_without_a_mail_id_group_by_message_id_exactly_as_before()
+        {
+            // C7, Example 6: an old SES group keeps $last for subject, sender and recipients; an inbound row is unchanged.
+            var token = "OLD" + Guid.NewGuid().ToString("N");
+            var sesId = "ses-" + token;
+            var inbound = Mail("in-" + token, "In " + token, MailStatus.Received, T0, inbound: true);
+            await SeedAsync(
+                Ses(sesId, null, MailStatus.Sent, T0, subject: "First " + token),
+                Ses(sesId, null, MailStatus.Delivered, T0.AddSeconds(5), subject: "Last " + token),
+                inbound);
+
+            var (outbound, _) = await ListAsync(token);
+            var old = outbound.Should().ContainSingle().Subject;
+            old.MessageId.Should().Be(sesId);
+            old.Status.Should().Be(MailStatus.Delivered);
+            old.Subject.Should().Be("Last " + token);
+            old.MailId.Should().BeNull();
+            old.Purpose.Should().BeNull();
+
+            var (received, _) = await NewRepository().GetMailBoxAggregatedMailsAsync(new GetMailBoxMailsRequest
+            {
+                SearchText = token, IsInbound = true, PageNumber = 0, PageSize = 10
+            });
+            received.Should().ContainSingle().Which.MessageId.Should().Be("in-" + token);
+
+            var detail = await NewRepository().GetMailBoxMailAsync(sesId);
+            detail!.Status.Should().Be(MailStatus.Delivered);
+            detail.Subject.Should().Be("Last " + token);
+        }
+
+        [Fact]
+        public async Task The_detail_opens_by_mail_id_by_SES_id_and_by_any_rows_item_id()
+        {
+            // H10, H11, A4.
+            var mailId = Guid.NewGuid().ToString();
+            var sesId = "ses-" + Guid.NewGuid().ToString("N");
+            var sesDelivered = Ses(sesId, mailId, MailStatus.Delivered, T0.AddSeconds(3));
+            await SeedAsync(Attempt(mailId, MailStatus.Sent, T0.AddSeconds(1)), Ses(sesId, mailId, MailStatus.Sent, T0), sesDelivered);
+            var repository = NewRepository();
+
+            (await repository.GetMessageIdByItemIdAsync(mailId)).Should().Be(mailId);
+            (await repository.GetMessageIdByItemIdAsync(sesDelivered.ItemId)).Should().Be(mailId);
+
+            var byMailId = await repository.GetMailBoxMailAsync(mailId);
+            byMailId!.Status.Should().Be(MailStatus.Delivered);
+            byMailId.Purpose.Should().Be("welcome");
+
+            // The SES id alone: its SES rows, without the attempt row's metadata (the CLI's --message-id).
+            var bySesId = await repository.GetMailBoxMailAsync(sesId);
+            bySesId!.Status.Should().Be(MailStatus.Delivered);
+            bySesId.MessageId.Should().Be(sesId);
+            bySesId.Purpose.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task An_attempt_row_alone_is_its_own_detail_without_body_or_mime()
+        {
+            // C10, Example 1.
+            var mailId = Guid.NewGuid().ToString();
+            await SeedAsync(Attempt(mailId, MailStatus.Failed, T0, failureCode: "O365_TOKEN_ACQUISITION_FAILED"));
+
+            var detail = await NewRepository().GetMailBoxMailAsync(mailId);
+
+            detail!.ItemId.Should().Be(mailId);
+            detail.Status.Should().Be(MailStatus.Failed);
+            detail.FailureCode.Should().Be("O365_TOKEN_ACQUISITION_FAILED");
+            detail.Body.Should().BeNull();
+            (await NewRepository().GetRawMimeAsync(mailId, null)).Should().BeNull();
+        }
+
+        [Fact]
+        public async Task The_detail_lookup_uses_the_MailId_and_MessageId_indexes()
+        {
+            // P5: the find with $or on MessageId / MailId is an index scan on both indexes (created as MailAttemptIndex does).
+            var collection = _fixture.Collection<MailBoxEntity>(CollectionName);
+            await collection.Indexes.CreateManyAsync(
+            [
+                new CreateIndexModel<MailBoxEntity>(Builders<MailBoxEntity>.IndexKeys.Ascending(m => m.MailId), new CreateIndexOptions { Name = "MailId_1" }),
+                new CreateIndexModel<MailBoxEntity>(Builders<MailBoxEntity>.IndexKeys.Ascending(m => m.MessageId), new CreateIndexOptions { Name = "MessageId_1" }),
+            ]);
+            var mailId = Guid.NewGuid().ToString();
+            await SeedAsync(Attempt(mailId, MailStatus.Sent, T0));
+
+            var explain = await _fixture.Database.RunCommandAsync<BsonDocument>(new BsonDocument
+            {
+                { "explain", new BsonDocument
+                    {
+                        { "find", CollectionName },
+                        { "filter", new BsonDocument("$or", new BsonArray { new BsonDocument("MessageId", mailId), new BsonDocument("MailId", mailId) }) },
+                    }
+                },
+                { "verbosity", "queryPlanner" },
+            });
+
+            var plan = explain["queryPlanner"]["winningPlan"].ToJson();
+            plan.Should().Contain("IXSCAN").And.Contain("MailId_1").And.Contain("MessageId_1").And.NotContain("COLLSCAN");
+        }
+
+        [Fact]
+        public async Task The_list_is_one_count_and_one_page_aggregation()
+        {
+            // P3: the precedence and metadata stages run inside the two aggregations, not as extra round trips.
+            var commands = new ConcurrentQueue<string>();
+            var settings = MongoClientSettings.FromConnectionString(MongoIntegrationFixture.ConnectionString);
+            settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(e =>
+            {
+                if (e.DatabaseNamespace.DatabaseName == _fixture.DatabaseName && e.Command.GetValue(e.CommandName, BsonNull.Value) == CollectionName)
+                {
+                    commands.Enqueue(e.CommandName);
+                }
+            });
+            using var client = new MongoClient(settings);
+            var provider = new Mock<IDbContextProvider>();
+            provider.Setup(p => p.GetDatabase()).Returns(client.GetDatabase(_fixture.DatabaseName));
+
+            await new MailboxRepository(provider.Object).GetMailBoxAggregatedMailsAsync(new GetMailBoxMailsRequest
+            {
+                SearchText = "p3-" + Guid.NewGuid().ToString("N"), IsInbound = false, PageNumber = 0, PageSize = 10
+            });
+
+            commands.Should().Equal("aggregate", "aggregate");
+        }
     }
 }

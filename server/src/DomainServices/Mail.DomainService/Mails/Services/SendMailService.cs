@@ -2,6 +2,7 @@
 using Blocks.Notifications;
 using Mail.DomainService.Dtos;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Services;
 using Mail.DomainService.Shared.Enums;
@@ -55,6 +56,7 @@ namespace Mail.DomainService.Mails
         private readonly MailStatusEventOptions _statusEventOptions;
         private readonly IMailPasswordResolver _passwordResolver;
         private readonly IBuiltInNotificationSender? _builtIn;
+        private readonly IMailAttemptRecorder? _attemptRecorder;
 
         public SendMailService(
             ILogger<SendMailService> logger,
@@ -63,7 +65,8 @@ namespace Mail.DomainService.Mails
             MailSendResolvers resolvers,
             IMessageClient messageClient,
             IOptions<MailStatusEventOptions> statusEventOptions,
-            IBuiltInNotificationSender? builtInNotifications = null
+            IBuiltInNotificationSender? builtInNotifications = null,
+            IMailAttemptRecorder? attemptRecorder = null
         )
         {
             ArgumentNullException.ThrowIfNull(resolvers);
@@ -76,7 +79,11 @@ namespace Mail.DomainService.Mails
             _statusEventOptions = statusEventOptions.Value;
             _passwordResolver = resolvers.Password;
             _builtIn = builtInNotifications;
+            _attemptRecorder = attemptRecorder;
         }
+
+        /// <summary>The recorder the host injected; null only when none is registered (composition tests).</summary>
+        internal IMailAttemptRecorder? AttemptRecorder => _attemptRecorder;
 
         public async Task<MailSendResult> ProcessSendMailAsync(MailToBeSent mailToBeSent)
         {
@@ -312,10 +319,16 @@ namespace Mail.DomainService.Mails
 
         /// <summary>
         /// Tells whoever asked for the mail how it went. Every entry point funnels through here,
-        /// so the API, the driver and both queue consumers all report identically.
+        /// so the API, the driver and both queue consumers all report identically. The attempt is
+        /// recorded in the tenant's mailbox first, whether or not the event is published.
         /// </summary>
         private async Task PublishStatusAsync(MailToBeSent mail, int attachmentCount, string? error, string? failureCode)
         {
+            if (_attemptRecorder is not null)
+            {
+                await _attemptRecorder.RecordAsync(mail, error, failureCode);
+            }
+
             var itemId = mail.ItemId;
             var correlationId = mail.CorrelationId;
             if (!_statusEventOptions.Enabled)

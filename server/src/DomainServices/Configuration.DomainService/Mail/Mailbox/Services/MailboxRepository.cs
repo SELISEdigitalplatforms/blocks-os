@@ -9,7 +9,40 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
     public class MailboxRepository : IMailboxRepository
     {
         private const string LastAccumulator = "$last";
+        private const string MaxAccumulator = "$max";
+        private const string AttemptRank = "_attemptRank";
+        private const string StatusRank = "_statusRank";
+        private const string AttemptPrefix = "_attempt";
         internal const int ListPreviewLength = 200;
+
+        /// <summary>
+        /// A mail's group key: its mail id when a row has one (the attempt row and the SES rows that carry
+        /// <c>X-Blocks-Mail-Id</c>), otherwise its message id, so rows written before it group as they always did.
+        /// </summary>
+        private static readonly BsonDocument GroupKey =
+            new("$ifNull", new BsonArray { $"${nameof(MailBoxEntity.MailId)}", $"${nameof(MailBoxEntity.MessageId)}" });
+
+        /// <summary>The attempt row is the one whose id is its mail id; SES rows have their own ids, older rows no mail id.</summary>
+        private static readonly BsonDocument IsAttemptRow =
+            new("$eq", new BsonArray { "$_id", $"${nameof(MailBoxEntity.MailId)}" });
+
+        private static readonly BsonDocument IsSentRow =
+            new("$eq", new BsonArray { $"${nameof(MailBoxEntity.Status)}", nameof(MailStatus.Sent) });
+
+        /// <summary>
+        /// Metadata the attempt row's value wins for, with the fallback a group without an attempt row keeps: the
+        /// newest row's value (<c>$last</c>), the largest (<c>$max</c>) or none.
+        /// </summary>
+        private static readonly (string Field, string? Fallback)[] AttemptMetadata =
+        [
+            (nameof(MailBoxEntity.Subject), LastAccumulator),
+            (nameof(MailBoxEntity.From), LastAccumulator),
+            (nameof(MailBoxEntity.To), LastAccumulator),
+            (nameof(MailBoxEntity.MailId), MaxAccumulator),
+            (nameof(MailBoxEntity.FailureCode), null),
+            (nameof(MailBoxEntity.Purpose), null),
+            (nameof(MailBoxEntity.Provider), null),
+        ];
         private readonly IDbContextProvider _dbContextProvider;
 
         public MailboxRepository(IDbContextProvider dbContextProvider)
@@ -24,7 +57,7 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
 
             var groupBy = new BsonDocument
             {
-                { "_id", $"${nameof(MailBoxEntity.MessageId)}" },
+                { "_id", GroupKey },
                 {
                     nameof(MailBoxEntityResponse.Timeline),
                     new BsonDocument
@@ -42,16 +75,30 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
                 { nameof(MailBoxEntityResponse.Status), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.Status)}" } } },
                 { nameof(MailBoxEntityResponse.ItemId), new BsonDocument { { LastAccumulator, "$_id" } } },
                 { nameof(MailBoxEntityResponse.Date), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.Date)}" } } },
-                { nameof(MailBoxEntityResponse.From), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.From)}" } } },
-                { nameof(MailBoxEntityResponse.To), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.To)}" } } },
-                { nameof(MailBoxEntityResponse.Subject), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.Subject)}" } } },
                 { nameof(MailBoxEntityResponse.Body), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.Body)}" } } },
                 { nameof(MailBoxEntityResponse.Error), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.Error)}" } } },
                 { nameof(MailBoxEntityResponse.IsInbound), new BsonDocument { { LastAccumulator, $"${nameof(MailBoxEntity.IsInbound)}" } } },
                 // $max rather than $last: it skips missing and null values and ranks "" lowest, so a
                 // group keeps the configuration any of its rows names, whichever row is newest.
-                { nameof(MailBoxEntityResponse.MailServerConfigurationId), new BsonDocument { { "$max", $"${nameof(MailBoxEntity.MailServerConfigurationId)}" } } },
+                { nameof(MailBoxEntityResponse.MailServerConfigurationId), new BsonDocument { { MaxAccumulator, $"${nameof(MailBoxEntity.MailServerConfigurationId)}" } } },
             };
+
+            // The attempt row's metadata wins over the SES rows' (an encoded subject, a display-name sender, one
+            // recipient): $max over its value only, resolved against the fallback right after the group.
+            var resolveMetadata = new BsonDocument();
+            foreach (var (field, fallback) in AttemptMetadata)
+            {
+                groupBy.Add(AttemptPrefix + field, new BsonDocument(MaxAccumulator,
+                    new BsonDocument("$cond", new BsonArray { IsAttemptRow, $"${field}", BsonNull.Value })));
+                if (fallback is null)
+                {
+                    resolveMetadata.Add(field, $"${AttemptPrefix}{field}");
+                    continue;
+                }
+
+                groupBy.Add(field, new BsonDocument(fallback, $"${field}"));
+                resolveMetadata.Add(field, new BsonDocument("$ifNull", new BsonArray { $"${AttemptPrefix}{field}", $"${field}" }));
+            }
 
             var projection = new BsonDocument
             {
@@ -78,6 +125,10 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
                 { nameof(MailBoxEntityResponse.Error), 1 },
                 { nameof(MailBoxEntityResponse.IsInbound), 1 },
                 { nameof(MailBoxEntityResponse.MailServerConfigurationId), 1 },
+                { nameof(MailBoxEntityResponse.MailId), 1 },
+                { nameof(MailBoxEntityResponse.FailureCode), 1 },
+                { nameof(MailBoxEntityResponse.Purpose), 1 },
+                { nameof(MailBoxEntityResponse.Provider), 1 },
             };
 
             var typeMatch = new BsonDocument();
@@ -86,12 +137,13 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
                 typeMatch.Add(nameof(MailBoxEntity.IsInbound), request.IsInbound.Value);
             }
 
+            var match = new BsonDocument();
+            // After the group, so SES rows without a configuration stay in the group of the attempt row that has one.
             if (!string.IsNullOrWhiteSpace(request.MailServerConfigurationId))
             {
-                typeMatch.Add(nameof(MailBoxEntity.MailServerConfigurationId), request.MailServerConfigurationId);
+                match.Add(nameof(MailBoxEntityResponse.MailServerConfigurationId), request.MailServerConfigurationId);
             }
 
-            var match = new BsonDocument();
             if (!string.IsNullOrEmpty(request.Status) &&
                 Enum.TryParse<MailStatus>(request.Status, true, out var status))
             {
@@ -127,10 +179,19 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
                 match.Add("$or", orConditions);
             }
 
+            // The attempt row sorts first in its group, whatever its date, so $last gives the newest SES row's status
+            // when the mail has SES rows, and the attempt row's otherwise. Between rows of one date a Sent row sorts
+            // first, as in the detail read, so an SES Delivery that carries the accept time still wins over its Send.
             var baseAggregate = collection.Aggregate()
                 .Match(typeMatch)
-                .Sort(Builders<MailBoxEntity>.Sort.Ascending(x => x.Date))
+                .AppendStage<MailBoxEntity>(new BsonDocument("$addFields", new BsonDocument
+                {
+                    { AttemptRank, new BsonDocument("$cond", new BsonArray { IsAttemptRow, 0, 1 }) },
+                    { StatusRank, new BsonDocument("$cond", new BsonArray { IsSentRow, 0, 1 }) },
+                }))
+                .Sort(new BsonDocument { { AttemptRank, 1 }, { nameof(MailBoxEntity.Date), 1 }, { StatusRank, 1 } })
                 .Group(groupBy)
+                .AppendStage<BsonDocument>(new BsonDocument("$addFields", resolveMetadata))
                 .Match(match)
                 .Sort(new BsonDocument(nameof(MailBoxEntityResponse.Date), -1));
 
@@ -148,22 +209,27 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
             return (mails, totalCount);
         }
 
+        /// <summary>The group key of the row: its mail id when it has one, so any row of a mail opens the whole mail.</summary>
         public async Task<string?> GetMessageIdByItemIdAsync(string itemId)
         {
             var dbContext = _dbContextProvider.GetDatabase();
             var collection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
             var filter = Builders<MailBoxEntity>.Filter.Eq(x => x.ItemId, itemId);
 
-            return await collection.Find(filter)
-                .Project(x => x.MessageId)
+            var row = await collection.Find(filter)
+                .Project(x => new { x.MailId, x.MessageId })
                 .FirstOrDefaultAsync();
+            return string.IsNullOrEmpty(row?.MailId) ? row?.MessageId : row.MailId;
         }
 
         public async Task<MailBoxEntity?> GetMailBoxMailAsync(string messageId)
         {
             var dbContext = _dbContextProvider.GetDatabase();
             var collection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
-            var filter = Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId);
+            // A mail id or a message id: the mail id finds the attempt row and the SES rows that carry it.
+            var filter = Builders<MailBoxEntity>.Filter.Or(
+                Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId),
+                Builders<MailBoxEntity>.Filter.Eq(x => x.MailId, messageId));
             // Every status row of the mail, but never its stored MIME: that is read once, from one
             // row, by GetRawMimeAsync.
             var entities = await collection.Find(filter)
@@ -176,21 +242,52 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
                 return null;
             }
 
+            // The attempt row only when the mail has no other row: its date is the send's outcome,
+            // which can be newer than an SES status it must not hide.
             var latestEntity = entities
-                .OrderByDescending(x => x.Date)
+                .OrderByDescending(x => !IsAttempt(x))
+                .ThenByDescending(x => x.Date)
                 .ThenByDescending(x => x.Status != MailStatus.Sent)
                 .First();
 
+            var attempt = entities.FirstOrDefault(IsAttempt);
+            if (attempt is not null && !ReferenceEquals(attempt, latestEntity))
+            {
+                CopyAttemptMetadata(attempt, latestEntity);
+            }
+
             if (string.IsNullOrEmpty(latestEntity.Body))
             {
-                var sentEntity = entities.FirstOrDefault(x => x.Status == MailStatus.Sent);
-                if (sentEntity != null && !string.IsNullOrEmpty(sentEntity.Body))
+                var sentEntity = entities.FirstOrDefault(x => x.Status == MailStatus.Sent && !string.IsNullOrEmpty(x.Body));
+                if (sentEntity != null)
                 {
                     latestEntity.Body = sentEntity.Body;
                 }
             }
 
             return latestEntity;
+        }
+
+        private static bool IsAttempt(MailBoxEntity row) =>
+            !string.IsNullOrEmpty(row.MailId) && row.ItemId == row.MailId;
+
+        /// <summary>
+        /// What the send knew, on the row shown: the attempt row's metadata wins, as in the list; the
+        /// status, date and error stay those of the newer SES row.
+        /// </summary>
+        private static void CopyAttemptMetadata(MailBoxEntity attempt, MailBoxEntity shown)
+        {
+            shown.MailId = attempt.MailId;
+            shown.Purpose = attempt.Purpose;
+            shown.Language = attempt.Language;
+            shown.Provider = attempt.Provider;
+            shown.FailureCode = attempt.FailureCode;
+            shown.CorrelationId = attempt.CorrelationId;
+            shown.IsTestMail = attempt.IsTestMail;
+            shown.MailServerConfigurationId = attempt.MailServerConfigurationId;
+            shown.Subject = attempt.Subject;
+            shown.From = attempt.From;
+            shown.To = attempt.To;
         }
 
         public async Task<MailBoxRawMime?> GetRawMimeAsync(string messageId, int? maxLength)

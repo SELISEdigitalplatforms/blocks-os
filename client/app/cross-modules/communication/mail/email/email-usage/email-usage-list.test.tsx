@@ -90,6 +90,23 @@ describe("EmailUsageList", () => {
     expect(screen.getByTestId("usage-filter").textContent).toBe("false");
   });
 
+  it("lists a failed send attempt with its status (story #373 H14)", () => {
+    h.data = {
+      data: [
+        row({
+          messageId: "b02374af",
+          status: "Failed",
+          subject: "Welcome",
+          failureCode: "MAIL_SEND_FAILED",
+        }),
+      ],
+      totalCount: 1,
+    };
+    renderList(false);
+    expect(screen.getByText("status:Failed")).toBeTruthy();
+    expect(screen.getByText("Welcome")).toBeTruthy();
+  });
+
   it("hides the Status column and uses the Received Date header for inbound", () => {
     renderList(true);
     expect(screen.getByText("Received Date")).toBeTruthy();

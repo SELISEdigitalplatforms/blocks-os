@@ -3,6 +3,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using Blocks.Genesis;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -265,6 +266,8 @@ namespace Mail.DomainService.Mails
                     // that size bounced at Microsoft 365 after SES had already accepted it.
                     message.Headers.Add("X-SES-CONFIGURATION-SET", _configuration["SnsConfigurationName"]);
                     message.Headers.Add("X-Tenant-Id", BlocksContext.GetContext()?.TenantId);
+                    // Links the SES status rows of this mail to its attempt row in the mailbox.
+                    message.Headers.Add(MailAttemptRecorder.MailIdHeader, mailToBeSent.ItemId);
                 }
 
                 await client.SendAsync(message).ConfigureAwait(false);

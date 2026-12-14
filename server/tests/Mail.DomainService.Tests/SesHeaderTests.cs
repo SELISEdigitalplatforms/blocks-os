@@ -78,6 +78,8 @@ namespace Mail.DomainService.Tests
             headers["X-SES-CONFIGURATION-SET"].Should().Be(ConfigurationSet);
             headers["X-Tenant-Id"].Should().Be(TenantId);
             headers.Contains("X-Mail-Body").Should().BeFalse();
+            // Story #373 Phase 2 H6: the mail id joins the SES rows to the attempt row.
+            headers["X-Blocks-Mail-Id"].Should().Be("mail-1");
         }
 
         [Fact]
@@ -104,6 +106,17 @@ namespace Mail.DomainService.Tests
             headers.Contains("X-SES-CONFIGURATION-SET").Should().BeFalse();
             headers.Contains("X-Tenant-Id").Should().BeFalse();
             headers.Contains("X-Mail-Body").Should().BeFalse();
+            headers.Contains("X-Blocks-Mail-Id").Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task SystemNetMail_SesHeadersOff_SendsNoMailIdHeader()
+        {
+            var client = new RecordingNetClient(Configuration());
+
+            await client.SendAsync(AMail(sesHeaders: false), ABody("<p>Hello</p>"));
+
+            client.Headers.Should().NotContainKey("X-Tenant-Id").And.NotContainKey("X-Blocks-Mail-Id");
         }
 
         [Fact]
@@ -117,6 +130,7 @@ namespace Mail.DomainService.Tests
             client.Headers.Should().ContainKey("X-SES-CONFIGURATION-SET").WhoseValue.Should().Be(ConfigurationSet);
             client.Headers.Should().ContainKey("X-Tenant-Id").WhoseValue.Should().Be(TenantId);
             client.Headers.Should().NotContainKey("X-Mail-Body");
+            client.Headers.Should().ContainKey("X-Blocks-Mail-Id").WhoseValue.Should().Be("mail-1");
         }
 
         /// <summary>A real <see cref="MailKitSmtpClient"/> with only the socket swapped out.</summary>

@@ -7,9 +7,12 @@ using Mail.DomainService.Dtos;
 using Mail.DomainService.Entities;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Mails.Office365;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Services;
 using Mail.DomainService.Shared.Enums;
+using Mail.DomainService.Tests.Recording;
+using Blocks.Genesis.Entities.Logic;
 using MailKit.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +42,8 @@ namespace Mail.DomainService.Tests
         private readonly CapturingLogger<SendMailService> _log = new();
         private readonly MailStatusEventOptions _statusOptions = new();
         private readonly List<BuiltInNotificationPayload> _notified = [];
+        private readonly CapturingAttemptRecorder _attempts = new();
+        private IMailAttemptRecorder? _recorder;
         private readonly ManualTimeProvider _time = new();
         private readonly LevelLogger<MailKitSmtpClient> _mailKitLog = new();
         private readonly LevelLogger<Office365SmtpClient> _o365Log = new();
@@ -93,7 +98,8 @@ namespace Mail.DomainService.Tests
                 new MailSendResolvers(_attachments.Object, MailSecretsTestDoubles.PasswordResolver(_secrets)),
                 _messages.Object,
                 Options.Create(_statusOptions),
-                _builtIn.Object);
+                _builtIn.Object,
+                _recorder ?? _attempts);
         }
 
         /// <summary>The real Graph sender whose token request fails with <paramref name="tokenFailure"/>.</summary>
@@ -197,8 +203,14 @@ namespace Mail.DomainService.Tests
             public void Dispose() => BlocksContext.SetContext(previous!, previous is not null);
         }
 
-        /// <summary>H1, H7, H8, H9: response, one event and one notification all carry <paramref name="code"/>.</summary>
+        /// <summary>H1, H7, H8, H9: response, one event, one notification and one attempt row all carry <paramref name="code"/>.</summary>
         private void AssertFailure(BaseMutationResponse response, string code, string eventError)
+        {
+            AssertFailureReported(response, code, eventError);
+            AssertAttempt(MailStatus.Failed, code, eventError);
+        }
+
+        private void AssertFailureReported(BaseMutationResponse response, string code, string eventError)
         {
             response.IsSuccess.Should().BeFalse();
             response.Errors.Should().Equal(new Dictionary<string, string>
@@ -220,6 +232,28 @@ namespace Mail.DomainService.Tests
                 ["language"] = "en-US",
                 ["failureCode"] = code
             });
+        }
+
+        /// <summary>
+        /// Story #373 Phase 2 H1, H2, C3: exactly one attempt row, whose code and error are the response's code and
+        /// the event's error, with the mail's metadata and no body or MIME.
+        /// </summary>
+        private MailBoxEntity AssertAttempt(MailStatus status, string? code, string? error)
+        {
+            var row = _attempts.Rows.Should().ContainSingle("one row per send attempt").Subject;
+            row.ItemId.Should().Be(MailId);
+            row.MessageId.Should().Be(MailId);
+            row.MailId.Should().Be(MailId);
+            row.Status.Should().Be(status);
+            row.FailureCode.Should().Be(code);
+            row.Error.Should().Be(error);
+            row.Purpose.Should().Be("welcome");
+            row.Language.Should().Be("en-US");
+            row.CorrelationId.Should().Be("corr-1");
+            row.IsInbound.Should().BeFalse();
+            row.Body.Should().BeNull();
+            row.RawMime.Should().BeNull();
+            return row;
         }
 
         private static string NewText(string code) => $"The mail was not sent ({code}).";
@@ -245,6 +279,7 @@ namespace Mail.DomainService.Tests
         {
             _messages.Invocations.Clear();
             _notified.Clear();
+            _attempts.Clear();
             return mail;
         }
 
@@ -497,6 +532,15 @@ namespace Mail.DomainService.Tests
             published.Error.Should().BeNull();
             published.FailureCode.Should().BeNull();
             _notified.Should().BeEmpty();
+
+            // Phase 2 H1, H2: one Sent row with the configuration's sender, the To list and the rendered subject.
+            var row = AssertAttempt(MailStatus.Sent, null, null);
+            row.From.Should().Be("no-reply@example.com");
+            row.To.Should().Be("someone@example.com");
+            row.Subject.Should().Be("Hello");
+            row.MailServerConfigurationId.Should().Be("cfg-1");
+            row.Provider.Should().Be("Zoho");
+            row.IsTestMail.Should().BeFalse();
         }
 
         [Fact]
@@ -510,6 +554,28 @@ namespace Mail.DomainService.Tests
 
             response.Errors!["Code"].Should().Be(MailFailureCode.ProviderNotRegistered);
             Events.Should().BeEmpty();
+
+            // Phase 2 H3: the row is written whether or not the event is published.
+            AssertAttempt(MailStatus.Failed, MailFailureCode.ProviderNotRegistered, NewText(MailFailureCode.ProviderNotRegistered));
+        }
+
+        [Fact]
+        public async Task AMailboxThatCannotBeWritten_ChangesNeitherTheResponseTheEventNorTheNotification()
+        {
+            // Phase 2 C1: the real recorder over a database that throws; the send reports exactly as before.
+            using var _ = InTenant();
+            var database = new Mock<IDbContextProvider>();
+            database.Setup(d => d.GetDatabase(It.IsAny<string>())).Throws(new TimeoutException("mailbox down"));
+            var recorderLog = new LevelLogger<MailAttemptRecorder>();
+            _recorder = new MailAttemptRecorder(database.Object, Mock.Of<IMailAttemptIndex>(), recorderLog);
+
+            var failed = await Respond(Service(), AMail((MailServiceProvider)99));
+            AssertFailureReported(failed, MailFailureCode.ProviderNotRegistered, NewText(MailFailureCode.ProviderNotRegistered));
+
+            var sent = await Respond(Service(), Fresh(AMail()));
+            sent.IsSuccess.Should().BeTrue();
+            Events.Should().ContainSingle().Which.IsSuccess.Should().BeTrue();
+            recorderLog.Containing("MAIL ATTEMPT NOT RECORDED").Should().HaveCount(2);
         }
 
         [Fact]
@@ -539,6 +605,10 @@ namespace Mail.DomainService.Tests
             _mailKit!.Sessions.Should().ContainSingle();
             Events.Single().FailureCode.Should().Be(MailFailureCode.SmtpConnectFailed);
             _notified.Should().BeEmpty();
+
+            // Phase 2 H5: the test mail's row is flagged.
+            AssertAttempt(MailStatus.Failed, MailFailureCode.SmtpConnectFailed, SmtpText)
+                .IsTestMail.Should().BeTrue();
         }
 
         [Fact]
@@ -553,6 +623,8 @@ namespace Mail.DomainService.Tests
             response.Errors.Should().Equal(new Dictionary<string, string> { ["To"] = "bad recipient" });
             Events.Should().BeEmpty();
             _notified.Should().BeEmpty();
+            // Phase 2 C4: an HTTP validation rejection writes no row.
+            _attempts.Rows.Should().BeEmpty();
         }
 
         [Fact]
@@ -567,6 +639,10 @@ namespace Mail.DomainService.Tests
             published.Error.Should().Be("The mail was rejected: The purpose and language combination does not exist.");
             published.FailureCode.Should().Be(MailFailureCode.ValidationRejected);
             _notified.Single().Ids!["failureCode"].Should().Be(MailFailureCode.ValidationRejected);
+
+            // Phase 2 H4: a Failed row with the code and the unchanged event text.
+            AssertAttempt(MailStatus.Failed, MailFailureCode.ValidationRejected,
+                "The mail was rejected: The purpose and language combination does not exist.");
         }
 
         // ------------------------------------------------------------------ C3 sentinels

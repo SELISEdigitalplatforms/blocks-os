@@ -27,6 +27,8 @@ namespace Mail.DomainService.Ses
 
     public class SesBounce
     {
+        /// <summary>When the bounce happened; null when the payload leaves it out.</summary>
+        public DateTime? Timestamp { get; set; }
         public string BounceType { get; set; }
         public string BounceSubType { get; set; }
         public List<BouncedRecipient> BouncedRecipients { get; set; }

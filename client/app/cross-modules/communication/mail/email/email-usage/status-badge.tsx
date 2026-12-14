@@ -15,6 +15,7 @@ export const StatusBadge = ({ status }: StatusBadgeProps) => {
     case MailStatus.Bounced:
     case MailStatus.Complained:
     case MailStatus.Rejected:
+    case MailStatus.Failed:
       variant = "error";
       break;
     case MailStatus.Received:
@@ -24,7 +25,7 @@ export const StatusBadge = ({ status }: StatusBadgeProps) => {
       variant = "info";
   }
   return (
-    <Badge variant={variant} className="w-24 whitespace-nowrap rounded-full">
+    <Badge variant={variant} className="min-w-24 rounded-full">
       {statusLabel(status)}
     </Badge>
   );

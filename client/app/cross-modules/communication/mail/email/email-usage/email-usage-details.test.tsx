@@ -261,6 +261,53 @@ describe("EmailUsageDetails", () => {
     });
   });
 
+  describe("failed send attempt (story #373 H15)", () => {
+    const failed = (over: Partial<IEmailUsage> = {}) =>
+      mail({
+        isInbound: false,
+        status: "Failed",
+        content: null,
+        body: "",
+        error: "The mail was not sent (SMTP_CONNECT_FAILED).",
+        failureCode: "SMTP_CONNECT_FAILED",
+        mailId: "b02374af-0000-4000-8000-000000000001",
+        ...over,
+      });
+
+    it("shows the error and the failure code inside the error box", () => {
+      h.data = failed();
+      renderDetails();
+      const error = screen.getByText("The mail was not sent (SMTP_CONNECT_FAILED).");
+      const label = screen.getByText("Failure code");
+      const code = screen.getByText("SMTP_CONNECT_FAILED");
+      const box = error.closest(".border-error\\/30");
+      expect(box).not.toBeNull();
+      expect(box?.contains(label)).toBe(true);
+      expect(box?.contains(code)).toBe(true);
+      expect(code.closest(".wrap-break-word")).not.toBeNull();
+    });
+
+    it("shows no code line when the mail has only an error", () => {
+      h.data = failed({ failureCode: null, status: "Bounced", error: "550 5.1.1 unknown" });
+      renderDetails();
+      expect(screen.getByText("550 5.1.1 unknown")).toBeTruthy();
+      expect(screen.queryByText("Failure code")).toBeNull();
+    });
+
+    it("shows the code line alone when the shown row has no error", () => {
+      h.data = failed({ error: "" });
+      renderDetails();
+      expect(screen.getByText("Failure code")).toBeTruthy();
+      expect(screen.getByText("SMTP_CONNECT_FAILED")).toBeTruthy();
+    });
+
+    it("shows no error box when there is neither", () => {
+      h.data = failed({ error: "", failureCode: undefined, status: "Sent" });
+      const { container } = renderDetails();
+      expect(container.querySelector(".border-error\\/30")).toBeNull();
+    });
+  });
+
   describe("attachments (H11)", () => {
     it("lists attachments", () => {
       h.data = mail({

@@ -49,6 +49,34 @@ namespace Configuration.DomainService.Tests.Services
             response.Mails.Should().HaveCount(1);
         }
 
+        [Theory]
+        [InlineData("Failed")]
+        [InlineData("failed")]
+        public async Task GetMailBoxMailsAsync_Failed_IsAllowed(string status)
+        {
+            // Story #373 Phase 2 H13.
+            _repo.Setup(r => r.GetMailBoxAggregatedMailsAsync(It.IsAny<GetMailBoxMailsRequest>()))
+                 .ReturnsAsync((new List<MailBoxEntityResponse>(), 0L));
+
+            var response = await Service().GetMailBoxMailsAsync(new GetMailBoxMailsRequest { Status = status });
+
+            response.IsSuccess.Should().BeTrue();
+            _repo.Verify(r => r.GetMailBoxAggregatedMailsAsync(It.Is<GetMailBoxMailsRequest>(q => q.Status == status)), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetMailBoxMailsAsync_AnUnknownStatus_ListsFailedAmongTheAllowedValues()
+        {
+            // Story #373 Phase 2 §6.7, Example 7.
+            var response = await Service().GetMailBoxMailsAsync(new GetMailBoxMailsRequest { Status = "Accepted" });
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().Equal(new Dictionary<string, string>
+            {
+                ["Status"] = "Invalid status: Accepted. Allowed values are: Sent, Delivered, Bounced, Complained, Rejected, Received, Failed"
+            });
+        }
+
         [Fact]
         public async Task GetMailBoxMailsAsync_NoStatus_ReturnsMails()
         {
