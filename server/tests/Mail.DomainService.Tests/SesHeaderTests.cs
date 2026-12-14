@@ -73,7 +73,7 @@ namespace Mail.DomainService.Tests
 
             var sent = await client.SendAsync(AMail(sesHeaders), ABody("<p>Hello</p>"));
 
-            sent.Should().BeTrue();
+            sent.Succeeded.Should().BeTrue();
             var headers = client.Sent!.Headers;
             headers["X-SES-CONFIGURATION-SET"].Should().Be(ConfigurationSet);
             headers["X-Tenant-Id"].Should().Be(TenantId);
@@ -88,7 +88,7 @@ namespace Mail.DomainService.Tests
 
             var sent = await client.SendAsync(AMail(), ABody(body));
 
-            sent.Should().BeTrue();
+            sent.Succeeded.Should().BeTrue();
             client.Sent!.HtmlBody.Should().Be(body);
             client.Sent.Headers.Should().OnlyContain(h => h.Value.Length < ExchangeHeaderValueLimit);
         }
@@ -113,7 +113,7 @@ namespace Mail.DomainService.Tests
 
             var sent = await client.SendAsync(AMail(), ABody(ALargeBody()));
 
-            sent.Should().BeTrue();
+            sent.Succeeded.Should().BeTrue();
             client.Headers.Should().ContainKey("X-SES-CONFIGURATION-SET").WhoseValue.Should().Be(ConfigurationSet);
             client.Headers.Should().ContainKey("X-Tenant-Id").WhoseValue.Should().Be(TenantId);
             client.Headers.Should().NotContainKey("X-Mail-Body");

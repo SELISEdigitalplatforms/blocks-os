@@ -252,7 +252,7 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var ok = await MailService().ProcessSendMailAsync(Mail(complete: false));
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             _sender.Verify(s => s.SendToTenantAdminsAsync(
                 Tenant, BuiltInNotificationNames.MailSendFailed,
                 It.Is<BuiltInNotificationPayload>(p => p.IsSuccess == false && p.Ids!["mailId"] == "mail-1" && p.Ids["purpose"] == "welcome"),
@@ -264,7 +264,7 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var ok = await MailService().ProcessSendMailAsync(Mail());
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             _sender.Verify(s => s.SendToTenantAdminsAsync(
                 Tenant, BuiltInNotificationNames.MailSendFailed, It.IsAny<BuiltInNotificationPayload>(),
                 It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -275,11 +275,11 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var smtp = new Mock<IOutboundMailSender>();
             smtp.SetupGet(s => s.Provider).Returns(MailServiceProvider.Zoho);
-            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(false);
+            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(MailSendResult.Failed(MailFailureCode.SmtpFailed, smtpTransport: true));
 
             var ok = await MailService(smtp.Object).ProcessSendMailAsync(Mail());
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             _sender.Verify(s => s.SendToTenantAdminsAsync(
                 Tenant, BuiltInNotificationNames.MailSendFailed, It.IsAny<BuiltInNotificationPayload>(),
                 It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -290,11 +290,11 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var smtp = new Mock<IOutboundMailSender>();
             smtp.SetupGet(s => s.Provider).Returns(MailServiceProvider.Zoho);
-            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(true);
+            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(MailSendResult.Success());
 
             var ok = await MailService(smtp.Object).ProcessSendMailAsync(Mail());
 
-            ok.Should().BeTrue();
+            ok.Succeeded.Should().BeTrue();
             VerifyNothingSent();
         }
 
@@ -333,7 +333,7 @@ namespace Workflow.DomainService.Tests.Notifications
 
             var ok = await service.ProcessSendMailAsync(Mail(complete: false));
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             messages.VerifyNoOtherCalls(); // no queue message: the failure path never re-enters the mail path
         }
 
@@ -342,7 +342,7 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var ok = await MailService(withSender: false).ProcessSendMailAsync(Mail(complete: false));
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
         }
 
         // ================================ schedule registration failed (H9, H10) ================================

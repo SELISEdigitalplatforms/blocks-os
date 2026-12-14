@@ -199,19 +199,21 @@ namespace Mail.DomainService.Mails
             }
 
             var result = await SendMailToBeSentAsync(mailToBeSent);
-            if (result)
+            if (result.Succeeded)
             {
                 return new BaseMutationResponse { IsSuccess = true };
             }
 
-            // Previously this always reported success, so an SMTP failure reached the caller as
-            // 200 { IsSuccess: true }. The ItemId is the key to the log line that says why.
+            // The code tells the caller why, so a configuration error can be fixed without a log
+            // search; it is a constant, so nothing from an exception, a reply or an address leaks.
+            // The ItemId is still the key to the log lines with the detail.
             return new BaseMutationResponse
             {
                 IsSuccess = false,
                 Errors = new Dictionary<string, string>
                 {
-                    { "Send", $"The mail was not sent. Mail id: {mailToBeSent.ItemId}" }
+                    { "Send", $"The mail was not sent ({result.FailureCode}). Mail id: {mailToBeSent.ItemId}" },
+                    { "Code", result.FailureCode! }
                 }
             };
         }
@@ -416,7 +418,7 @@ namespace Mail.DomainService.Mails
                 asked - found, asked, field, MailLog.Recipients(requested));
         }
 
-        private async Task<bool> SendMailToBeSentAsync(MailToBeSent mailToBeSent)
+        private async Task<MailSendResult> SendMailToBeSentAsync(MailToBeSent mailToBeSent)
         {
             // "MAIL PERSISTED" now means "accepted for sending"; the mail is no longer stored.
             _logger.LogInformation(
