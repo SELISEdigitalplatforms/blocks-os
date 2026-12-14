@@ -120,7 +120,7 @@ const computeSha256Hex = async (file: File): Promise<string | undefined> => {
 type UploadDmsFileModalProps = {
   open: boolean;
   onOpenChange: (value: boolean) => void;
-  configurationName: string;
+  /** The configuration's name; the presign request sends it as `configurationName`. */
   name: string;
   parentId?: string;
   dmsWorkspaceId: string;

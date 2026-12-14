@@ -9,6 +9,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import {
+  STORAGE_PROVIDER_FILTER_KEYS,
+  getStorageProviderLabel,
+} from "@/modules/data/storage/utils/storage-provider";
 
 type FilterValues = {
   search: string;
@@ -43,12 +47,10 @@ export function StorageFiltersToolbar({
               type: "MultiSelect",
               label: t("STORAGE_FILTERS_TOOLBAR.PROVIDER"),
               props: {
-                options: [
-                  { label: "AWS", value: "Amazon" },
-                  { label: t("STORAGE_FILTERS_TOOLBAR.AZURE"), value: "Azure" },
-                  { label: "SFTP", value: "SftpStorage" },
-                  { label: t("STORAGE_FILTERS_TOOLBAR.AWS_S3_COMPATIBLE"), value: "S3Compatible" },
-                ],
+                options: STORAGE_PROVIDER_FILTER_KEYS.map((key) => ({
+                  label: getStorageProviderLabel(key),
+                  value: key,
+                })),
               },
             },
             // TODO: Implement Type filter later

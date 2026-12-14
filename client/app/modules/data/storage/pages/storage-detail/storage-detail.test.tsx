@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   DmsItemType,
@@ -33,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
   startZip: vi.fn(),
+  createDirectoryProps: [] as Record<string, unknown>[],
+  uploadProps: [] as Record<string, unknown>[],
 }));
 
 vi.mock("react-router", async (orig) => ({
@@ -176,9 +178,10 @@ vi.mock("@/modules/data/storage/components/rename-file-dialog", () => ({
 
 // Replace heavy child modals with lightweight prop-reflecting stubs.
 vi.mock("@/modules/data/storage/components/upload-dms-file-modal", () => ({
-  UploadDmsFileModal: ({ open }: { open: boolean }) => (
-    <div data-testid="upload-modal" data-open={String(open)} />
-  ),
+  UploadDmsFileModal: (props: { open: boolean }) => {
+    mocks.uploadProps.push(props);
+    return <div data-testid="upload-modal" data-open={String(props.open)} />;
+  },
 }));
 
 vi.mock("@/modules/data/storage/components/file-preview-modal", () => ({
@@ -198,12 +201,14 @@ vi.mock("@/modules/data/storage/components/file-preview-modal", () => ({
 }));
 
 vi.mock("@/modules/data/storage/components/create-new-directory-modal/create-dms-new-directory", () => ({
-  CreateDmsNewDirectory: ({ open }: { open: boolean }) => (
-    <div data-testid="create-directory-modal" data-open={String(open)} />
-  ),
+  CreateDmsNewDirectory: (props: { open: boolean }) => {
+    mocks.createDirectoryProps.push(props);
+    return <div data-testid="create-directory-modal" data-open={String(props.open)} />;
+  },
 }));
 
 import { StorageDetail } from "@/modules/data/storage/pages/storage-detail/storage-detail";
+import { mockAwsStorageConfig } from "@/modules/data/storage/test-utils/__mocks__/data.mock";
 import { useZipDownloadStore } from "@/modules/data/storage/store/use-zip-download-store";
 
 beforeAll(() => {
@@ -285,6 +290,11 @@ function renderDetail() {
   return render(<StorageDetail />);
 }
 
+/** The breadcrumb navigation of the page header. */
+function breadcrumb() {
+  return within(screen.getByRole("navigation", { name: "breadcrumb" }));
+}
+
 async function switchToList(container: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
   const toggle = container.querySelector("div.gap-1.rounded-md.border.p-1") as HTMLElement;
   await user.click(toggle.querySelectorAll("button")[0]);
@@ -301,6 +311,8 @@ beforeEach(() => {
     canOwner: true,
   };
   vi.clearAllMocks();
+  mocks.createDirectoryProps = [];
+  mocks.uploadProps = [];
   mocks.configState = { data: [makeConfig()], isLoading: false };
   mocks.dmsState = {
     response: null,
@@ -317,6 +329,8 @@ describe("StorageDetail", () => {
     const { container } = renderDetail();
     expect(screen.queryByRole("button", { name: "API Docs" })).not.toBeInTheDocument();
     expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("upload-modal")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("create-directory-modal")).not.toBeInTheDocument();
   });
 
   it("shows a not-found message when the configuration is missing", () => {
@@ -324,13 +338,99 @@ describe("StorageDetail", () => {
     renderDetail();
     expect(screen.getByRole("heading", { name: "Storage Details" })).toBeInTheDocument();
     expect(screen.getByText("Storage configuration not found.")).toBeInTheDocument();
+    expect(screen.queryByTestId("upload-modal")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("create-directory-modal")).not.toBeInTheDocument();
   });
 
-  it("renders the mapped provider title and API Docs button", () => {
+  it("renders the configuration name as the title, and the API Docs button", () => {
     mocks.dmsState.response = { dmsFileAndDirectoryInfos: [], totalCount: 0 };
     renderDetail();
-    expect(screen.getByRole("heading", { name: "AWS S3 Compatible" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "MyStore" })).toBeInTheDocument();
+    expect(screen.queryByText("AWS S3 Compatible")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "API Docs" })).toBeInTheDocument();
+  });
+
+  it("shows the name of an AWS configuration in the title and the breadcrumb", () => {
+    mocks.configState = {
+      data: [{ ...mockAwsStorageConfig, itemId: "cfg-aws" }],
+      isLoading: false,
+    };
+    setLocation("/?id=cfg-aws");
+    mocks.dmsState.response = { dmsFileAndDirectoryInfos: [], totalCount: 0 };
+    renderDetail();
+    expect(screen.getByRole("heading", { level: 1, name: "My bucket" })).toBeInTheDocument();
+    expect(breadcrumb().getByText("Storage")).toBeInTheDocument();
+    expect(breadcrumb().getByText("My bucket")).toBeInTheDocument();
+    expect(breadcrumb().queryByText("AWS")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "   "],
+  ])("falls back to the provider label for an %s name", (_, name) => {
+    mocks.configState = {
+      data: [makeConfig({ itemId: "cfg-aws", name, storageStrategy: "AWS" })],
+      isLoading: false,
+    };
+    setLocation("/?id=cfg-aws");
+    mocks.dmsState.response = { dmsFileAndDirectoryInfos: [], totalCount: 0 };
+    renderDetail();
+    expect(screen.getByRole("heading", { level: 1, name: "AWS" })).toBeInTheDocument();
+    expect(breadcrumb().getByText("AWS")).toBeInTheDocument();
+  });
+
+  it("renders markup in the name as text in the title and the breadcrumb", () => {
+    const markup = "<img src=x onerror=alert(1)>";
+    mocks.configState = { data: [makeConfig({ name: markup })], isLoading: false };
+    mocks.dmsState.response = { dmsFileAndDirectoryInfos: [], totalCount: 0 };
+    renderDetail();
+    expect(screen.getByRole("heading", { level: 1, name: markup })).toBeInTheDocument();
+    expect(breadcrumb().getByText(markup)).toBeInTheDocument();
+    expect(document.querySelector('img[src="x"]')).not.toBeInTheDocument();
+  });
+
+  describe("create directory and upload send the configuration name", () => {
+    const awsConfig = () => ({ ...mockAwsStorageConfig, itemId: "cfg-aws" });
+
+    beforeEach(() => {
+      mocks.configState = { data: [awsConfig()], isLoading: false };
+      mocks.dmsState.response = { dmsFileAndDirectoryInfos: [], totalCount: 0 };
+    });
+
+    it("hands the name to create directory at the root", () => {
+      setLocation("/?id=cfg-aws");
+      renderDetail();
+      const props = mocks.createDirectoryProps.at(-1);
+      expect(props).toMatchObject({ configurationName: "My bucket", parentId: "" });
+      expect(mocks.createDirectoryProps.every((p) => p.configurationName !== "AWS")).toBe(true);
+    });
+
+    it("hands the name and the current folder to create directory inside a folder", () => {
+      const path = encodeURIComponent(JSON.stringify([{ id: "f1", name: "Level1" }]));
+      setLocation(`/?id=cfg-aws&directoryId=f1&path=${path}`);
+      renderDetail();
+      const props = mocks.createDirectoryProps.at(-1);
+      expect(props).toMatchObject({ configurationName: "My bucket", parentId: "f1" });
+      expect(mocks.createDirectoryProps.every((p) => p.configurationName !== "AWS")).toBe(true);
+    });
+
+    it("hands an empty name unchanged, never the provider", () => {
+      mocks.configState = {
+        data: [makeConfig({ itemId: "cfg-aws", name: "", storageStrategy: "AWS" })],
+        isLoading: false,
+      };
+      setLocation("/?id=cfg-aws");
+      renderDetail();
+      expect(mocks.createDirectoryProps.at(-1)).toMatchObject({ configurationName: "" });
+    });
+
+    it("gives the upload modal the name and no configurationName prop", () => {
+      setLocation("/?id=cfg-aws");
+      renderDetail();
+      const props = mocks.uploadProps.at(-1) as Record<string, unknown>;
+      expect(props.name).toBe("My bucket");
+      expect(props).not.toHaveProperty("configurationName");
+    });
   });
 
   it("opens API docs in a new tab", async () => {
@@ -429,8 +529,9 @@ describe("StorageDetail", () => {
     renderDetail();
 
     expect(screen.getByText("Invoices")).toBeInTheDocument();
-    // The strategy becomes a clickable link (not the current page) once nested.
-    expect(screen.getByText("S3Compatible")).toBeInTheDocument();
+    // The configuration name becomes a clickable link (not the current page) once nested.
+    expect(breadcrumb().getByText("MyStore")).toBeInTheDocument();
+    expect(breadcrumb().getByText("MyStore")).not.toHaveAttribute("aria-current");
   });
 
   it("switches to the list view and shows table headers", async () => {
@@ -805,8 +906,8 @@ describe("StorageDetail", () => {
     mocks.dmsState.response = { dmsFileAndDirectoryInfos: [], totalCount: 0 };
     renderDetail();
 
-    // Clicking the strategy root resets directory navigation to the top level.
-    await user.click(screen.getByText("S3Compatible"));
+    // Clicking the configuration root resets directory navigation to the top level.
+    await user.click(breadcrumb().getByText("MyStore"));
     expect(mocks.navigate).toHaveBeenCalledWith("?id=cfg-1");
 
     // Clicking an intermediate crumb navigates to that directory level.

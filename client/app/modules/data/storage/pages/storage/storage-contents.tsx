@@ -20,28 +20,19 @@ import {
 } from "@/modules/data/storage/pages/storage/components/storage-card/storage-card";
 import { StorageDetailsDrawer } from "@/modules/data/storage/pages/storage/components/storage-details-drawer/storage-details-drawer";
 import { StorageFiltersToolbar } from "@/modules/data/storage/pages/storage/components/storage-filters-toolbar/storage-filters-toolbar";
-import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
+import { getStorageDisplayName } from "@/modules/data/storage/utils/storage-provider";
+import { useT } from "@seliseblocks/genesis-os/i18n";
 
 const DATA_STORAGE_MODULE = "data.storage";
 
 type FilterValues = StorageFilterValues;
-
-const storageSubtitle = (strategy: IStorageConfiguration["storageStrategy"]): string => {
-  if (strategy === "Amazon") return "AWS";
-  if (strategy === "Azure") return tStatic(DATA_STORAGE_MODULE, "STORAGE_CONTENTS.AZURE");
-  if (strategy === "S3Compatible") return tStatic(DATA_STORAGE_MODULE, "STORAGE_CONTENTS.AWS_S3_COMPATIBLE");
-  return "SFTP";
-};
 
 const mapConfigurationToCardData = (
   config: IStorageConfiguration,
 ): StorageCardData => ({
   id: config.itemId,
   provider: config.storageStrategy,
-  providerIcon: "",
-  providerColor: "",
-  title: config.name,
-  subtitle: storageSubtitle(config.storageStrategy),
+  title: getStorageDisplayName(config),
 });
 
 /**
