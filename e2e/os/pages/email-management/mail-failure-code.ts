@@ -107,9 +107,12 @@ export async function sendTestMailFromDetails(page: Page): Promise<SendFailure> 
   return { status: response.status(), errors, raw };
 }
 
-/** The open toast that shows `text`. */
+/**
+ * The open toast that shows `text`. The toaster renders each toast as an `<li data-state="open">`;
+ * its `role="status"` sits on a separate announcement element, not on the `<li>`.
+ */
 export const toastShowing = (page: Page, text: string): Locator =>
-  page.locator('li[role="status"]').filter({ hasText: text });
+  page.locator('li[data-state="open"]').filter({ hasText: text });
 
 /** How many times `needle` occurs in `haystack`. */
 export const occurrences = (haystack: string, needle: string): number =>
