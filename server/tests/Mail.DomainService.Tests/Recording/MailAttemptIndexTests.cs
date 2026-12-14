@@ -85,7 +85,7 @@ namespace Mail.DomainService.Tests.Recording
         }
 
         [Fact]
-        public void The_background_ensure_runs_once_per_tenant_and_never_waits()
+        public async Task The_background_ensure_runs_once_per_tenant_and_never_waits()
         {
             // P2, H16: started in the background, never awaited by the caller; settled tenants are not asked again.
             var fake = new FakeMailBoxIndexes();
@@ -100,9 +100,9 @@ namespace Mail.DomainService.Tests.Recording
 
             gate.SetResult("ok");
             Wait(() => fake.Calls == 2);
-            Thread.Sleep(100);
             index.EnsureInBackground("tenant-a");
-            Thread.Sleep(100);
+            // A run started again would reach CreateOneAsync within this window.
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
 
             fake.Calls.Should().Be(2, "MailId_1 and MessageId_1 once, then the tenant is settled");
         }

@@ -9,6 +9,7 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
     public class MailboxRepository : IMailboxRepository
     {
         private const string LastAccumulator = "$last";
+        private const string Cond = "$cond";
         private const string MaxAccumulator = "$max";
         private const string AttemptRank = "_attemptRank";
         private const string StatusRank = "_statusRank";
@@ -89,7 +90,7 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
             foreach (var (field, fallback) in AttemptMetadata)
             {
                 groupBy.Add(AttemptPrefix + field, new BsonDocument(MaxAccumulator,
-                    new BsonDocument("$cond", new BsonArray { IsAttemptRow, $"${field}", BsonNull.Value })));
+                    new BsonDocument(Cond, new BsonArray { IsAttemptRow, $"${field}", BsonNull.Value })));
                 if (fallback is null)
                 {
                     resolveMetadata.Add(field, $"${AttemptPrefix}{field}");
@@ -186,8 +187,8 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
                 .Match(typeMatch)
                 .AppendStage<MailBoxEntity>(new BsonDocument("$addFields", new BsonDocument
                 {
-                    { AttemptRank, new BsonDocument("$cond", new BsonArray { IsAttemptRow, 0, 1 }) },
-                    { StatusRank, new BsonDocument("$cond", new BsonArray { IsSentRow, 0, 1 }) },
+                    { AttemptRank, new BsonDocument(Cond, new BsonArray { IsAttemptRow, 0, 1 }) },
+                    { StatusRank, new BsonDocument(Cond, new BsonArray { IsSentRow, 0, 1 }) },
                 }))
                 .Sort(new BsonDocument { { AttemptRank, 1 }, { nameof(MailBoxEntity.Date), 1 }, { StatusRank, 1 } })
                 .Group(groupBy)
@@ -302,7 +303,7 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
             // Above the cap the string stays in MongoDB: only its length reaches the API.
             BsonValue projectedRawMime = maxLength is null
                 ? rawMime
-                : new BsonDocument("$cond", new BsonArray
+                : new BsonDocument(Cond, new BsonArray
                 {
                     new BsonDocument("$lte", new BsonArray { length, maxLength.Value }),
                     rawMime,

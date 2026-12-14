@@ -83,6 +83,7 @@ namespace Mail.DomainService.Tests
             var resolvers = provider.GetRequiredService<MailSendResolvers>();
             resolvers.Password.Should().BeSameAs(provider.GetRequiredService<IMailPasswordResolver>());
             resolvers.Attachments.Should().BeSameAs(provider.GetRequiredService<IMailAttachmentResolver>());
+            resolvers.Attempts.Should().BeSameAs(provider.GetRequiredService<global::Mail.DomainService.Mails.Recording.IMailAttemptRecorder>());
             provider.GetRequiredService<ISendMailService>().Should().BeOfType<SendMailService>()
                 .Which.AttemptRecorder.Should().BeSameAs(provider.GetRequiredService<global::Mail.DomainService.Mails.Recording.IMailAttemptRecorder>());
             // Story #373 Phase 2 H19: registered once, however often the method runs.

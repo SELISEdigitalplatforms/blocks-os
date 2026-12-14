@@ -15,23 +15,28 @@ namespace Mail.DomainService.Mails
 {
     /// <summary>
     /// The two lookups a send makes in other stores right before the mail is handed to its sender:
-    /// the attachments (file storage) and the account password (Blocks Secrets). Grouped so
-    /// <see cref="SendMailService"/> takes them as one dependency.
+    /// the attachments (file storage) and the account password (Blocks Secrets), and the mailbox
+    /// record it writes for every attempt (story #373). Grouped so <see cref="SendMailService"/>
+    /// takes them as one dependency.
     /// </summary>
     public sealed class MailSendResolvers
     {
-        public MailSendResolvers(IMailAttachmentResolver attachments, IMailPasswordResolver password)
+        public MailSendResolvers(IMailAttachmentResolver attachments, IMailPasswordResolver password, IMailAttemptRecorder? attempts = null)
         {
             ArgumentNullException.ThrowIfNull(attachments);
             ArgumentNullException.ThrowIfNull(password);
 
             Attachments = attachments;
             Password = password;
+            Attempts = attempts;
         }
 
         public IMailAttachmentResolver Attachments { get; }
 
         public IMailPasswordResolver Password { get; }
+
+        /// <summary>Null only where no recorder is registered (unit tests of other parts).</summary>
+        public IMailAttemptRecorder? Attempts { get; }
     }
 
     public class SendMailService : ISendMailService
@@ -65,8 +70,7 @@ namespace Mail.DomainService.Mails
             MailSendResolvers resolvers,
             IMessageClient messageClient,
             IOptions<MailStatusEventOptions> statusEventOptions,
-            IBuiltInNotificationSender? builtInNotifications = null,
-            IMailAttemptRecorder? attemptRecorder = null
+            IBuiltInNotificationSender? builtInNotifications = null
         )
         {
             ArgumentNullException.ThrowIfNull(resolvers);
@@ -79,7 +83,7 @@ namespace Mail.DomainService.Mails
             _statusEventOptions = statusEventOptions.Value;
             _passwordResolver = resolvers.Password;
             _builtIn = builtInNotifications;
-            _attemptRecorder = attemptRecorder;
+            _attemptRecorder = resolvers.Attempts;
         }
 
         /// <summary>The recorder the host injected; null only when none is registered (composition tests).</summary>

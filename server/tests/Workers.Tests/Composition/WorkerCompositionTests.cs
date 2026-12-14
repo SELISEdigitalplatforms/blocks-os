@@ -314,8 +314,11 @@ public class WorkerCompositionTests
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas());
 
         // The real attachment and password lookups need the storage part's concrete services; they are not under test.
-        var send = Resolve<Mail.DomainService.Mails.ISendMailService>(built, services => services.AddSingleton(
-            new Mail.DomainService.Mails.MailSendResolvers(Mock.Of<Mail.DomainService.Mails.IMailAttachmentResolver>(), Mock.Of<Mail.DomainService.Mails.IMailPasswordResolver>())));
+        var send = Resolve<Mail.DomainService.Mails.ISendMailService>(built, services => services.AddSingleton(sp =>
+            new Mail.DomainService.Mails.MailSendResolvers(
+                Mock.Of<Mail.DomainService.Mails.IMailAttachmentResolver>(),
+                Mock.Of<Mail.DomainService.Mails.IMailPasswordResolver>(),
+                sp.GetRequiredService<Mail.DomainService.Mails.Recording.IMailAttemptRecorder>())));
 
         var service = send.Should().BeOfType<Mail.DomainService.Mails.SendMailService>().Subject;
         service.AttemptRecorder.Should().BeOfType<Mail.DomainService.Mails.Recording.MailAttemptRecorder>();

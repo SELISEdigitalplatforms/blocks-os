@@ -95,11 +95,10 @@ namespace Mail.DomainService.Tests
                 _log,
                 Mock.Of<IMailRepository>(),
                 registry,
-                new MailSendResolvers(_attachments.Object, MailSecretsTestDoubles.PasswordResolver(_secrets)),
+                new MailSendResolvers(_attachments.Object, MailSecretsTestDoubles.PasswordResolver(_secrets), _recorder ?? _attempts),
                 _messages.Object,
                 Options.Create(_statusOptions),
-                _builtIn.Object,
-                _recorder ?? _attempts);
+                _builtIn.Object);
         }
 
         /// <summary>The real Graph sender whose token request fails with <paramref name="tokenFailure"/>.</summary>
