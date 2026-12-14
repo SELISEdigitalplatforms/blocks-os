@@ -194,6 +194,14 @@ describe("emailService", () => {
     await emailService.fetchEmailTemplates(0, 10, "", "Name", false, "", "");
     expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("pageSize=10"));
   });
+
+  it("keeps page 0 as the first page of the legacy logic template list", async () => {
+    // Story #373 Phase 3 H9: the workflow node's logic route stays 0-based; only the os routes page from 1.
+    await emailService.fetchEmailTemplates(0, 100, "", "Name", false, "", "");
+    expect(http.logicService.get).toHaveBeenCalledWith(
+      expect.stringMatching(/\/template\/gets\?pageNumber=0&pageSize=100&/),
+    );
+  });
 });
 
 describe("agentService", () => {

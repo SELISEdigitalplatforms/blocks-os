@@ -60,7 +60,7 @@ namespace Configuration.DomainService.Tests.Integration
             var (mails, total) = await NewRepository().GetMailBoxAggregatedMailsAsync(new GetMailBoxMailsRequest
             {
                 SearchText = token,
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
 
@@ -84,7 +84,7 @@ namespace Configuration.DomainService.Tests.Integration
             {
                 SearchText = token,
                 Status = "Delivered",
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
 
@@ -111,7 +111,7 @@ namespace Configuration.DomainService.Tests.Integration
                     StartDate = now.AddDays(-1).ToString("o"),
                     EndDate = now.ToString("o")
                 },
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
 
@@ -133,7 +133,7 @@ namespace Configuration.DomainService.Tests.Integration
             {
                 SearchText = token,
                 IsInbound = true,
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
 
@@ -148,12 +148,71 @@ namespace Configuration.DomainService.Tests.Integration
                 SearchText = token,
                 IsInbound = true,
                 MailServerConfigurationId = "cfg-2",
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
 
             total.Should().Be(1);
             filtered.Single().MessageId.Should().Be("c2-" + token);
+        }
+
+        /// <summary>25 outgoing mails, one row each, the newest first in the list (mail 00 is the newest).</summary>
+        private async Task<string> SeedTwentyFiveAsync()
+        {
+            var token = "PG" + Guid.NewGuid().ToString("N");
+            var now = DateTime.UtcNow;
+            await SeedAsync(Enumerable.Range(0, 25)
+                .Select(i => Mail($"p{i:D2}-{token}", "Paged " + token, MailStatus.Sent, now.AddMinutes(-i)))
+                .ToArray());
+            return token;
+        }
+
+        private Task<(List<MailBoxEntityResponse> Mails, long TotalCount)> PageAsync(string token, int? pageNumber, int pageSize = 10)
+        {
+            var request = new GetMailBoxMailsRequest { SearchText = token, IsInbound = false, PageSize = pageSize };
+            if (pageNumber is int number)
+            {
+                request.PageNumber = number;
+            }
+            return NewRepository().GetMailBoxAggregatedMailsAsync(request);
+        }
+
+        [Theory] // story #373 Phase 3 H3: page n skips (n-1)*PageSize groups
+        [InlineData(1, 0, 10)]
+        [InlineData(2, 10, 10)]
+        [InlineData(3, 20, 5)]
+        public async Task GetMailBoxAggregatedMailsAsync_PagesFromOne(int pageNumber, int firstIndex, int count)
+        {
+            var token = await SeedTwentyFiveAsync();
+
+            var (mails, total) = await PageAsync(token, pageNumber);
+
+            total.Should().Be(25);
+            mails.Select(m => m.MessageId![..3]).Should().Equal(Enumerable.Range(firstIndex, count).Select(i => $"p{i:D2}"));
+        }
+
+        [Fact] // story #373 Phase 3 H4, example 5: an omitted page is the first page (it used to skip it)
+        public async Task GetMailBoxAggregatedMailsAsync_WithoutAPage_ReturnsTheFirstPage()
+        {
+            var token = await SeedTwentyFiveAsync();
+
+            var (mails, _) = await PageAsync(token, null);
+
+            mails.Select(m => m.MessageId![..3]).Should().Equal(Enumerable.Range(0, 10).Select(i => $"p{i:D2}"));
+        }
+
+        [Theory] // story #373 Phase 3 C5, C9: past the last page, even with a skip beyond int.MaxValue, is empty with the real total
+        [InlineData(4, 10)]
+        [InlineData(int.MaxValue, 10)]
+        [InlineData(int.MaxValue, int.MaxValue)]
+        public async Task GetMailBoxAggregatedMailsAsync_BeyondTheLastPage_ReturnsAnEmptyPageWithTheTotal(int pageNumber, int pageSize)
+        {
+            var token = await SeedTwentyFiveAsync();
+
+            var (mails, total) = await PageAsync(token, pageNumber, pageSize);
+
+            mails.Should().BeEmpty();
+            total.Should().Be(25);
         }
 
         [Fact]
@@ -381,7 +440,7 @@ namespace Configuration.DomainService.Tests.Integration
                 IsInbound = false,
                 Status = status,
                 MailServerConfigurationId = configurationId,
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
 
@@ -516,7 +575,7 @@ namespace Configuration.DomainService.Tests.Integration
 
             var (received, _) = await NewRepository().GetMailBoxAggregatedMailsAsync(new GetMailBoxMailsRequest
             {
-                SearchText = token, IsInbound = true, PageNumber = 0, PageSize = 10
+                SearchText = token, IsInbound = true, PageNumber = 1, PageSize = 10
             });
             received.Should().ContainSingle().Which.MessageId.Should().Be("in-" + token);
 
@@ -630,7 +689,7 @@ namespace Configuration.DomainService.Tests.Integration
 
             await new MailboxRepository(provider.Object).GetMailBoxAggregatedMailsAsync(new GetMailBoxMailsRequest
             {
-                SearchText = "p3-" + Guid.NewGuid().ToString("N"), IsInbound = false, PageNumber = 0, PageSize = 10
+                SearchText = "p3-" + Guid.NewGuid().ToString("N"), IsInbound = false, PageNumber = 1, PageSize = 10
             });
 
             commands.Should().Equal("aggregate", "aggregate");

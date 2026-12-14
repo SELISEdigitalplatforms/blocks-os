@@ -91,7 +91,7 @@ namespace Configuration.DomainService.Tests.Integration
             var byConfig = await repo.GetsAsync(new GetAllMailTemplatesRequest
             {
                 MailConfigurationId = cfg,
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
             byConfig.TotalCount.Should().Be(3);
@@ -100,7 +100,7 @@ namespace Configuration.DomainService.Tests.Integration
             {
                 MailConfigurationId = cfg,
                 Language = "en",
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
             byLanguage.TotalCount.Should().Be(2);
@@ -109,7 +109,7 @@ namespace Configuration.DomainService.Tests.Integration
             {
                 MailConfigurationId = cfg,
                 SearchKey = "Beta" + tag,
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 10
             });
             bySearch.TotalCount.Should().Be(1);
@@ -117,12 +117,77 @@ namespace Configuration.DomainService.Tests.Integration
             var paged = await repo.GetsAsync(new GetAllMailTemplatesRequest
             {
                 MailConfigurationId = cfg,
-                PageNumber = 0,
+                PageNumber = 1,
                 PageSize = 2,
                 IsDescending = true
             });
             paged.Templates.Should().HaveCount(2);
             paged.TotalCount.Should().Be(3);
+        }
+
+        /// <summary>25 templates on one configuration, named so the default Name sort gives their order.</summary>
+        private async Task<string> SeedTwentyFiveAsync(MailTemplateRepository repo)
+        {
+            var tag = Guid.NewGuid().ToString("N");
+            var cfg = "cfg-" + tag;
+            for (var i = 0; i < 25; i++)
+            {
+                await repo.SaveAsync(NewTemplate($"p{i:D2}-{tag}", $"Page{i:D2}{tag}", "en", mailConfigId: cfg));
+            }
+            return cfg;
+        }
+
+        [Theory] // story #373 Phase 3 H1, examples 1 and 2: page n skips (n-1)*pageSize
+        [InlineData(1, 0, 10)]
+        [InlineData(2, 10, 10)]
+        [InlineData(3, 20, 5)]
+        public async Task GetsAsync_PagesFromOne(int pageNumber, int firstIndex, int count)
+        {
+            var repo = NewRepository();
+            var cfg = await SeedTwentyFiveAsync(repo);
+
+            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { MailConfigurationId = cfg, PageNumber = pageNumber, PageSize = 10 });
+
+            page.TotalCount.Should().Be(25);
+            page.Templates.Select(t => t.ItemId[..3]).Should().Equal(
+                Enumerable.Range(firstIndex, count).Select(i => $"p{i:D2}"));
+        }
+
+        [Fact] // story #373 Phase 3 H2, example 3: an omitted page is page 1, not the second page
+        public async Task GetsAsync_WithoutAPage_ReturnsTheFirstPage()
+        {
+            var repo = NewRepository();
+            var cfg = await SeedTwentyFiveAsync(repo);
+
+            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { MailConfigurationId = cfg, PageSize = 10 });
+
+            page.Templates.Select(t => t.ItemId[..3]).Should().Equal(Enumerable.Range(0, 10).Select(i => $"p{i:D2}"));
+        }
+
+        [Theory] // story #373 Phase 3 C5, C9: past the last page, and a skip beyond int.MaxValue, give an empty page and the real total
+        [InlineData(4, 10)]
+        [InlineData(int.MaxValue, 10)]
+        [InlineData(int.MaxValue, int.MaxValue)]
+        public async Task GetsAsync_BeyondTheLastPage_ReturnsAnEmptyPageWithTheTotal(int pageNumber, int pageSize)
+        {
+            var repo = NewRepository();
+            var cfg = await SeedTwentyFiveAsync(repo);
+
+            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { MailConfigurationId = cfg, PageNumber = pageNumber, PageSize = pageSize });
+
+            page.Templates.Should().BeEmpty();
+            page.TotalCount.Should().Be(25);
+        }
+
+        [Fact] // story #373 Phase 3 C6: a page size of 0 or below still means 10
+        public async Task GetsAsync_NoPageSize_UsesTen()
+        {
+            var repo = NewRepository();
+            var cfg = await SeedTwentyFiveAsync(repo);
+
+            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { MailConfigurationId = cfg, PageNumber = 2, PageSize = 0 });
+
+            page.Templates.Select(t => t.ItemId[..3]).Should().Equal(Enumerable.Range(10, 10).Select(i => $"p{i:D2}"));
         }
 
         [Fact]
@@ -167,8 +232,8 @@ namespace Configuration.DomainService.Tests.Integration
                 await repo.SaveAsync(NewTemplate($"d{i:D2}-{tag}", $"Default{i:D2}{tag}", "en-US", mailConfigId: cfg));
             }
 
-            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { OrganizationId = org, MailConfigurationId = cfg, PageNumber = 0, PageSize = 10 });
-            var second = await repo.GetsAsync(new GetAllMailTemplatesRequest { OrganizationId = org, MailConfigurationId = cfg, PageNumber = 1, PageSize = 10 });
+            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { OrganizationId = org, MailConfigurationId = cfg, PageNumber = 1, PageSize = 10 });
+            var second = await repo.GetsAsync(new GetAllMailTemplatesRequest { OrganizationId = org, MailConfigurationId = cfg, PageNumber = 2, PageSize = 10 });
 
             page.TotalCount.Should().Be(14);
             page.Templates.Should().HaveCount(10).And.OnlyContain(t => t.OrganizationId == org);
@@ -189,7 +254,7 @@ namespace Configuration.DomainService.Tests.Integration
             await repo.SaveAsync(NewTemplate("default-" + tag, "Default" + tag, "en-US", mailConfigId: cfg));
             await repo.SaveAsync(NewTemplate("acme-" + tag, "Acme" + tag, "en-US", mailConfigId: cfg, organizationId: "acme"));
 
-            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { OrganizationId = organizationId, MailConfigurationId = cfg, PageNumber = 0, PageSize = 10 });
+            var page = await repo.GetsAsync(new GetAllMailTemplatesRequest { OrganizationId = organizationId, MailConfigurationId = cfg, PageNumber = 1, PageSize = 10 });
 
             page.TotalCount.Should().Be(3);
             page.Templates.Select(t => t.ItemId).Should().BeEquivalentTo(new[] { "missing-" + tag, "empty-" + tag, "default-" + tag });
