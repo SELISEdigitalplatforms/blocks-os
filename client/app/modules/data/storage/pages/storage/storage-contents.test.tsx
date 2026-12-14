@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
@@ -64,19 +64,33 @@ vi.mock("@/modules/data/storage/pages/storage/components/storage-filters-toolbar
     </div>
   ),
 }));
-vi.mock("@/modules/data/storage/pages/storage/components/storage-card/storage-card", () => ({
-  StorageCard: (props: { data: { title?: string; id: string }; onClick: (id: string) => void; onViewDetails: (id: string) => void; onEdit: (id: string) => void; onRemove: (id: string) => void }) => (
-    <div data-testid="card">
-      <span>{props.data.title}</span>
-      <button onClick={() => props.onClick(props.data.id)}>open-{props.data.id}</button>
-      <button onClick={() => props.onViewDetails(props.data.id)}>details-{props.data.id}</button>
-      <button onClick={() => props.onEdit(props.data.id)}>edit-{props.data.id}</button>
-      <button onClick={() => props.onRemove(props.data.id)}>remove-{props.data.id}</button>
-    </div>
-  ),
-}));
+// The real card renders the title and provider line; the buttons drive the page's handlers.
+vi.mock("@/modules/data/storage/pages/storage/components/storage-card/storage-card", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/modules/data/storage/pages/storage/components/storage-card/storage-card")>();
+  return {
+    ...actual,
+    StorageCard: (props: { data: { title: string; provider: string; id: string }; onClick: (id: string) => void; onViewDetails: (id: string) => void; onEdit: (id: string) => void; onRemove: (id: string) => void }) => (
+      <div data-testid="card">
+        <actual.StorageCard data={props.data} />
+        <button onClick={() => props.onClick(props.data.id)}>open-{props.data.id}</button>
+        <button onClick={() => props.onViewDetails(props.data.id)}>details-{props.data.id}</button>
+        <button onClick={() => props.onEdit(props.data.id)}>edit-{props.data.id}</button>
+        <button onClick={() => props.onRemove(props.data.id)}>remove-{props.data.id}</button>
+      </div>
+    ),
+  };
+});
 
+import { TooltipProvider } from "@/components/ui-kits/tooltip/tooltip";
 import { StorageContents, StorageContentsWrapper } from "@/modules/data/storage/pages/storage/storage-contents";
+
+const renderContents = () =>
+  render(
+    <TooltipProvider>
+      <StorageContents />
+    </TooltipProvider>,
+  );
 
 const configs = [
   { itemId: "1", name: "Alpha", storageStrategy: "Amazon" },
@@ -96,13 +110,13 @@ beforeEach(() => {
 describe("StorageContentsWrapper", () => {
   it("renders the detail view when an id query param is present", () => {
     locationSearch = "?id=abc";
-    render(<StorageContentsWrapper />);
+    render(<TooltipProvider><StorageContentsWrapper /></TooltipProvider>);
     expect(screen.getByTestId("storage-detail")).toBeInTheDocument();
   });
 
   it("renders the list view when no id is present", () => {
     locationSearch = "";
-    render(<StorageContentsWrapper />);
+    render(<TooltipProvider><StorageContentsWrapper /></TooltipProvider>);
     expect(screen.getByTestId("filters")).toBeInTheDocument();
   });
 });
@@ -110,32 +124,62 @@ describe("StorageContentsWrapper", () => {
 describe("StorageContents", () => {
   it("shows skeletons while loading", () => {
     isLoading = true;
-    const { container } = render(<StorageContents />);
+    const { container } = renderContents();
     expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
   });
 
   it("renders a card per configuration with Default hoisted first", () => {
-    render(<StorageContents />);
+    renderContents();
     const cards = screen.getAllByTestId("card");
     expect(cards).toHaveLength(4);
-    // Default should be moved to the front (subtitle mapping keeps title=name).
+    // Default is moved to the front.
     expect(cards[0]).toHaveTextContent("Default");
   });
 
+  it("titles each card with the configuration name and its provider label", () => {
+    renderContents();
+    const cards = screen.getAllByTestId("card");
+    const titles = cards.map((card) => within(card).getByRole("heading").textContent);
+    expect(titles).toEqual(["Default", "Alpha", "Beta", "Gamma"]);
+    expect(within(cards[0]).getByText("Azure")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("AWS")).toBeInTheDocument();
+    expect(within(cards[2]).getByText("AWS S3 Compatible")).toBeInTheDocument();
+    // "Sftp" is not a stored provider value: it shows as Other, never SFTP.
+    expect(within(cards[3]).getByText("Other")).toBeInTheDocument();
+    expect(screen.queryByText("SFTP")).not.toBeInTheDocument();
+  });
+
+  it("shows an AWS configuration as its name with AWS, not SFTP", () => {
+    storageData = [{ itemId: "c1", name: "My bucket", storageStrategy: "AWS" }];
+    renderContents();
+    const card = screen.getByTestId("card");
+    expect(within(card).getByRole("heading", { name: "My bucket" })).toHaveAttribute("title", "My bucket");
+    expect(within(card).getByText("AWS")).toBeInTheDocument();
+    expect(card).not.toHaveTextContent("SFTP");
+  });
+
+  it("titles a configuration without a name with its provider label", () => {
+    storageData = [{ itemId: "c1", name: "", storageStrategy: "AWS" }];
+    renderContents();
+    const card = screen.getByTestId("card");
+    expect(within(card).getByRole("heading", { name: "AWS" })).toBeInTheDocument();
+    expect(within(card).getAllByText("AWS")).toHaveLength(2);
+  });
+
   it("navigates on card click", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("open-1"));
     expect(navigate).toHaveBeenCalledWith("/console/storage?id=1");
   });
 
   it("opens the details drawer for a configuration", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("details-3"));
     expect(screen.getByTestId("details-drawer")).toHaveTextContent("Beta");
   });
 
   it("filters configurations by search", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("set-search"));
     // Only the Azure ("Default") configuration matches "azure".
     const cards = screen.getAllByTestId("card");
@@ -144,7 +188,7 @@ describe("StorageContents", () => {
   });
 
   it("resets filters back to all configurations", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("set-search"));
     expect(screen.getAllByTestId("card")).toHaveLength(1);
     fireEvent.click(screen.getByText("reset"));
@@ -153,13 +197,13 @@ describe("StorageContents", () => {
 
   it("shows the empty state when no configurations exist", () => {
     storageData = [];
-    render(<StorageContents />);
+    renderContents();
     expect(screen.getByText("No storage configurations found.")).toBeInTheDocument();
   });
 
   it("adds a configuration in place instead of opening Blocks OS", () => {
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
-    render(<StorageContents />);
+    renderContents();
     expect(screen.queryByTestId("save-dialog")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("add"));
     expect(screen.getByTestId("save-dialog")).toHaveTextContent("adding");
@@ -168,7 +212,7 @@ describe("StorageContents", () => {
   });
 
   it("edits a card's configuration in the same dialog", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("edit-3"));
     expect(screen.getByTestId("save-dialog")).toHaveTextContent("editing Beta (S3Compatible)");
     fireEvent.click(screen.getByText("close-dialog"));
@@ -176,13 +220,13 @@ describe("StorageContents", () => {
   });
 
   it("hands an Amazon configuration to the dialog as AWS", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("edit-1"));
     expect(screen.getByTestId("save-dialog")).toHaveTextContent("editing Alpha (AWS)");
   });
 
   it("edits from the details drawer, closing the drawer first", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("details-3"));
     fireEvent.click(screen.getByText("drawer-edit"));
     expect(screen.queryByTestId("details-drawer")).not.toBeInTheDocument();
@@ -190,7 +234,7 @@ describe("StorageContents", () => {
   });
 
   it("starts Add empty after an Edit", () => {
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("edit-3"));
     fireEvent.click(screen.getByText("close-dialog"));
     fireEvent.click(screen.getByText("add"));
@@ -199,13 +243,13 @@ describe("StorageContents", () => {
 
   it("handles non-array data defensively", () => {
     storageData = null;
-    render(<StorageContents />);
+    renderContents();
     expect(screen.getByText("No storage configurations found.")).toBeInTheDocument();
   });
 
   it("calls the remove handler (console error) without throwing", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<StorageContents />);
+    renderContents();
     fireEvent.click(screen.getByText("remove-1"));
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();

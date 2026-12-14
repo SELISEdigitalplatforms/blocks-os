@@ -1,56 +1,91 @@
 import { describe, expect, it } from "vitest";
-import { filterStorageConfigurations } from "@/modules/data/storage/utils/filter-storage-configurations";
+import type { IStorageConfiguration } from "@/modules/data/storage/models/storage.model";
+import {
+  filterStorageConfigurations,
+  type StorageFilterValues,
+} from "@/modules/data/storage/utils/filter-storage-configurations";
 
+// Spec example 4: A (AWS), B (legacy Amazon), C (S3 Compatible), D (SFTP), E (unknown value).
 const configs = [
-  { name: "Amazon S3", storageStrategy: "Amazon" },
-  { name: "Azure Blob", storageStrategy: "Azure" },
-  { name: "My SFTP", storageStrategy: "SftpStorage" },
-] as never[];
+  { name: "Alpha", storageStrategy: "AWS" },
+  { name: "Beta", storageStrategy: "Amazon" },
+  { name: "Gamma", storageStrategy: "S3Compatible" },
+  { name: "Delta", storageStrategy: "SftpStorage" },
+  { name: "Eps", storageStrategy: "weird" },
+] as unknown as IStorageConfiguration[];
+
+const names = (filters: Partial<StorageFilterValues>) =>
+  filterStorageConfigurations(configs, { search: "", providers: [], types: [], ...filters }).map(
+    (config) => config.name,
+  );
 
 describe("filterStorageConfigurations", () => {
-  it("returns all configs when filters are empty", () => {
-    const result = filterStorageConfigurations(configs, {
-      search: "",
-      providers: [],
-      types: [],
-    });
-    expect(result).toHaveLength(3);
+  it("returns every configuration, Other included, when no filter is set", () => {
+    expect(names({})).toEqual(["Alpha", "Beta", "Gamma", "Delta", "Eps"]);
   });
 
-  it("matches the search term against name and strategy (case-insensitive)", () => {
-    expect(
-      filterStorageConfigurations(configs, {
-        search: "azure",
-        providers: [],
-        types: [],
-      }),
-    ).toEqual([{ name: "Azure Blob", storageStrategy: "Azure" }]);
+  describe("provider filter", () => {
+    it("keeps AWS and legacy Amazon configurations under AWS", () => {
+      expect(names({ providers: ["aws"] })).toEqual(["Alpha", "Beta"]);
+    });
 
-    // strategy match
-    expect(
-      filterStorageConfigurations(configs, {
-        search: "sftp",
-        providers: [],
-        types: [],
-      }),
-    ).toHaveLength(1);
+    it.each([
+      ["sftp", ["Delta"]],
+      ["s3compatible", ["Gamma"]],
+      ["azure", []],
+    ])("keeps exactly the %s configurations", (key, expected) => {
+      expect(names({ providers: [key] })).toEqual(expected);
+    });
+
+    it("shows the union of several providers", () => {
+      expect(names({ providers: ["aws", "azure"] })).toEqual(["Alpha", "Beta"]);
+      expect(names({ providers: ["sftp", "s3compatible"] })).toEqual(["Gamma", "Delta"]);
+    });
+
+    it("hides Other configurations under any provider, even an 'other' value", () => {
+      expect(names({ providers: ["aws", "azure", "sftp", "s3compatible"] })).not.toContain("Eps");
+      expect(names({ providers: ["other"] })).toEqual([]);
+    });
+
+    it("no longer matches the raw stored values", () => {
+      expect(names({ providers: ["Amazon"] })).toEqual([]);
+      expect(names({ providers: ["SftpStorage"] })).toEqual([]);
+    });
   });
 
-  it("filters by provider list", () => {
-    const result = filterStorageConfigurations(configs, {
-      search: "",
-      providers: ["Amazon", "Azure"],
-      types: [],
+  describe("search", () => {
+    it("matches the displayed provider label, trimmed and case-insensitively", () => {
+      expect(names({ search: "sftp" })).toEqual(["Delta"]);
+      // "AWS S3 Compatible" contains "aws" too.
+      expect(names({ search: " AWS " })).toEqual(["Alpha", "Beta", "Gamma"]);
+      expect(names({ search: "other" })).toEqual(["Eps"]);
     });
-    expect(result.map((c) => c.storageStrategy)).toEqual(["Amazon", "Azure"]);
+
+    it("matches the name", () => {
+      expect(names({ search: "gam" })).toEqual(["Gamma"]);
+      expect(names({ search: "ALPHA" })).toEqual(["Alpha"]);
+    });
+
+    it("does not match on a raw stored value alone", () => {
+      expect(names({ search: "SftpStorage" })).toEqual([]);
+      expect(names({ search: "S3Compatible" })).toEqual([]);
+      expect(names({ search: "weird" })).toEqual([]);
+    });
+
+    it("treats a whitespace-only term as no search", () => {
+      expect(names({ search: "   " })).toHaveLength(5);
+    });
+
+    it("tolerates a configuration without a name", () => {
+      const withoutName = [{ storageStrategy: "AWS" }] as unknown as IStorageConfiguration[];
+      expect(
+        filterStorageConfigurations(withoutName, { search: "aws", providers: [], types: [] }),
+      ).toHaveLength(1);
+    });
   });
 
-  it("combines search and provider filters", () => {
-    const result = filterStorageConfigurations(configs, {
-      search: "blob",
-      providers: ["Amazon"],
-      types: [],
-    });
-    expect(result).toHaveLength(0);
+  it("combines the provider filter and search", () => {
+    expect(names({ providers: ["aws"], search: "beta" })).toEqual(["Beta"]);
+    expect(names({ providers: ["aws"], search: "gamma" })).toEqual([]);
   });
 });
