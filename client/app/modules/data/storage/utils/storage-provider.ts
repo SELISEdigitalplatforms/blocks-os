@@ -74,7 +74,7 @@ export const getStorageProviderLabel = (key: StorageProviderKey): string =>
 
 /** Label, icon and colour of a stored `storageStrategy`. Unknown values are "Other", never "SFTP". */
 export const getStorageProvider = (value: string | null | undefined): StorageProvider => {
-  const rawValue = value ?? "";
+  const rawValue = typeof value === "string" ? value : "";
   const key = STORED_VALUE_TO_KEY.get(rawValue) ?? "other";
   const { icon, colorClass } = PROVIDERS[key];
   return {

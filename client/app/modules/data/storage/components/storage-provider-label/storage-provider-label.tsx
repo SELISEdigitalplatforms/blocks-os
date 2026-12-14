@@ -69,9 +69,11 @@ export function StorageProviderLabel({
     provider.isOther && provider.rawValue ? (
       <Tooltip>
         <TooltipTrigger asChild>
-          {/* A span, not a button: the card keeps its menu trigger as its only button. */}
+          {/* A span, not a button: the card keeps its menu trigger as its only button. It is
+              focusable so keyboard users can open the tooltip, which Radix links to it with
+              aria-describedby. */}
           <span
-            tabIndex={0}
+            tabIndex={0} // NOSONAR: focusable on purpose (spec T6); a button would add a second card button
             className={cn(
               "rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               labelClassName,
