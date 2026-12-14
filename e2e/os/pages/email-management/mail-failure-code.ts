@@ -1,5 +1,6 @@
 import {
   expect,
+  test,
   type Locator,
   type Page,
   type Request,
@@ -256,7 +257,13 @@ export async function templateListPagesFromOne(page: Page, templateName: string)
   await expect(range).toHaveText(/^1–\d+ of \d+$/, { timeout: 15_000 });
 
   const next = tabpanel.getByRole("button", { name: "Go to next page", exact: true });
-  if (await next.isEnabled()) {
+  const morePages = await next.isEnabled();
+  // Say in the report whether H7 (page 2 and back) ran: it needs more than one page of templates.
+  test.info().annotations.push({
+    type: "#379 H7",
+    description: morePages ? "paged to 2 and back" : "one page of templates only: not paged",
+  });
+  if (morePages) {
     const second = nextTemplatesRequest(page, "2");
     await next.click();
     await second;
