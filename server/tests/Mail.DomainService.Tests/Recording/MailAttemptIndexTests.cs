@@ -153,7 +153,29 @@ namespace Mail.DomainService.Tests.Recording
             index.EnsureInBackground("tenant-a");
 
             fake.Calls.Should().Be(2, "each index is tried once, then the refusal is remembered");
-            _log.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Level == LogLevel.Warning && e.Message.Contains(codeName));
+            var warning = _log.Entries.Should().ContainSingle("one warning per tenant").Subject;
+            warning.Level.Should().Be(LogLevel.Warning);
+            warning.Message.Should().Contain(codeName).And.Contain(MailAttemptIndex.MailIdIndexName).And.Contain(MailAttemptIndex.MessageIdIndexName);
+        }
+
+        [Fact]
+        public async Task A_refusal_next_to_a_timeout_is_logged_only_when_the_tenant_settles()
+        {
+            // C5, C17: a refusal of one index and a timeout of the other settle nothing and log nothing yet.
+            var fake = new FakeMailBoxIndexes();
+            fake.Indexes.SetupSequence(i => i.CreateOneAsync(AnyModel, It.IsAny<CreateOneIndexOptions>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(FakeMailBoxIndexes.CommandError(85, "IndexOptionsConflict"))
+                .ThrowsAsync(new TimeoutException("server selection"))
+                .ThrowsAsync(FakeMailBoxIndexes.CommandError(85, "IndexOptionsConflict"))
+                .ReturnsAsync(MailAttemptIndex.MessageIdIndexName);
+            var index = new MailAttemptIndex(fake.Provider.Object, _log);
+
+            var first = () => index.EnsureAsync("tenant-a", CancellationToken.None);
+            await first.Should().ThrowAsync<TimeoutException>();
+            _log.Entries.Should().BeEmpty();
+
+            (await index.EnsureAsync("tenant-a", CancellationToken.None)).Should().Be(MailAttemptIndexState.Refused);
+            _log.Entries.Should().ContainSingle().Which.Message.Should().Contain(MailAttemptIndex.MailIdIndexName).And.NotContain(MailAttemptIndex.MessageIdIndexName);
         }
 
         [Fact]

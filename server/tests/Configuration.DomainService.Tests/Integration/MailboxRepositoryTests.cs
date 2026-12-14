@@ -566,6 +566,24 @@ namespace Configuration.DomainService.Tests.Integration
         }
 
         [Fact]
+        public async Task An_attempt_row_without_a_subject_keeps_the_SES_rows_subject_in_list_and_detail()
+        {
+            // H18, C7: the detail falls back like the list's $ifNull.
+            var mailId = Guid.NewGuid().ToString();
+            var attempt = Attempt(mailId, MailStatus.Sent, T0.AddSeconds(1));
+            attempt.Subject = null!;
+            await SeedAsync(attempt, Ses("ses-nosubj", mailId, MailStatus.Delivered, T0, subject: "Plain subject"));
+
+            var (mails, _) = await ListAsync("Plain subject");
+            var detail = await NewRepository().GetMailBoxMailAsync(mailId);
+
+            mails.Should().ContainSingle().Which.Subject.Should().Be("Plain subject");
+            detail!.Subject.Should().Be("Plain subject");
+            detail.Status.Should().Be(MailStatus.Delivered);
+            detail.MailServerConfigurationId.Should().Be("cfg-1");
+        }
+
+        [Fact]
         public async Task The_detail_lookup_uses_the_MailId_and_MessageId_indexes()
         {
             // P5: the find with $or on MessageId / MailId is an index scan on both indexes (created as MailAttemptIndex does).

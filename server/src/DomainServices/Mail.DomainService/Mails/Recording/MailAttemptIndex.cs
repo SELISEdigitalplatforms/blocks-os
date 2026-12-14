@@ -96,7 +96,7 @@ public sealed partial class MailAttemptIndex(IDbContextProvider dbContextProvide
         }
 
         var collection = dbContextProvider.GetDatabase(tenantId).GetCollection<MailBoxEntity>(CollectionName);
-        var state = MailAttemptIndexState.Present;
+        var refusals = new List<string>(Models.Length);
         foreach (var model in Models)
         {
             try
@@ -106,20 +106,28 @@ public sealed partial class MailAttemptIndex(IDbContextProvider dbContextProvide
             }
             catch (MongoCommandException ex) when (ex.Code is DuplicateKey or IndexOptionsConflict or IndexKeySpecsConflict or Unauthorized)
             {
-                state = MailAttemptIndexState.Refused;
-                if (!_settled.ContainsKey(tenantId))
-                {
-                    LogRefused(logger, tenantId, model.Options.Name, ex.CodeName, ex.Code);
-                }
+                refusals.Add($"{model.Options.Name} ({ex.CodeName}, code {ex.Code})");
             }
         }
 
-        return _settled.GetOrAdd(tenantId, state);
+        var state = refusals.Count == 0 ? MailAttemptIndexState.Present : MailAttemptIndexState.Refused;
+        // One warning per tenant (C5), written only by the call that settles it.
+        if (_settled.TryAdd(tenantId, state))
+        {
+            if (refusals.Count > 0)
+            {
+                LogRefused(logger, tenantId, string.Join(", ", refusals));
+            }
+
+            return state;
+        }
+
+        return _settled[tenantId];
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Tenant '{TenantId}': the database refused to create index {IndexName} ({CodeName}, code {Code}); mails are recorded and read without it, and the build is not retried until the process restarts. No index or row was changed.")]
-    private static partial void LogRefused(ILogger logger, string tenantId, string indexName, string codeName, int code);
+        Message = "Tenant '{TenantId}': the database refused to create the mail attempt index(es) {Refusals}; mails are recorded and read without them, and the build is not retried until the process restarts. No index or row was changed.")]
+    private static partial void LogRefused(ILogger logger, string tenantId, string refusals);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Tenant '{TenantId}': the mail attempt indexes could not be ensured ({ExceptionType}); the next recorded attempt in this tenant tries again.")]

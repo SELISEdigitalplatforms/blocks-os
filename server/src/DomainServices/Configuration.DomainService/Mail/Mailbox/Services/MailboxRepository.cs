@@ -284,10 +284,11 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
             shown.FailureCode = attempt.FailureCode;
             shown.CorrelationId = attempt.CorrelationId;
             shown.IsTestMail = attempt.IsTestMail;
-            shown.MailServerConfigurationId = attempt.MailServerConfigurationId;
-            shown.Subject = attempt.Subject;
-            shown.From = attempt.From;
-            shown.To = attempt.To;
+            // As in the list ($ifNull): an attempt row without a value keeps the SES row's one.
+            shown.MailServerConfigurationId = attempt.MailServerConfigurationId ?? shown.MailServerConfigurationId;
+            shown.Subject = attempt.Subject ?? shown.Subject;
+            shown.From = attempt.From ?? shown.From;
+            shown.To = attempt.To ?? shown.To;
         }
 
         public async Task<MailBoxRawMime?> GetRawMimeAsync(string messageId, int? maxLength)
