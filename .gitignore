@@ -14,7 +14,7 @@ test-results/
 Directory.Build.local.props
 *.nupkg
 .sonarqube/
-
+ 
 # Node
 node_modules/
 dist/
