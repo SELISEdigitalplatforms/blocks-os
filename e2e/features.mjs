@@ -140,6 +140,12 @@ export const OS_FEATURES = [
     spec: "os/tests/03-email-management/email-management-flow.spec.ts",
   },
   {
+    id: "email-failure-code",
+    name: "Email Management — a failed send returns a safe failure code (#373)",
+    enabled: true,
+    spec: "os/tests/03-email-management/mail-failure-code-373.spec.ts",
+  },
+  {
     id: "mail-template-subject",
     name: "Email Management — template subject required (#726)",
     enabled: true,

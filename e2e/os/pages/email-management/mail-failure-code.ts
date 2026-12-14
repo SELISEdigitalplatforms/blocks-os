@@ -1,0 +1,116 @@
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
+import { callMailApi, type MailApi } from "./mail-template-subject";
+
+/**
+ * #377 (story #373) §10: a test mail through an SMTP configuration that cannot deliver answers
+ * with a safe failure code. The configuration and template are made by the test and deleted at
+ * the end; the code itself depends on dev's DNS and egress, so any safe code passes.
+ */
+
+/** The response shape of a failed send (§6.4). */
+export type SendFailure = {
+  status: number;
+  errors: { Send?: string; Code?: string } & Record<string, unknown>;
+  raw: string;
+};
+
+/** A safe code: upper-case letters, digits and underscores only. */
+export const SAFE_CODE = /^[A-Z0-9_]+$/;
+
+const MAIL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// The console sends the test mail to the logic area on the os host (/api/logic/Mail/SendToAny,
+// client endpoint.constant.ts); the os and bare paths are accepted too.
+const SEND_TO_ANY_URL = /\/api\/(?:logic\/|os\/)?Mail\/SendToAny\/?(\?.*)?$/i;
+
+/**
+ * Whether `send` is exactly `The mail was not sent (<code>). Mail id: <uuid>` (H1). Compared as
+ * text, with only the mail id matched by a fixed pattern.
+ */
+export function isSendSentence(send: string, code: string): boolean {
+  const prefix = `The mail was not sent (${code}). Mail id: `;
+  return send.startsWith(prefix) && MAIL_ID.test(send.slice(prefix.length));
+}
+
+/** The names the test gives its configuration and template. */
+export function failureFixtureNames(stamp = Date.now()) {
+  return {
+    config: `E2E-373 failing ${stamp}`,
+    template: `E2E373Fail${stamp}`,
+  };
+}
+
+type ConfigRow = { itemId: string; name?: string; configurationName?: string };
+
+/** §10 step 1: the id of the configuration named `name`, from `GET Gets`. */
+export async function configurationIdNamed(page: Page, api: MailApi, name: string) {
+  const result = await callMailApi(page, api, "GET", "Gets?pageNumber=1&pageSize=100");
+  const json = result.json as unknown;
+  const data = (json as { data?: unknown } | null)?.data;
+  let list: ConfigRow[] = [];
+  if (Array.isArray(json)) list = json as ConfigRow[];
+  else if (Array.isArray(data)) list = data as ConfigRow[];
+  return list.find((c) => (c.name ?? c.configurationName) === name)?.itemId;
+}
+
+/**
+ * §10 step 2: a template on the configuration, in the language of the project's first template
+ * (the test never names it). Returns the new template's id.
+ */
+export async function createTemplateOnConfiguration(
+  page: Page,
+  api: MailApi,
+  name: string,
+  mailConfigurationId: string,
+): Promise<string> {
+  const sample = await callMailApi(
+    page,
+    api,
+    "GET",
+    "GetTemplates?pageNumber=0&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
+  );
+  const language = sample.json.templates?.[0]?.language ?? "en-US";
+  const result = await callMailApi(page, api, "POST", "SaveTemplate", {
+    itemId: "",
+    name,
+    language,
+    organizationId: "default",
+    mailConfigurationId,
+    templateSubject: "E2E failure code subject",
+    templateBody: "<p>E2E failure code body.</p>",
+  });
+  expect(result.status, JSON.stringify(result.json?.errors ?? null)).toBe(200);
+  const itemId = result.json.itemId;
+  expect(itemId, "SaveTemplate returned the new template's id").toBeTruthy();
+  return itemId as string;
+}
+
+/** §10 step 3: Send test Email, then Send, and the SendToAny response it causes. */
+export async function sendTestMailFromDetails(page: Page): Promise<SendFailure> {
+  await page.getByRole("button", { name: "Send test Email", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Send test email" });
+  await expect(dialog).toBeVisible();
+  const responded = page.waitForResponse(
+    (r: Response) => r.request().method() === "POST" && SEND_TO_ANY_URL.test(r.url()),
+    { timeout: 60_000 },
+  );
+  await dialog.getByRole("button", { name: "Send", exact: true }).click();
+  const response = await responded;
+  const raw = await response.text();
+  let errors: SendFailure["errors"] = {};
+  try {
+    errors = ((JSON.parse(raw) as { errors?: SendFailure["errors"] }).errors ??
+      {}) as SendFailure["errors"];
+  } catch {
+    // Left empty: the status and body assertions report what came back.
+  }
+  return { status: response.status(), errors, raw };
+}
+
+/** The open toast that shows `text`. */
+export const toastShowing = (page: Page, text: string): Locator =>
+  page.locator('li[role="status"]').filter({ hasText: text });
+
+/** How many times `needle` occurs in `haystack`. */
+export const occurrences = (haystack: string, needle: string): number =>
+  needle.length === 0 ? 0 : haystack.split(needle).length - 1;
