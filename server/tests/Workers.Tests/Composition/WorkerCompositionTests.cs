@@ -304,6 +304,26 @@ public class WorkerCompositionTests
         Field(assistant, "_chatGptTemperature").Should().Be("0.3");
     }
 
+    /// <summary>
+    /// Story #373 Phase 2 H19: the Worker's <c>SendMailService</c> (queue consumer, workflow node) gets the mailbox
+    /// attempt recorder; the parameter is optional, so a missing registration would silently record nothing.
+    /// </summary>
+    [Fact]
+    public void Logic_send_service_records_every_attempt()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas());
+
+        // The real attachment and password lookups need the storage part's concrete services; they are not under test.
+        var send = Resolve<Mail.DomainService.Mails.ISendMailService>(built, services => services.AddSingleton(sp =>
+            new Mail.DomainService.Mails.MailSendResolvers(
+                Mock.Of<Mail.DomainService.Mails.IMailAttachmentResolver>(),
+                Mock.Of<Mail.DomainService.Mails.IMailPasswordResolver>(),
+                sp.GetRequiredService<Mail.DomainService.Mails.Recording.IMailAttemptRecorder>())));
+
+        var service = send.Should().BeOfType<Mail.DomainService.Mails.SendMailService>().Subject;
+        service.AttemptRecorder.Should().BeOfType<Mail.DomainService.Mails.Recording.MailAttemptRecorder>();
+    }
+
     [Fact]
     public void Logic_secret_resolver_reads_its_area_value()
     {
@@ -449,13 +469,15 @@ public class WorkerCompositionTests
     /// Resolves from the host's own registrations; what Genesis <c>ConfigureWorker</c> would add (interfaces only) is
     /// faked on demand.
     /// </summary>
-    private static T Resolve<T>(BuiltWorkerHost built) where T : class
+    private static T Resolve<T>(BuiltWorkerHost built, Action<IServiceCollection>? replace = null) where T : class
     {
         var services = new ServiceCollection();
         foreach (var descriptor in built.Services.Where(d => d.ServiceType != typeof(IHostedService)))
         {
             ((ICollection<ServiceDescriptor>)services).Add(descriptor);
         }
+
+        replace?.Invoke(services);
 
         services.AddSingleton<IBlocksSecret>(built.Secret);
         services.AddSingleton(new System.Diagnostics.ActivitySource("Workers.Tests"));

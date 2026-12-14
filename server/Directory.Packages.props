@@ -70,7 +70,7 @@
     <PackageVersion Include="Parquet.Net" Version="5.3.0" />
     <PackageVersion Include="PdfSharp" Version="6.2.4" />
     <PackageVersion Include="SeliseBlocks.ConfigurationDriver" Version="10.0.0-preview.1" />
-    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.7.0" />
+    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.7.1" />
     <PackageVersion Include="SeliseBlocks.Localization.OS" Version="4.0.2" />
     <PackageVersion Include="SeliseBlocks.MonitorDriver.OS" Version="4.1.0" />
     <PackageVersion Include="SeliseBlocks.ReleaseDriver.OS" Version="4.0.7" />

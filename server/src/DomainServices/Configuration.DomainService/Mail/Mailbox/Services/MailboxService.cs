@@ -12,7 +12,8 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
             MailStatus.Bounced,
             MailStatus.Complained,
             MailStatus.Rejected,
-            MailStatus.Received
+            MailStatus.Received,
+            MailStatus.Failed
         ];
 
         /// <summary>

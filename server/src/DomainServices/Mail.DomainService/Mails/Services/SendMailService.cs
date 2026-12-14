@@ -2,6 +2,7 @@
 using Blocks.Notifications;
 using Mail.DomainService.Dtos;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Services;
 using Mail.DomainService.Shared.Enums;
@@ -14,23 +15,28 @@ namespace Mail.DomainService.Mails
 {
     /// <summary>
     /// The two lookups a send makes in other stores right before the mail is handed to its sender:
-    /// the attachments (file storage) and the account password (Blocks Secrets). Grouped so
-    /// <see cref="SendMailService"/> takes them as one dependency.
+    /// the attachments (file storage) and the account password (Blocks Secrets), and the mailbox
+    /// record it writes for every attempt (story #373). Grouped so <see cref="SendMailService"/>
+    /// takes them as one dependency.
     /// </summary>
     public sealed class MailSendResolvers
     {
-        public MailSendResolvers(IMailAttachmentResolver attachments, IMailPasswordResolver password)
+        public MailSendResolvers(IMailAttachmentResolver attachments, IMailPasswordResolver password, IMailAttemptRecorder? attempts = null)
         {
             ArgumentNullException.ThrowIfNull(attachments);
             ArgumentNullException.ThrowIfNull(password);
 
             Attachments = attachments;
             Password = password;
+            Attempts = attempts;
         }
 
         public IMailAttachmentResolver Attachments { get; }
 
         public IMailPasswordResolver Password { get; }
+
+        /// <summary>Null only where no recorder is registered (unit tests of other parts).</summary>
+        public IMailAttemptRecorder? Attempts { get; }
     }
 
     public class SendMailService : ISendMailService
@@ -55,6 +61,7 @@ namespace Mail.DomainService.Mails
         private readonly MailStatusEventOptions _statusEventOptions;
         private readonly IMailPasswordResolver _passwordResolver;
         private readonly IBuiltInNotificationSender? _builtIn;
+        private readonly IMailAttemptRecorder? _attemptRecorder;
 
         public SendMailService(
             ILogger<SendMailService> logger,
@@ -76,7 +83,11 @@ namespace Mail.DomainService.Mails
             _statusEventOptions = statusEventOptions.Value;
             _passwordResolver = resolvers.Password;
             _builtIn = builtInNotifications;
+            _attemptRecorder = resolvers.Attempts;
         }
+
+        /// <summary>The recorder the host injected; null only when none is registered (composition tests).</summary>
+        internal IMailAttemptRecorder? AttemptRecorder => _attemptRecorder;
 
         public async Task<MailSendResult> ProcessSendMailAsync(MailToBeSent mailToBeSent)
         {
@@ -312,10 +323,16 @@ namespace Mail.DomainService.Mails
 
         /// <summary>
         /// Tells whoever asked for the mail how it went. Every entry point funnels through here,
-        /// so the API, the driver and both queue consumers all report identically.
+        /// so the API, the driver and both queue consumers all report identically. The attempt is
+        /// recorded in the tenant's mailbox first, whether or not the event is published.
         /// </summary>
         private async Task PublishStatusAsync(MailToBeSent mail, int attachmentCount, string? error, string? failureCode)
         {
+            if (_attemptRecorder is not null)
+            {
+                await _attemptRecorder.RecordAsync(mail, error, failureCode);
+            }
+
             var itemId = mail.ItemId;
             var correlationId = mail.CorrelationId;
             if (!_statusEventOptions.Enabled)

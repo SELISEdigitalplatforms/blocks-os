@@ -1,5 +1,6 @@
 ﻿using Blocks.Genesis;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -129,6 +130,8 @@ namespace Mail.DomainService.Mails
                             // value over 32,768 characters, so large templates bounced.
                             mail.Headers.Add("X-SES-CONFIGURATION-SET", _configuration["SnsConfigurationName"]);
                             mail.Headers.Add("X-Tenant-Id", BlocksContext.GetContext()?.TenantId);
+                            // Links the SES status rows of this mail to its attempt row in the mailbox.
+                            mail.Headers.Add(MailAttemptRecorder.MailIdHeader, mailToBeSent.ItemId);
                         }
 
                         await client.SendMailAsync(mail);

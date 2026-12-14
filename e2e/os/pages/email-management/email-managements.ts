@@ -606,7 +606,11 @@ export async function incomingMailsFlow(page: Page) {
   await page.keyboard.press("Escape");
 }
 
-export async function outgoingMailsFlow(page: Page) {
+/**
+ * `subject` is the subject of the test mail the lifecycle step sent (#378 §10 step 1): the mailbox
+ * now records every send attempt, so the shared project keeps outgoing rows across runs.
+ */
+export async function outgoingMailsFlow(page: Page, subject: string) {
   await openEmailManagement(page);
   const outgoingTab = page.getByRole("tab", { name: "Outgoing Mails", exact: true });
   await expect(outgoingTab).toBeVisible({ timeout: 15_000 });
@@ -638,10 +642,12 @@ export async function outgoingMailsFlow(page: Page) {
     timeout: 15_000,
   });
 
-  // ---------- Empty state on a fresh project ----------
-  await expect(tabpanel.getByText("No results.", { exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
+  // ---------- The lifecycle's test mail is recorded (#378 H1, H2, H5) ----------
+  // SES status events may not reach dev, so Sent or Delivered.
+  await search.fill(subject);
+  const sentRow = tabpanel.getByRole("link", { name: `Open ${subject}`, exact: true });
+  await expect(sentRow).toHaveCount(1, { timeout: 30_000 });
+  await expect(sentRow.getByText(/^(Sent|Delivered)$/)).toBeVisible({ timeout: 15_000 });
 
   // ---------- Table headers ----------
   await expect(table.getByRole("columnheader", { name: "From", exact: true })).toBeVisible({
@@ -666,7 +672,7 @@ export async function outgoingMailsFlow(page: Page) {
     timeout: 15_000,
   });
   await search.fill("");
-  await expect(tabpanel.getByText("No results.", { exact: true })).toBeVisible({
+  await expect(tabpanel.getByRole("link", { name: /^Open / }).first()).toBeVisible({
     timeout: 15_000,
   });
 

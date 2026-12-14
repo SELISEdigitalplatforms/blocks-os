@@ -389,6 +389,8 @@ export enum MailStatus {
   Rejected = "Rejected",
   /** Message was received from an external mailbox (inbound mail). */
   Received = "Received",
+  /** The send attempt failed before the provider accepted the message; see `failureCode`. */
+  Failed = "Failed",
 }
 
 export interface IEmailUsage {
@@ -412,6 +414,14 @@ export interface IEmailUsage {
   mailServerConfigurationId?: string | null;
   /** Parsed from the stored MIME on the details read. Absent for outbound mail. */
   content?: IMailBoxMailContent | null;
+  /** Id of the send attempt (the id in "Mail id: <id>" of the send response). Absent on older and inbound mail. */
+  mailId?: string | null;
+  /** Template purpose of the send attempt. */
+  purpose?: string | null;
+  /** Provider that handled the send attempt, for example `AmazonSes`. */
+  provider?: string | null;
+  /** Safe, constant code of a failed send attempt, for example `SMTP_CONNECT_FAILED`. */
+  failureCode?: string | null;
 }
 
 export interface IMailBoxMailAttachment {
