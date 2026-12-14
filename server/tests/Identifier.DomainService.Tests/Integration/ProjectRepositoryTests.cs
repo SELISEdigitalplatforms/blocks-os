@@ -180,6 +180,42 @@ namespace Identifier.DomainService.Tests.Integration
             (await repo.IsDomainUsedByAnotherProjectAsync("x" + host, "other-" + tenant)).Should().BeFalse();
         }
 
+        // A disabled project has given its hosts up, so only a live one holds a domain.
+        [Fact]
+        public async Task IsDomainUsedByAnotherProjectAsync_IgnoresDisabledProjects()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var host = "app-" + tenant + ".example.com";
+            using var _ = new IntegrationContext(tenant);
+            var repo = NewRepository();
+            var disabled = NewTenant("off-" + tenant, "grp-" + tenant, UserOf(tenant), domain: "https://" + host);
+            disabled.IsDisabled = true;
+            await InsertTenantsAsync(disabled);
+
+            (await repo.IsDomainUsedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeFalse();
+
+            await InsertTenantsAsync(NewTenant("on-" + tenant, "grp2-" + tenant, UserOf(tenant), domain: host));
+
+            (await repo.IsDomainUsedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeTrue();
+        }
+
+        // Older rows have no IsDisabled field at all; they are live and still hold their domain.
+        [Fact]
+        public async Task IsDomainUsedByAnotherProjectAsync_CountsAProjectWithoutTheDisabledFlag()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var host = "app-" + tenant + ".example.com";
+            using var _ = new IntegrationContext(tenant);
+            var repo = NewRepository();
+            await InsertTenantsAsync(NewTenant("legacy-" + tenant, "grp-" + tenant, UserOf(tenant), domain: host));
+            var unset = await _fixture.Collection<BsonDocument>("Tenants").UpdateOneAsync(
+                Builders<BsonDocument>.Filter.Eq("TenantId", "legacy-" + tenant),
+                Builders<BsonDocument>.Update.Unset("IsDisabled"));
+            unset.ModifiedCount.Should().Be(1);
+
+            (await repo.IsDomainUsedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeTrue();
+        }
+
         [Fact]
         public async Task UpdateProjectAsync_ReplacesDocument()
         {
