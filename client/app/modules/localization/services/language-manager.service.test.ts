@@ -767,6 +767,42 @@ describe("LanguageManagerService", () => {
     });
   });
 
+  // ─── background import review (#305 §6.3) ────────────────────────────────
+  describe("import review", () => {
+    it("starts a review with UILM_IMPORT_PREVIEW", async () => {
+      const response = { isSuccess: true, reviewId: "r1", status: "analysing" };
+      vi.mocked(http.post).mockResolvedValue(response);
+      await expect(service.previewLanguageImport({ fileId: "f1" })).resolves.toBe(response);
+      expect(http.post).toHaveBeenCalledWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW, {
+        fileId: "f1",
+      });
+    });
+
+    it("reads a review's status with UILM_IMPORT_REVIEW", async () => {
+      const response = { isSuccess: true, reviewId: "r1", status: "ready" };
+      vi.mocked(http.post).mockResolvedValue(response);
+      await expect(service.getLanguageImportReview({ reviewId: "r1" })).resolves.toBe(response);
+      expect(http.post).toHaveBeenCalledWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_REVIEW, {
+        reviewId: "r1",
+      });
+    });
+
+    it("reads the open review with UILM_IMPORT_OPEN_REVIEW and an empty body", async () => {
+      const response = { isSuccess: true, reviewId: "r1", status: "failed" };
+      vi.mocked(http.post).mockResolvedValue(response);
+      await expect(service.getOpenLanguageImportReview()).resolves.toBe(response);
+      expect(http.post).toHaveBeenCalledWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_OPEN_REVIEW, {});
+    });
+
+    it("cancels a review with UILM_IMPORT_CANCEL_REVIEW", async () => {
+      vi.mocked(http.post).mockResolvedValue({ isSuccess: true });
+      await service.cancelLanguageImportReview({ reviewId: "r1" });
+      expect(http.post).toHaveBeenCalledWith(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_CANCEL_REVIEW, {
+        reviewId: "r1",
+      });
+    });
+  });
+
   // ─── saveLanguageKeyUilmExport ───────────────────────────────────────────
   describe("saveLanguageKeyUilmExport", () => {
     it("should POST to UILM_EXPORT endpoint", async () => {

@@ -201,10 +201,26 @@ export interface ILanguageImportReviewWarning {
   samples?: string[];
 }
 
-/** `POST /Key/UilmImportPreview` 200 body (SPEC20 §6.2). */
+/** Where a background review is (#305 §6.2): analysed by the worker, ready to review, or refused. */
+export type LanguageImportReviewStatus = "analysing" | "ready" | "failed";
+
+/** A problem line of a refused file, as the review status carries it (#305 §6.3). */
+export interface ILanguageImportReviewProblem {
+  row: number | null;
+  message: string;
+}
+
+/**
+ * A `ready` review: the review screen's fields (SPEC20 §6.2), read from `POST /Key/UilmImportReview` or
+ * `POST /Key/UilmImportOpenReview` (#305 §6.3).
+ */
 export interface ILanguageImportReview {
   isSuccess: boolean;
   reviewId: string;
+  /** Missing on a review answered before #305: read as `ready`. */
+  status?: LanguageImportReviewStatus;
+  fileId?: string;
+  createdAt?: string;
   expiresAt: string;
   fileName: string;
   format: "json" | "csv" | "xlsx";
@@ -214,8 +230,24 @@ export interface ILanguageImportReview {
   modules: ILanguageImportReviewModule[];
   languages: { imported: string[]; unknown: string[] };
   warnings: ILanguageImportReviewWarning[];
+  /** Set when `failed` (#305 §6.3). */
+  errorCode?: string | null;
+  problems?: ILanguageImportReviewProblem[] | null;
   errors?: Record<string, string> | null;
 }
+
+/**
+ * A review in any status (#305 §6.3): the answer of `UilmImportPreview` (`analysing`), and of
+ * `UilmImportReview` / `UilmImportOpenReview`. The review screen's fields are there only when `ready`;
+ * `errorCode` and `problems` only when `failed`.
+ */
+export type ILanguageImportReviewState = Partial<ILanguageImportReview> & {
+  isSuccess: boolean;
+  reviewId: string;
+  status: LanguageImportReviewStatus;
+  fileId: string;
+  fileName: string;
+};
 
 export interface ILanguageImportReviewChange {
   culture: string;

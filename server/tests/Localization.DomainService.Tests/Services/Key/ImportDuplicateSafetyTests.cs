@@ -55,9 +55,14 @@ namespace Localization.DomainService.Tests.Services.Key
             _keyRepository.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
                 .Callback<List<BlocksLanguageKey>>(keys => { _order.Add("keys"); _insertedKeys = keys; })
                 .ReturnsAsync(new List<BlocksLanguageKey>());
-            _keyRepository.Setup(r => r.UpdateKeysCountOfAppAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
-                .ReturnsAsync(true);
+            _keyRepository.Setup(r => r.UpdateKeysCountOfAppsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(Task.CompletedTask);
+            _timeline.Setup(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), It.IsAny<string>()))
+                .Callback<List<KeyTimeline>, string>((rows, _) => _timelineRows.AddRange(rows))
+                .Returns(Task.CompletedTask);
         }
+
+        private readonly List<KeyTimeline> _timelineRows = new();
 
         /// <summary>
         /// SPEC20: the file goes through the analyzer (project languages en-US and de-DE, no stored keys), then the
@@ -81,9 +86,9 @@ namespace Localization.DomainService.Tests.Services.Key
                 }).ToList(),
             };
             var analysis = await UilmImportAnalyzer.AnalyzeAsync(file, _projectLanguages, dbModules,
-                (_, _) => Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(Array.Empty<BlocksLanguageKey>())).ConfigureAwait(false);
+                _ => Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(Array.Empty<BlocksLanguageKey>())).ConfigureAwait(false);
             var method = typeof(KeyManagementService).GetMethod("WriteImportAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            await ((Task)method.Invoke(_service, new object[] { analysis })!).ConfigureAwait(false);
+            await ((Task)method.Invoke(_service, new object[] { analysis, "tenant", Guid.NewGuid().ToString() })!).ConfigureAwait(false);
         }
 
         private static LanguageJsonModel Row(string module, string key, string culture, string value) =>
@@ -102,7 +107,7 @@ namespace Localization.DomainService.Tests.Services.Key
             _insertedKeys.Should().HaveCount(2);
             var save = _insertedKeys!.Single(k => k.KeyName == "save");
             save.Resources.Select(r => (r.Culture, r.Value)).Should().BeEquivalentTo(new[] { ("en-US", "Save"), ("de-DE", "Speichern") });
-            _timeline.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Exactly(2));
+            _timelineRows.Should().HaveCount(2).And.OnlyContain(t => t.LogFrom == "UilmImport.Insert");
         }
 
         [Fact]
@@ -116,7 +121,7 @@ namespace Localization.DomainService.Tests.Services.Key
                 Row("common", "save", "en-US", "Save"),
                 Row("common", "cancel", "en-US", "Cancel"));
 
-            _timeline.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Once);
+            _timelineRows.Should().ContainSingle().Which.CurrentData!.KeyName.Should().Be("cancel");
         }
 
         [Fact]
@@ -136,9 +141,9 @@ namespace Localization.DomainService.Tests.Services.Key
             _keyRepository.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(It.IsAny<Expression<Func<BlocksLanguageModule, bool>>>()))
                 .ReturnsAsync(new List<BlocksLanguageModule> { new() { ItemId = "their-module", ModuleName = "brand-new" } });
             var counted = new List<string>();
-            _keyRepository.Setup(r => r.UpdateKeysCountOfAppAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Callback<string, bool, string, string>((id, _, _, _) => counted.Add(id))
-                .ReturnsAsync(true);
+            _keyRepository.Setup(r => r.UpdateKeysCountOfAppsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<IReadOnlyCollection<string>, bool, string, string>((ids, _, _, _) => counted.AddRange(ids))
+                .Returns(Task.CompletedTask);
 
             await ProcessJson(new List<BlocksLanguageModule>(), Row("brand-new", "save", "en-US", "Save"));
 

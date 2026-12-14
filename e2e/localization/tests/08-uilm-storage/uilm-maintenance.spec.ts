@@ -17,7 +17,11 @@ test("UILM maintenance keeps every published file byte-identical (#349)", async 
     await withPublishedModule(api, "e2e-maintenance", async ({ moduleName, language }) => {
       const snapshot = async () => {
         const response = await api.getFile(moduleName, language);
-        return { status: response.status(), etag: response.headers()["etag"], body: (await response.body()).toString("base64") };
+        return {
+          status: response.status(),
+          etag: response.headers()["etag"],
+          body: (await response.body()).toString("base64"),
+        };
       };
       const before = await snapshot();
       expect(before.status).toBe(200);
@@ -30,7 +34,9 @@ test("UILM maintenance keeps every published file byte-identical (#349)", async 
           expect(await snapshot(), `${label}: GetUilmFile bytes and ETag`).toEqual(before);
           await page.waitForTimeout(10_000);
         }
-        expect((await api.manifest({ moduleName })).files, `${label}: manifest entries`).toEqual(manifestBefore);
+        expect((await api.manifest({ moduleName })).files, `${label}: manifest entries`).toEqual(
+          manifestBefore,
+        );
       };
 
       await test.step("§10 step 12: no body runs uilm-maintenance for this tenant (H11, H2, H7)", async () => {

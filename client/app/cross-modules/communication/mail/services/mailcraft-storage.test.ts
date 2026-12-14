@@ -85,6 +85,24 @@ describe("createMailcraftStorageProvider", () => {
     );
   });
 
+  it("lists the remaining images when GetFiles returns per-id error entries", async () => {
+    localStorage.setItem(
+      "blocks-os:mailcraft:file-ids:project-1",
+      JSON.stringify(["image-1", "gone", "image-2"]),
+    );
+    h.getFiles.mockResolvedValue([
+      { itemId: "image-1", name: "welcome.png", url: "https://cdn.example/welcome.png" },
+      { itemId: "gone", isSuccess: false, errors: { file: "not_found" } },
+      { itemId: "image-2", name: "header.jpg", url: "https://cdn.example/header.jpg" },
+    ]);
+    const provider = createMailcraftStorageProvider("project-1");
+
+    const result = await provider.list({ cursor: null, query: null });
+
+    expect(result.items.map((item) => item.id)).toEqual(["image-1", "image-2"]);
+    expect(result.cursor).toBeNull();
+  });
+
   it("filters the image library by name", async () => {
     localStorage.setItem(
       "blocks-os:mailcraft:file-ids:project-1",

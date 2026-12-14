@@ -20,6 +20,7 @@ vi.mock("@seliseblocks/genesis-os", async () => ({
 }));
 vi.mock("@/modules/localization/hooks/use-language-manager", () => ({
   useGetLanguageModules: vi.fn(),
+  usePrefetchModuleKeyCount: () => () => {},
 }));
 vi.mock("@/modules/localization/hooks/use-user-lookup", () => ({
   useCurrentUser: vi.fn(),

@@ -26,11 +26,10 @@ export async function verifyLanguageSwitcherFlow(page: Page) {
   if (!(await languageButton.isVisible({ timeout: 5000 }).catch(() => false))) return;
 
   await languageButton.click();
-  const firstOption = page
-    .getByRole("menuitem")
-    .or(page.getByRole("option"))
-    .first();
-  await expect(firstOption).toBeVisible({ timeout: 5000 }).catch(() => {});
+  const firstOption = page.getByRole("menuitem").or(page.getByRole("option")).first();
+  await expect(firstOption)
+    .toBeVisible({ timeout: 5000 })
+    .catch(() => {});
   await page.keyboard.press("Escape");
 }
 
@@ -55,10 +54,7 @@ export async function openNotificationsPanelFlow(page: Page) {
   await page.keyboard.press("Escape");
 }
 
-export async function openUserMenuAndNavigateToProfileFlow(
-  page: Page,
-  dashboardUrl: string,
-) {
+export async function openUserMenuAndNavigateToProfileFlow(page: Page, dashboardUrl: string) {
   const userMenuButton = page.getByRole("button", { name: "Open user menu" });
   if (!(await userMenuButton.isVisible({ timeout: 5000 }).catch(() => false))) return;
 

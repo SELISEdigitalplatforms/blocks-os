@@ -34,6 +34,23 @@ export interface IDomain {
  */
 export type IDomainRequest = Omit<IDomain, "domainType">;
 
+/**
+ * A repository of the project's environment, as Release lists it. Declared here (like {@link IDomain})
+ * so `customDeploymentUrls` can ship without waiting on a package release.
+ *
+ * `customDeploymentUrls` is the full ordered list (the first is the primary). Repositories saved before
+ * the list existed carry only `customDeploymentUrl`; read both through `repoCustomDomains`.
+ */
+export interface IEnvRepository {
+  itemId: string;
+  repoName: string;
+  repoUrl: string;
+  defaultDeploymentUrl: string;
+  customDeploymentUrl: string | null;
+  customDeploymentUrls?: string[] | null;
+  lastDeploymentDate: string;
+}
+
 /** The package's project, with the local {@link IDomain} in place of its own. */
 export type IProject = Omit<IPackageProject, "applications"> & {
   applications: IDomain[];

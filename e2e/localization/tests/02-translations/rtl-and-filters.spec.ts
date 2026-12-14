@@ -79,14 +79,18 @@ async function pickFirstDaysOfCurrentMonth(page: Page) {
   const month = page.getByRole("grid").first();
   // Day 1 to 2 of the shown month: both are in the past on any run day but the 1st.
   const day = (text: string) =>
-    month.locator('button[name="day"]:not(.day-outside)').filter({ hasText: new RegExp(`^${text}$`) });
+    month
+      .locator('button[name="day"]:not(.day-outside)')
+      .filter({ hasText: new RegExp(`^${text}$`) });
   await day("1").click();
   await day("2").click();
   await page.getByRole("button", { name: "Apply" }).click();
 }
 
 test.describe("Console filters, import picker and RTL editing", () => {
-  test("Export History keeps the date range when a search is typed (issue 26)", async ({ page }) => {
+  test("Export History keeps the date range when a search is typed (issue 26)", async ({
+    page,
+  }) => {
     test.skip(new Date().getDate() < 3, "needs two past days in the current month");
     // The page hides its filters whenever a filtered list is empty, so the list is answered with
     // one export for every request: the test checks the requests the filters send, not the data.

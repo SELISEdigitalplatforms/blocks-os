@@ -54,7 +54,7 @@ namespace Localization.DomainService.Services
             };
         }
 
-        private static List<MissingGlossaryTranslation> CollectMissingTranslations(List<MatchedGlossaryGroup> groups, string? target)
+        internal static List<MissingGlossaryTranslation> CollectMissingTranslations(List<MatchedGlossaryGroup> groups, string? target)
         {
             if (string.IsNullOrEmpty(target)) return new List<MissingGlossaryTranslation>();
             return groups
@@ -64,7 +64,7 @@ namespace Localization.DomainService.Services
                 .ToList();
         }
 
-        private static List<(string GlossaryId, string Line)> CollectRuleLines(List<MatchedGlossaryGroup> groups, string? target)
+        internal static List<(string GlossaryId, string Line)> CollectRuleLines(List<MatchedGlossaryGroup> groups, string? target)
         {
             var ruleLines = new List<(string GlossaryId, string Line)>();
             foreach (var group in groups)
@@ -75,7 +75,7 @@ namespace Localization.DomainService.Services
             return ruleLines;
         }
 
-        private static List<string> CollectMeaningLines(List<MatchedGlossaryGroup> groups)
+        internal static List<string> CollectMeaningLines(List<MatchedGlossaryGroup> groups)
         {
             var meaningLines = new List<string>();
             foreach (var group in groups)
@@ -127,7 +127,7 @@ namespace Localization.DomainService.Services
             return context;
         }
 
-        private static AppliedTerm ToAppliedTerm(string id, MatchedGlossaryGroup group, string? target)
+        internal static AppliedTerm ToAppliedTerm(string id, MatchedGlossaryGroup group, string? target)
         {
             var terminology = group.Matches[0].Terminology;
             var expected = terminology.ActiveTranslation(target);

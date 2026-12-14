@@ -11,6 +11,11 @@ namespace Localization.DomainService.Services.HelperService
         /// <paramref name="messageCoRelationId"/>, with the result counts.
         /// </summary>
         Task<bool> NotifyImportEvent(bool isSuccess, string? messageCoRelationId, string fileId, Import.UilmImportResult result);
+        /// <summary>
+        /// Tells the user who started a review that its analysis ended (receiver <c>language-import-export</c>, spec #305
+        /// §6.4): <c>Kind: "review"</c>, keyed by the review id, so the import and export listeners ignore it.
+        /// </summary>
+        Task<bool> NotifyImportReviewEvent(string reviewId, string fileId, string createdBy, bool isReady, string? errorCode);
         /// <param name="skippedCount">Keys not written because they changed or were deleted during translation.</param>
         /// <param name="notTranslatedCount">Keys with a culture left untranslated (answer not sent or empty).</param>
         Task<bool> NotifyTranslateAllEvent(bool response, string? messageCoRelationId, int skippedCount, int notTranslatedCount);

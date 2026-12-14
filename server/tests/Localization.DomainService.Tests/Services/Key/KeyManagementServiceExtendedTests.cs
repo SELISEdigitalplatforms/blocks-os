@@ -1072,149 +1072,81 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region SaveUilmResourceKey (private) - Using Update and Insert Methods
+        #region SaveUilmResourceKey (private) - chunked update and insert (#304)
+
+        private async Task<int> SaveUilmResourceKey(List<BlocksLanguageKey> updates, List<BlocksLanguageKey> inserts, List<BlocksLanguageKey> oldKeys)
+        {
+            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
+                BindingFlags.NonPublic | BindingFlags.Instance,
+                null,
+                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(string), typeof(string) },
+                null)!;
+            return await (Task<int>)method.Invoke(_service, new object?[] { updates, inserts, oldKeys, "project-1", "op-1" })!;
+        }
+
+        private List<KeyTimeline> CaptureBulkTimelines()
+        {
+            var rows = new List<KeyTimeline>();
+            _keyTimelineRepositoryMock.Setup(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), It.IsAny<string>()))
+                .Callback<List<KeyTimeline>, string>((batch, _) => rows.AddRange(batch))
+                .Returns(Task.CompletedTask);
+            return rows;
+        }
 
         [Fact]
         public async Task SaveUilmResourceKey_UsesUpdateAndInsertMethods()
         {
-            // SaveUilmResourceKey updates existing keys and inserts new ones (merging any a concurrent writer created)
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
+            // Existing keys go through the import's chunk update, new ones through insert-or-merge.
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
                 .ReturnsAsync(1L);
             _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
                 .ReturnsAsync(new List<BlocksLanguageKey>());
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
+            CaptureBulkTimelines();
 
-            var updates = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
-            };
-            var inserts = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k2", KeyName = "key2", ModuleId = "m1" }
-            };
+            var written = await SaveUilmResourceKey(
+                new List<BlocksLanguageKey> { new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" } },
+                new List<BlocksLanguageKey> { new() { ItemId = "k2", KeyName = "key2", ModuleId = "m1" } },
+                new List<BlocksLanguageKey>());
 
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
-
-            var task = method.Invoke(_service, new object?[] { updates, inserts, null }) as Task;
-            await task!;
-
-            // Verify the OLD methods are called (not upsert)
-            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(
-                It.Is<List<BlocksLanguageKey>>(keys => keys.Count == 1)), Times.Once);
+            written.Should().Be(2);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(
+                It.Is<IReadOnlyCollection<BlocksLanguageKey>>(keys => keys.Count == 1)), Times.Once);
             _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(
                 It.Is<List<BlocksLanguageKey>>(keys => keys.Count == 1)), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
         }
 
         [Fact]
-        public async Task SaveUilmResourceKey_EmptyLists_DoesNotCallUpsert()
+        public async Task SaveUilmResourceKey_EmptyLists_WritesNothing()
         {
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
+            var timelines = CaptureBulkTimelines();
 
-            var task = method.Invoke(_service, new object?[] { 
-                new List<BlocksLanguageKey>(), 
-                new List<BlocksLanguageKey>(), 
-                null 
-            }) as Task;
-            await task!;
+            var written = await SaveUilmResourceKey(new List<BlocksLanguageKey>(), new List<BlocksLanguageKey>(), new List<BlocksLanguageKey>());
 
+            written.Should().Be(0);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
             _keyRepositoryMock.Verify(r => r.UpsertResourceKeysWithMergeAsync(
                 It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string>()), Times.Never);
+            timelines.Should().BeEmpty();
         }
 
         [Fact]
-        public async Task SaveUilmResourceKey_OnlyUpdates_CallsUpdateMethod()
+        public async Task SaveUilmResourceKey_Updates_AreChunkedWithOneBulkTimelineRowPerKey()
         {
-            // SaveUilmResourceKey uses UpdateUilmResourceKeysForChangeAll for updates
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
+                .ReturnsAsync((IReadOnlyCollection<BlocksLanguageKey> keys) => keys.Count);
+            var timelines = CaptureBulkTimelines();
+            var updates = Enumerable.Range(0, 1_001).Select(i => new BlocksLanguageKey { ItemId = "k" + i, KeyName = "key" + i, ModuleId = "m1" }).ToList();
 
-            var updates = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
-            };
-            var oldKeys = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1", Resources = new[] { new Resource { Culture = "en", Value = "Old" } } }
-            };
+            var written = await SaveUilmResourceKey(updates, new List<BlocksLanguageKey>(), new List<BlocksLanguageKey>());
 
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
-
-            var task = method.Invoke(_service, new object?[] { updates, new List<BlocksLanguageKey>(), oldKeys }) as Task;
-            await task!;
-
-            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(
-                It.Is<List<BlocksLanguageKey>>(keys => keys.Count == 1)), Times.Once);
-        }
-
-        [Fact]
-        public async Task SaveUilmResourceKey_OnlyInserts_CallsInsertMethod()
-        {
-            // SaveUilmResourceKey inserts new keys, merging any a concurrent writer created meanwhile
-            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
-
-            var inserts = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
-            };
-
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
-
-            var task = method.Invoke(_service, new object?[] { new List<BlocksLanguageKey>(), inserts, null }) as Task;
-            await task!;
-
-            _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(
-                It.Is<List<BlocksLanguageKey>>(keys => keys.Count == 1)), Times.Once);
-        }
-
-        [Fact]
-        public async Task SaveUilmResourceKey_CreatesTimelineForUpdates()
-        {
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
-
-            var updates = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
-            };
-            var oldKeys = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
-            };
-
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
-
-            var task = method.Invoke(_service, new object?[] { updates, new List<BlocksLanguageKey>(), oldKeys }) as Task;
-            await task!;
-
-            _keyTimelineRepositoryMock.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Once);
+            written.Should().Be(1_001);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.Is<IReadOnlyCollection<BlocksLanguageKey>>(k => k.Count == 1_000)), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.Is<IReadOnlyCollection<BlocksLanguageKey>>(k => k.Count == 1)), Times.Once);
+            _keyTimelineRepositoryMock.Verify(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), "project-1"), Times.Exactly(2));
+            _keyTimelineRepositoryMock.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Never);
+            timelines.Should().HaveCount(1_001).And.OnlyContain(t => t.LogFrom == "UilmImport.Update" && t.OperationId == "op-1");
         }
 
         [Fact]
@@ -1222,59 +1154,29 @@ namespace Localization.DomainService.Tests
         {
             _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
                 .ReturnsAsync(new List<BlocksLanguageKey>());
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
+            var timelines = CaptureBulkTimelines();
 
-            var inserts = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
-            };
+            await SaveUilmResourceKey(new List<BlocksLanguageKey>(),
+                new List<BlocksLanguageKey> { new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }, new() { ItemId = "k2", KeyName = "key2", ModuleId = "m1" } },
+                new List<BlocksLanguageKey>());
 
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
-
-            var task = method.Invoke(_service, new object?[] { new List<BlocksLanguageKey>(), inserts, null }) as Task;
-            await task!;
-
-            // Timeline created with null previous data for inserts
-            _keyTimelineRepositoryMock.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Once);
+            // Timeline rows with null previous data for inserts.
+            timelines.Should().HaveCount(2).And.OnlyContain(t => t.LogFrom == "UilmImport.Insert" && t.PreviousData == null && t.OperationId == "op-1");
+            _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()), Times.Once);
         }
 
         [Fact]
-        public async Task SaveUilmResourceKey_UpdatesAndInserts_CallsBothMethods()
+        public async Task SaveUilmResourceKey_MergedKeys_GetNoInsertRowButCountAsWritten()
         {
-            // SaveUilmResourceKey uses the separate update and insert methods
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
+            var inserts = new List<BlocksLanguageKey> { new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }, new() { ItemId = "k2", KeyName = "key2", ModuleId = "m1" } };
             _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync((List<BlocksLanguageKey> keys) => keys.Where(k => k.ItemId == "k2").ToList());
+            var timelines = CaptureBulkTimelines();
 
-            var updates = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" }
-            };
-            var inserts = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k2", KeyName = "key2", ModuleId = "m1" }
-            };
+            var written = await SaveUilmResourceKey(new List<BlocksLanguageKey>(), inserts, new List<BlocksLanguageKey>());
 
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
-
-            var task = method.Invoke(_service, new object?[] { updates, inserts, null }) as Task;
-            await task!;
-
-            // Verify both the update and insert methods are called
-            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Once);
-            _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()), Times.Once);
+            written.Should().Be(2);
+            timelines.Should().ContainSingle().Which.EntityId.Should().Be("k1");
         }
 
         #endregion
@@ -2384,83 +2286,35 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region SaveUilmResourceKey Logging
-
-        [Fact]
-        public async Task SaveUilmResourceKey_LogsInsertResults()
-        {
-            // SaveUilmResourceKey inserts new keys, merging any a concurrent writer created meanwhile
-            _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Returns(Task.CompletedTask);
-
-            var inserts = new List<BlocksLanguageKey>
-            {
-                new() { ItemId = "k1", KeyName = "key1", ModuleId = "m1" },
-                new() { ItemId = "k2", KeyName = "key2", ModuleId = "m1" }
-            };
-
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
-
-            var task = method.Invoke(_service, new object?[] { new List<BlocksLanguageKey>(), inserts, null }) as Task;
-            await task!;
-
-            // Verify insert was called
-            _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()), Times.Once);
-        }
-
-        #endregion
-
         #region Timeline Creation with Old Keys
 
         [Fact]
         public async Task SaveUilmResourceKey_WithOldKeys_IncludesPreviousDataInTimeline()
         {
-            _keyRepositoryMock.Setup(r => r.UpsertResourceKeysWithMergeAsync(It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string>()))
-                .ReturnsAsync((0L, 1L));
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
+                .ReturnsAsync(1L);
+            var timelines = CaptureBulkTimelines();
 
-            KeyTimeline? capturedTimeline = null;
-            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
-                .Callback<KeyTimeline>(t => capturedTimeline = t)
-                .Returns(Task.CompletedTask);
-
-            var oldKey = new BlocksLanguageKey 
-            { 
-                ItemId = "k1", 
-                KeyName = "key1", 
+            var oldKey = new BlocksLanguageKey
+            {
+                ItemId = "k1",
+                KeyName = "key1",
                 ModuleId = "m1",
                 Resources = new[] { new Resource { Culture = "en", Value = "Old Value" } }
             };
-            var newKey = new BlocksLanguageKey 
-            { 
-                ItemId = "k1", 
-                KeyName = "key1", 
+            var newKey = new BlocksLanguageKey
+            {
+                ItemId = "k1",
+                KeyName = "key1",
                 ModuleId = "m1",
                 Resources = new[] { new Resource { Culture = "en", Value = "New Value" } }
             };
 
-            var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
-                BindingFlags.NonPublic | BindingFlags.Instance,
-                null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>) },
-                null)!;
+            await SaveUilmResourceKey(new List<BlocksLanguageKey> { newKey }, new List<BlocksLanguageKey>(), new List<BlocksLanguageKey> { oldKey });
 
-            var task = method.Invoke(_service, new object?[] { 
-                new List<BlocksLanguageKey> { newKey }, 
-                new List<BlocksLanguageKey>(), 
-                new List<BlocksLanguageKey> { oldKey } 
-            }) as Task;
-            await task!;
-
-            capturedTimeline.Should().NotBeNull();
-            capturedTimeline!.PreviousData.Should().NotBeNull();
-            capturedTimeline.PreviousData!.ItemId.Should().Be("k1");
+            var timeline = timelines.Should().ContainSingle().Subject;
+            timeline.PreviousData.Should().BeSameAs(oldKey);
+            timeline.CurrentData.Should().BeSameAs(newKey);
         }
 
         #endregion

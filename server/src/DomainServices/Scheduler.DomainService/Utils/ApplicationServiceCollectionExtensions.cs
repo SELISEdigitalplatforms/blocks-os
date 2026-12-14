@@ -8,6 +8,8 @@ using Scheduler.DomainService.Consumers;
 using Scheduler.DomainService.Events;
 using Scheduler.DomainService.Repositories;
 using Scheduler.DomainService.Services;
+using Scheduler.DomainService.Transfer;
+using Configuration.DomainService.Organizations;
 
 namespace Scheduler.DomainService.Utils
 {
@@ -20,6 +22,12 @@ namespace Scheduler.DomainService.Utils
             services.AddSingleton<IScheduleService, ScheduleService>();
             services.AddSingleton<IScheduleExecutionRepository, ScheduleExecutionRepository>();
             services.AddSingleton<IScheduleExecutionQueryService, ScheduleExecutionQueryService>();
+            // Create checks a non-default organization (same lifetime as the Api's registration).
+            services.TryAddSingleton<IOrganizationReader, OrganizationReader>();
+            // Schedule export and import requests (story #258), scoped as S1's helper is. Built by a factory: only the hosts
+            // that register S1 and S2 (the Api, the Worker's logic part) resolve it, and a factory keeps the scheduler
+            // part's own provider check from asking for them.
+            services.TryAddScoped<IScheduleTransferService>(provider => ActivatorUtilities.CreateInstance<ScheduleTransferService>(provider));
             return services;
         }
 

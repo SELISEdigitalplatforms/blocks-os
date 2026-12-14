@@ -17,12 +17,15 @@ import {
   getFacetedUniqueValues,
   getFilteredRowModel,
   getSortedRowModel,
+  type RowSelectionState,
+  type Updater,
   useReactTable,
 } from "@tanstack/react-table";
 import { WorkflowSummary } from "@/modules/logic/workflow/models/workflow.model";
 import { cn, formatDate, parseDateString } from "@/lib/utils";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Switch } from "@/components/ui-kits/switch/switch";
+import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,7 +48,10 @@ import { DeleteWorkflow } from "@/modules/logic/workflow/components/delete-workf
 import { DuplicateWorkflow } from "@/modules/logic/workflow/components/duplicate-workflow";
 import { Link, useNavigate } from "react-router";
 import { useWorkflowActions } from "@/modules/logic/workflow/hooks/use-workflow-actions";
-import { PublishConfirmationModal, UnpublishConfirmationModal } from "@/modules/logic/workflow/components/workflow-confirmation-modals";
+import {
+  PublishConfirmationModal,
+  UnpublishConfirmationModal,
+} from "@/modules/logic/workflow/components/workflow-confirmation-modals";
 import { PublishWorkflowModal } from "@/modules/logic/workflow/components/publish-workflow-modal/publish-workflow-modal";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-kits/tooltip/tooltip";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
@@ -53,7 +59,7 @@ import { RenameWorkflow } from "@/modules/logic/workflow/components/rename-workf
 import { Pen } from "lucide-react";
 import { AddWorkflow } from "@/modules/logic/workflow/components/add-workflow";
 import { ImportWorkflow } from "@/modules/logic/workflow/components/import-workflow";
-import { useExportWorkflow } from "@/modules/logic/workflow/hooks/use-export-workflow";
+import { useWorkflowExport } from "@/modules/logic/workflow/hooks/use-workflow-transfer";
 
 const LOGIC_WORKFLOW_MODULE = "logic.workflow";
 
@@ -62,10 +68,7 @@ const WorkflowListSkeleton = ({ length }: { length: number }) => {
     <>
       {Array.from({ length: 10 }).map((_, index) => (
         <TableRow key={index} className="border-0">
-          <TableCell
-            colSpan={length}
-            className="rounded-lg border border-border bg-background p-4"
-          >
+          <TableCell colSpan={length} className="rounded-lg border border-border bg-background p-4">
             <Skeleton className="h-12 w-full" />
           </TableCell>
         </TableRow>
@@ -112,7 +115,9 @@ const WorkflowNoResultsState = () => {
       <div className="flex h-14 w-14 items-center justify-center rounded-md bg-primary/10 text-primary">
         <Search className="h-7 w-7" />
       </div>
-      <h4 className="mt-5 text-lg font-semibold text-high-emphasis">{t("WORKFLOW_LIST.NO_WORKFLOWS_FOUND")}</h4>
+      <h4 className="mt-5 text-lg font-semibold text-high-emphasis">
+        {t("WORKFLOW_LIST.NO_WORKFLOWS_FOUND")}
+      </h4>
       <p className="mt-2 max-w-md text-sm text-muted-foreground">
         {t("WORKFLOW_LIST.NO_WORKFLOWS_MATCH_YOUR")}
       </p>
@@ -126,6 +131,10 @@ type WorkflowListProps = {
   /** True when a search term or status filter is narrowing the list, so a zero-row result is
    * "no matches" rather than "nothing has ever been created" — the two need different copy. */
   isFiltered?: boolean;
+  /** The selected workflow ids, of this page only. */
+  selectedIds?: string[];
+  /** Given: the list shows a row-selection checkbox column. */
+  onSelectedIdsChange?: (ids: string[]) => void;
 };
 
 /** Workflow name cell; shows the full name in a tooltip only when it is truncated. */
@@ -156,7 +165,13 @@ const columnHeader = (label: string) =>
     return <div className="font-bold text-medium-emphasis">{label}</div>;
   };
 
-export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListProps) => {
+export const WorkflowList = ({
+  workflow,
+  isLoading,
+  isFiltered,
+  selectedIds,
+  onSelectedIdsChange,
+}: WorkflowListProps) => {
   const { t } = useT(LOGIC_WORKFLOW_MODULE);
   const navigate = useNavigate();
   const [modal, setModal] = useState<{
@@ -167,7 +182,17 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
     data: {},
   });
   const scoped = useScopedPath();
-  const { exportWorkflow, isExporting } = useExportWorkflow();
+  const { startExport, pendingSelection } = useWorkflowExport();
+  const isExporting = !!pendingSelection;
+  const selectable = !!onSelectedIdsChange;
+  const rowSelection = useMemo<RowSelectionState>(
+    () => Object.fromEntries((selectedIds ?? []).map((id) => [id, true])),
+    [selectedIds],
+  );
+  const handleRowSelectionChange = (updater: Updater<RowSelectionState>) => {
+    const next = typeof updater === "function" ? updater(rowSelection) : updater;
+    onSelectedIdsChange?.(Object.keys(next).filter((id) => next[id]));
+  };
 
   const [publishVersionName, setPublishVersionName] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
@@ -206,12 +231,36 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
   };
   const columns = useMemo<ColumnDef<WorkflowSummary>[]>(
     () => [
+      ...(selectable
+        ? [
+            {
+              id: "select",
+              header: ({ table }) => (
+                <Checkbox
+                  checked={
+                    table.getIsAllRowsSelected() ||
+                    (table.getIsSomeRowsSelected() && "indeterminate")
+                  }
+                  onCheckedChange={(value) => table.toggleAllRowsSelected(!!value)}
+                  aria-label={t("WORKFLOW_TRANSFER.SELECT_ALL")}
+                />
+              ),
+              cell: ({ row }) => (
+                <div onClick={(e) => e.stopPropagation()}>
+                  <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(value) => row.toggleSelected(!!value)}
+                    aria-label={t("WORKFLOW_TRANSFER.SELECT_ROW")}
+                  />
+                </div>
+              ),
+            } satisfies ColumnDef<WorkflowSummary>,
+          ]
+        : []),
       {
         id: "name",
         header: columnHeader(t("common:NAME")),
-        cell: (info) => (
-          <TruncatedName name={`${info.row.original.name || ""}`.trim() || "-"} />
-        ),
+        cell: (info) => <TruncatedName name={`${info.row.original.name || ""}`.trim() || "-"} />,
       },
       {
         id: "createdDate",
@@ -240,7 +289,9 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
               variant={info.row.original.isPublished ? "success" : "error"}
               className="w-fit rounded-md px-3 py-1 text-sm"
             >
-              {info.row.original.isPublished ? t("WORKFLOW_LIST.PUBLISHED") : t("WORKFLOW_LIST.UNPUBLISHED")}
+              {info.row.original.isPublished
+                ? t("WORKFLOW_LIST.PUBLISHED")
+                : t("WORKFLOW_LIST.UNPUBLISHED")}
             </Badge>
           </div>
         ),
@@ -249,10 +300,7 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
         id: "action",
         header: () => <div className="font-bold text-medium-emphasis"></div>,
         cell: (info) => (
-          <div
-            className="flex items-center gap-4"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="flex items-center gap-4" onClick={(e) => e.stopPropagation()}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <div>
@@ -289,7 +337,11 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
                 </div>
               </TooltipTrigger>
               <TooltipContent>
-                <p>{info.row.original.isPublished ? t("WORKFLOW_LIST.UNPUBLISH_WORKFLOW") : t("WORKFLOW_LIST.PUBLISH_WORKFLOW")}</p>
+                <p>
+                  {info.row.original.isPublished
+                    ? t("WORKFLOW_LIST.UNPUBLISH_WORKFLOW")
+                    : t("WORKFLOW_LIST.PUBLISH_WORKFLOW")}
+                </p>
               </TooltipContent>
             </Tooltip>
             <DropdownMenu>
@@ -348,51 +400,55 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
                   disabled={isExporting}
                   onClick={(e) => {
                     e.stopPropagation();
-                    void exportWorkflow(info.row.original.itemId);
+                    void startExport({ workflowIds: [info.row.original.itemId] });
                   }}
                 >
                   <Download className="mr-2 h-4 w-4" />
                   <span>{t("WORKFLOW_LIST.EXPORT")}</span>
                 </DropdownMenuItem>
-                {!(info.row.original.isPublished) && (<DropdownMenuItem
-                  className="cursor-pointer"
-                  disabled={info.row.original.isPublished || !info.row.original.isDirty}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (!info.row.original.isPublished && !info.row.original.isDirty) {
-                      setModal({
-                        type: "publish",
-                        data: { id: info.row.original.itemId },
-                      });
-                    } else {
-                      const id = Math.random().toString(16).substring(2, 10);
-                      setPublishVersionName(`Version ${id}`);
-                      setPublishDescription("");
-                      setModal({
-                        type: "publish_new",
-                        data: { id: info.row.original.itemId },
-                      });
-                    }
-                  }}
-                >
-                  <Check className="mr-2 h-4 w-4" />
-                  <span>{t("WORKFLOW_LIST.PUBLISH")}</span>
-                </DropdownMenuItem>)}
+                {!info.row.original.isPublished && (
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    disabled={info.row.original.isPublished || !info.row.original.isDirty}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!info.row.original.isPublished && !info.row.original.isDirty) {
+                        setModal({
+                          type: "publish",
+                          data: { id: info.row.original.itemId },
+                        });
+                      } else {
+                        const id = Math.random().toString(16).substring(2, 10);
+                        setPublishVersionName(`Version ${id}`);
+                        setPublishDescription("");
+                        setModal({
+                          type: "publish_new",
+                          data: { id: info.row.original.itemId },
+                        });
+                      }
+                    }}
+                  >
+                    <Check className="mr-2 h-4 w-4" />
+                    <span>{t("WORKFLOW_LIST.PUBLISH")}</span>
+                  </DropdownMenuItem>
+                )}
 
-                {info.row.original.isPublished && (<DropdownMenuItem
-                  className="cursor-pointer"
-                  disabled={!info.row.original.isPublished}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setModal({
-                      type: "unpublish",
-                      data: { id: info.row.original.itemId },
-                    });
-                  }}
-                >
-                  <Ban className="mr-2 h-4 w-4" />
-                  <span>{t("WORKFLOW_LIST.UNPUBLISH")}</span>
-                </DropdownMenuItem>)}
+                {info.row.original.isPublished && (
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    disabled={!info.row.original.isPublished}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setModal({
+                        type: "unpublish",
+                        data: { id: info.row.original.itemId },
+                      });
+                    }}
+                  >
+                    <Ban className="mr-2 h-4 w-4" />
+                    <span>{t("WORKFLOW_LIST.UNPUBLISH")}</span>
+                  </DropdownMenuItem>
+                )}
 
                 <DropdownMenuItem
                   className="cursor-pointer text-error"
@@ -410,7 +466,7 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
         ),
       },
     ],
-    [exportWorkflow, isExporting, scoped, t],
+    [isExporting, scoped, selectable, startExport, t],
   );
 
   const handleRowClick = useCallback(
@@ -422,11 +478,14 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
 
   // TanStack Table returns non-memoizable functions; the React compiler skips this component
   // either way and there is no compatible alternative API.
-   
+
   const table = useReactTable({
     data: workflow || [],
     columns,
-    enableRowSelection: true,
+    getRowId: (row) => row.itemId,
+    state: { rowSelection },
+    onRowSelectionChange: handleRowSelectionChange,
+    enableRowSelection: selectable,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -446,17 +505,15 @@ export const WorkflowList = ({ workflow, isLoading, isFiltered }: WorkflowListPr
         <Table className="border-separate border-spacing-y-4">
           <TableHeader className="[&_tr]:border-0">
             <TableRow className="border-0">
-              {table
-                .getHeaderGroups()
-                .map((headerGroup) =>
-                  headerGroup.headers.map((header) => (
-                    <TableHead key={header.id} className="px-6 pb-0 pt-2 text-base">
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
-                    </TableHead>
-                  )),
-                )}
+              {table.getHeaderGroups().map((headerGroup) =>
+                headerGroup.headers.map((header) => (
+                  <TableHead key={header.id} className="px-6 pb-0 pt-2 text-base">
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(header.column.columnDef.header, header.getContext())}
+                  </TableHead>
+                )),
+              )}
             </TableRow>
           </TableHeader>
           <TableBody className="[&_tr:last-child]:border-0">

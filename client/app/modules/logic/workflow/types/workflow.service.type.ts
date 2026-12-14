@@ -1,5 +1,13 @@
 import { Edge } from "@xyflow/react";
-import { ExecutedItem, ExecutedNode, Workflow, WorkflowSettings, WorkflowSummary, WorkflowVersion, WorkflowExecutionMode } from "@/modules/logic/workflow/models/workflow.model";
+import {
+  ExecutedItem,
+  ExecutedNode,
+  Workflow,
+  WorkflowSettings,
+  WorkflowSummary,
+  WorkflowVersion,
+  WorkflowExecutionMode,
+} from "@/modules/logic/workflow/models/workflow.model";
 import { WorkflowNode } from "@/modules/logic/workflow/models/node.model";
 import { OutputSchemaField } from "@/modules/logic/workflow/types/output-schema.types";
 import type { PersistedNode } from "@/modules/logic/workflow/utils/to-persisted-node";
@@ -333,32 +341,20 @@ export interface IManualRunResponse {
   errors?: Record<string, string> | string | null;
 }
 
-export interface IImportWorkflowPayload {
-  fileId: string;
-  messageCoRelationId: string;
+/** `Workflow/Export`: the given workflows, or every workflow the caller can see. */
+export type WorkflowExportSelection = { workflowIds: string[] } | { all: true };
+
+export interface WorkflowExportStarted {
+  exportId: string;
+  status: "Queued";
+  itemCount: number;
 }
 
-export interface IImportWorkflowResponse {
-  itemId?: string;
-  isSuccess: boolean;
-  errors?: unknown;
+export interface WorkflowImportStarted {
+  importId: string;
+  status: "Queued";
+  itemCount: number;
 }
 
-export interface IGetPreSignedUrlForUploadPayload {
-  itemId?: string;
-  name: string;
-  configurationName: string;
-  projectKey: string;
-  metaData: string;
-  parentDirectoryId: string;
-  tags: string;
-  accessModifier: string;
-  moduleName: number;
-}
-
-export interface IGetPreSignedUrlForUploadResponse {
-  errors: null | unknown;
-  isSuccess: boolean;
-  fileId: string;
-  uploadUrl: string;
-}
+/** One workflow of an export file (`blocks.logic.workflow-export` v1). The client passes items through unread. */
+export type WorkflowTransferItem = Record<string, unknown>;

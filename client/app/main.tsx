@@ -16,6 +16,7 @@ import { captureDeepLink } from "@/lib/deep-link";
 import { applyDocumentDirection, DocumentDirection } from "@/lib/document-direction";
 import { getLanguageCode } from "@seliseblocks/genesis-os";
 import { MergeAnnouncementBanner } from "@/components/merge-announcement/merge-announcement-banner";
+import { DataTransferProvider } from "@/components/data-transfer";
 
 // Before the router mounts: the guards redirect straight away and drop the query string.
 captureDeepLink(window.location);
@@ -40,6 +41,7 @@ createRoot(document.getElementById("root")!).render(
                 }}
               >
                 <DocumentDirection />
+                <DataTransferProvider />
                 {/* Temporary: Blocks OS merge announcement (until 20 Dec 2026). */}
                 <MergeAnnouncementBanner />
                 <RouterProvider router={router} />

@@ -10,8 +10,9 @@
  * - `os.communication.notification` (372 keys): cross-modules/communication/notification
  * - `os.connect` (64 keys): pages/connect
  * - `os.create-project` (63 keys): pages/create-project, components/create-project, components/project-card, components/repository-selection-modal
- * - `os.dashboard` (172 keys): pages/dashboard
+ * - `os.dashboard` (262 keys): pages/dashboard
  * - `os.data-gateway` (40 keys): cross-modules/data-gateway
+ * - `os.data-transfer` (29 keys): components/data-transfer (the shared transfer jobs: toasts)
  * - `os.devops` (2 keys): cross-modules/devops
  * - `os.environments` (95 keys): pages/environments, components/environment-card, components/environment-migration
  * - `os.identifier` (70 keys): cross-modules/identifier
@@ -36,7 +37,7 @@
  * - `os.idp.settings` (208 keys): idp/settings
  * - `os.idp.signup-links` (136 keys): idp/iam/modules/signup-link-management
  * - `os.idp.users` (326 keys): cross-modules/idp/iam/modules/user-management
- * - `os.import-review` (15 keys): components/import-review (shared by the Function, Proxy and Data import dialogs)
+ * - `os.import-review` (61 keys): components/import-review (shared by the import dialogs and the transfer features)
  * - `os.integration` (61 keys): cross-modules/integration
  * - `os.integration-page` (8 keys): pages/integration
  * - `os.invitation` (16 keys): pages/invitation
@@ -52,7 +53,7 @@
  * - `os.subscription-usage` (41 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
  * - `os.webhooks` (104 keys): cross-modules/webhooks
- * Total: 5312 keys.
+ * Total: 5340 keys.
  */
 import { registerTranslations } from "@seliseblocks/genesis-os";
 import osActions from "./os.actions.en.json";
@@ -65,6 +66,7 @@ import osConnect from "./os.connect.en.json";
 import osCreateProject from "./os.create-project.en.json";
 import osDashboard from "./os.dashboard.en.json";
 import osDataGateway from "./os.data-gateway.en.json";
+import osDataTransfer from "./os.data-transfer.en.json";
 import osDevops from "./os.devops.en.json";
 import osEnvironments from "./os.environments.en.json";
 import osIdentifier from "./os.identifier.en.json";
@@ -116,6 +118,7 @@ registerTranslations("os.connect", osConnect);
 registerTranslations("os.create-project", osCreateProject);
 registerTranslations("os.dashboard", osDashboard);
 registerTranslations("os.data-gateway", osDataGateway);
+registerTranslations("os.data-transfer", osDataTransfer);
 registerTranslations("os.devops", osDevops);
 registerTranslations("os.environments", osEnvironments);
 registerTranslations("os.identifier", osIdentifier);

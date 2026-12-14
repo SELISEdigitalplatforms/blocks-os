@@ -5,6 +5,10 @@ import type {
 import { http } from "@/lib/http/http-client";
 import { IValidateCnameProjectPayload } from "@/models/project.model";
 import type { IDomainSetupGuideResponse } from "@/models/domain-setup.model";
+import type {
+  IDomainCertificatesResponse,
+  IRecheckCertificatesPayload,
+} from "@/models/domain-certificate.model";
 import {
   CLOUD_BUILD_ENDPOINTS,
   DOMAIN_ENDPOINTS,
@@ -104,17 +108,26 @@ export class ProjectService {
     return http.get(url, undefined, { absoluteUrl: true });
   }
 
+  /**
+   * Saves repositories' custom domains. `customDeploymentDomains` is the full ordered list (the first
+   * is the primary; `[]` removes them all) and takes precedence; the single `customDeploymentDomain`
+   * replaces only the primary. A refusal answers `isSuccess: false` with `errors` keyed by host, or by
+   * `repoWithDomains`, and saves nothing.
+   */
   repoUpdate(payload: {
     projectKey: string;
     projectEnv: string;
     repoWithDomains: {
       repoId: string;
       repoUrl: string;
-      customDeploymentDomain: string;
+      customDeploymentDomain?: string;
+      customDeploymentDomains?: string[];
     }[];
   }): Promise<{
     errors: unknown | null;
     isSuccess: boolean;
+    message?: string | null;
+    statusCode?: number;
   }> {
     return http.post(CLOUD_BUILD_ENDPOINTS.REPO_UPDATE, payload, undefined, {
       absoluteUrl: true,
@@ -143,6 +156,16 @@ export class ProjectService {
 
   getDomainSetupGuide(): Promise<IDomainSetupGuideResponse> {
     return http.get(DOMAIN_ENDPOINTS.SETUP_GUIDE);
+  }
+
+  getDomainCertificates(): Promise<IDomainCertificatesResponse> {
+    return http.get(DOMAIN_ENDPOINTS.CERTIFICATES);
+  }
+
+  recheckDomainCertificates(
+    payload: IRecheckCertificatesPayload,
+  ): Promise<IDomainCertificatesResponse> {
+    return http.post(DOMAIN_ENDPOINTS.RECHECK_CERTIFICATES, payload);
   }
 
   // Server-sent events: `step` updates while the setup runs, then one `result`

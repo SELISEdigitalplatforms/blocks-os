@@ -7,6 +7,7 @@ import {
   CalendarClock,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Loader2,
@@ -27,22 +28,46 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui-kits/card/card";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui-kits/tabs/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
 import { Switch } from "@/components/ui-kits/switch/switch";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { isErrorWithErrors } from "@/lib/error";
-import { useGetScheduleById, useUpdateSchedule } from "@/modules/logic/scheduler/hooks/use-schedule-api";
+import {
+  useGetScheduleById,
+  useUpdateSchedule,
+} from "@/modules/logic/scheduler/hooks/use-schedule-api";
+import { useScheduleExport } from "@/modules/logic/scheduler/hooks/use-schedule-transfer";
 import { ScheduleKind } from "@/modules/logic/scheduler/types/schedule.service.type";
 import { CRON_PRESETS } from "@/modules/logic/scheduler/components/schedule-form-dialog/utils";
 import { DeleteScheduleDialog } from "@/modules/logic/scheduler/components/delete-schedule";
 import { ScheduleExecutionsTab } from "@/modules/logic/scheduler/components/schedule-executions-tab/schedule-executions-tab";
 import { ScheduleTimingFields } from "@/modules/logic/scheduler/components/schedule-timing-fields";
 import { UTC } from "@/modules/logic/scheduler/utils/timezone";
+
+/** Exports this one schedule as a background job (story #258 S4). */
+const ExportScheduleButton = ({
+  itemId,
+  disabled,
+}: Readonly<{ itemId: string; disabled: boolean }>) => {
+  const { t } = useT("logic.scheduler");
+  const { startExport, isExporting } = useScheduleExport();
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="gap-1.5"
+      disabled={disabled || isExporting}
+      onClick={() => void startExport({ itemIds: [itemId] })}
+    >
+      {isExporting ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <Download className="h-3.5 w-3.5" />
+      )}
+      {t("SCHEDULE_TRANSFER.EXPORT")}
+    </Button>
+  );
+};
 
 export const ScheduleDetails = () => {
   const { t } = useT("logic.scheduler");
@@ -96,10 +121,14 @@ export const ScheduleDetails = () => {
         endDate: schedule.endDate ?? null,
         isActive: checked,
         webhook: schedule.webhook,
+        // Update is a full replace: without the zone, activating would reset it to UTC.
+        timeZone: schedule.timeZone ?? null,
       });
       if (!res.isSuccess) return showErrorToast({ errors: res.errors });
       showSuccessToast({
-        description: checked ? t("SCHEDULE_DETAILS.SCHEDULE_ACTIVATED") : t("SCHEDULE_DETAILS.SCHEDULE_DEACTIVATED"),
+        description: checked
+          ? t("SCHEDULE_DETAILS.SCHEDULE_ACTIVATED")
+          : t("SCHEDULE_DETAILS.SCHEDULE_DEACTIVATED"),
       });
     } catch (error) {
       if (isErrorWithErrors(error)) return showErrorToast({ errors: error.errors });
@@ -155,15 +184,15 @@ export const ScheduleDetails = () => {
               )} */}
             </div>
             {schedule.description?.trim() ? (
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                {schedule.description.trim()}
-              </p>
+              <p className="mt-1.5 text-sm text-muted-foreground">{schedule.description.trim()}</p>
             ) : null}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-1.5">
-              <span className="text-xs font-medium text-muted-foreground">{t("common:STATUS")}</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("common:STATUS")}
+              </span>
               <Switch
                 size="md"
                 checked={schedule.isActive}
@@ -171,6 +200,8 @@ export const ScheduleDetails = () => {
                 onCheckedChange={handleToggleActive}
               />
             </div>
+
+            <ExportScheduleButton itemId={schedule.itemId} disabled={isInternal} />
 
             <Button
               variant="outline"
@@ -219,12 +250,16 @@ export const ScheduleDetails = () => {
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <CalendarClock className="h-4 w-4" />
                       </span>
-                      <CardTitle className="text-base">{t("SCHEDULE_DETAILS.TIMING_SCHEDULE")}</CardTitle>
+                      <CardTitle className="text-base">
+                        {t("SCHEDULE_DETAILS.TIMING_SCHEDULE")}
+                      </CardTitle>
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div>
-                      <span className="text-xs font-medium text-muted-foreground">{t("SCHEDULE_DETAILS.CRON_EXPRESSION")}</span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t("SCHEDULE_DETAILS.CRON_EXPRESSION")}
+                      </span>
                       <div className="mt-1 flex items-center gap-2">
                         <code className="rounded-sm bg-muted px-2.5 py-1 font-mono text-sm font-semibold text-foreground">
                           {schedule.cronExpression}
@@ -236,7 +271,8 @@ export const ScheduleDetails = () => {
                         )}
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {t("SCHEDULE_DETAILS.EVALUATED_IN", { timeZone })}</p>
+                        {t("SCHEDULE_DETAILS.EVALUATED_IN", { timeZone })}
+                      </p>
                     </div>
 
                     <ScheduleTimingFields schedule={schedule} />
@@ -252,9 +288,7 @@ export const ScheduleDetails = () => {
                       </span>
                       <div>
                         <CardTitle className="text-base">{t("SCHEDULE_DETAILS.PAYLOAD")}</CardTitle>
-                        <CardDescription>
-                          {t("SCHEDULE_DETAILS.BODY_SENT_TO_THE")}
-                        </CardDescription>
+                        <CardDescription>{t("SCHEDULE_DETAILS.BODY_SENT_TO_THE")}</CardDescription>
                       </div>
                     </div>
                     {schedule.payload && (
@@ -296,7 +330,9 @@ export const ScheduleDetails = () => {
                         className="overflow-hidden rounded-lg border"
                       />
                     ) : (
-                      <p className="text-sm text-muted-foreground">{t("SCHEDULE_DETAILS.NO_PAYLOAD_SPECIFIED")}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {t("SCHEDULE_DETAILS.NO_PAYLOAD_SPECIFIED")}
+                      </p>
                     )}
                   </CardContent>
                 </Card>
@@ -310,12 +346,16 @@ export const ScheduleDetails = () => {
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <Webhook className="h-4 w-4" />
                       </span>
-                      <CardTitle className="text-base">{t("SCHEDULE_DETAILS.WEBHOOK_CONFIGURATION")}</CardTitle>
+                      <CardTitle className="text-base">
+                        {t("SCHEDULE_DETAILS.WEBHOOK_CONFIGURATION")}
+                      </CardTitle>
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div>
-                      <span className="text-xs font-medium text-muted-foreground">{t("SCHEDULE_DETAILS.ENDPOINT_URL")}</span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t("SCHEDULE_DETAILS.ENDPOINT_URL")}
+                      </span>
                       <div className="mt-1 flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2">
                         <Badge variant="outline" className="font-mono text-xs uppercase">
                           {schedule.webhook?.method || "POST"}
@@ -341,7 +381,9 @@ export const ScheduleDetails = () => {
                     </div>
 
                     <div>
-                      <span className="text-xs font-medium text-muted-foreground">{t("SCHEDULE_DETAILS.SIGNING_SECRET")}</span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t("SCHEDULE_DETAILS.SIGNING_SECRET")}
+                      </span>
                       <div className="mt-1 flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2">
                         <span className="font-mono text-xs text-foreground">
                           {schedule.webhook?.signingSecret
@@ -384,9 +426,13 @@ export const ScheduleDetails = () => {
                     </div>
 
                     <div>
-                      <span className="text-xs font-medium text-muted-foreground">{t("SCHEDULE_DETAILS.CUSTOM_HEADERS")}</span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t("SCHEDULE_DETAILS.CUSTOM_HEADERS")}
+                      </span>
                       {headersList.length === 0 ? (
-                        <p className="mt-1 text-xs text-muted-foreground">{t("SCHEDULE_DETAILS.NO_CUSTOM_HEADERS_CONFIGURED")}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {t("SCHEDULE_DETAILS.NO_CUSTOM_HEADERS_CONFIGURED")}
+                        </p>
                       ) : (
                         <div className="mt-1.5 space-y-1.5">
                           {headersList.map(([key, value]) => (
@@ -406,7 +452,6 @@ export const ScheduleDetails = () => {
               </div>
             </div>
           </TabsContent>
-
 
           {/* Executions Tab */}
           <TabsContent value="executions">

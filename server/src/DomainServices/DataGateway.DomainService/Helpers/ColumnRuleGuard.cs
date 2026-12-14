@@ -128,24 +128,31 @@ public static class ColumnRuleGuard
         foreach (var path in paths)
         {
             var (status, filter) = StatusOf(path, entity, policies, masked, visibility);
-
-            // An order off the fast path sorts on a computed key (spec #312, 309-D9); a V the key cannot reproduce
-            // exactly, or one that may say "readable" where the masker hides the value, keeps today's refusal.
             BsonValue? sortKey = null;
-            if (orderPaths.Contains(path) && status is ColumnRuleStatus.Hidden or ColumnRuleStatus.Conditional)
-            {
-                sortKey = status == ColumnRuleStatus.Conditional && visibility.MayShowMoreThanTheMasker(path)
-                    ? null
-                    : SortKey(path, status, filter);
-                if (sortKey is null)
-                    status = ColumnRuleStatus.Refused;
-            }
+            if (orderPaths.Contains(path))
+                (status, sortKey) = OrderStatusOf(path, status, filter, visibility);
 
             plan.Set(path, status, filter);
             if (sortKey is not null)
                 plan.SetSortKey(path, sortKey);
         }
         return plan;
+    }
+
+    /// <summary>
+    /// The status and sort key of an order path. An order off the fast path sorts on a computed key (spec #312,
+    /// 309-D9); a V the key cannot reproduce exactly, or one that may say "readable" where the masker hides the
+    /// value, keeps today's refusal.
+    /// </summary>
+    private static (ColumnRuleStatus Status, BsonValue? SortKey) OrderStatusOf(
+        string path, ColumnRuleStatus status, BsonDocument? filter, ColumnVisibility visibility)
+    {
+        if (status is not (ColumnRuleStatus.Hidden or ColumnRuleStatus.Conditional))
+            return (status, null);
+        var sortKey = status == ColumnRuleStatus.Conditional && visibility.MayShowMoreThanTheMasker(path)
+            ? null
+            : SortKey(path, status, filter);
+        return sortKey is null ? (ColumnRuleStatus.Refused, null) : (status, sortKey);
     }
 
     /// <summary>

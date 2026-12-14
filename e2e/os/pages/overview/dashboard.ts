@@ -159,9 +159,7 @@ export async function filterDomainsBySearchFlow(page: Page, domainName: string) 
 
 export async function paginateDomainsFlow(page: Page, domainName: string) {
   const paginationNav = page.locator('nav[aria-label="Domains pagination"]');
-  const nextPageButton = paginationNav
-    .locator("button:has(svg.lucide-chevron-right)")
-    .first();
+  const nextPageButton = paginationNav.locator("button:has(svg.lucide-chevron-right)").first();
 
   if (
     !(await nextPageButton.isVisible({ timeout: 3000 }).catch(() => false)) ||

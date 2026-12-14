@@ -107,7 +107,7 @@ public sealed class ApiMessagingTests
             "blocks_workflow_email_trigger_listener", "blocks_logic_workflow_data_trigger_listener",
             "blocks_logic_action_workflow_listener", "blocks_logic_action_function_listener",
             "blocks_logic_workflow_scheduler_trigger_listener", "blocks_logic_workflow_error_trigger_listener",
-            "blocks_logic_workflow_import_listener", "blocks_email_listener", "blocks_mail_status_listener",
+            "blocks_logic_workflow_import_listener", "blocks_logic_data_transfer_listener", "blocks_email_listener", "blocks_mail_status_listener",
             "blocks_notification_push_listener", "blcoks_logic_scheduler_job_registry_listener",
             "blocks_logic_workflow_node_execute_listener", "blocks_logic_workflow_node_execute_listener_00",
             "blocks_logic_workflow_node_execute_listener_15",

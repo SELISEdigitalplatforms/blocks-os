@@ -11,7 +11,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { Plug, Settings, ShieldCheck, Trash2 } from "lucide-react";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { FilterControls } from "@/components/filter-toolbar";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { DASHBOARD_TABLE_PAGE_SIZE } from "../dashboard.constant";
@@ -25,9 +25,23 @@ import {
   RenderConditionally,
 } from "@seliseblocks/genesis-os/components";
 import { DomainDeleteDialog } from "./domain-delete-dialog";
+import { DomainInUseDialog } from "./domain-in-use-dialog";
+import { scrollToDashboardSection } from "../custom-domain/custom-domains";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
+import { CertificateLock, CertificateLockPending, type CertificatesView } from "./certificate-lock";
+import type { RowLocation } from "./certificates-pill";
+import { isCheckableDomain } from "./certificate-state";
 
 const I18N_MODULE = "os.dashboard";
+
+/** The guard's refusal of a delete while a repository of the project serves the domain (§6.3). */
+const DOMAIN_USED_BY_REPOSITORY = "domain_used_by_repository";
+
+const usedByRepositoryMessage = (errors: unknown): string | null => {
+  if (!errors || typeof errors !== "object") return null;
+  const message = (errors as Record<string, unknown>)[DOMAIN_USED_BY_REPOSITORY];
+  return typeof message === "string" ? message : null;
+};
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
@@ -85,16 +99,50 @@ const ApiBaseUrlCell = ({
   );
 };
 
+interface CertificateCellState {
+  view: CertificatesView;
+  openDomain: string | null;
+  onOpenChange: (domain: string, open: boolean) => void;
+}
+
+/**
+ * The lock after the domain (spec #340 §4): a spinner while the first answer is pending, a lock on
+ * each row the answer covers, grey locks on the rows the client expected when it failed, else nothing.
+ */
+const CertificateCell = ({ domain, state }: { domain: IDomain; state: CertificateCellState }) => {
+  const { view, openDomain, onOpenChange } = state;
+  if (view.status === "idle" || !isCheckableDomain(domain)) return null;
+  if (view.status === "pending") return <CertificateLockPending />;
+
+  const item = view.status === "ready" ? view.byDomain.get(domain.domain) : undefined;
+  if (view.status === "ready" && !item) return null;
+
+  return (
+    <CertificateLock
+      domain={domain.domain}
+      item={item}
+      open={openDomain === domain.domain}
+      onOpenChange={(open) => onOpenChange(domain.domain, open)}
+    />
+  );
+};
+
 const buildColumns = (
   onEdit: (domain: IDomain) => void,
   onDeleteRequest: (domain: IDomain) => void,
   onSetup: (domain: IDomain) => void,
   guideByDomain: Map<string, IDomainSetupGuideItem>,
   isGuideLoading: boolean,
+  certificateState: CertificateCellState,
 ) => [
   columnHelper.accessor("domain", {
     header: tStatic(I18N_MODULE, "DOMAIN_TABLE.DOMAIN"),
-    cell: (info) => <CopyableDomainValue value={info.getValue()} />,
+    cell: (info) => (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <CopyableDomainValue value={info.getValue()} />
+        <CertificateCell domain={info.row.original} state={certificateState} />
+      </div>
+    ),
   }),
   columnHelper.accessor("isDomainVerified", {
     header: tStatic(I18N_MODULE, "DOMAIN_TABLE.DNS_STATUS"),
@@ -174,11 +222,22 @@ const buildColumns = (
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-interface DomainTableProps {
-  data: IDomain[];
+/** What the header pill needs from the table: where a row is now, and bringing it into view. */
+export interface DomainTableHandle {
+  locate: (domain: string) => RowLocation | null;
+  /** Clears a search that hides the row, moves to its page and opens its certificate popover. */
+  show: (domain: string) => void;
 }
 
-export const DomainTable = ({ data }: DomainTableProps) => {
+interface DomainTableProps {
+  data: IDomain[];
+  certificates?: CertificatesView;
+  ref?: Ref<DomainTableHandle>;
+}
+
+const NO_CERTIFICATES: CertificatesView = { status: "idle" };
+
+export const DomainTable = ({ data, certificates = NO_CERTIFICATES, ref }: DomainTableProps) => {
   const { t } = useT(I18N_MODULE);
   const { mutateAsync, isPending } = useUpdateProject();
   const { data: setupGuide, isLoading: isGuideLoading } = useDomainSetupGuide();
@@ -215,8 +274,11 @@ export const DomainTable = ({ data }: DomainTableProps) => {
         applicationDomain: deleteTarget.domain,
         deleteSharedApiHost,
       });
+      const inUseMessage = res.isSuccess ? null : usedByRepositoryMessage(res.errors);
       if (res.isSuccess) {
         showSuccessToast({ description: t("DOMAIN_TABLE.DOMAIN_DELETED_SUCCESSFULLY") });
+      } else if (inUseMessage) {
+        setInUseMessage(inUseMessage);
       } else {
         showErrorToast({ errors: res.errors });
       }
@@ -225,6 +287,23 @@ export const DomainTable = ({ data }: DomainTableProps) => {
     } finally {
       setDeleteDialogOpen(false);
       setDeleteTarget(null);
+    }
+  };
+
+  // ── "Can't delete this domain" dialog ──────────────────────────────────────
+  const [inUseMessage, setInUseMessage] = useState<string | null>(null);
+  const goToRepositories = useRef(false);
+  const tableRef = useRef<HTMLDivElement>(null);
+
+  // The delete button that led here closed with the delete dialog, so focus returns to the table,
+  // or, after "Go to Repositories", the page scrolls there instead.
+  const handleInUseCloseAutoFocus = (event: Event) => {
+    event.preventDefault();
+    if (goToRepositories.current) {
+      goToRepositories.current = false;
+      scrollToDashboardSection("repositories");
+    } else {
+      tableRef.current?.focus();
     }
   };
 
@@ -238,12 +317,28 @@ export const DomainTable = ({ data }: DomainTableProps) => {
   };
 
   // ── Table ──────────────────────────────────────────────────────────────────
+  // ── Certificate popovers — one open at a time, also opened by the header pill's "Show"
+  const [openCertificateDomain, setOpenCertificateDomain] = useState<string | null>(null);
+  const handleCertificateOpenChange = (domain: string, open: boolean) => {
+    if (open) {
+      setOpenCertificateDomain(domain);
+      return;
+    }
+    // A popover closing only clears itself, never one that has just opened in its place.
+    setOpenCertificateDomain((current) => (current === domain ? null : current));
+  };
+
   const columns = buildColumns(
     handleEdit,
     handleDeleteRequest,
     handleSetup,
     guideByDomain,
     isGuideLoading,
+    {
+      view: certificates,
+      openDomain: openCertificateDomain,
+      onOpenChange: handleCertificateOpenChange,
+    },
   );
   const filteredData = useMemo(() => {
     const normalizedSearch = search.toLowerCase();
@@ -276,6 +371,33 @@ export const DomainTable = ({ data }: DomainTableProps) => {
     setSearch(value);
   };
 
+  useImperativeHandle(ref, () => {
+    const pageOf = (index: number) => Math.floor(index / DASHBOARD_TABLE_PAGE_SIZE);
+    return {
+      locate: (domain) => {
+        const visibleIndex = filteredData.findIndex((row) => row.domain === domain);
+        if (visibleIndex >= 0) {
+          return {
+            page: pageOf(visibleIndex) + 1,
+            isOnCurrentPage: pageOf(visibleIndex) === pageIndex,
+          };
+        }
+        const index = data.findIndex((row) => row.domain === domain);
+        return index < 0 ? null : { page: pageOf(index) + 1, isOnCurrentPage: false };
+      },
+      show: (domain) => {
+        const hiddenBySearch = !filteredData.some((row) => row.domain === domain);
+        const index = (hiddenBySearch ? data : filteredData).findIndex(
+          (row) => row.domain === domain,
+        );
+        if (index < 0) return;
+        if (hiddenBySearch) setSearch("");
+        table.setPageIndex(pageOf(index));
+        setOpenCertificateDomain(domain);
+      },
+    };
+  });
+
   return (
     <>
       {/* Edit dialog — one instance, target swaps per row */}
@@ -295,6 +417,16 @@ export const DomainTable = ({ data }: DomainTableProps) => {
         domain={deleteTarget}
         isPending={isPending}
         onConfirm={handleDeleteConfirm}
+      />
+
+      <DomainInUseDialog
+        message={inUseMessage}
+        onClose={() => setInUseMessage(null)}
+        onGoToRepositories={() => {
+          goToRepositories.current = true;
+          setInUseMessage(null);
+        }}
+        onCloseAutoFocus={handleInUseCloseAutoFocus}
       />
 
       {/* Setup / connect dialog — one instance, target swaps per row.
@@ -324,7 +456,7 @@ export const DomainTable = ({ data }: DomainTableProps) => {
 
       {/* Table — min width keeps columns readable and scrolls horizontally
           on narrow screens, matching the repo table's behavior */}
-      <div className="relative w-full overflow-x-auto">
+      <div ref={tableRef} tabIndex={-1} className="relative w-full overflow-x-auto outline-none">
         <table className="w-full min-w-[800px] text-sm">
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (

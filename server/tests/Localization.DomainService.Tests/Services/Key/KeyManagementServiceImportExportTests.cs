@@ -140,10 +140,9 @@ namespace Localization.DomainService.Tests
                 }
             };
 
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKey(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
-                    It.IsAny<string>()))
-                .ReturnsAsync(resourceKey);
+            // Bulk translate reads its keys with one query (#347 H11).
+            _keyRepositoryMock.Setup(r => r.GetKeysByIdsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new List<BlocksLanguageKey> { resourceKey });
             _assistantServiceMock.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>()))
                 .ReturnsAsync(new SuggestionResult { Content = "Willkommen" });
             _keyRepositoryMock.SetupTranslatedWrites();
@@ -236,17 +235,20 @@ namespace Localization.DomainService.Tests
                     new() { ItemId = "module-1", ModuleName = "auth" }
                 });
             // SPEC20: the stored keys of a file are read in one batch.
-            _keyRepositoryMock.Setup(r => r.GetKeysForImportAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<string>>()))
+            _keyRepositoryMock.Setup(r => r.GetKeysForImportAsync(It.IsAny<IReadOnlyCollection<(string ModuleId, string KeyName)>>()))
                 .ReturnsAsync(new List<BlocksLanguageKey> { new() { ItemId = "existing-id", KeyName = "welcome", ModuleId = "module-1" } });
-            _keyRepositoryMock.Setup(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()))
+            // #304: only a changed key is written (the stored key has no value yet), in chunks through the import's own update.
+            _languageServiceMock.Setup(s => s.GetLanguagesAsync())
+                .ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true } });
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
                 .ReturnsAsync(1L);
 
             using var stream = BuildXlsx();
             var result = await InvokeImport("ImportExcelFile", stream, File("uilm.xlsx"));
 
             result.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(
-                It.Is<List<BlocksLanguageKey>>(k => k.Any(x => x.ItemId == "existing-id"))), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(
+                It.Is<IReadOnlyCollection<BlocksLanguageKey>>(k => k.Any(x => x.ItemId == "existing-id"))), Times.Once);
         }
 
         [Fact]
@@ -411,6 +413,11 @@ namespace Localization.DomainService.Tests
                     It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
                 .Callback(() => calls.Add("counts"))
                 .ReturnsAsync(true);
+            // #304: the JSON, CSV and XLSX import recounts its modules in one call.
+            _keyRepositoryMock.Setup(r => r.UpdateKeysCountOfAppsAsync(
+                    It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback(() => calls.Add("counts"))
+                .Returns(Task.CompletedTask);
             return calls;
         }
 
@@ -843,7 +850,7 @@ namespace Localization.DomainService.Tests
             error.Message.Should().Contain("file-1").And.Contain("uilm.csv").And.Contain("Stage: Write")
                 .And.Contain("partially applied").And.Contain("re-importing the same file completes it");
             error.Exception.Should().BeOfType<MongoException>();
-            _keyRepositoryMock.Verify(r => r.UpdateKeysCountOfAppAsync(moduleId, It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateKeysCountOfAppsAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Contains(moduleId)), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
         }
 
         [Fact]
@@ -852,7 +859,7 @@ namespace Localization.DomainService.Tests
             ArrangeEmptyTenant();
             _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
                 .ThrowsAsync(new MongoException("connection lost"));
-            _keyRepositoryMock.Setup(r => r.UpdateKeysCountOfAppAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
+            _keyRepositoryMock.Setup(r => r.UpdateKeysCountOfAppsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ThrowsAsync(new MongoException("still down"));
             var json = "[{\"_id\":\"1\",\"Module\":\"auth\",\"ModuleId\":\"m1\",\"KeyName\":\"hello\",\"Resources\":[]}]";
             var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
@@ -876,7 +883,7 @@ namespace Localization.DomainService.Tests
             (await InvokeImport("ImportExcelFile", BuildXlsx(), File("uilm.xlsx"))).Should().BeFalse();
 
             Logs().Should().ContainSingle(l => l.Level == LogLevel.Error).Which.Message.Should().Contain("Stage: Write");
-            _keyRepositoryMock.Verify(r => r.UpdateKeysCountOfAppAsync("module-1", It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateKeysCountOfAppsAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("module-1")), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
         }
 
         // H11: files the console exports import with the same keys and values.

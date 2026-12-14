@@ -38,6 +38,7 @@ public class MessageCompatTests
         typeof(LocalizationEvents.GenerateUilmFilesEvent), typeof(LocalizationEvents.TranslateAllEvent), typeof(LocalizationEvents.TranslateBlocksLanguageKeyEvent),
         typeof(LocalizationEvents.TranslateBlocksLanguageKeysEvent), typeof(LocalizationEvents.UilmImportEvent), typeof(LocalizationEvents.UilmExportEvent),
         typeof(LocalizationEvents.EnvironmentDataMigrationEvent), typeof(LocalizationEvents.RecheckGlossaryViolationsEvent), typeof(PublishScheduleCommand),
+        typeof(LocalizationEvents.UilmImportAnalysisEvent),
     }.ToDictionary(t => t.Name);
 
     private static Type MessageType(string name) =>
@@ -48,7 +49,7 @@ public class MessageCompatTests
         "CreateUserByEmailPostEvent.legacy", "EmailTemplateCopyCommand.legacy", "BuiltInNotificationConfigurationChangedEvent.withsnapshot"]);
 
     /// <summary>
-    /// Localization.Worker's 9 messages (JSON written by the cut-off types), the body from before ForceUpload existed, the export
+    /// Localization.Worker's 10 messages (JSON written by the cut-off types; the review analysis event as the Api sends it, #305), the body from before ForceUpload existed, the export
     /// body from before FileName and RequestedAt existed (SPEC23) and the import body from before ReviewId and ContentHash existed (SPEC20).
     /// </summary>
     public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy", "UilmExportEvent.legacy", "UilmImportEvent.legacy"]);
@@ -149,6 +150,18 @@ public class MessageCompatTests
         var current = (LocalizationEvents.UilmImportEvent)await DeliverAsync("UilmImportEvent");
         current.ReviewId.Should().Be("value-ReviewId");
         current.ContentHash.Should().Be("value-ContentHash");
+    }
+
+    [Fact]
+    public async Task Issue305_the_review_analysis_event_reaches_its_consumer_with_every_field()
+    {
+        var analysis = (LocalizationEvents.UilmImportAnalysisEvent)await DeliverAsync("UilmImportAnalysisEvent");
+
+        analysis.Should().BeEquivalentTo(new LocalizationEvents.UilmImportAnalysisEvent
+        {
+            ReviewId = "value-ReviewId", FileId = "value-FileId", ProjectKey = "value-ProjectKey",
+            CreatedBy = "value-CreatedBy", MessageCoRelationId = "value-MessageCoRelationId",
+        });
     }
 
     [Fact]

@@ -114,7 +114,7 @@ namespace Identifier.DomainService.Shared
 
         // Domains are stored inconsistently ("https://x", "x", trailing slash,
         // mixed case) — normalize before comparing
-        private static string NormalizeDomain(string? domain) =>
+        internal static string NormalizeDomain(string? domain) =>
             (domain ?? string.Empty)
                 .Trim()
                 .Replace("https://", string.Empty, StringComparison.OrdinalIgnoreCase)
@@ -122,7 +122,7 @@ namespace Identifier.DomainService.Shared
                 .TrimEnd('/')
                 .ToLowerInvariant();
 
-        private static bool IsValidHostname(string domain) =>
+        internal static bool IsValidHostname(string domain) =>
             !string.IsNullOrWhiteSpace(domain)
             && domain.Length <= 253
             && HostnameRegex.IsMatch(domain);

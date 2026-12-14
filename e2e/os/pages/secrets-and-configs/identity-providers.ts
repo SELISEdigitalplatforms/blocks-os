@@ -86,7 +86,9 @@ export async function openEnterpriseGalleryCardFlow(
     .click();
   await expect(page.getByRole("heading", { name: "Add Identity Provider" })).toBeVisible();
   await expect(changeBannerButton(page)).toBeVisible();
-  await expect(page.getByRole("dialog").getByText(cardLabel, { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByText(cardLabel, { exact: true }).first(),
+  ).toBeVisible();
   await expect(page.getByRole("dialog").getByText("Where do I find these?")).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("heading", { name: "Add Identity Provider" })).toBeHidden({

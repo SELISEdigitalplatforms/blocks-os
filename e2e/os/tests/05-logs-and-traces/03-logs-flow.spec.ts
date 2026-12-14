@@ -41,9 +41,10 @@ test.describe("flows", () => {
     // step returns false and every downstream detail-page step no-ops.
     // This is intentional: the test exercises the page UI; it can't
     // fabricate service traffic.
-    const hasService = await test.step("Select a service card to open its log details view", async () => {
-      return await openServiceLogDetailsFlow(page);
-    });
+    const hasService =
+      await test.step("Select a service card to open its log details view", async () => {
+        return await openServiceLogDetailsFlow(page);
+      });
 
     await test.step("The service details page has its own Managed/My Service tabs", async () => {
       await serviceDetailsTabToggleFlow(page, hasService);

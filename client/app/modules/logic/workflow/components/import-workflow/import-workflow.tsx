@@ -1,9 +1,9 @@
 "use client";
-import { type ComponentProps, useRef } from "react";
+import { type ComponentProps, useState } from "react";
 import { Upload } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { cn } from "@/lib/utils";
-import { useImportWorkflow } from "@/modules/logic/workflow/hooks/use-import-workflow";
+import { WorkflowImportDialog } from "@/modules/logic/workflow/components/workflow-import-dialog";
 import { useT } from "@seliseblocks/genesis-os";
 
 type ImportWorkflowProps = {
@@ -14,6 +14,7 @@ type ImportWorkflowProps = {
   variant?: ComponentProps<typeof Button>["variant"];
 };
 
+/** The Import button of the Workflows page; opens the import dialog. */
 export const ImportWorkflow = ({
   buttonClassName,
   hideLabelOnMobile = true,
@@ -22,35 +23,15 @@ export const ImportWorkflow = ({
   variant = "ghost",
 }: ImportWorkflowProps) => {
   const { t } = useT("logic.workflow");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const { importWorkflow, isImporting } = useImportWorkflow();
-
-  const handleChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    // Reset immediately so re-selecting the same file still fires `change`.
-    event.target.value = "";
-    if (!file) return;
-    await importWorkflow(file);
-  };
+  const [open, setOpen] = useState(false);
 
   return (
     <>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="application/json,.json"
-        className="hidden"
-        aria-hidden="true"
-        tabIndex={-1}
-        disabled={isImporting}
-        onChange={handleChange}
-      />
       <Button
         type="button"
         size="sm"
         variant={variant}
-        disabled={isImporting}
-        onClick={() => inputRef.current?.click()}
+        onClick={() => setOpen(true)}
         className={cn(
           variant === "ghost" && "text-primary hover:text-primary gap-1",
           buttonClassName,
@@ -61,6 +42,7 @@ export const ImportWorkflow = ({
           {label ?? t("IMPORT_WORKFLOW.IMPORT")}
         </span>
       </Button>
+      <WorkflowImportDialog open={open} onOpenChange={setOpen} />
     </>
   );
 };

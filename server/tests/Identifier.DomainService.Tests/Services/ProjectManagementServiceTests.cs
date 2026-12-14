@@ -87,6 +87,7 @@ namespace Identifier.DomainService.Tests.Services
         private readonly Mock<ICertificateManager> _certManager = new();
         private readonly Mock<IEncodingService> _encoding = new();
         private readonly Mock<ICacheClient> _cache = new();
+        private readonly Mock<IRepositoryDomainUsage> _domainUsage = new();
         private readonly IConfiguration _configuration;
 
         public ProjectManagementServiceTests()
@@ -106,13 +107,17 @@ namespace Identifier.DomainService.Tests.Services
             _blocksSecret.SetupGet(s => s.DatabaseConnectionString).Returns("mongodb://localhost");
             _encoding.Setup(e => e.EncodeToBase26Async(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
                      .ReturnsAsync("abcde");
+            // No repository uses any domain unless a test says otherwise.
+            _domainUsage.Setup(u => u.GetUsageAsync(It.IsAny<string>(), It.IsAny<string>()))
+                        .ReturnsAsync(new RepositoryDomainUsageResult(Checked: true, InUse: false, RepoName: null));
         }
 
         private ProjectManagementService Service(IConfiguration? configuration = null) => new(
             _repo.Object, _blocksSecret.Object, _messageClient.Object, configuration ?? _configuration,
             _storage.Object, _tenants.Object, _certManager.Object, _encoding.Object, _cache.Object,
             new CryptoService(),
-            HttpFactoryStub.Unreachable());
+            HttpFactoryStub.Unreachable(),
+            _domainUsage.Object);
 
         // The environment's CNAME label, which the shared API host is built from.
         private static IConfiguration WithCnameRecordDomain(string label) =>

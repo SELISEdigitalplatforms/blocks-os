@@ -40,7 +40,7 @@ public sealed class ReverseMessageCompatTests
         // localization worker
         typeof(LocalizationEvents.GenerateUilmFilesEvent), typeof(LocalizationEvents.TranslateAllEvent),
         typeof(LocalizationEvents.TranslateBlocksLanguageKeyEvent), typeof(LocalizationEvents.TranslateBlocksLanguageKeysEvent),
-        typeof(LocalizationEvents.UilmImportEvent), typeof(LocalizationEvents.UilmExportEvent),
+        typeof(LocalizationEvents.UilmImportEvent), typeof(LocalizationEvents.UilmImportAnalysisEvent), typeof(LocalizationEvents.UilmExportEvent),
         typeof(LocalizationEvents.EnvironmentDataMigrationEvent), typeof(LocalizationEvents.RecheckGlossaryViolationsEvent),
         typeof(PublishScheduleCommand),
         // data worker, scheduler worker, monitor worker

@@ -18,15 +18,13 @@ import { ProxyExportFile, ProxyImportOutcome, ProxyImportResult } from "@/module
 import { checkImportFile, readImportFile } from "@/modules/logic/proxy/utils";
 import {
   ImportChangeRow,
+  ImportDropZone,
+  ImportFileCard,
+  ImportSecretChecklist,
   ImportStatusChip,
   ImportSteps,
   ImportValuePair,
 } from "@/components/import-review";
-import {
-  ImportDropZone,
-  ImportFileCard,
-  ImportSecretChecklist,
-} from "@/modules/logic/proxy/components/proxy-import-parts";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
 import { renderRichText } from "@/modules/logic/lib/rich-text";
 
@@ -510,6 +508,8 @@ export const ProxyImportDialog = ({ open, onOpenChange, onImported }: Props) => 
           {!picked && !done ? (
             <ImportDropZone
               disabled={busy}
+              title={t("PROXY_IMPORT_PARTS.DROP_A_EXPORT_HERE")}
+              ariaLabel={t("PROXY_IMPORT_PARTS.CHOOSE_A_EXPORT_FILE")}
               onBrowse={() => inputRef.current?.click()}
               onDropFiles={(files) => void pick(files)}
             />

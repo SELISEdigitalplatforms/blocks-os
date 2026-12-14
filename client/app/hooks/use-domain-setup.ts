@@ -10,15 +10,20 @@ import type {
   IDomainSetupResult,
 } from "@/models/domain-setup.model";
 
+/** The project the console is showing: the impersonated one while impersonating, else the caller's own. */
+export const useProjectTenantId = () => {
+  const { isInitialized, isImpersonated, impersonatedTenantId, originalTenantId } =
+    useImpersonateStore();
+  return { isInitialized, tenantId: isImpersonated ? impersonatedTenantId : originalTenantId };
+};
+
 /**
  * DNS records and API base URLs for every domain on the current project. Keyed under
  * ["identifier", "project", tenantId] like the project itself, so every invalidation that
  * refreshes the domain list (add, edit, delete, verify) refreshes this too.
  */
 export const useDomainSetupGuide = () => {
-  const { isInitialized, isImpersonated, impersonatedTenantId, originalTenantId } =
-    useImpersonateStore();
-  const tenantId = isImpersonated ? impersonatedTenantId : originalTenantId;
+  const { isInitialized, tenantId } = useProjectTenantId();
 
   return useQuery({
     queryKey: ["identifier", "project", tenantId, "domain-setup-guide"],

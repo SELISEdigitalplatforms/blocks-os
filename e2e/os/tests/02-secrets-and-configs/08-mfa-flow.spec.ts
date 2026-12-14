@@ -50,7 +50,10 @@ test.describe("flows", () => {
     await test.step("Toggle Authenticator app MFA back to its original state", async () => {
       const restoreAction = initialAuthenticatorStatus === "Enabled" ? "Enable" : "Disable";
       await toggleAndConfirmMfaFlow(page, authenticatorRow, "Authenticator app", restoreAction);
-      await verifyMfaStatusFlow(authenticatorRow, initialAuthenticatorStatus as "Enabled" | "Disabled");
+      await verifyMfaStatusFlow(
+        authenticatorRow,
+        initialAuthenticatorStatus as "Enabled" | "Disabled",
+      );
     });
 
     await test.step("Toggle Email MFA back to its original state", async () => {

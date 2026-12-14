@@ -54,7 +54,10 @@ namespace Localization.DomainService.Shared
             services.AddSingleton<IKeyRepository, KeyRepository>();
             services.AddSingleton<ILocalizationUniquenessRepository, LocalizationUniquenessRepository>();
             services.AddSingleton<Repositories.Import.IUilmImportReviewRepository, Repositories.Import.UilmImportReviewRepository>();
+            services.AddSingleton<Services.Import.UilmImportFileAccess>();
             services.AddSingleton<Services.Import.IUilmImportReviewService, Services.Import.UilmImportReviewService>();
+            services.AddSingleton<Services.Import.IUilmImportAnalysisService, Services.Import.UilmImportAnalysisService>();
+            services.AddHttpClient(Services.Import.UilmImportFileReader.HttpClientName, client => client.Timeout = Services.Import.UilmImportLimits.DownloadTimeout);
             services.AddSingleton<IKeyTimelineRepository, KeyTimelineRepository>();
             services.AddSingleton<ILanguageFileGenerationHistoryRepository, LanguageFileGenerationHistoryRepository>();
             services.AddSingleton<IEnvironmentDataMigrationRepository, EnvironmentDataMigrationRepository>();

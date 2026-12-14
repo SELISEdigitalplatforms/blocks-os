@@ -28,7 +28,10 @@ import { WorkflowStoreProvider, useWorkflowStoreApi } from "@/modules/logic/work
 import { useWorkflow, useAutoSaveWorkflow } from "@/modules/logic/workflow/hooks";
 import { Separator } from "@/components/ui-kits/separator/separator";
 import { format } from "date-fns";
-import { useGetWorkflowById, useUpdateWorkflow } from "@/modules/logic/workflow/hooks/use-workflow-api";
+import {
+  useGetWorkflowById,
+  useUpdateWorkflow,
+} from "@/modules/logic/workflow/hooks/use-workflow-api";
 import {
   hasLegacyClientCredential,
   upgradeClientCredentialParameters,
@@ -36,7 +39,7 @@ import {
 import { toPersistedNode } from "@/modules/logic/workflow/utils/to-persisted-node";
 import { WorkflowExecutions } from "@/modules/logic/workflow/components/workflow-execution";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { showErrorToast } from "@/hooks/use-toast";
+import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { PublishWorkflowAction } from "@/modules/logic/workflow/components/publish-workflow-action";
 import { WorkflowVersions } from "@/modules/logic/workflow/components/workflow-version";
 import { useGetLastSuccessfulExecution } from "@/modules/logic/workflow/hooks";
@@ -45,8 +48,19 @@ import { DeleteWorkflow } from "@/modules/logic/workflow/components/delete-workf
 import { DuplicateWorkflow } from "@/modules/logic/workflow/components/duplicate-workflow";
 import { RenameWorkflow } from "@/modules/logic/workflow/components/rename-workflow/rename-workflow";
 import { WorkflowSettings } from "@/modules/logic/workflow/components/workflow-settings/workflow-settings";
-import { useExportWorkflow } from "@/modules/logic/workflow/hooks/use-export-workflow";
+import { useWorkflowExport } from "@/modules/logic/workflow/hooks/use-workflow-transfer";
 import { EXECUTION_ID_PARAM } from "@/modules/logic/workflow/constants/workflow-execution.constant";
+import { Workflow, WorkflowEdge } from "@/modules/logic/workflow/models/workflow.model";
+
+/** An edge as stored: without the colours and markers the executions view puts on a run's edges. */
+const toPlainEdge = (edge: WorkflowEdge): WorkflowEdge => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { markerEnd, className, style, data, ...rest } = edge;
+  if (!data) return rest as WorkflowEdge;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { isExecutionTraversed, ...plainData } = data as Record<string, unknown>;
+  return { ...rest, data: plainData } as WorkflowEdge;
+};
 
 const WORKFLOW_TABS = ["editor", "executions", "versions"] as const;
 type WorkflowTab = (typeof WORKFLOW_TABS)[number];
@@ -62,7 +76,7 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const scoped = useScopedPath();
-  const { exportWorkflow, isExporting } = useExportWorkflow();
+  const { startExport, pendingSelection } = useWorkflowExport();
 
   // The open tab lives in the URL (?tab=), so a page reload keeps it. The editor is the default and has no param.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -89,8 +103,9 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
   // Workflows whose legacy client credential fields were already saved away, so a refetch never repeats it.
   const migratedWorkflowIds = useRef(new Set<string>());
 
-  const { data, isLoading, isFetched, isFetchedAfterMount, refetch } =
-    useGetWorkflowById({ id: workflowId });
+  const { data, isLoading, isFetched, isFetchedAfterMount, refetch } = useGetWorkflowById({
+    id: workflowId,
+  });
   const { data: lastExecutionData, isFetched: isLastExecutionFetched } =
     useGetLastSuccessfulExecution({ workflowId });
 
@@ -117,7 +132,9 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
           migratedWorkflowIds.current.add(workflowData.itemId);
           updateWorkflow({
             itemId: workflowData.itemId,
-            nodes: workflowData.nodes.map((node) => toPersistedNode(upgradeClientCredentialParameters(node))),
+            nodes: workflowData.nodes.map((node) =>
+              toPersistedNode(upgradeClientCredentialParameters(node)),
+            ),
             edges: workflowData.edges,
           }).catch(() => migratedWorkflowIds.current.delete(workflowData.itemId));
         }
@@ -140,6 +157,24 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
   });
 
   const handleManualSave = () => saveNow();
+
+  // A run's workflow replaces the editor's, unsaved: the user saves it (or not) from the editor.
+  const handleCopyExecutionToEditor = (snapshot: Workflow) => {
+    const current = data?.data;
+    if (!current) return;
+    workflowStore.getState().setWorkflow({
+      ...current,
+      nodes: snapshot.nodes.map((node) => toPersistedNode(node) as Workflow["nodes"][number]),
+      edges: snapshot.edges.map(toPlainEdge),
+      items: [],
+      nodeExecutions: [],
+    });
+    // The editor shows no run's results: they belong to the editor's own last run, not this copy.
+    workflowStore.getState().clearStepExecutionData();
+    workflowStore.setState({ hasUnsavedChanges: true });
+    setActiveTab("editor");
+    showSuccessToast({ description: t("WORKFLOW_DETAILS.EXECUTION_COPIED_TO_EDITOR") });
+  };
   const showDirtyBanner =
     !isLoading && isFetchedAfterMount && data?.data?.isDirty && !isDirtyBannerDismissed;
 
@@ -157,7 +192,10 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
     <>
       <div className="flex h-full flex-col">
         <div className="px-4 mt-4">
-          <PageBreadcrumb breadcrumbIndex={3} customTitles={workflowName ? { [pathname]: workflowName } : undefined} />
+          <PageBreadcrumb
+            breadcrumbIndex={3}
+            customTitles={workflowName ? { [pathname]: workflowName } : undefined}
+          />
         </div>
 
         {showDirtyBanner && (
@@ -215,15 +253,19 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
                         {t("WORKFLOW_DETAILS.SAVING")}
                       </span>
                     )}
-                    {!isSaving && data?.data?.lastUpdatedDate && (
-                      t("WORKFLOW_DETAILS.LAST_SAVED", { value: format(new Date(data.data.lastUpdatedDate), "dd/MM/yyyy, hh:mm a") })
-                    )}
-                    {!isSaving && !data?.data?.lastUpdatedDate && (
-                      t("WORKFLOW_DETAILS.NOT_SAVED_YET")
-                    )}
+                    {!isSaving &&
+                      data?.data?.lastUpdatedDate &&
+                      t("WORKFLOW_DETAILS.LAST_SAVED", {
+                        value: format(new Date(data.data.lastUpdatedDate), "dd/MM/yyyy, hh:mm a"),
+                      })}
+                    {!isSaving &&
+                      !data?.data?.lastUpdatedDate &&
+                      t("WORKFLOW_DETAILS.NOT_SAVED_YET")}
                   </div>
                   {hasUnsavedChanges && !isSaving && (
-                    <span className="text-xs text-orange-500">{t("WORKFLOW_DETAILS.UNSAVED_CHANGES")}</span>
+                    <span className="text-xs text-orange-500">
+                      {t("WORKFLOW_DETAILS.UNSAVED_CHANGES")}
+                    </span>
                   )}
                   <Separator orientation="vertical" className="h-4 bg-muted-foreground" />
                   <div className="flex items-center gap-2">
@@ -282,8 +324,8 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         className="cursor-pointer"
-                        disabled={isExporting}
-                        onClick={() => void exportWorkflow(workflowId)}
+                        disabled={!!pendingSelection}
+                        onClick={() => void startExport({ workflowIds: [workflowId] })}
                       >
                         <Download className="mr-2 h-4 w-4" />
                         <span>{t("WORKFLOW_DETAILS.EXPORT")}</span>
@@ -310,7 +352,7 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
             </TabsContent>
 
             <TabsContent value="executions" className="flex-1 overflow-hidden">
-              <WorkflowExecutions />
+              <WorkflowExecutions onCopyToEditor={handleCopyExecutionToEditor} />
             </TabsContent>
 
             <TabsContent value="versions" className="flex-1 overflow-hidden">

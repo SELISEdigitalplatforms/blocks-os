@@ -61,6 +61,11 @@ export interface ICreateSchedulePayload {
   webhook?: IWebhookConfiguration | null;
   /** IANA id; null = UTC. Update is a full replace, so omitting it stores UTC. */
   timeZone?: string | null;
+  /** Create only; omitted = true. The create form sends none of these four. */
+  isActive?: boolean;
+  organizationId?: string | null;
+  tags?: string[] | null;
+  language?: string | null;
 }
 
 export interface IPreviewScheduleRunsPayload {
@@ -134,3 +139,15 @@ export interface IGetScheduleExecutionsResponse extends IBaseResponse {
 export interface IGetScheduleExecutionResponse extends IBaseResponse {
   data: IScheduleExecution | null;
 }
+
+/** `StartScheduleExport`: the given Application schedules, or every one the caller can see. */
+export type ScheduleExportSelection = { itemIds: string[] } | { all: true };
+
+/** The answer of `StartScheduleExport` and `ApplyScheduleImport`: the queued job. */
+export interface ScheduleTransferStarted {
+  jobId: string;
+  status: string;
+}
+
+/** One schedule of an export file (`blocks.logic.schedule-export` v1). The client passes items through unread. */
+export type ScheduleTransferItem = Record<string, unknown>;

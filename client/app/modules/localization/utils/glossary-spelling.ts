@@ -10,7 +10,8 @@
  */
 import { isNoSpaceCulture, isWordStart } from "@/modules/localization/utils/glossary-text";
 
-const PART_SEPARATOR = /[\s\u00A0-]/u;
+/** Whitespace (`\s` already includes the no-break space) or a hyphen. */
+const PART_SEPARATOR = /[\s-]/u;
 const UPPER = /\p{Lu}/u;
 const LOWER = /\p{Ll}/u;
 const DIGIT = /\p{Nd}/u;
@@ -32,8 +33,7 @@ const endsCapitalRun = (text: string, i: number) =>
  * between two parts, and also after a run of two or more capitals that lowercase letters follow,
  * so both "HTML Parser" and "HTMLP arser", or "DELT Agroup" and "DELTA group", are accepted.
  */
-export const spellingLayout = (value: string): { compact: string; offsets: Set<number> } => {
-  const text = value ?? "";
+export const spellingLayout = (text = ""): { compact: string; offsets: Set<number> } => {
   let compact = "";
   const offsets = new Set<number>();
   let separated = false;
@@ -52,10 +52,9 @@ export const spellingLayout = (value: string): { compact: string; offsets: Set<n
 };
 
 /** The word parts of a term, in order; separators are dropped. */
-export const spellingParts = (value: string): string[] => {
+export const spellingParts = (text = ""): string[] => {
   const parts: string[] = [];
   let current = "";
-  const text = value ?? "";
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (PART_SEPARATOR.test(c)) {
@@ -100,9 +99,16 @@ export const findSpellingVariants = (
   if (!compact || !text) return [];
   let source = "";
   for (let i = 0; i < compact.length; i++) {
-    if (offsets.has(i)) source += "[ \\u00A0-]?";
+    if (offsets.has(i)) source += String.raw`[ \u00A0-]?`;
     source += escapeRegExp(compact[i]);
   }
+  // RegExp stays because a matcher without it would change what matches: "iu" compares per code point
+  // with Unicode simple case folding, and no string API has that mapping (toLowerCase/toUpperCase use
+  // full mappings, localeCompare and Intl.Collator locale rules), so variants with letters such as a
+  // dotted capital I, sharp s or the Kelvin sign would match differently and offsets could shift.
+  // Every character of `form` is escaped and the only quantifier is one optional separator between
+  // literals, so the pattern runs in linear time.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   const pattern = new RegExp(source, "giu");
   const substring = isNoSpaceCulture(targetCulture);
   const found: SpellingOccurrence[] = [];

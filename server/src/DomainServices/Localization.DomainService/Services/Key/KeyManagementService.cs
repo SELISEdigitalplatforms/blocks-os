@@ -4,6 +4,7 @@ using CsvHelper;
 using CsvHelper.Configuration;
 using DomainService.Storage;
 using Localization.DomainService.Repositories;
+using Localization.DomainService.Repositories.Import;
 using Localization.DomainService.Services.HelperService;
 using Localization.DomainService.Services.Import;
 using Localization.DomainService.Services.UilmStorage;
@@ -1037,7 +1038,7 @@ namespace Localization.DomainService.Services
                 }
 
                 var resourceKeys = new List<BlocksLanguageKey>();
-                var outcome = await ProcessResourceKeysAsync(dbResourceKeys.AsEnumerable().Select(key => (planningRequest, key)).ToList(), languageSetting, resourceKeys);
+                var outcome = await ProcessResourceKeysAsync(dbResourceKeys.AsEnumerable().Select(key => (planningRequest, key)).ToList(), languageSetting, resourceKeys, batched: true);
                 notTranslatedCount += outcome.NotTranslatedCount;
 
                 if (resourceKeys.Any())
@@ -1191,13 +1192,8 @@ namespace Localization.DomainService.Services
                 var originalResourceKeys = new Dictionary<string, BlocksLanguageKey>();
                 var keysToTranslate = new List<(TranslateAllEvent, BlocksLanguageKey)>();
 
-                foreach (var keyId in request.KeyIds)
+                foreach (var (keyId, resourceKey) in await LoadKeysInRequestOrderAsync(request.KeyIds))
                 {
-                    var resourceKey = await _keyRepository.GetUilmResourceKey(
-                        x => x.ItemId == keyId,
-                        BlocksContext.GetContext()?.TenantId ?? ""
-                    );
-
                     if (resourceKey == null)
                     {
                         _logger.LogWarning("TranslateBlocksLanguageKeys: Key with ID {KeyId} not found", keyId);
@@ -1221,7 +1217,7 @@ namespace Localization.DomainService.Services
                     keysToTranslate.Add((translateAllEvent, resourceKey));
                 }
 
-                var outcome = await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList);
+                var outcome = await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList, batched: true);
 
                 var skippedCount = 0;
                 if (uilmResourceKeyList.Any())
@@ -1243,6 +1239,25 @@ namespace Localization.DomainService.Services
                 _logger.LogError(ex, "Error occurred while bulk translating BlocksLanguageKeys");
                 return TranslationRunResult.Failed(sourceLanguage);
             }
+        }
+
+        /// <summary>
+        /// The event's keys with one <see cref="IKeyRepository.GetKeysByIdsAsync"/> query (none for an empty list), in
+        /// the request's order (the query has none); a missing id is paired with null. An id named twice is read once.
+        /// </summary>
+        private async Task<List<(string KeyId, BlocksLanguageKey? Key)>> LoadKeysInRequestOrderAsync(List<string>? keyIds)
+        {
+            // A null id stays in the list as "" and is reported not found, as the per-key read did.
+            var ids = (keyIds ?? new List<string>()).Select(id => id ?? string.Empty).Distinct(StringComparer.Ordinal).ToList();
+            var stored = ids.Where(id => id.Length > 0).ToList();
+            if (stored.Count == 0) return ids.Select(id => (id, (BlocksLanguageKey?)null)).ToList();
+
+            var byId = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
+            foreach (var key in await _keyRepository.GetKeysByIdsAsync(stored) ?? new List<BlocksLanguageKey>())
+            {
+                if (key?.ItemId != null) byId.TryAdd(key.ItemId, key);
+            }
+            return ids.Select(id => (id, byId.GetValueOrDefault(id))).ToList();
         }
 
         public async Task<TranslationRunResult?> CompleteTranslateBlocksLanguageKeysBatchAsync(TranslateBlocksLanguageKeysEvent request, TranslationRunResult result)
@@ -1389,19 +1404,29 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>
+        /// Test seam (integration tests only): sends Translate All and bulk translate through the one-at-a-time path
+        /// even with glossary enforcement on, for comparing it with the batched path. There is no configuration for it.
+        /// </summary>
+        internal bool BatchTranslationDisabled { get; set; }
+
+        /// <summary>
         /// Translates the missing resources of several keys. All the AI calls are started together and the
         /// assistant caps how many run at once; the answers are then applied one at a time, in key and
         /// language order, exactly as the one-call-at-a-time loop applied them. Only the waiting overlaps.
+        /// With <paramref name="batched"/> (Translate All and bulk translate) and glossary enforcement on, the
+        /// assistant translates the items in batches instead of one call per item.
         /// </summary>
         private async Task<TranslationOutcome> ProcessResourceKeysAsync(IReadOnlyList<(TranslateAllEvent Request, BlocksLanguageKey Key)> items,
-            List<Language> languageSetting, List<BlocksLanguageKey> uilmResourceKeyList)
+            List<Language> languageSetting, List<BlocksLanguageKey> uilmResourceKeyList, bool batched = false)
         {
             var plans = items.Select(item => PlanResourceKey(item.Request, item.Key, languageSetting)).ToList();
             var moduleDescriptions = await GetModuleDescriptionsAsync(plans.Where(plan => plan.MissingResources.Count > 0).ToList());
 
-            var translations = await Task.WhenAll(plans.SelectMany(plan => plan.MissingResources.Select(missing =>
-                FetchMissingResourceAsync(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
-                    moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? "")))));
+            var translations = batched && !BatchTranslationDisabled && TerminologyService?.IsEnforcementEnabled == true
+                ? await FetchMissingResourcesBatchedAsync(plans, languageSetting, moduleDescriptions)
+                : await Task.WhenAll(plans.SelectMany(plan => plan.MissingResources.Select(missing =>
+                    FetchMissingResourceAsync(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
+                        moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? "")))));
 
             var outcome = new TranslationOutcome();
             var writtenPlans = new List<KeyTranslationPlan>();
@@ -1677,23 +1702,105 @@ namespace Localization.DomainService.Services
         private async Task<MissingResourceTranslation> FetchMissingResourceAsync(TranslateAllEvent request, BlocksLanguageKey resourceKey,
             Resource? defaultResource, Resource missingResource, List<Language> languageSetting, string? moduleDescription = null)
         {
+            var query = ConstructMissingQuery(request, resourceKey, defaultResource, missingResource, languageSetting, moduleDescription);
+            if (query == null)
+            {
+                return new MissingResourceTranslation(false, null);
+            }
+
+            var suggestion = await _assistantService.SuggestTranslation(query);
+            return new MissingResourceTranslation(true, suggestion);
+        }
+
+        /// <summary>
+        /// The suggestion request for one missing resource, or null (logged) when the target or the source language has
+        /// no configured name: no AI call is made for it.
+        /// </summary>
+        private SuggestLanguageRequest? ConstructMissingQuery(TranslateAllEvent request, BlocksLanguageKey resourceKey,
+            Resource? defaultResource, Resource missingResource, List<Language> languageSetting, string? moduleDescription)
+        {
             var languageName = languageSetting?.FirstOrDefault(x => x.LanguageCode == missingResource.Culture)?.LanguageName;
 
             if (string.IsNullOrEmpty(languageName))
             {
                 _logger.LogError("ChangeAll: No language name found for languageCode {MisssingResourceCulture}", missingResource.Culture);
-                return new MissingResourceTranslation(false, null);
+                return null;
             }
 
             // The source is resolved like the destination: without its name the AI would be asked to translate "from  to ...".
             if (string.IsNullOrEmpty(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
             {
                 _logger.LogError("ChangeAll: No language name found for source languageCode {SourceCulture}", request.DefaultLanguage);
-                return new MissingResourceTranslation(false, null);
+                return null;
             }
 
-            var suggestion = await _assistantService.SuggestTranslation(ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription));
-            return new MissingResourceTranslation(true, suggestion);
+            return ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription);
+        }
+
+        /// <summary>
+        /// The batched AI calls for every missing resource of the plans, in the same order as the one-at-a-time path:
+        /// the per-pair language checks first, then one <see cref="IAssistantService.SuggestTranslations"/> for the rest.
+        /// Logs the job's batching counters and each batch fallback or failure (counts, key ids and codes only).
+        /// </summary>
+        private async Task<MissingResourceTranslation[]> FetchMissingResourcesBatchedAsync(List<KeyTranslationPlan> plans,
+            List<Language> languageSetting, Dictionary<string, string> moduleDescriptions)
+        {
+            var translations = new List<MissingResourceTranslation>();
+            var queries = new List<SuggestLanguageRequest>();
+            var positions = new List<int>();
+            var keyIds = new List<string?>();
+            foreach (var plan in plans)
+            {
+                foreach (var missing in plan.MissingResources)
+                {
+                    var query = ConstructMissingQuery(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
+                        moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? ""));
+                    if (query != null)
+                    {
+                        positions.Add(translations.Count);
+                        queries.Add(query);
+                        keyIds.Add(plan.Key.ItemId);
+                    }
+                    translations.Add(new MissingResourceTranslation(false, null));
+                }
+            }
+
+            if (queries.Count == 0)
+            {
+                return translations.ToArray();
+            }
+
+            var batch = await _assistantService.SuggestTranslations(queries);
+            for (var index = 0; index < queries.Count; index++)
+            {
+                translations[positions[index]] = new MissingResourceTranslation(true, batch.Results[index]);
+            }
+            LogBatchJob(batch, keyIds);
+            return translations.ToArray();
+        }
+
+        private void LogBatchJob(BatchSuggestionResult batch, List<string?> keyIds)
+        {
+            var stats = batch.Stats;
+            foreach (var batchEvent in stats.Events)
+            {
+                var ids = string.Join(",", batchEvent.QueryIndexes.Select(index => keyIds[index]).Distinct(StringComparer.Ordinal));
+                if (batchEvent.IsFailure)
+                {
+                    _logger.LogWarning("Translate: a batch call failed ({Reason}, error {ErrorCode}); {ItemCount} items of a batch of {BatchSize} are not translated; keys {KeyIds}",
+                        batchEvent.Reason, batchEvent.ErrorCode ?? "none", batchEvent.QueryIndexes.Count, batchEvent.BatchSize, ids);
+                }
+                else
+                {
+                    _logger.LogWarning("Translate: a batch answer could not be used ({Reason}, error {ErrorCode}); {ItemCount} items of a batch of {BatchSize} are translated one at a time; keys {KeyIds}",
+                        batchEvent.Reason, batchEvent.ErrorCode ?? "none", batchEvent.QueryIndexes.Count, batchEvent.BatchSize, ids);
+                }
+            }
+
+            var singlePath = string.Join(", ", stats.SinglePathItems.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+            var notTranslated = batch.Results.Count(result => result == null || result.NotSent || string.IsNullOrWhiteSpace(result.Content));
+            _logger.LogInformation("Translate: {ItemCount} items, {Batches} batches in {BatchCalls} batch calls, {CorrectionBatches} correction batches, single path [{SinglePath}], {NotTranslated} not translated",
+                batch.Results.Count, stats.Batches, stats.BatchCalls, stats.CorrectionBatches, singlePath.Length == 0 ? "none" : singlePath, notTranslated);
         }
 
         /// <summary>
@@ -2238,6 +2345,18 @@ namespace Localization.DomainService.Services
             );
         }
 
+        public async Task SendUilmImportAnalysisEvent(UilmImportAnalysisEvent analysisEvent)
+        {
+            ArgumentNullException.ThrowIfNull(analysisEvent);
+            await _messageClient.SendToConsumerAsync(
+                new ConsumerMessage<UilmImportAnalysisEvent>
+                {
+                    ConsumerName = Utilities.Constants.UilmImportExportQueue,
+                    Payload = analysisEvent
+                }
+            ).ConfigureAwait(false);
+        }
+
         public async Task SendGenerateUilmFilesEvent(GenerateUilmFilesRequest request)
         {
             await _messageClient.SendToConsumerAsync(
@@ -2270,6 +2389,15 @@ namespace Localization.DomainService.Services
         {
             ArgumentNullException.ThrowIfNull(request);
             _logger.LogInformation("Importing Uilm file with ID: {FileId}", request.FileId);
+            if (!string.IsNullOrWhiteSpace(request.ReviewId))
+            {
+                var reviewResult = await ImportFromReviewAsync(request, request.ReviewId).ConfigureAwait(false);
+                if (reviewResult is not null)
+                {
+                    return reviewResult;
+                }
+            }
+
             var fileData = await UilmImportFileReader.GetMetadataAsync(_storageDriverService, request.FileId, _logger).ConfigureAwait(false);
             if (fileData == null)
             {
@@ -2280,14 +2408,7 @@ namespace Localization.DomainService.Services
             var extension = Path.GetExtension(fileData.Name ?? string.Empty);
             if (extension.Equals(".xlf", StringComparison.OrdinalIgnoreCase))
             {
-                var stream = await GetFileStream(fileData).ConfigureAwait(false);
-                if (stream is null)
-                {
-                    return UilmImportResult.Failed(UilmImportErrorCodes.FileDownloadFailed);
-                }
-                return await ImportXlfFile(stream, fileData).ConfigureAwait(false)
-                    ? new UilmImportResult()
-                    : UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+                return await ImportXlfFileWithResultAsync(fileData).ConfigureAwait(false);
             }
 
             var format = UilmImportAnalyzer.FormatOf(fileData.Name);
@@ -2297,19 +2418,78 @@ namespace Localization.DomainService.Services
                 return UilmImportResult.Failed(UilmImportErrorCodes.UnsupportedFileType);
             }
 
-            var download = await UilmImportFileReader.DownloadAsync(_serviceProvider.GetRequiredService<IHttpClientFactory>(), fileData, _logger).ConfigureAwait(false);
-            if (download.ErrorCode is not null)
+            // A review stored before the background analysis (no rows to write from) is imported from its file as before (A6).
+            var read = await UilmImportFileReader.ReadAsync(_serviceProvider.GetRequiredService<IHttpClientFactory>(), fileData, _logger).ConfigureAwait(false);
+            if (read.ErrorCode is UilmImportErrorCodes.FileTooLarge or UilmImportErrorCodes.FileDownloadFailed)
             {
-                return UilmImportResult.Failed(download.ErrorCode);
+                return UilmImportResult.Failed(read.ErrorCode);
             }
 
-            if (request.ContentHash is not null && !string.Equals(UilmImportAnalyzer.Hash(download.Bytes!), request.ContentHash, StringComparison.Ordinal))
+            if (request.ContentHash is not null && (read.Hash is null || !string.Equals(read.Hash, request.ContentHash, StringComparison.Ordinal)))
             {
                 LogImportFileChanged(_logger, request.FileId, request.ReviewId);
                 return UilmImportResult.Failed(UilmImportErrorCodes.FileChanged);
             }
 
-            return await ImportAnalyzedFileAsync(ImportMethodName(format), download.Bytes!, fileData).ConfigureAwait(false);
+            if (read.ErrorCode is not null)
+            {
+                // The file is refused before anything is written; logged as before the background analysis (an Error
+                // naming the problems, never a value).
+                LogImportParseRefusal(ImportMethodName(format), fileData, read.ErrorCode, read.Refusal);
+                return UilmImportResult.Failed(read.ErrorCode);
+            }
+
+            return await ImportAnalyzedFileAsync(ImportMethodName(format), read.Parsed!, fileData, request.ProjectKey).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// A wizard import: written from the applied review's stored rows, without the file (spec #305 §6.7). Null when
+        /// the review was stored before the background analysis (no rows to write from), so it is imported from its file.
+        /// </summary>
+        private async Task<UilmImportResult?> ImportFromReviewAsync(UilmImportEvent request, string reviewId)
+        {
+            var reviewRepository = _serviceProvider.GetRequiredService<IUilmImportReviewRepository>();
+            var review = await reviewRepository.GetByIdAsync(reviewId.Trim()).ConfigureAwait(false);
+            if (review is null)
+            {
+                LogImportReviewGone(_logger, reviewId, request.FileId);
+                return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+            }
+            if (!review.HasStoredRows)
+            {
+                return null;
+            }
+
+            // Only an applied review is imported: the apply check made it so after its checks (§6.5).
+            if (review.AppliedAt is null)
+            {
+                LogImportReviewGone(_logger, reviewId, request.FileId);
+                return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+            }
+            return await ImportReviewRowsAsync(review, reviewRepository, request.ProjectKey).ConfigureAwait(false);
+        }
+
+        private async Task<UilmImportResult> ImportXlfFileWithResultAsync(FileResponse fileData)
+        {
+            var stream = await GetFileStream(fileData).ConfigureAwait(false);
+            if (stream is null)
+            {
+                return UilmImportResult.Failed(UilmImportErrorCodes.FileDownloadFailed);
+            }
+            return await ImportXlfFile(stream, fileData).ConfigureAwait(false)
+                ? new UilmImportResult()
+                : UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
+        }
+
+        private void LogImportParseRefusal(string method, FileResponse fileData, string code, UilmImportException? refusal)
+        {
+            if (refusal is null)
+            {
+                LogImportRefused(_logger, method, fileData.ItemId, fileData.Name, code);
+                return;
+            }
+
+            LogImportFailedNothingWritten(_logger, refusal, method, fileData.ItemId, fileData.Name, ImportStage.Parse);
         }
 
         private static string ImportMethodName(string format) => format switch
@@ -2319,50 +2499,243 @@ namespace Localization.DomainService.Services
             _ => nameof(ImportExcelFile),
         };
 
-        /// <summary>Parses, compares and writes one JSON, CSV or XLSX file. <paramref name="method"/> names the import in the logs.</summary>
-        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, byte[] bytes, FileResponse fileData)
+        /// <summary>
+        /// Parses, compares and writes one JSON, CSV or XLSX file. <paramref name="method"/> names the import in the logs;
+        /// its timeline rows go to <paramref name="projectKey"/> (else the context tenant) under one operation id. An
+        /// import that succeeds and writes no key leaves one <see cref="LogFromConstants.UilmImportNoChange"/> row.
+        /// </summary>
+        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, ParsedImportFile parsed, FileResponse fileData, string? projectKey = null)
         {
             var progress = BeginImport();
+            var timelineProjectKey = string.IsNullOrWhiteSpace(projectKey) ? BlocksContext.GetContext()?.TenantId ?? string.Empty : projectKey;
+            var operationId = Guid.NewGuid().ToString();
             try
             {
-                var parsed = UilmImportAnalyzer.Parse(bytes, fileData.Name);
                 var analysis = await UilmImportProject.AnalyzeAsync(parsed, _keyRepository, _languageManagementService).ConfigureAwait(false);
-                await WriteImportAsync(analysis).ConfigureAwait(false);
+                var written = await WriteImportAsync(analysis, timelineProjectKey, operationId).ConfigureAwait(false);
 
                 LogImportSucceeded(method, fileData.ItemId, fileData.Name, analysis.Summary.NewKeys, analysis.Summary.ChangedKeys, analysis.Summary.UnchangedKeys, analysis.Summary.BlockedKeys);
+                if (written == 0)
+                {
+                    await CreateImportNoChangeTimelineEntryAsync(timelineProjectKey, operationId).ConfigureAwait(false);
+                }
                 return analysis.ToResult();
-            }
-            catch (UilmImportException ex)
-            {
-                // The file is refused before anything is written; the message names the problems, never a value.
-                LogImportFailedNothingWritten(_logger, ex, method, fileData.ItemId, fileData.Name, ImportStage.Parse);
-                return UilmImportResult.Failed(ex.Code);
             }
 #pragma warning disable CA1031 // any failure is reported with its stage; the job outcome carries it.
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                await ReportImportFailureAsync(method, fileData, progress, ex).ConfigureAwait(false);
+                await ReportImportFailureAsync(method, fileData, progress, ex, recountInOneAggregate: true).ConfigureAwait(false);
                 return UilmImportResult.Failed(progress.Stage == ImportStage.Write ? UilmImportErrorCodes.PartiallyApplied : UilmImportErrorCodes.ImportFailed);
             }
         }
 
-        private static async Task<byte[]> ReadAllBytesAsync(Stream stream)
+        /// <summary>The statuses of the review rows the import writes.</summary>
+        private static readonly string[] _writtenRowStatuses = { UilmImportKeyStatus.New, UilmImportKeyStatus.Changed };
+
+        /// <summary>
+        /// Imports an applied review from its stored rows (spec #305 §6.7), reading no file: the fingerprint is recomputed
+        /// first and any change since the review writes nothing (<c>KEYS_CHANGED_AFTER_REVIEW</c>). Then the new modules,
+        /// then the <c>new</c> and <c>changed</c> rows page by page, each merged into its key's latest stored values (a key
+        /// edited meanwhile is merged, never refused). The result is the review's. A failure after the first write is
+        /// <c>PARTIALLY_APPLIED</c> with the touched modules recounted.
+        /// </summary>
+        private async Task<UilmImportResult> ImportReviewRowsAsync(UilmImportReviewDocument review, IUilmImportReviewRepository reviewRepository, string? projectKey)
+        {
+            const string method = nameof(ImportReviewRowsAsync);
+            var fileData = new FileResponse { ItemId = review.FileId, Name = review.FileName };
+            var progress = BeginImport();
+            var timelineProjectKey = string.IsNullOrWhiteSpace(projectKey) ? BlocksContext.GetContext()?.TenantId ?? string.Empty : projectKey;
+            var operationId = Guid.NewGuid().ToString();
+            try
+            {
+                var fingerprint = await UilmImportFingerprint.RecomputeAsync(review, reviewRepository, _keyRepository, _languageManagementService).ConfigureAwait(false);
+                if (!string.Equals(fingerprint, review.ReviewFingerprint, StringComparison.Ordinal))
+                {
+                    LogImportKeysChangedAfterReview(_logger, review.ItemId);
+                    return UilmImportResult.Failed(UilmImportErrorCodes.KeysChangedAfterReview);
+                }
+
+                var written = await WriteReviewRowsAsync(review, reviewRepository, progress, timelineProjectKey, operationId).ConfigureAwait(false);
+                LogImportSucceeded(method, review.FileId, review.FileName, review.Summary.NewKeys, review.Summary.ChangedKeys, review.Summary.UnchangedKeys, review.Summary.BlockedKeys);
+                if (written == 0)
+                {
+                    await CreateImportNoChangeTimelineEntryAsync(timelineProjectKey, operationId).ConfigureAwait(false);
+                }
+
+                return new UilmImportResult
+                {
+                    Created = review.Summary.NewKeys,
+                    Updated = review.Summary.ChangedKeys,
+                    Unchanged = review.Summary.UnchangedKeys,
+                    Skipped = review.Summary.BlockedKeys,
+                    NewModules = review.Summary.NewModules,
+                    SkippedLanguages = review.UnknownLanguages,
+                };
+            }
+#pragma warning disable CA1031 // any failure is reported with its stage; the job outcome carries it.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                await ReportImportFailureAsync(method, fileData, progress, ex, recountInOneAggregate: true).ConfigureAwait(false);
+                return UilmImportResult.Failed(progress.Stage == ImportStage.Write ? UilmImportErrorCodes.PartiallyApplied : UilmImportErrorCodes.ImportFailed);
+            }
+        }
+
+        /// <summary>Writes the review's new modules and its new and changed rows; returns how many keys were sent to the store.</summary>
+        private async Task<int> WriteReviewRowsAsync(UilmImportReviewDocument review, IUilmImportReviewRepository reviewRepository, ImportProgress progress, string projectKey, string operationId)
+        {
+            // New modules first; a name another writer took meanwhile maps to that module (SPEC1 path).
+            var newModules = review.NewModules ?? new List<UilmImportReviewNewModuleDocument>();
+            var modulesToInsert = newModules.Select(m => UilmImportAnalyzer.CreateImportedModule(m.ItemId, m.ModuleName)).ToList();
+            if (modulesToInsert.Count > 0)
+            {
+                progress.StartWriting(modulesToInsert);
+                await InsertNewModulesBeforeKeysAsync(modulesToInsert).ConfigureAwait(false);
+            }
+            var newModuleIds = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var i = 0; i < newModules.Count; i++)
+            {
+                newModuleIds.TryAdd(newModules[i].ModuleName, modulesToInsert[i].ItemId);
+            }
+
+            var written = 0;
+            var writtenModuleIds = new HashSet<string>(StringComparer.Ordinal);
+            var after = int.MinValue;
+            while (true)
+            {
+                var page = await reviewRepository.GetRowsAfterAsync(review.ItemId, _writtenRowStatuses, after, UilmImportLimits.WriteChunkSize, identityOnly: false).ConfigureAwait(false);
+                if (page.Count == 0)
+                {
+                    break;
+                }
+                after = page[^1].RowIndex;
+
+                var (keysToUpdate, keysToInsert, storedKeys) = await MergeReviewPageAsync(page, newModuleIds).ConfigureAwait(false);
+                progress.StartWriting(Array.Empty<BlocksLanguageModule>(), keysToUpdate, keysToInsert);
+                written += await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys, projectKey, operationId).ConfigureAwait(false);
+                writtenModuleIds.UnionWith(keysToUpdate.Concat(keysToInsert).Select(k => k.ModuleId));
+
+                if (page.Count < UilmImportLimits.WriteChunkSize)
+                {
+                    break;
+                }
+            }
+
+            if (written == 0)
+            {
+                return 0;
+            }
+
+            var insertedIds = modulesToInsert.Select(m => m.ItemId).ToHashSet(StringComparer.Ordinal);
+            var existingIds = writtenModuleIds.Where(id => !insertedIds.Contains(id)).ToList();
+            var modulesToUpdate = existingIds.Count == 0
+                ? new List<BlocksLanguageModule>()
+                : await _keyRepository.GetUilmApplications<BlocksLanguageModule>(m => existingIds.Contains(m.ItemId)).ConfigureAwait(false) ?? new List<BlocksLanguageModule>();
+            await SaveUilmApplication(modulesToInsert, modulesToUpdate, newModulesAlreadyInserted: true).ConfigureAwait(false);
+            // One recount for all written modules; must run after the keys are saved, as it counts the stored keys.
+            await _keyRepository.UpdateKeysCountOfAppsAsync(
+                writtenModuleIds.Concat(insertedIds).Distinct(StringComparer.Ordinal).ToList(),
+                _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId!, _blocksBaseCommand?.OrganizationId!).ConfigureAwait(false);
+            return written;
+        }
+
+        /// <summary>
+        /// One page of review rows against the latest stored keys: a stored key is updated with the incoming cultures
+        /// merged in (its routes kept; the flag from the file when it gives one); a key that is not stored is inserted.
+        /// </summary>
+        private async Task<(List<BlocksLanguageKey> Update, List<BlocksLanguageKey> Insert, List<BlocksLanguageKey> Stored)> MergeReviewPageAsync(
+            List<UilmImportReviewKeyDocument> page, Dictionary<string, string> newModuleIds)
+        {
+            string ModuleOf(UilmImportReviewKeyDocument row) =>
+                row.ModuleId ?? newModuleIds.GetValueOrDefault(row.NewModuleName ?? string.Empty) ?? string.Empty;
+
+            var pairs = page.Select(r => (ModuleOf(r), r.KeyName)).Where(p => p.Item1.Length > 0).Distinct().ToList();
+            var latest = new Dictionary<(string, string), BlocksLanguageKey>();
+            var found = await _keyRepository.GetKeysForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
+            foreach (var key in found.Where(k => k?.ModuleId is not null && k.KeyName is not null))
+            {
+                latest.TryAdd((key.ModuleId, key.KeyName), key);
+            }
+
+            var now = DateTime.UtcNow;
+            var keysToUpdate = new List<BlocksLanguageKey>();
+            var keysToInsert = new List<BlocksLanguageKey>();
+            var storedKeys = new List<BlocksLanguageKey>();
+            foreach (var row in page)
+            {
+                var moduleId = ModuleOf(row);
+                var incoming = (row.Incoming ?? new List<UilmImportIncomingDocument>())
+                    .Select(v => new ParsedImportResource { Culture = v.Culture, Value = v.Value, CharacterLength = v.CharacterLength })
+                    .ToList();
+                if (latest.TryGetValue((moduleId, row.KeyName), out var stored))
+                {
+                    storedKeys.Add(stored);
+                    keysToUpdate.Add(new BlocksLanguageKey
+                    {
+                        ItemId = stored.ItemId,
+                        KeyName = stored.KeyName,
+                        ModuleId = stored.ModuleId,
+                        Resources = UilmImportAnalyzer.Merge(stored.Resources, incoming),
+                        IsPartiallyTranslated = row.IsPartiallyTranslated ?? stored.IsPartiallyTranslated,
+                        CreateDate = stored.CreateDate,
+                        LastUpdateDate = now,
+                        Value = string.Empty,
+                        Routes = stored.Routes,
+                    });
+                    continue;
+                }
+
+                keysToInsert.Add(new BlocksLanguageKey
+                {
+                    // Always a new ItemId: an ItemId from the file may clash with another project's.
+                    ItemId = Guid.NewGuid().ToString(),
+                    KeyName = row.KeyName,
+                    ModuleId = moduleId,
+                    Resources = UilmImportAnalyzer.Merge(null, incoming),
+                    IsPartiallyTranslated = row.IsPartiallyTranslated ?? false,
+                    CreateDate = now,
+                    LastUpdateDate = now,
+                    Value = string.Empty,
+                    // Routes are stored for new rows; a changed key deleted meanwhile is inserted without any.
+                    Routes = row.Routes ?? new List<string>(),
+                });
+            }
+
+            return (keysToUpdate, keysToInsert, storedKeys);
+        }
+
+        /// <summary>
+        /// Parses a stored file's stream (the earlier per-format entry points) and imports it; false when it is refused or fails.
+        /// </summary>
+        private async Task<bool> ImportStreamAsync(string method, Stream stream, FileResponse fileData)
         {
             if (stream.CanSeek)
             {
                 stream.Position = 0;
             }
-            using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer).ConfigureAwait(false);
-            return buffer.ToArray();
+
+            ParsedImportFile parsed;
+            try
+            {
+                parsed = await UilmImportStreamParser.ParseAsync(stream, fileData.Name).ConfigureAwait(false);
+            }
+            catch (UilmImportException ex)
+            {
+                LogImportParseRefusal(method, fileData, ex.Code, ex);
+                return false;
+            }
+
+            return (await ImportAnalyzedFileAsync(method, parsed, fileData).ConfigureAwait(false)).ErrorCode is null;
         }
 
         /// <summary>
-        /// Writes an analysed file: new modules before keys, then every non-blocked key (unchanged ones too, so the
-        /// timeline gets an entry per saved key as before). Existing keys merge (§6.1); new keys get a new ItemId.
+        /// Writes an analysed file: new modules before keys, then only the <c>new</c> and <c>changed</c> keys, in chunks
+        /// with their timeline rows; unchanged keys are not written and keep their LastUpdateDate. Existing keys merge
+        /// (§6.1); new keys get a new ItemId. Only the modules a written key belongs to are saved and recounted.
+        /// Returns how many keys were sent to the store (0: the import changed nothing).
         /// </summary>
-        private async Task WriteImportAsync(UilmImportAnalysis analysis)
+        private async Task<int> WriteImportAsync(UilmImportAnalysis analysis, string projectKey, string operationId)
         {
             var now = DateTime.UtcNow;
             var keysToUpdate = new List<BlocksLanguageKey>();
@@ -2390,6 +2763,11 @@ namespace Localization.DomainService.Services
                     continue;
                 }
 
+                if (identity.Status != UilmImportKeyStatus.Changed)
+                {
+                    continue;
+                }
+
                 storedKeys.Add(stored);
                 keysToUpdate.Add(new BlocksLanguageKey
                 {
@@ -2405,10 +2783,17 @@ namespace Localization.DomainService.Services
                 });
             }
 
+            if (keysToUpdate.Count == 0 && keysToInsert.Count == 0)
+            {
+                // Nothing to write: a new module only exists with a new key, and no existing module is touched.
+                return 0;
+            }
+
             // Save modules before keys so imported keys never reference a module that isn't stored yet.
             // A module whose name another import already took is reused, and its keys move to it.
             var modulesToInsert = analysis.NewModules.ToList();
-            var modulesToUpdate = analysis.ExistingModules.ToList();
+            var writtenModuleIds = keysToUpdate.Concat(keysToInsert).Select(k => k.ModuleId).ToHashSet(StringComparer.Ordinal);
+            var modulesToUpdate = analysis.ExistingModules.Where(m => writtenModuleIds.Contains(m.ItemId)).ToList();
             var progress = _importProgress.Value;
             progress?.StartWriting(modulesToInsert.Concat(modulesToUpdate), keysToUpdate, keysToInsert);
             await InsertNewModulesBeforeKeysAsync(modulesToInsert, keysToUpdate, keysToInsert).ConfigureAwait(false);
@@ -2416,8 +2801,12 @@ namespace Localization.DomainService.Services
             progress?.Touch(modulesToInsert, keysToUpdate, keysToInsert);
             await SaveUilmApplication(modulesToInsert, modulesToUpdate, newModulesAlreadyInserted: true).ConfigureAwait(false);
 
-            await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys).ConfigureAwait(false);
-            await UpdateUilmApplicationKeyCounts(modulesToInsert, modulesToUpdate).ConfigureAwait(false);
+            var written = await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys, projectKey, operationId).ConfigureAwait(false);
+            // One recount for all written modules; must run after the keys are saved, as it counts the stored keys.
+            await _keyRepository.UpdateKeysCountOfAppsAsync(
+                modulesToUpdate.Concat(modulesToInsert).Select(m => m.ItemId).ToList(),
+                _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId!, _blocksBaseCommand?.OrganizationId!).ConfigureAwait(false);
+            return written;
         }
 
         /// <summary>The import step a failure happened in: <c>Parse</c> writes nothing, <c>Write</c> may have written some data.</summary>
@@ -2462,6 +2851,15 @@ namespace Localization.DomainService.Services
         [LoggerMessage(Level = LogLevel.Information, Message = "{Method}: Successfully imported FileId:{Id}, FileName: {Name}; new {Created}, changed {Updated}, unchanged {Unchanged}, skipped {Skipped}")]
         private partial void LogImportSucceeded(string method, string? id, string? name, int created, int updated, int unchanged, int skipped);
 
+        [LoggerMessage(Level = LogLevel.Warning, Message = "{Method}: FileId:{Id}, FileName: {Name} refused with {Code}; nothing was written")]
+        private static partial void LogImportRefused(ILogger logger, string method, string? id, string? name, string code);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "ImportUilmFile: review {ReviewId} of FileId {FileId} is gone (expired or deleted); nothing was written")]
+        private static partial void LogImportReviewGone(ILogger logger, string? reviewId, string? fileId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "ImportUilmFile: keys of review {ReviewId} changed after it was applied; nothing was written")]
+        private static partial void LogImportKeysChangedAfterReview(ILogger logger, string reviewId);
+
         [LoggerMessage(Level = LogLevel.Warning, Message = "ImportUilmFile: unsupported file type {Extension} for FileId {FileId}")]
         private static partial void LogUnsupportedImportFileType(ILogger logger, string extension, string? fileId);
 
@@ -2489,9 +2887,10 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// Logs a failed import with its stage. After a write-stage failure the import is partially applied: the touched
-        /// modules' key counts are recomputed (best effort), and re-importing the same file completes it.
+        /// modules' key counts are recomputed (best effort), and re-importing the same file completes it. The JSON, CSV
+        /// and XLSX import recounts them in one aggregate (<paramref name="recountInOneAggregate"/>); XLF per module.
         /// </summary>
-        private async Task ReportImportFailureAsync(string method, FileResponse fileData, ImportProgress progress, Exception ex)
+        private async Task ReportImportFailureAsync(string method, FileResponse fileData, ImportProgress progress, Exception ex, bool recountInOneAggregate = false)
         {
             if (progress.Stage == ImportStage.Parse)
             {
@@ -2500,6 +2899,21 @@ namespace Localization.DomainService.Services
             }
 
             LogImportFailedPartiallyApplied(_logger, ex, method, fileData.ItemId, fileData.Name, progress.Stage);
+
+            if (recountInOneAggregate)
+            {
+                try
+                {
+                    await _keyRepository.UpdateKeysCountOfAppsAsync(progress.TouchedModuleIds.ToList(), _blocksBaseCommand?.IsExternal ?? false, _blocksBaseCommand?.ClientTenantId!, _blocksBaseCommand?.OrganizationId!).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // best effort: a failed recount is logged; the import result is already decided.
+                catch (Exception countEx)
+#pragma warning restore CA1031
+                {
+                    LogImportRecountFailed(_logger, countEx, method, $"{progress.TouchedModuleIds.Count} modules: {string.Join(",", progress.TouchedModuleIds.Take(UilmImportLimits.MaxWarningSamples))}", fileData.ItemId);
+                }
+                return;
+            }
 
             foreach (var moduleId in progress.TouchedModuleIds)
             {
@@ -2517,14 +2931,11 @@ namespace Localization.DomainService.Services
             }
         }
 
-        private async Task<bool> ImportCsvFile(Stream stream, FileResponse fileData) =>
-            (await ImportAnalyzedFileAsync(nameof(ImportCsvFile), await ReadAllBytesAsync(stream).ConfigureAwait(false), fileData).ConfigureAwait(false)).ErrorCode is null;
+        private Task<bool> ImportCsvFile(Stream stream, FileResponse fileData) => ImportStreamAsync(nameof(ImportCsvFile), stream, fileData);
 
-        private async Task<bool> ImportJsonFile(Stream stream, FileResponse fileData) =>
-            (await ImportAnalyzedFileAsync(nameof(ImportJsonFile), await ReadAllBytesAsync(stream).ConfigureAwait(false), fileData).ConfigureAwait(false)).ErrorCode is null;
+        private Task<bool> ImportJsonFile(Stream stream, FileResponse fileData) => ImportStreamAsync(nameof(ImportJsonFile), stream, fileData);
 
-        private async Task<bool> ImportExcelFile(Stream stream, FileResponse fileData) =>
-            (await ImportAnalyzedFileAsync(nameof(ImportExcelFile), await ReadAllBytesAsync(stream).ConfigureAwait(false), fileData).ConfigureAwait(false)).ErrorCode is null;
+        private Task<bool> ImportExcelFile(Stream stream, FileResponse fileData) => ImportStreamAsync(nameof(ImportExcelFile), stream, fileData);
 
         private async Task<List<BlocksLanguageModule>> GetLanguageApplications(List<string> appIds = null)
         {
@@ -3157,57 +3568,89 @@ namespace Localization.DomainService.Services
             return await _keyRepository.GetUilmResourceKey(x => x.ModuleId == appId && x.KeyName == keyName, _blocksBaseCommand?.ClientTenantId);
         }
 
-        private async Task SaveUilmResourceKey(List<BlocksLanguageKey> uilmResourceKeys, List<BlocksLanguageKey> resourceKeysWithoutId, List<BlocksLanguageKey> oldUilmResourceKeys = null)
+        /// <summary>
+        /// Writes an import's keys <see cref="UilmImportLimits.WriteChunkSize"/> at a time: each chunk of updates in one
+        /// unordered bulk write, each chunk of new keys through <see cref="IKeyRepository.InsertOrMergeResourceKeysAsync"/>,
+        /// and each chunk's timeline rows right after it, under <paramref name="operationId"/>. Keys merged into a row
+        /// another writer created get no Insert row. Returns how many keys were sent (updated, inserted or merged).
+        /// </summary>
+        private async Task<int> SaveUilmResourceKey(List<BlocksLanguageKey> uilmResourceKeys, List<BlocksLanguageKey> resourceKeysWithoutId, List<BlocksLanguageKey> oldUilmResourceKeys, string projectKey, string operationId)
         {
-            var importOperationId = Guid.NewGuid().ToString();
-
-            if (uilmResourceKeys.Any())
+            var written = 0;
+            if (uilmResourceKeys.Count > 0)
             {
-                long? updateCount = 0;
-
-                updateCount = await _keyRepository.UpdateUilmResourceKeysForChangeAll(uilmResourceKeys);
-
-                // Create timeline entries for updated keys
-                foreach (var resourceKey in uilmResourceKeys)
+                var previousById = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
+                foreach (var previous in oldUilmResourceKeys)
                 {
-                    try
-                    {
-                        await CreateKeyTimelineEntryAsync(oldUilmResourceKeys.FirstOrDefault(x => x.ItemId == resourceKey.ItemId), resourceKey, LogFromConstants.UilmImportUpdate, importOperationId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to create timeline entry for updated Key {KeyId} during UilmImport: {Error}", resourceKey.ItemId, ex.Message);
-                    }
+                    previousById.TryAdd(previous.ItemId, previous);
+                }
+
+                long updateCount = 0;
+                foreach (var chunk in uilmResourceKeys.Chunk(UilmImportLimits.WriteChunkSize))
+                {
+                    updateCount += await _keyRepository.UpdateImportedKeysAsync(chunk).ConfigureAwait(false);
+                    written += chunk.Length;
+                    var previousKeys = chunk.Select(k => previousById.GetValueOrDefault(k.ItemId)).OfType<BlocksLanguageKey>().ToList();
+                    await CreateBulkKeyTimelineEntriesAsync(chunk, previousKeys, LogFromConstants.UilmImportUpdate, projectKey, operationId).ConfigureAwait(false);
                 }
 
                 _logger.LogInformation("SaveUilmResourceKey: Updated UilmResourceKeys:{Count}", updateCount);
             }
-            if (resourceKeysWithoutId.Any())
+            if (resourceKeysWithoutId.Count > 0)
             {
                 // One row per ModuleId + KeyName even if the file repeats a key; with the unique key index
                 // a repeat would otherwise fail the import partway.
                 var newKeys = MergeRepeatedNewKeys(resourceKeysWithoutId);
-                var mergedIntoExisting = await _keyRepository.InsertOrMergeResourceKeysAsync(newKeys) ?? new List<BlocksLanguageKey>();
-                if (mergedIntoExisting.Count > 0)
+                var merged = 0;
+                var inserted = 0;
+                foreach (var chunk in newKeys.Chunk(UilmImportLimits.WriteChunkSize))
                 {
-                    _logger.LogInformation("SaveUilmResourceKey: {Count} new keys were created meanwhile by another writer and were merged into it", mergedIntoExisting.Count);
-                }
-                var insertedKeys = newKeys.Except(mergedIntoExisting).ToList();
-
-                // Create timeline entries for inserted keys
-                foreach (var resourceKey in insertedKeys)
-                {
-                    try
-                    {
-                        await CreateKeyTimelineEntryAsync(null, resourceKey, LogFromConstants.UilmImportInsert, importOperationId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to create timeline entry for new Key {KeyId} during UilmImport: {Error}", resourceKey.ItemId, ex.Message);
-                    }
+                    var mergedIntoExisting = await _keyRepository.InsertOrMergeResourceKeysAsync(chunk.ToList()).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
+                    written += chunk.Length;
+                    merged += mergedIntoExisting.Count;
+                    var insertedKeys = chunk.Except(mergedIntoExisting).ToList();
+                    inserted += insertedKeys.Count;
+                    await CreateBulkKeyTimelineEntriesAsync(insertedKeys, LogFromConstants.UilmImportInsert, projectKey, operationId).ConfigureAwait(false);
                 }
 
-                _logger.LogInformation("SaveUilmResourceKey: Inserted UilmResourceKeys:{Count}", insertedKeys.Count);
+                if (merged > 0)
+                {
+                    _logger.LogInformation("SaveUilmResourceKey: {Count} new keys were created meanwhile by another writer and were merged into it", merged);
+                }
+                _logger.LogInformation("SaveUilmResourceKey: Inserted UilmResourceKeys:{Count}", inserted);
+            }
+
+            return written;
+        }
+
+        /// <summary>
+        /// The one timeline row of an import that succeeded and wrote no key: no key data, the import's operation id and
+        /// user, in the import's project. A failure is logged and never changes the import's result.
+        /// </summary>
+        private async Task CreateImportNoChangeTimelineEntryAsync(string projectKey, string operationId)
+        {
+            try
+            {
+                var context = BlocksContext.GetContext();
+                var timeline = new KeyTimeline
+                {
+                    EntityId = null,
+                    CurrentData = null,
+                    PreviousData = null,
+                    LogFrom = LogFromConstants.UilmImportNoChange,
+                    UserId = context?.UserId ?? SystemUserId,
+                    CreateDate = DateTime.UtcNow,
+                    LastUpdateDate = DateTime.UtcNow,
+                    OperationId = operationId
+                };
+
+                await _keyTimelineRepository.BulkSaveKeyTimelinesAsync(new List<KeyTimeline> { timeline }, projectKey).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // a timeline row never changes the import's result.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _logger.LogError(ex, "Failed to create the no-change timeline entry of import operation {OperationId}", operationId);
             }
         }
 

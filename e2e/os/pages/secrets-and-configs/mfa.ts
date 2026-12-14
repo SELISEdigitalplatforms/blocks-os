@@ -24,7 +24,10 @@ export async function verifyBothMfaMethodsVisibleFlow(
 }
 
 export async function readMfaStatusFlow(row: ReturnType<Page["getByRole"]>): Promise<string> {
-  const text = await row.getByText(/Enabled|Disabled/).first().textContent();
+  const text = await row
+    .getByText(/Enabled|Disabled/)
+    .first()
+    .textContent();
   return text?.trim() ?? "";
 }
 
@@ -42,15 +45,11 @@ export async function toggleAndConfirmMfaFlow(
   await expect(page.getByRole("heading", { name: "Confirmation" })).toBeVisible({ timeout: 8000 });
   if (
     await page
-      .getByText(
-        `Are you sure you want to ${action.toLowerCase()} ${methodName} MFA`,
-      )
+      .getByText(`Are you sure you want to ${action.toLowerCase()} ${methodName} MFA`)
       .isVisible()
   ) {
     await expect(
-      page.getByText(
-        `Are you sure you want to ${action.toLowerCase()} ${methodName} MFA`,
-      ),
+      page.getByText(`Are you sure you want to ${action.toLowerCase()} ${methodName} MFA`),
     ).toBeVisible();
   }
   await page.getByRole("button", { name: "Yes", exact: true }).click();
