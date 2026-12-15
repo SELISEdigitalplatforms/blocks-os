@@ -46,6 +46,19 @@ public static class GraphQlConstant
     /// </summary>
     public const int MaxRootFieldsPerOperation = 10;
 
+    public const string TooManyFieldsErrorCode = "DATA_GATEWAY_TOO_MANY_FIELDS";
+    public const string SelectionTooDeepErrorCode = "DATA_GATEWAY_SELECTION_TOO_DEEP";
+
+    /// <summary>
+    /// Field selections one operation may make at any level: aliases, meta fields (<c>__typename</c>) and every use
+    /// of a fragment count. <see cref="MaxRootFieldsPerOperation"/> bounds database calls; this bounds the work of
+    /// parsing, validating and writing the response (a request repeating <c>__typename</c> under 1000 aliases).
+    /// </summary>
+    public const int MaxFieldsPerOperation = 500;
+
+    /// <summary>How deeply one operation may nest selections; a root field is at depth 1.</summary>
+    public const int MaxSelectionDepth = 15;
+
     private const string DefaultProvider = "azure";
     private const string RabbitMqProvider = "rabbitmq";
 
