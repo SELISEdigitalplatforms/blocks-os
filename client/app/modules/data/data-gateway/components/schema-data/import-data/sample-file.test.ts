@@ -190,6 +190,7 @@ describe("downloadSampleFile", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
+    vi.useFakeTimers();
     downloadSampleFile({ fileName: "Product_sample.json", text: "[]\n" });
 
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
@@ -197,8 +198,11 @@ describe("downloadSampleFile", () => {
     const link = click.mock.contexts[0] as HTMLAnchorElement;
     expect(link.download).toBe("Product_sample.json");
     expect(link.isConnected).toBe(false);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    vi.runAllTimers();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:sample");
     expect(fetchSpy).not.toHaveBeenCalled();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 });

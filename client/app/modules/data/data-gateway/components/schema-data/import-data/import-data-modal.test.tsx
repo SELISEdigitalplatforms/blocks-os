@@ -188,7 +188,7 @@ const resultOf = (correlationId: string, extra: Record<string, unknown> = {}) =>
 const correlationId = () => importData.mock.calls.at(-1)![0].messageCoRelationId;
 
 async function openModal(user = userEvent.setup()) {
-  await waitFor(() => expect(importButton()).toBeEnabled());
+  await waitFor(() => expect(importButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(importButton());
   await screen.findByRole("dialog");
   return user;
@@ -225,13 +225,11 @@ describe("Data tab import (#386)", () => {
     importData
       .mockReset()
       .mockResolvedValue({ isSuccess: true, data: { acknowledged: true, itemId: "f-1" } });
-    getFile
-      .mockReset()
-      .mockResolvedValue({
-        itemId: "f-1",
-        parentDirectoryID: "dir-9",
-        name: "Product_sample.json",
-      } as never);
+    getFile.mockReset().mockResolvedValue({
+      itemId: "f-1",
+      parentDirectoryID: "dir-9",
+      name: "Product_sample.json",
+    } as never);
     storageConfigurations.current = {
       isLoading: false,
       isError: false,
@@ -252,13 +250,13 @@ describe("Data tab import (#386)", () => {
       executeGraphQL.mockResolvedValue(rows([]));
       renderTab();
       await screen.findByText("No data found");
-      expect(importButton()).toBeEnabled();
+      expect(importButton()).not.toHaveAttribute("aria-disabled");
       expect(importButton()).toHaveAttribute("type", "button");
       expect(importButton()).toHaveAttribute("title", "Import data");
-      expect(importButton().previousElementSibling).toBe(
+      expect(importButton().parentElement?.previousElementSibling).toBe(
         screen.getByRole("button", { name: "Export data" }),
       );
-      expect(importButton().nextElementSibling).toBe(
+      expect(importButton().parentElement?.nextElementSibling).toBe(
         screen.getByRole("button", { name: "Refresh data" }),
       );
       expect(storageConfigurations.calls).toBe(0);
@@ -287,7 +285,7 @@ describe("Data tab import (#386)", () => {
       async (isLive, raw, reason) => {
         renderTab({ isLive, rawIntrospection: raw });
         await screen.findByText("Row A");
-        expect(importButton()).toBeDisabled();
+        expect(importButton()).toHaveAttribute("aria-disabled", "true");
         const describedBy = importButton().getAttribute("aria-describedby")!;
         expect(document.getElementById(describedBy)).toHaveTextContent(reason);
       },
@@ -295,7 +293,7 @@ describe("Data tab import (#386)", () => {
 
     it("stays enabled for a live schema while the introspection loads (C2, D15)", async () => {
       renderTab({ rawIntrospection: undefined, introspectionPending: true });
-      await waitFor(() => expect(importButton()).toBeEnabled());
+      await waitFor(() => expect(importButton()).not.toHaveAttribute("aria-disabled"));
     });
   });
 
@@ -608,7 +606,7 @@ describe("Data tab import (#386)", () => {
 
       await user.click(cancel());
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(importButton()).toBeDisabled();
+      expect(importButton()).toHaveAttribute("aria-disabled", "true");
       expect(
         document.getElementById(importButton().getAttribute("aria-describedby")!),
       ).toHaveTextContent("An import is running.");
@@ -620,7 +618,18 @@ describe("Data tab import (#386)", () => {
         executeGraphQL.mock.calls[queries - 1][0].query,
       );
       expect(toastTexts()).toEqual(["Success | 2 records imported successfully."]);
-      expect(importButton()).toBeEnabled();
+      expect(importButton()).not.toHaveAttribute("aria-disabled");
+    });
+
+    it("returns focus to the toolbar button when the modal closes while the import runs (C10, C16)", async () => {
+      renderTab();
+      const user = await startImport();
+      await user.click(cancel());
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(importButton()).toHaveAttribute("aria-disabled", "true");
+      await waitFor(() => expect(importButton()).toHaveFocus());
+      await user.click(importButton());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     it("says 1 record for a single record and offers the imported file from the toast (H11)", async () => {
@@ -679,7 +688,7 @@ describe("Data tab import (#386)", () => {
       notify(resultOf(correlationId()));
       await act(async () => answer({ isSuccess: true }));
       expect(toastMock.toast).toHaveBeenCalledTimes(1);
-      expect(importButton()).toBeEnabled();
+      expect(importButton()).not.toHaveAttribute("aria-disabled");
     });
 
     it("lists 50 validation errors and +N more, toasts the first one, and reopens on the failure view (H9, C10)", async () => {
@@ -834,7 +843,7 @@ describe("Data tab import (#386)", () => {
       await act(async () => answer({ isSuccess: true, fileId: "f-1", uploadUrl: "u" }));
       expect(putFile).not.toHaveBeenCalled();
       expect(importData).not.toHaveBeenCalled();
-      expect(importButton()).toBeEnabled();
+      expect(importButton()).not.toHaveAttribute("aria-disabled");
     });
 
     it("still enters the running state when the endpoint call was already sent", async () => {
@@ -848,7 +857,7 @@ describe("Data tab import (#386)", () => {
       expect(primary()).toHaveTextContent("Starting import…");
       await user.click(cancel());
       await act(async () => answer({ isSuccess: true }));
-      await waitFor(() => expect(importButton()).toBeDisabled());
+      await waitFor(() => expect(importButton()).toHaveAttribute("aria-disabled", "true"));
       notify(resultOf(correlationId()));
       await waitFor(() =>
         expect(toastTexts()).toEqual(["Success | 2 records imported successfully."]),

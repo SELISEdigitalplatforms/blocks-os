@@ -249,6 +249,8 @@ function ImportBody({
     };
 
     setError(null);
+    // A new import clears the previous failure view (C12), whichever step it stops at.
+    run.clearFailure();
     setPhase("checking");
     const check = await checkImportFile(file, storageLimit);
     if (!live()) return;
@@ -506,7 +508,7 @@ export default function DataImportPanel({
         className="flex max-h-[90vh] flex-col rounded-sm border border-border/40 sm:max-w-[640px]"
         onCloseAutoFocus={(event) => {
           const button = returnFocusRef.current;
-          if (button && !button.disabled) {
+          if (button) {
             event.preventDefault();
             button.focus();
           }

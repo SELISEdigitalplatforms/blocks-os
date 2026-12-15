@@ -25,38 +25,37 @@ export function ImportDataButton({
   const { t } = useT("data.gateway.schema");
   const reasonId = useId();
   const label = t("DATA_IMPORT.IMPORT_DATA");
-  const button = (
-    <Button
-      ref={buttonRef}
-      // The Data tab renders inside the schema structure <form>; a default (submit) button would submit it (C18).
-      type="button"
-      size="icon"
-      variant="ghost"
-      className="h-8 w-8"
-      onClick={onClick}
-      disabled={disabledReason !== undefined}
-      title={label}
-      aria-label={label}
-      aria-describedby={disabledReason === undefined ? undefined : reasonId}
-      data-testid="import-data-button"
-    >
-      <Upload className="h-4 w-4" aria-hidden="true" />
-    </Button>
-  );
-  if (disabledReason === undefined) return button;
-
-  // A disabled button fires no pointer events, so the tooltip hangs off a wrapper (C1).
+  const disabled = disabledReason !== undefined;
+  // `aria-disabled` rather than `disabled`: the button stays one focusable node, so the tooltip can show its reason
+  // and focus can return to it when the modal closes while an import runs (C1, C16).
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span tabIndex={0} className="inline-flex">
-          {button}
-          <span id={reasonId} className="sr-only">
-            {disabledReason}
-          </span>
+    <span className="inline-flex">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            ref={buttonRef}
+            // The Data tab renders inside the schema structure <form>; a default (submit) button would submit it (C18).
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            onClick={disabled ? undefined : onClick}
+            aria-disabled={disabled || undefined}
+            title={label}
+            aria-label={label}
+            aria-describedby={disabled ? reasonId : undefined}
+            data-testid="import-data-button"
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </TooltipTrigger>
+        {disabled && <TooltipContent className="max-w-xs text-xs">{disabledReason}</TooltipContent>}
+      </Tooltip>
+      {disabled && (
+        <span id={reasonId} className="sr-only">
+          {disabledReason}
         </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs text-xs">{disabledReason}</TooltipContent>
-    </Tooltip>
+      )}
+    </span>
   );
 }

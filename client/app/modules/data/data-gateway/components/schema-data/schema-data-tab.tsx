@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Braces, List, RefreshCw, Table2, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/modules/data/components/ui-kits/alert/alert";
 import { Button } from "@/components/ui-kits/button/button";
@@ -849,10 +849,6 @@ export function SchemaDataTab({
     setIsImportLoaded(true);
     setIsImportOpen(true);
   };
-  // Same page, filters, sort and projection (H8); nothing after unmount (C15).
-  const handleImported = useCallback(() => {
-    if (isMountedRef.current) fetchDataRef.current();
-  }, []);
 
   /** The row's id when a request may use it; otherwise a toast, and null. */
   const usableItemId = (row: Record<string, unknown>): string | null => {
@@ -1102,7 +1098,7 @@ export function SchemaDataTab({
             hasUnpublishedChanges={hasUnpublishedChanges}
             referenceFieldPaths={referenceFieldPaths}
             onRunningChange={setIsImportRunning}
-            onImported={handleImported}
+            onImported={() => refetchCurrentPage()}
             returnFocusRef={importButtonRef}
           />
         </Suspense>

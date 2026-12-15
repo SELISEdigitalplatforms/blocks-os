@@ -108,7 +108,9 @@ export async function uploadImportFile(
   if (!proceed()) return null;
 
   try {
-    await steps.put({ url: presigned.uploadUrl, file, headers: presigned.requiredHeaders });
+    // The PUT's Content-Type matches the declared one, also for a file the browser gave no type.
+    const typed = file.type ? file : new File([file], file.name, { type: "application/json" });
+    await steps.put({ url: presigned.uploadUrl, file: typed, headers: presigned.requiredHeaders });
   } catch {
     return { ok: false, reason: "upload-failed" };
   }

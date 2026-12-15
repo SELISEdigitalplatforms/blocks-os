@@ -80,5 +80,6 @@ export function downloadSampleFile(sample: SampleFile): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Revoked after the click has been handled, so no browser cancels the download.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }

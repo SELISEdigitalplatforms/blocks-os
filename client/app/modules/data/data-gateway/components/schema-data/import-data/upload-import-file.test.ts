@@ -64,6 +64,9 @@ describe("uploadImportFile (§6.3)", () => {
   it("sends application/json for a file without a type, and no checksum when hashing is unavailable", async () => {
     const digest = vi.spyOn(crypto.subtle, "digest").mockRejectedValueOnce(new Error("no crypto"));
     await uploadImportFile(new File(["[]"], "a.json"), steps());
+    const sent = put.mock.calls[0][0].file as File;
+    expect(sent.type).toBe("application/json");
+    expect(sent.name).toBe("a.json");
     expect(presign).toHaveBeenCalledWith(
       expect.objectContaining({
         contentType: "application/json",
