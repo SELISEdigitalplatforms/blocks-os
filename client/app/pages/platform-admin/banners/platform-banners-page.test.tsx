@@ -170,7 +170,7 @@ describe("PlatformBannersPage", () => {
 
     const showing = screen.getByText("Showing now").closest("section, div") as HTMLElement;
     expect(within(showing.parentElement as HTMLElement).getByText("3 of 4 shown")).toBeTruthy();
-    expect(within(showing.parentElement as HTMLElement).getAllByText("3 banners").length).toBe(5);
+    expect(within(showing.parentElement as HTMLElement).getAllByText("3 banners")).toHaveLength(5);
   });
 
   it("disables the arrows at the ends and saves a new order", async () => {

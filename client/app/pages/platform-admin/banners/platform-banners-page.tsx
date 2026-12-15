@@ -442,28 +442,27 @@ export function PlatformBannersPage() {
         }
       />
       <ShowingNow banners={banners} t={t} />
-      <div
-        role="group"
-        aria-label={t("PLATFORM_ADMIN.BANNER_FILTER_BANNERS")}
-        className="mt-5 flex flex-wrap gap-1.5"
-      >
-        {(["All", ...BANNER_STATUSES] as StatusFilter[]).map((key) => (
-          <Button
-            key={key}
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-pressed={filter === key}
-            className={cn(filter === key && "border-primary bg-primary/10 text-primary")}
-            onClick={() => setFilter(key)}
-          >
-            {t("PLATFORM_ADMIN.BANNER_FILTER_WITH_COUNT", {
-              label: t(FILTER_LABELS[key]),
-              count: formatUiNumber(counts[key]),
-            })}
-          </Button>
-        ))}
-      </div>
+      <fieldset className="mt-5">
+        <legend className="sr-only">{t("PLATFORM_ADMIN.BANNER_FILTER_BANNERS")}</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {(["All", ...BANNER_STATUSES] as StatusFilter[]).map((key) => (
+            <Button
+              key={key}
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-pressed={filter === key}
+              className={cn(filter === key && "border-primary bg-primary/10 text-primary")}
+              onClick={() => setFilter(key)}
+            >
+              {t("PLATFORM_ADMIN.BANNER_FILTER_WITH_COUNT", {
+                label: t(FILTER_LABELS[key]),
+                count: formatUiNumber(counts[key]),
+              })}
+            </Button>
+          ))}
+        </div>
+      </fieldset>
       <Card className="mt-3 overflow-x-auto">{renderTable()}</Card>
       <ConfirmDialog
         open={deleteTarget !== null}
