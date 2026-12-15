@@ -73,7 +73,6 @@ export type IamApi = {
   getProvider: (id: string) => Promise<ProviderEntry>;
   putProvider: (id: string, body: Json) => Promise<void>;
   getAuthConfig: () => Promise<Json>;
-  getLoginOptions: (clientId: string) => Promise<Json>;
   getOidcTemplate: () => Promise<Json | null>;
 };
 
@@ -123,11 +122,6 @@ export async function iamApiFlow(page: Page): Promise<IamApi> {
       expect(res.status(), `PUT auth/identity-providers/{id} HTTP ${res.status()}`).toBe(200);
     },
     getAuthConfig: () => getJson("auth/config", "GET auth/config"),
-    getLoginOptions: (clientId) =>
-      getJson(
-        `auth/login-options?client_id=${encodeURIComponent(clientId)}`,
-        "GET auth/login-options",
-      ),
     getOidcTemplate: async () =>
       (pick(await getJson("oidc-template", "GET oidc-template"), "template") ??
         null) as Json | null,
@@ -192,12 +186,35 @@ export async function anonymousIamFlow(
     storageState: { cookies: [], origins: [] },
     extraHTTPHeaders: { "x-blocks-key": projectKey },
   });
+  await expectAnonymousFlow(anonymous, iamApi);
+  return anonymous;
+}
+
+/** The anonymous caller cannot read the console-only `GET auth/identity-providers` (C22). */
+export async function expectAnonymousFlow(anonymous: APIRequestContext, iamApi: string) {
   const probe = await anonymous.get(`${iamApi}/auth/identity-providers`, {
     failOnStatusCode: false,
   });
   if (probe.status() === 200) throw new Error("caller is not anonymous");
   expect([401, 403], "anonymous probe status").toContain(probe.status());
-  return anonymous;
+}
+
+/**
+ * `GET auth/login-options?client_id=…` (the IAM login page's options for that OIDC client) as the
+ * anonymous caller. The endpoint is anonymous: IAM takes the project from the `x-blocks-key` header,
+ * so it is asked with project test's key, as the login page asks, not with the console session's
+ * headers (post-merge E2E of #414, 2026-12-15: those were answered for another project).
+ */
+export async function getLoginOptions(
+  anonymous: APIRequestContext,
+  iamApi: string,
+  clientId: string,
+) {
+  const res = await anonymous.get(
+    `${iamApi}/auth/login-options?client_id=${encodeURIComponent(clientId)}`,
+  );
+  expect(res.status(), `GET auth/login-options HTTP ${res.status()}`).toBe(200);
+  return (await res.json()) as Json;
 }
 
 /** `POST auth/login-options/by-email` as the anonymous caller; returns the body and the duration. */

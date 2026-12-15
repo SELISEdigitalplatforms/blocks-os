@@ -441,19 +441,32 @@ export function iamSettingsFromAuthConfig(body: unknown): IamSettingsTarget {
   };
 }
 
-/** Reloads Settings and reads the console's own `GET …/auth/config` as the page loads it. */
+const DROPPED_HEADERS = /^(cookie|host|content-length|accept-encoding|connection|sec-.*|:.*)$/i;
+
+/**
+ * Reloads Settings and reads the stored IAM settings as the page loads them. The console's own
+ * `GET …/auth/config` is the signal that the page has loaded and gives the URL and headers; the body
+ * comes from a fresh call with them (headers minus DROPPED_HEADERS, never logged): the browser can
+ * release the intercepted body once the page goes on (post-merge E2E of #414, 2026-12-15:
+ * "No resource with given identifier found"), as fixed for #407 in platform-banners.
+ */
 export async function readAuthConfigOnLoadFlow(page: Page): Promise<IamSettingsTarget> {
-  const body = page
-    .waitForResponse(
-      (response) =>
-        response.request().method() === "GET" &&
-        AUTH_CONFIG_URL.test(response.url()) &&
-        response.status() === 200,
-      { timeout: 30_000 },
-    )
-    .then((response) => response.json());
+  const loaded = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      AUTH_CONFIG_URL.test(response.url()) &&
+      response.status() === 200,
+    { timeout: 30_000 },
+  );
   await page.reload({ waitUntil: "domcontentloaded" });
-  const settings = iamSettingsFromAuthConfig(await body);
+  const request = (await loaded).request();
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(await request.allHeaders())) {
+    if (!DROPPED_HEADERS.test(key)) headers[key] = value;
+  }
+  const fresh = await page.request.get(request.url(), { headers });
+  expect(fresh.status(), `GET auth/config HTTP ${fresh.status()}`).toBe(200);
+  const settings = iamSettingsFromAuthConfig(await fresh.json());
   await expect(page.getByRole("heading", { name: "Auth Configuration" })).toBeVisible({
     timeout: 30_000,
   });
