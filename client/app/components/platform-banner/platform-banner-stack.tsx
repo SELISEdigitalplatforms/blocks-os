@@ -174,7 +174,7 @@ export function PlatformBannerStack() {
           ))}
         </section>
       )}
-      {openBanner?.details && (
+      {isAuthenticated && openBanner?.details && (
         <DialogLoadBoundary key={openBanner.id} onError={onDialogLoadError}>
           <Suspense fallback={null}>
             <Dialog details={openBanner.details} onClose={closeWindow} />
