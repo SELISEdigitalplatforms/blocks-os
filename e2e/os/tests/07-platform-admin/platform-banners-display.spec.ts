@@ -1,6 +1,7 @@
 import { expect, type Page, type Route } from "@playwright/test";
 import { test } from "../../../support/test-base";
-import { ensureAuthenticated } from "../../../support/login-helper";
+import { ensureAuthenticated, isLoginSurface } from "../../../support/login-helper";
+import { waitForOsDashboardReady } from "../../../support/create-and-delete-project";
 import { buildProjectRouteUrl, gotoE2e } from "../../../support/navigation";
 import { OS_SESSION_PATH, osSessionExists, readOsProject } from "../../../support/os-project";
 import {
@@ -86,9 +87,54 @@ async function answerGetActive(page: Page, banners: () => Banner[]) {
   return requests;
 }
 
-async function openDashboard(page: Page) {
-  await gotoE2e(page, buildProjectRouteUrl(sharedProject().itemId, "dashboard"));
-  await ensureAuthenticated(page);
+/**
+ * Opens the shared project's dashboard and stays there. `ensureAuthenticated` runs only on the sign-in page: it
+ * always loads the console, and when the console is still painting it also goes through /login, so the tests used to
+ * run on the project list after three page loads, each asking GetActive once and the first using up the window that
+ * opens by itself. When more than one page load was needed (signing in again, or the dashboard reloading itself),
+ * the banner records and `requests` are cleared and the dashboard is loaded once more, so each test starts from one
+ * clean page load. The session file is not rewritten, so no banner record reaches another test's context.
+ */
+async function openDashboard(page: Page, requests?: URL[]) {
+  let loads = 0;
+  const countLoad = () => {
+    loads += 1;
+  };
+  page.on("load", countLoad);
+  try {
+    const dashboard = buildProjectRouteUrl(sharedProject().itemId, "dashboard");
+    await gotoE2e(page, dashboard);
+    if (await isLoginSurface(page)) {
+      await ensureAuthenticated(page);
+      await gotoE2e(page, dashboard);
+    }
+    await waitForSharedDashboard(page);
+  } finally {
+    page.off("load", countLoad);
+  }
+  if (loads <= 1) return;
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("platform-banner:")) localStorage.removeItem(key);
+    }
+  });
+  if (requests) requests.length = 0;
+  await reloadDashboard(page);
+}
+
+/** Reloads the dashboard and waits until it is the dashboard again, not the console. */
+async function reloadDashboard(page: Page) {
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForSharedDashboard(page);
+}
+
+/**
+ * The shared project's dashboard has painted. Matched on the URL, not the project name: at 375 px the name is only
+ * in the collapsed sidebar's hidden tooltip.
+ */
+async function waitForSharedDashboard(page: Page) {
+  await waitForOsDashboardReady(page);
+  await expect(page).toHaveURL(new RegExp(`/app/${sharedProject().itemId}/dashboard`));
 }
 
 const notices = (page: Page) => page.getByRole("region", { name: "Notices" });
@@ -104,7 +150,7 @@ test.describe("Platform banners display — fixed answers", () => {
     page,
   }) => {
     const requests = await answerGetActive(page, () => [a1(), b2]);
-    await openDashboard(page);
+    await openDashboard(page, requests);
 
     await expect(strips(page)).toHaveCount(2, { timeout: 30_000 });
     expect(requests[0].searchParams.get("service")).toBe("blocks-os");
@@ -121,8 +167,9 @@ test.describe("Platform banners display — fixed answers", () => {
 
     await expect(page.locator("html")).toHaveAttribute("data-platform-banners", "");
     const stack = await notices(page).boundingBox();
-    const header = await page.locator(".fixed.left-0.right-0.top-0").first().boundingBox();
-    expect(stack && header, "the stack and the console header are on screen").toBeTruthy();
+    // The dashboard's own header (genesis-os DashboardHeader), below the stack in the page flow.
+    const header = await page.locator("header").first().boundingBox();
+    expect(stack && header, "the stack and the page header are on screen").toBeTruthy();
     expect(header!.y).toBeGreaterThanOrEqual(stack!.y + stack!.height - 1);
     await expectNoMergeAnnouncement(page);
   });
@@ -253,7 +300,7 @@ test.describe("Platform banners display — fixed answers", () => {
 
   test("renders no stack and no layout attribute for an empty answer (C5)", async ({ page }) => {
     const requests = await answerGetActive(page, () => []);
-    await openDashboard(page);
+    await openDashboard(page, requests);
 
     await expect.poll(() => requests.length, { timeout: 30_000 }).toBeGreaterThan(0);
     await expect(page.locator("a[href*='/app/']").first()).toBeVisible({ timeout: 30_000 });
@@ -266,7 +313,7 @@ test.describe("Platform banners display — fixed answers", () => {
   }) => {
     test.setTimeout(180_000);
     const requests = await answerGetActive(page, () => [a1(), b2]);
-    await openDashboard(page);
+    await openDashboard(page, requests);
     await expect(strips(page)).toHaveCount(2, { timeout: 30_000 });
     const firstLoad = requests.length;
     expect(firstLoad).toBe(1);
@@ -292,11 +339,12 @@ test.describe("Platform banners display — fixed answers", () => {
   });
 
   test.describe("at 375 px", () => {
-    test.use({ viewport: { width: 375, height: 800 } });
-
     test("wraps the message in full and keeps a 44 × 44 px close button (H13)", async ({
       page,
     }) => {
+      // Narrowed in the test, not with test.use: the suite's session refresh fixture runs before the test and
+      // waits for the project name, which at 375 px is only in the collapsed sidebar's hidden tooltip.
+      await page.setViewportSize({ width: 375, height: 800 });
       await answerGetActive(page, () => [a1(), b2]);
       await openDashboard(page);
 
@@ -365,8 +413,7 @@ test.describe("Platform banners display — real banners", () => {
     for (let i = 0; i < 7; i++) {
       if (await check()) return true;
       await page.waitForTimeout(10_000);
-      await page.reload();
-      await ensureAuthenticated(page);
+      await reloadDashboard(page);
     }
     return check();
   }
