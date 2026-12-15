@@ -44,7 +44,10 @@ function sharedProject() {
 }
 
 async function openEnvironment(page: Page, itemId: string, route = "dashboard") {
-  const me = page.waitForResponse(
+  // The console's own `Me` call is only the signal that the page is ready. Its body is read by a fresh
+  // call: the intercepted response's body is gone once the console navigates on after it (post-merge
+  // E2E, 2026-12-15: "No resource with given identifier found").
+  const loaded = page.waitForResponse(
     (r) => r.url().includes("/api/os/PlatformAdmin/Me") && r.status() === 200,
     { timeout: 60_000 },
   );
@@ -52,11 +55,15 @@ async function openEnvironment(page: Page, itemId: string, route = "dashboard") 
     await gotoE2e(page, buildProjectRouteUrl(itemId, route));
     await ensureAuthenticated(page);
   });
-  const body = (await (await me).json()) as {
-    isPlatformAdmin: boolean;
-    canManageBanners?: boolean;
-  };
-  return { headers, me: body };
+  await loaded;
+  const me = await pageApi<{ isPlatformAdmin: boolean; canManageBanners?: boolean }>(
+    page,
+    headers,
+    "GET",
+    "/api/os/PlatformAdmin/Me",
+  );
+  expect(me.status, "PlatformAdmin/Me").toBe(200);
+  return { headers, me: me.json };
 }
 
 const logTimes = (label: string, times: number[]) => {
