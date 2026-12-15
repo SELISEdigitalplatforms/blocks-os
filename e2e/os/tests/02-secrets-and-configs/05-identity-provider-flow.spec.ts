@@ -188,6 +188,12 @@ test.describe("flows", () => {
         await expect(page.getByRole("heading", { name: "Edit Identity Provider" })).toBeVisible({
           timeout: 10_000,
         });
+        // The title shows at once; the form (and its chips) follows once the provider is read
+        // from IAM (`GET …/identity-providers/{id}`), so wait for that before reading the chips.
+        await expect(page.getByRole("dialog").getByLabel("Loading provider")).toHaveCount(0, {
+          timeout: 10_000,
+        });
+        await expect(domainsInput(page)).toBeVisible();
         expect(await domainChips(page)).toEqual(["e2e-409.example.com", "xn--mller-kva.de"]);
 
         await domainsInput(page).fill("x.com");

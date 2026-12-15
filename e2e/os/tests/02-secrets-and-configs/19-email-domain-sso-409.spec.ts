@@ -3,6 +3,8 @@ import { expect, test } from "../../../support/test-base";
 import {
   AC16,
   anonymousIamFlow,
+  expectAnonymousFlow,
+  getLoginOptions,
   authorizeUrl,
   clearDomainsFlow,
   entryDifferences,
@@ -137,7 +139,9 @@ test.describe("flows", () => {
         oidcClient = String(pick(client, "clientId") ?? "");
         expect(oidcClient, "the E2E OIDC client has a client id").not.toBe("");
 
-        const options = await api!.getLoginOptions(oidcClient);
+        // As the login page asks: anonymously, with project test's key (C22).
+        anonymous = await anonymousIamFlow(playwright, api!.iamApi, projectKey);
+        const options = await getLoginOptions(anonymous, api!.iamApi, oidcClient);
         const offered = ((pick(options, "ssoInfo") ?? []) as Record<string, unknown>[]).some(
           (item) => pick(item, "clientId") === AC16.entryClientId,
         );
@@ -189,7 +193,7 @@ test.describe("flows", () => {
       });
 
       await test.step("5. AC16 step 3: the anonymous lookup routes the mapped email (H17, C22, C23)", async () => {
-        anonymous = await anonymousIamFlow(playwright, api!.iamApi, projectKey);
+        await expectAnonymousFlow(anonymous!, api!.iamApi);
         const expectedItem = {
           keys: ["clientid", "displayname", "icon", "provider"],
           provider: "microsoft",
@@ -198,7 +202,7 @@ test.describe("flows", () => {
           clientId: AC16.entryClientId,
         };
 
-        const embedded = await lookupByEmail(anonymous, api!.iamApi, {
+        const embedded = await lookupByEmail(anonymous!, api!.iamApi, {
           email: AC16.mappedEmail,
           oidcClientId: oidcClient,
         });
@@ -209,7 +213,7 @@ test.describe("flows", () => {
           providers: [expectedItem],
         });
 
-        const loginPage = await lookupByEmail(anonymous, api!.iamApi, {
+        const loginPage = await lookupByEmail(anonymous!, api!.iamApi, {
           email: AC16.mappedEmail,
           client_id: oidcClient,
         });
@@ -221,16 +225,14 @@ test.describe("flows", () => {
           providers: [expectedItem],
         });
         const ssoInfo = (
-          (pick(await api!.getLoginOptions(oidcClient), "ssoInfo") ?? []) as Record<
-            string,
-            unknown
-          >[]
+          (pick(await getLoginOptions(anonymous!, api!.iamApi, oidcClient), "ssoInfo") ??
+            []) as Record<string, unknown>[]
         )
           .map(ssoItem)
           .find((item) => item.clientId === AC16.entryClientId);
         expect(answer.providers[0]).toEqual(ssoInfo);
 
-        const unmapped = await lookupByEmail(anonymous, api!.iamApi, {
+        const unmapped = await lookupByEmail(anonymous!, api!.iamApi, {
           email: AC16.unmappedEmail,
           client_id: oidcClient,
         });

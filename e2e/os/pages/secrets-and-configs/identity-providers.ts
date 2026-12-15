@@ -285,10 +285,13 @@ export function domainsInput(page: Page) {
   return page.getByRole("dialog").getByLabel("Domains", { exact: true });
 }
 
-/** The chips in the Domains field, read from their "Remove <domain>" buttons, in order. */
+/**
+ * The chips in the Domains field, read from their "Remove <domain>" buttons, in order. Only the
+ * field's own box (the input's parent) is read: the Scopes field has "Remove <scope>" buttons too.
+ */
 export async function domainChips(page: Page): Promise<string[]> {
-  const labels = await page
-    .getByRole("dialog")
+  const labels = await domainsInput(page)
+    .locator("xpath=..")
     .getByRole("button", { name: /^Remove / })
     .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label") ?? ""));
   return labels.map((label) => label.replace(/^Remove /, ""));

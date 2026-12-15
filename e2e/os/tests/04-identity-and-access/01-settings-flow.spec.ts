@@ -156,16 +156,23 @@ test.describe("flows", () => {
         await expect(accessToken).toBeVisible({ timeout: 10_000 });
         const before = await accessToken.inputValue();
         await accessToken.fill(String(Number(before) + 1));
+        const save = page.getByRole("button", { name: "Save", exact: true });
         const sent = nextAuthConfigSave(page);
-        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await save.click();
         expect((await sent).emailFirstSignIn).toBe(true);
         await expect(
           page.getByText("Authentication settings updated successfully", { exact: true }),
         ).toBeVisible({ timeout: 15_000 });
+        // The form takes the saved values as its baseline only when the console has read
+        // auth/config again; until then typing the old value back leaves it "unchanged" and Save
+        // disabled (post-merge E2E of #414, r7). Wait until the form is clean on the saved values.
+        await expect(save).toBeDisabled({ timeout: 15_000 });
+        await expect(accessToken).toHaveValue(String(Number(before) + 1));
 
         await accessToken.fill(before);
+        await expect(save).toBeEnabled();
         const restored = nextAuthConfigSave(page);
-        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await save.click();
         expect((await restored).emailFirstSignIn).toBe(true);
       });
 
