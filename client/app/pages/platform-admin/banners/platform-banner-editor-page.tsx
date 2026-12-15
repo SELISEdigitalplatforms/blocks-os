@@ -392,7 +392,9 @@ function BannerSection({ form, update, errors, t }: Readonly<ISectionProps>) {
           onKeyDown={(event) => {
             if (event.key === "Enter") event.preventDefault();
           }}
-          onChange={(event) => update({ message: event.target.value.replace(/[\r\n]+/g, " ") })}
+          onChange={(event) =>
+            update({ message: event.target.value.replace(/[\r\n\u0085\u2028\u2029]+/g, " ") })
+          }
           {...invalidProps("message", errors, "banner-message-hint")}
         />
         <div className="mt-1.5 flex justify-between gap-3">
@@ -582,9 +584,21 @@ function WhenSection({ form, update, errors, t }: Readonly<ISectionProps>) {
   );
 }
 
-function ContentEditor({ form, update, errors, t }: Readonly<ISectionProps>) {
+function ContentEditor({
+  form,
+  update,
+  errors,
+  t,
+  saveAttempt,
+}: Readonly<ISectionProps & { saveAttempt: number }>) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [tab, setTab] = useState<"write" | "preview">("write");
+  // A failed save with a content error goes back to Write, where the field the summary points to is.
+  const [seenAttempt, setSeenAttempt] = useState(saveAttempt);
+  if (saveAttempt !== seenAttempt) {
+    setSeenAttempt(saveAttempt);
+    if (errors.content) setTab("write");
+  }
   return (
     <div>
       <p id="banner-content-label" className="text-sm font-semibold">
@@ -644,7 +658,7 @@ function ContentEditor({ form, update, errors, t }: Readonly<ISectionProps>) {
   );
 }
 
-function DetailsSection(props: Readonly<ISectionProps>) {
+function DetailsSection(props: Readonly<ISectionProps & { saveAttempt: number }>) {
   const { form, update, errors, t } = props;
   return (
     <Section
@@ -937,7 +951,12 @@ function SaveProblemMessage({
         : t("PLATFORM_ADMIN.BANNER_COULD_NOT_SAVE");
   }
   return (
-    <div ref={summaryRef} tabIndex={-1} className="min-w-0 flex-[1_1_12rem] outline-none">
+    <div
+      ref={summaryRef}
+      tabIndex={-1}
+      role="alert"
+      className="min-w-0 flex-[1_1_12rem] outline-none"
+    >
       <Banner variant="destructive" className="mb-0">
         {body}
       </Banner>
@@ -1061,7 +1080,7 @@ function BannerEditorForm({ banner, listPath, onReload }: Readonly<IEditorFormPr
         <BannerSection {...sectionProps} />
         <WhereSection {...sectionProps} />
         <WhenSection {...sectionProps} />
-        <DetailsSection {...sectionProps} />
+        <DetailsSection {...sectionProps} saveAttempt={focusSummary} />
         <Card>
           <CardContent className="p-0">
             <div className="p-5">

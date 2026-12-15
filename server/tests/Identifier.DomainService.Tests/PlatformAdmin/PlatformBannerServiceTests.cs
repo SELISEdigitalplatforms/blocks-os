@@ -208,6 +208,8 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
             { "message-lf", "Message" },
             { "message-cr", "Message" },
             { "message-trailing-lf", "Message" },
+            { "message-line-separator", "Message" },
+            { "message-next-line", "Message" },
             { "type-unknown", "Type" },
             { "type-missing", "Type" },
             { "type-lowercase", "Type" },
@@ -236,6 +238,8 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
                 case "message-lf": r.Message = "one\ntwo"; break;
                 case "message-cr": r.Message = "one\rtwo"; break;
                 case "message-trailing-lf": r.Message = "one line\n"; break;
+                case "message-line-separator": r.Message = "one\u2028two"; break;
+                case "message-next-line": r.Message = "one\u0085two"; break;
                 case "type-unknown": r.Type = "Danger"; break;
                 case "type-missing": r.Type = null; break;
                 case "type-lowercase": r.Type = "info"; break;

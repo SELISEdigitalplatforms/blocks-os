@@ -1,8 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type IPlatformBannerListItem,
   type ISavePlatformBannerRequest,
   platformAdminService,
 } from "@/pages/platform-admin/platform-admin.service";
+
+/** The banner changed since the list was read; handled like the server's 409. */
+export class BannerChangedError extends Error {
+  readonly status = 409;
+
+  constructor() {
+    super("The banner changed since the list was read.");
+    this.name = "BannerChangedError";
+  }
+}
 
 export const PLATFORM_BANNERS_KEY = ["identifier", "platform-admin", "banners"] as const;
 
@@ -39,12 +50,17 @@ export const useSavePlatformBanner = () => {
   });
 };
 
-/** The list's show switch: reads the banner, then saves it with the opposite on/off and the version read. */
+/**
+ * The list's show switch: reads the banner, then saves it with the opposite on/off and the version read. When the
+ * banner changed since the list showed it (another version), nothing is saved and it fails like a 409, so the switch
+ * never flips a banner the admin did not see.
+ */
 export const useTogglePlatformBanner = () => {
   const invalidate = useInvalidateBanners();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const { banner } = await platformAdminService.getBanner(id);
+    mutationFn: async (row: Pick<IPlatformBannerListItem, "id" | "version">) => {
+      const { banner } = await platformAdminService.getBanner(row.id);
+      if (banner.version !== row.version) throw new BannerChangedError();
       return platformAdminService.saveBanner({
         id: banner.id,
         version: banner.version,

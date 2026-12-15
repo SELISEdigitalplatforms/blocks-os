@@ -221,7 +221,7 @@ describe("PlatformBannersPage", () => {
     h.getBanners.mockResolvedValue(list([banner()]));
     h.getBanner.mockResolvedValue({
       isSuccess: true,
-      banner: { ...banner(), version: 7, details: null, createdDate: null },
+      banner: { ...banner(), details: null, createdDate: null },
     });
     h.saveBanner.mockResolvedValue({
       isSuccess: true,
@@ -234,12 +234,34 @@ describe("PlatformBannersPage", () => {
 
     await waitFor(() =>
       expect(h.saveBanner).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "b-1", version: 7, isEnabled: false }),
+        expect.objectContaining({ id: "b-1", version: 1, isEnabled: false }),
       ),
     );
     expect(h.showSuccessToast).toHaveBeenCalledWith({
       description: "“Maintenance” is off. Users stop seeing it within about 5 minutes.",
     });
+  });
+
+  it("saves nothing when the banner changed since the list was read, and reloads", async () => {
+    h.getBanners.mockResolvedValue(list([banner()]));
+    h.getBanner.mockResolvedValue({
+      isSuccess: true,
+      banner: { ...banner(), isEnabled: false, version: 2, details: null },
+    });
+    renderPage();
+    await rowOf("Maintenance");
+
+    await userEvent.click(screen.getByRole("switch", { name: "Show Maintenance to users" }));
+
+    await waitFor(() =>
+      expect(h.showErrorToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errors: "Someone else changed this banner. The list has been reloaded.",
+        }),
+      ),
+    );
+    expect(h.saveBanner).not.toHaveBeenCalled();
+    await waitFor(() => expect(h.getBanners).toHaveBeenCalledTimes(2));
   });
 
   it("says when it turned one on", async () => {

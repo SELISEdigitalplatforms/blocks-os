@@ -261,6 +261,34 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
         }
 
         [Fact]
+        public async Task A_read_that_fails_slowly_is_still_not_repeated_for_30_seconds_after_the_failure()
+        {
+            _provider.Fail = true;
+            // Like an unreachable database: the driver gives up only after its 30-second server-selection timeout.
+            _provider.BeforeFail = () => _clock.Advance(TimeSpan.FromSeconds(30));
+
+            (await NewService().GetActiveAsync("blocks-os")).Banners.Should().BeEmpty();
+            _clock.Advance(TimeSpan.FromSeconds(29));
+            (await NewService().GetActiveAsync("blocks-os")).Banners.Should().BeEmpty();
+
+            _provider.Reads.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task Clearing_the_cache_makes_the_next_request_read_the_database_again()
+        {
+            await Banners.InsertOneAsync(Stored("old", 0));
+            var service = NewService();
+            (await ActiveIdsAsync("blocks-os")).Should().Equal("old");
+
+            await Banners.InsertOneAsync(Stored("new", 1));
+            service.ClearCache();
+
+            (await ActiveIdsAsync("blocks-os")).Should().Equal("old", "new");
+            _provider.Reads.Should().Be(2);
+        }
+
+        [Fact]
         public async Task Concurrent_requests_after_expiry_share_one_read()
         {
             await Banners.InsertOneAsync(Stored("a", 0));

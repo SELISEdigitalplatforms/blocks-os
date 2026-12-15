@@ -163,9 +163,9 @@ describe("PlatformBannerEditorPage — new banner", () => {
 
     await userEvent.type(message, "one{Enter}two");
     expect((message as HTMLTextAreaElement).value).toBe("onetwo");
-    fireEvent.change(message, { target: { value: "a\nb\r\nc" } });
-    expect((message as HTMLTextAreaElement).value).toBe("a b c");
-    expect(screen.getByText("5 / 280")).toBeTruthy();
+    fireEvent.change(message, { target: { value: "a\nb\r\nc\u2028d" } });
+    expect((message as HTMLTextAreaElement).value).toBe("a b c d");
+    expect(screen.getByText("7 / 280")).toBeTruthy();
 
     fireEvent.change(message, { target: { value: "x".repeat(281) } });
     expect(screen.getByText("281 / 280")).toBeTruthy();
@@ -237,6 +237,24 @@ describe("PlatformBannerEditorPage — new banner", () => {
     expect(h.showSuccessToast).toHaveBeenCalledWith({
       description: "Banner saved. Users see it within about 5 minutes.",
     });
+  });
+
+  it("goes back to Write when the content is too long", async () => {
+    renderEditor();
+    await fill("Name", "N");
+    await fill("Message", "M");
+    await userEvent.click(screen.getByRole("switch", { name: /^Details window/ }));
+    await fill("Title", "T");
+    fireEvent.change(screen.getByLabelText("Content"), { target: { value: "c".repeat(5001) } });
+    await userEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(screen.queryByLabelText("Content")).toBeNull();
+
+    await save();
+
+    expect(await screen.findByLabelText("Content")).toBeTruthy();
+    expect(screen.getByText("Keep the content to 5,000 characters or fewer.")).toBeTruthy();
+    const alerts = screen.getAllByRole("alert").map((alert) => alert.textContent);
+    expect(alerts.some((text) => text?.includes("Fix the fields marked in red"))).toBe(true);
   });
 
   it("needs a title when the details window is on", async () => {
