@@ -38,7 +38,6 @@ blocks-os/
 │   │   ├── Drivers/                # Storage, observability and other drivers
 │   │   └── Shared/                 # Hosting, data access, secrets, GraphQL and REST gateway
 │   └── tests/                      # xUnit test projects
-├── db-scripts/                     # Database setup scripts (see db-scripts/README.md)
 ├── deploy/                         # Dockerfiles: API, worker, LMT worker
 ├── docs/                           # Design notes, compatibility and runbooks
 ├── e2e/                            # Playwright end-to-end tests (see e2e/README.md)
@@ -60,7 +59,7 @@ source ../blocks-infra/run.sh      # starts the containers and exports the Block
 export BLOCKS_VAULT_TYPE=OnPrem    # read secrets from the environment; the default is Azure Key Vault
 ```
 
-The API and workers also read one configuration document, `blocks-secret-os-net-react`, from the root database and do not start without it. `db-scripts/seed-root.js` builds it from the five older `blocks-secret-*` documents; see [db-scripts/README.md](db-scripts/README.md).
+The API and workers also read one configuration document, `blocks-secret-os-net-react`, from the root database and do not start without it. It is created when an environment is set up, with internal scripts that are not part of this repository.
 
 Signing in needs a reachable Blocks IAM service, set with the `BLOCKS_IAM_*` values below.
 
@@ -153,9 +152,6 @@ dotnet test server/Blocks.slnx
 npm --prefix client test
 npm --prefix client run test:coverage
 
-# database scripts; runs mongosh in a MongoDB container
-dotnet test db-scripts/tests/DbScripts.Tests
-
 # end-to-end (Playwright); needs a running app, a test account and e2e/.env.e2e
 npm --prefix e2e test
 ```
@@ -200,7 +196,7 @@ With `BLOCKS_VAULT_TYPE=OnPrem`, set them as `BlocksSecret__DevDatabaseConnectio
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `ci-dev.yml` | Pull requests into `dev`, pushes to `dev` | Backend, frontend and database script tests; SonarQube; image build and deployment on push |
+| `ci-dev.yml` | Pull requests into `dev`, pushes to `dev` | Backend and frontend tests; SonarQube; image build and deployment on push |
 | `ci-stg.yml` | Pushes to `stg` | Image build and deployment |
 | `ci_prod.yml` | Pull requests into `main`, pushes to `main` | Image build and deployment on push |
 

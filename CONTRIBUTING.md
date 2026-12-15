@@ -35,7 +35,6 @@ Open a [GitHub issue](https://github.com/SELISEdigitalplatforms/blocks-os/issues
 
 - `server/`: .NET backend. Hosts are in `server/src/Hosts`, domain code in `server/src/DomainServices`, tests in `server/tests`.
 - `client/`: React console. Tests sit next to the code they cover.
-- `db-scripts/`: database setup scripts and their tests.
 - `e2e/`: Playwright suites.
 - `.github/workflows/`: CI pipelines (`ci-dev.yml`, `ci-stg.yml`, `ci_prod.yml`).
 
@@ -47,7 +46,6 @@ From the repository root, with Docker running:
 
 ```bash
 dotnet test server/Blocks.slnx -c Release
-dotnet test db-scripts/tests/DbScripts.Tests -c Release
 npm --prefix client ci
 npm --prefix client test
 ```
