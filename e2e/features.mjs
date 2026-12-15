@@ -297,6 +297,12 @@ export const OS_FEATURES = [
     enabled: true,
     spec: "os/tests/07-platform-admin/platform-banners.spec.ts",
   },
+  {
+    id: "instance-discovery",
+    name: "Instance discovery — /.well-known/blocks.json (#394)",
+    enabled: true,
+    spec: "os/tests/08-instance-discovery/instance-discovery-394.spec.ts",
+  },
 ];
 
 export function resolveEnabledFeatures() {
