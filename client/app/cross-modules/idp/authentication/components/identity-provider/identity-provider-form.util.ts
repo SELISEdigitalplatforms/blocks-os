@@ -279,7 +279,7 @@ export const isValidEmailDomain = (domain: string): boolean => {
   if (domain.length < 1 || domain.length > 253) return false;
   const labels = domain.split(".");
   if (labels.length < 2 || !labels.every((label) => DOMAIN_LABEL_PATTERN.test(label))) return false;
-  return !/^\d+$/.test(labels[labels.length - 1]);
+  return !/^\d+$/.test(labels.at(-1) ?? "");
 };
 
 export type DomainError = "invalid" | "duplicate" | "limit";

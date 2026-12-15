@@ -1,8 +1,7 @@
 import { Input } from "@/components/ui-kits/input/input";
 import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
-import { useId, useState } from "react";
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 interface ChipsContextProps {
   value: string[];
@@ -111,65 +110,82 @@ export const ChipsInput = ({
   const errorMessage = validatorRegexErrorMessage ?? t("CHIPS_INPUT.INVALID_FORMAT");
   const [inputValue, setInputValue] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const toChip = (val: string) => (normalize ? normalize(val.trim()) : val.trim());
-  const setInput = (val: string) => {
-    setInputValue(val);
-    onInputValueChange?.(val);
-  };
-  const handleInputChange = (val: string) => {
-    setInput(val);
-    if (val.trim()) {
-      if (validate) {
-        setError(validate(toChip(val), value));
-      } else if (customValidator) {
-        if (!customValidator(val.trim())) {
-          setError(errorMessage);
-        } else {
-          setError(null);
+  const toChip = useCallback(
+    (val: string) => (normalize ? normalize(val.trim()) : val.trim()),
+    [normalize],
+  );
+  const setInput = useCallback(
+    (val: string) => {
+      setInputValue(val);
+      onInputValueChange?.(val);
+    },
+    [onInputValueChange],
+  );
+  const handleInputChange = useCallback(
+    (val: string) => {
+      setInput(val);
+      if (val.trim()) {
+        if (validate) {
+          setError(validate(toChip(val), value));
+        } else if (customValidator) {
+          if (!customValidator(val.trim())) {
+            setError(errorMessage);
+          } else {
+            setError(null);
+          }
+        } else if (validatorRegex) {
+          if (!validatorRegex.test(val.trim())) {
+            setError(errorMessage);
+          } else {
+            setError(null);
+          }
         }
-      } else if (validatorRegex) {
-        if (!validatorRegex.test(val.trim())) {
-          setError(errorMessage);
-        } else {
-          setError(null);
+      } else {
+        setError(null);
+      }
+    },
+    [setInput, validate, toChip, value, customValidator, validatorRegex, errorMessage],
+  );
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (!inputValue.trim()) return;
+        const chip = toChip(inputValue);
+        // The chips may have changed since the last keystroke (a removal, a server refresh).
+        const current = validate ? validate(chip, value) : error;
+        if (current) {
+          setError(current);
+          return;
         }
+        onChange([...value, chip]);
+        setInput("");
+        setError(null);
       }
-    } else {
-      setError(null);
-    }
-  };
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (!inputValue.trim()) return;
-      const chip = toChip(inputValue);
-      // The chips may have changed since the last keystroke (a removal, a server refresh).
-      const current = validate ? validate(chip, value) : error;
-      if (current) {
-        setError(current);
-        return;
-      }
-      onChange([...value, chip]);
-      setInput("");
-      setError(null);
-    }
-  };
-  const handleRemoveChip = (item: string) => {
-    const updated = value.filter((i) => i !== item);
-    onChange(updated);
-  };
+    },
+    [inputValue, toChip, validate, value, error, onChange, setInput],
+  );
+  const handleRemoveChip = useCallback(
+    (item: string) => {
+      const updated = value.filter((i) => i !== item);
+      onChange(updated);
+    },
+    [value, onChange],
+  );
+  const contextValue = useMemo(
+    () => ({
+      value,
+      inputValue,
+      error,
+      errorId,
+      handleInputChange,
+      handleKeyDown,
+      handleRemoveChip,
+    }),
+    [value, inputValue, error, errorId, handleInputChange, handleKeyDown, handleRemoveChip],
+  );
   return (
-    <ChipsContext.Provider
-      value={{
-        value,
-        inputValue,
-        error,
-        errorId,
-        handleInputChange,
-        handleKeyDown,
-        handleRemoveChip,
-      }}
-    >
+    <ChipsContext.Provider value={contextValue}>
       <div
         className={cn(
           "flex w-full flex-wrap content-start gap-2 rounded-sm border px-3 py-2",
