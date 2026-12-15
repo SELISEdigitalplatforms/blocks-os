@@ -535,7 +535,9 @@ test.describe.serial("feature: Data Gateway JSON import console (#362, ticket #3
       "ten-mb.json",
       sizedRecords(1000, MAX_IMPORT_BYTES, (i) => ({ Name: `Perf${ts}_${i}`, Price: i })),
     );
+    let routedConfigs = false;
     const raiseLimit = async (route: Route) => {
+      routedConfigs = true;
       const response = await route.fetch();
       const text = (await response.text()).replace(
         /("name"\s*:\s*"\s*default\s*"[^}]*?"maxFileSizeInBytes"\s*:\s*)(null|\d+)/gi,
@@ -549,7 +551,11 @@ test.describe.serial("feature: Data Gateway JSON import console (#362, ticket #3
     await page.route(isConfigs, raiseLimit);
     await page.route(isPresign, abortPresign);
     try {
+      // The configurations are cached by the page's query client; a reload makes the modal read them through the route.
+      await page.reload();
+      await openDataTab();
       await modal.open();
+      expect(routedConfigs, "the storage configurations were read through the route").toBe(true);
       const timings: number[] = [];
       for (let run = 0; run < 3; run += 1) {
         await modal.choose(filePath, "ten-mb.json");
@@ -560,12 +566,10 @@ test.describe.serial("feature: Data Gateway JSON import console (#362, ticket #3
         timings.push(presigns[before].at - clicked);
         await expect(modal.error()).toBeVisible();
       }
-      test
-        .info()
-        .annotations.push({
-          type: "P-b",
-          description: `click to presign: ${timings.join(", ")} ms`,
-        });
+      test.info().annotations.push({
+        type: "P-b",
+        description: `click to presign: ${timings.join(", ")} ms`,
+      });
       for (const timing of timings) expect(timing).toBeLessThanOrEqual(1_000);
       await modal.close();
     } finally {
