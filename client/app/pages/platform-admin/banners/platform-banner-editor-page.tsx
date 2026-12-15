@@ -169,18 +169,15 @@ const FIELD_ORDER: BannerField[] = [
   "content",
 ];
 
-/** The §6.2 rules the editor can check before sending (the server checks them again). */
-export const validateBannerForm = (form: IBannerForm): BannerFieldErrors => {
+/** A required text: its "required" key when blank, its "too long" key past the limit, else nothing. */
+const textError = (value: string, max: number, requiredKey: string, tooLongKey: string) => {
+  const trimmed = value.trim();
+  if (!trimmed) return requiredKey;
+  return trimmed.length > max ? tooLongKey : undefined;
+};
+
+const dateErrors = (form: IBannerForm): BannerFieldErrors => {
   const errors: BannerFieldErrors = {};
-  const name = form.name.trim();
-  const message = form.message.trim();
-  if (!name) errors.name = "PLATFORM_ADMIN.BANNER_ERROR_NAME_REQUIRED";
-  else if (name.length > BANNER_LIMITS.name)
-    errors.name = "PLATFORM_ADMIN.BANNER_ERROR_NAME_TOO_LONG";
-  if (!message) errors.message = "PLATFORM_ADMIN.BANNER_ERROR_MESSAGE_REQUIRED";
-  else if (message.length > BANNER_LIMITS.message)
-    errors.message = "PLATFORM_ADMIN.BANNER_ERROR_MESSAGE_TOO_LONG";
-  if (form.apps.length === 0) errors.apps = "PLATFORM_ADMIN.BANNER_ERROR_APPS_REQUIRED";
   const start = startOf(form);
   const end = endOf(form);
   if (form.startMode === "at" && !start)
@@ -188,17 +185,49 @@ export const validateBannerForm = (form: IBannerForm): BannerFieldErrors => {
   if (form.endMode === "at" && !end) errors.end = "PLATFORM_ADMIN.BANNER_ERROR_END_REQUIRED";
   else if (start && end && end.getTime() <= start.getTime())
     errors.end = "PLATFORM_ADMIN.BANNER_ERROR_END_BEFORE_START";
-  if (form.hasDetails) {
-    const title = form.title.trim();
-    if (form.linkText.trim().length > BANNER_LIMITS.linkText)
-      errors.linkText = "PLATFORM_ADMIN.BANNER_ERROR_LINK_TEXT_TOO_LONG";
-    if (!title) errors.title = "PLATFORM_ADMIN.BANNER_ERROR_TITLE_REQUIRED";
-    else if (title.length > BANNER_LIMITS.title)
-      errors.title = "PLATFORM_ADMIN.BANNER_ERROR_TITLE_TOO_LONG";
-    if (form.content.length > BANNER_LIMITS.content)
-      errors.content = "PLATFORM_ADMIN.BANNER_ERROR_CONTENT_TOO_LONG";
-  }
   return errors;
+};
+
+const detailsErrors = (form: IBannerForm): BannerFieldErrors => {
+  if (!form.hasDetails) return {};
+  const errors: BannerFieldErrors = {
+    title: textError(
+      form.title,
+      BANNER_LIMITS.title,
+      "PLATFORM_ADMIN.BANNER_ERROR_TITLE_REQUIRED",
+      "PLATFORM_ADMIN.BANNER_ERROR_TITLE_TOO_LONG",
+    ),
+  };
+  if (form.linkText.trim().length > BANNER_LIMITS.linkText)
+    errors.linkText = "PLATFORM_ADMIN.BANNER_ERROR_LINK_TEXT_TOO_LONG";
+  if (form.content.length > BANNER_LIMITS.content)
+    errors.content = "PLATFORM_ADMIN.BANNER_ERROR_CONTENT_TOO_LONG";
+  return errors;
+};
+
+/** The §6.2 rules the editor can check before sending (the server checks them again). */
+export const validateBannerForm = (form: IBannerForm): BannerFieldErrors => {
+  const errors: BannerFieldErrors = {
+    name: textError(
+      form.name,
+      BANNER_LIMITS.name,
+      "PLATFORM_ADMIN.BANNER_ERROR_NAME_REQUIRED",
+      "PLATFORM_ADMIN.BANNER_ERROR_NAME_TOO_LONG",
+    ),
+    message: textError(
+      form.message,
+      BANNER_LIMITS.message,
+      "PLATFORM_ADMIN.BANNER_ERROR_MESSAGE_REQUIRED",
+      "PLATFORM_ADMIN.BANNER_ERROR_MESSAGE_TOO_LONG",
+    ),
+    apps: form.apps.length === 0 ? "PLATFORM_ADMIN.BANNER_ERROR_APPS_REQUIRED" : undefined,
+    ...dateErrors(form),
+    ...detailsErrors(form),
+  };
+  // Only the fields with a problem: the editor counts the keys to decide whether to send.
+  return Object.fromEntries(
+    Object.entries(errors).filter(([, key]) => key !== undefined),
+  ) as BannerFieldErrors;
 };
 
 /** The server's 400 error keys (§6.6) as the editor's own field messages. */
@@ -1041,7 +1070,7 @@ function BannerEditorForm({ banner, listPath, onReload }: Readonly<IEditorFormPr
           date: result.banner.startsAt ? formatBannerDate(result.banner.startsAt) : "",
         }),
       });
-      navigate(listPath);
+      await navigate(listPath);
     } catch (error) {
       const httpStatus = httpStatusOf(error);
       const body = (error as { errors?: Record<string, unknown> } | null)?.errors;
