@@ -1,0 +1,53 @@
+{
+  "_source": "The data-import payload as #385's DataImportEventConsumerTests assert it (property names and order, values).",
+  "success": {
+    "IsSuccess": true,
+    "SchemaName": "Product",
+    "FileId": "f-1",
+    "CorrelationId": "c-1",
+    "ImportedCount": 2,
+    "ErrorCode": null,
+    "TotalErrorCount": 0,
+    "Errors": [],
+    "title": "Data import finished",
+    "description": "2 records imported into Product."
+  },
+  "validationFailure": {
+    "IsSuccess": false,
+    "SchemaName": "Product",
+    "FileId": "f-1",
+    "CorrelationId": "c-1",
+    "ImportedCount": 0,
+    "ErrorCode": "VALIDATION_FAILED",
+    "TotalErrorCount": 60,
+    "Errors": [
+      {
+        "Record": 1,
+        "Field": "Name",
+        "Message": "Field 'Name' is required.",
+        "ValidationType": "Required"
+      },
+      {
+        "Record": 2,
+        "Field": "Name",
+        "Message": "Field 'Name' is required.",
+        "ValidationType": "Required"
+      },
+      { "Record": null, "Field": "Name", "Message": "Duplicate.", "ValidationType": "Unique" }
+    ],
+    "title": "Data import failed",
+    "description": "Nothing was imported into Product."
+  },
+  "jobFailure": {
+    "IsSuccess": false,
+    "SchemaName": "Product",
+    "FileId": "f-1",
+    "CorrelationId": "c-1",
+    "ImportedCount": 0,
+    "ErrorCode": "ATOMIC_NOT_SUPPORTED",
+    "TotalErrorCount": 0,
+    "Errors": [],
+    "title": "Data import failed",
+    "description": "Nothing was imported into Product."
+  }
+}

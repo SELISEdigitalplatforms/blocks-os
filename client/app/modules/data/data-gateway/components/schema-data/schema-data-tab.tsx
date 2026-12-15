@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Braces, List, RefreshCw, Table2, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/modules/data/components/ui-kits/alert/alert";
 import { Button } from "@/components/ui-kits/button/button";
@@ -37,6 +37,7 @@ import { ProjectionPopover } from "@/modules/data/data-gateway/components/schema
 import { SortPopover } from "@/modules/data/data-gateway/components/schema-data/toolbar/sort-popover";
 import { ResetButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/reset-button";
 import { ExportDataButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/export-data-button";
+import { ImportDataButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/import-data-button";
 import { DataPagination } from "@/modules/data/data-gateway/components/schema-data/toolbar/data-pagination";
 import {
   isBaseEntityAccessField,
@@ -49,6 +50,11 @@ const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 // The edit drawer and Monaco load only when a drawer first opens.
 const RecordEditDrawer = lazy(
   () => import("@/modules/data/data-gateway/components/schema-data/record-edit-drawer"),
+);
+
+// The import modal, its checks, the upload and the import state load only when "Import data" is first clicked (P-c).
+const DataImportPanel = lazy(
+  () => import("@/modules/data/data-gateway/components/schema-data/import-data/import-data-modal"),
 );
 
 type ViewMode = "list" | "json" | "table";
@@ -85,9 +91,12 @@ interface SchemaDataTabProps {
   piiFieldNames?: ReadonlySet<string>;
   /** The schema has saved but unpublished changes; the drawer then notes that it shows the published fields. */
   hasUnpublishedChanges?: boolean;
+  /** Paths (`Field` or `Dto.Field`) of the saved fields with a Reference rule; the import sample leaves them out. */
+  referenceFieldPaths?: ReadonlySet<string>;
 }
 
 const NO_PII: ReadonlySet<string> = new Set();
+const NO_REFERENCES: ReadonlySet<string> = new Set();
 const ITEM_ID = "ItemId";
 const HIDDEN_ITEM_ID: ReadonlySet<string> = new Set([ITEM_ID]);
 
@@ -541,6 +550,7 @@ export function SchemaDataTab({
   isLive,
   piiFieldNames = NO_PII,
   hasUnpublishedChanges = false,
+  referenceFieldPaths = NO_REFERENCES,
 }: Readonly<SchemaDataTabProps>) {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
   const [viewMode, setViewMode] = useState<ViewMode>("table");
@@ -824,6 +834,26 @@ export function SchemaDataTab({
 
   const writeState = tabWriteState(isLive, publishedShape, selection, isWaitingForIntrospection, t);
 
+  // ---- Data import (#386) ----------------------------------------------------------------------
+
+  const [isImportLoaded, setIsImportLoaded] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isImportRunning, setIsImportRunning] = useState(false);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  // Import follows the Delete action's state (Edit's not-live reasons; enabled for a live schema while the
+  // introspection loads, D15), and waits while an import of this tab runs (C12).
+  let importDisabledReason: string | undefined;
+  if (!writeState.delete) importDisabledReason = writeState.reason;
+  else if (isImportRunning) importDisabledReason = t("DATA_IMPORT.IMPORT_RUNNING");
+  const openImport = () => {
+    setIsImportLoaded(true);
+    setIsImportOpen(true);
+  };
+  // Same page, filters, sort and projection (H8); nothing after unmount (C15).
+  const handleImported = useCallback(() => {
+    if (isMountedRef.current) fetchDataRef.current();
+  }, []);
+
   /** The row's id when a request may use it; otherwise a toast, and null. */
   const usableItemId = (row: Record<string, unknown>): string | null => {
     const id = rowItemId(row);
@@ -973,6 +1003,11 @@ export function SchemaDataTab({
         {/* Right group: export data + refresh + view toggles */}
         <div className="flex items-center gap-1">
           <ExportDataButton schemaName={schemaName} disabled={!showPagination} />
+          <ImportDataButton
+            disabledReason={importDisabledReason}
+            onClick={openImport}
+            buttonRef={importButtonRef}
+          />
           <Button
             size="icon"
             variant="ghost"
@@ -1053,6 +1088,22 @@ export function SchemaDataTab({
             onClose={() => setEditTarget(null)}
             onRefetch={() => refetchCurrentPage()}
             onCloseAutoFocus={restoreFocus}
+          />
+        </Suspense>
+      )}
+      {isImportLoaded && (
+        <Suspense fallback={null}>
+          <DataImportPanel
+            open={isImportOpen}
+            onOpenChange={setIsImportOpen}
+            schemaName={schemaName}
+            rawIntrospection={rawIntrospection}
+            introspectionPending={introspectionPending}
+            hasUnpublishedChanges={hasUnpublishedChanges}
+            referenceFieldPaths={referenceFieldPaths}
+            onRunningChange={setIsImportRunning}
+            onImported={handleImported}
+            returnFocusRef={importButtonRef}
           />
         </Suspense>
       )}

@@ -2036,7 +2036,10 @@ describe("SchemaDataTab Export data button (#346)", () => {
 
     expect(exportButton()).toBeEnabled();
     expect(exportButton()).toHaveAttribute("title", "Export data");
-    expect(exportButton().nextElementSibling).toBe(screen.getByRole("button", { name: "Refresh data" }));
+    // #386 puts Import data between Export data and Refresh (spec #386 H1).
+    const importSlot = exportButton().nextElementSibling;
+    expect(importSlot).toContainElement(screen.getByRole("button", { name: "Import data" }));
+    expect(importSlot?.nextElementSibling).toBe(screen.getByRole("button", { name: "Refresh data" }));
     expect(exportSchemaData).not.toHaveBeenCalled();
   });
 

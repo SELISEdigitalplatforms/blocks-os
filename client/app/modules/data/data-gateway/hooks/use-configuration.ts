@@ -31,6 +31,7 @@ import {
   configurationService,
 } from "@/modules/data/data-gateway/services/configuration.service";
 import { HttpError } from "@/modules/data/lib/http";
+import type { IDataImportPayload } from "@/modules/data/data-gateway/models/data-import";
 import { normalizeSchemaFields } from "@/modules/data/data-gateway/utils/schema-normalization";
 import { variableFieldsOf } from "@/modules/data/data-gateway/utils/variable-syntax";
 
@@ -803,6 +804,13 @@ export const useSchemaDataExport = () => {
   return useMutation({
     mutationFn: (payload: ISchemaDataExportPayload) =>
       configurationService.exportSchemaData(payload),
+  });
+};
+
+/** Starts a data import from an uploaded file (`POST schema-exchange/import-data`). */
+export const useDataImport = () => {
+  return useMutation({
+    mutationFn: (payload: IDataImportPayload) => configurationService.importData(payload),
   });
 };
 

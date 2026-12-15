@@ -6,6 +6,7 @@ import {
   ISchemaImportPreviewResponse,
 } from "@/modules/data/data-gateway/models/schema-import-export-notification";
 import { http } from "@/modules/data/lib/http";
+import type { IDataImportPayload, IDataImportResponse } from "@/modules/data/data-gateway/models/data-import";
 import {
   CONFIGURATION_ENDPOINTS,
   DATA_ACCESS_ENDPOINTS,
@@ -241,6 +242,11 @@ class ConfigurationService {
   /** Starts the export of every record of one schema; the file arrives with a `schema-export` notification. */
   exportSchemaData(payload: ISchemaDataExportPayload): Promise<ISchemaExportResponse> {
     return http.post(`${API_BASES.UDS}/schema-exchange/export-data`, payload);
+  }
+
+  /** Starts importing the records of an uploaded JSON file; the result arrives with a `data-import` notification. */
+  importData(payload: IDataImportPayload): Promise<IDataImportResponse> {
+    return http.post(`${API_BASES.UDS}/schema-exchange/import-data`, payload);
   }
 
   deleteSchemaFieldValidation(
