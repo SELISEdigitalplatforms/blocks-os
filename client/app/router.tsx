@@ -12,8 +12,13 @@ import { OrganizationDisabledGate } from "@/components/organization-disabled-gat
 import { EmailConfigurationPage, NewCommunication } from "@/cross-modules/communication/mail";
 import { NotificationConfigurationListPage } from "@/cross-modules/communication/notification/components/notification-configuration-list";
 import { AiCreditsPage } from "@/cross-modules/ai-credits/pages/ai-credits/ai-credits-page";
-import { PlatformAdminRoute } from "@/pages/platform-admin/platform-admin-route";
+import {
+  PlatformAdminIndexRedirect,
+  PlatformAdminRoute,
+} from "@/pages/platform-admin/platform-admin-route";
 import { PlatformTenantsPage } from "@/pages/platform-admin/platform-tenants-page";
+import { PlatformBannersPage } from "@/pages/platform-admin/banners/platform-banners-page";
+import { PlatformBannerEditorPage } from "@/pages/platform-admin/banners/platform-banner-editor-page";
 import { SecretList } from "@/cross-modules/secrets/components/secret-list/secret-list";
 import { ActionsPage } from "@/cross-modules/actions/pages/actions/actions-page";
 import { WebhooksPage } from "@/cross-modules/webhooks/pages/webhooks/webhooks-page";
@@ -535,12 +540,36 @@ export const router = createBrowserRouter([
                   {
                     path: "platform-admin",
                     children: [
-                      { index: true, element: <Navigate to="tenants" replace /> },
+                      { index: true, element: <PlatformAdminIndexRedirect /> },
                       {
                         path: "tenants",
                         element: (
                           <PlatformAdminRoute>
                             <PlatformTenantsPage />
+                          </PlatformAdminRoute>
+                        ),
+                      },
+                      {
+                        path: "banners",
+                        element: (
+                          <PlatformAdminRoute capability="canManageBanners">
+                            <PlatformBannersPage />
+                          </PlatformAdminRoute>
+                        ),
+                      },
+                      {
+                        path: "banners/new",
+                        element: (
+                          <PlatformAdminRoute capability="canManageBanners">
+                            <PlatformBannerEditorPage />
+                          </PlatformAdminRoute>
+                        ),
+                      },
+                      {
+                        path: "banners/:bannerId",
+                        element: (
+                          <PlatformAdminRoute capability="canManageBanners">
+                            <PlatformBannerEditorPage />
                           </PlatformAdminRoute>
                         ),
                       },
