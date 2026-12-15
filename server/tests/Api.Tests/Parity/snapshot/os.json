@@ -596,6 +596,41 @@
   },
   {
     "area": "os",
+    "method": "DELETE",
+    "template": "api/PlatformAdminBanners/Delete",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform banners (PlatformAdminBannersController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformAdminBanners/Get",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform banners (PlatformAdminBannersController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformAdminBanners/List",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform banners (PlatformAdminBannersController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformAdminBanners/Reorder",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform banners (PlatformAdminBannersController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformAdminBanners/Save",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform banners (PlatformAdminBannersController)"
+  },
+  {
+    "area": "os",
     "method": "POST",
     "template": "api/PlatformAdminCertificates/Renew",
     "anonymous": false,
@@ -607,6 +642,13 @@
     "template": "api/PlatformAdminTenants/List",
     "anonymous": false,
     "source": "blocks-os-net-react platform admin (PlatformAdminTenantsController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/PlatformBanners/GetActive",
+    "anonymous": false,
+    "source": "blocks-os-net-react platform banners (PlatformBannersController)"
   },
 
   {
