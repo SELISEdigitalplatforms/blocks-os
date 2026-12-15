@@ -94,7 +94,9 @@ function useOpenImportedFile() {
       });
       if (!file?.itemId) throw new Error("not found");
       const folder = file.parentDirectoryID;
-      navigate(folder ? `${storagePath}?directoryId=${encodeURIComponent(folder)}` : storagePath);
+      void navigate(
+        folder ? `${storagePath}?directoryId=${encodeURIComponent(folder)}` : storagePath,
+      );
     } catch {
       showErrorToast({ errors: t(importKey("FILE_GONE")) });
     }
@@ -118,8 +120,7 @@ function FailureView({ failure, onViewFile }: Readonly<FailureViewProps>) {
       : t(importKey("PROBLEMS_FOUND"), { count: formatNumber(failure.totalErrorCount) });
 
   return (
-    <div
-      role="status"
+    <output
       className="flex min-h-0 flex-col gap-1.5 rounded-sm border border-error/40 bg-error/5 px-3 py-2 text-xs text-error"
       data-testid="data-import-failure"
     >
@@ -154,7 +155,7 @@ function FailureView({ failure, onViewFile }: Readonly<FailureViewProps>) {
           {t(importKey("VIEW_IMPORTED_FILE"))}
         </button>
       )}
-    </div>
+    </output>
   );
 }
 

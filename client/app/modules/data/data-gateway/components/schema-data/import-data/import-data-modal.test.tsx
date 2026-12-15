@@ -350,7 +350,7 @@ describe("Data tab import (#386)", () => {
           { Name: "Sample text 1", Price: 1, Active: true, Secret: "Sample text 1", Tags: [] },
           { Name: "Sample text 2", Price: 2, Active: false, Secret: "Sample text 2", Tags: [] },
         ]);
-        expect(executeGraphQL.mock.calls.length).toBe(calls);
+        expect(executeGraphQL.mock.calls).toHaveLength(calls);
         expect(presign).not.toHaveBeenCalled();
       } finally {
         URL.createObjectURL = original.create;
@@ -613,7 +613,7 @@ describe("Data tab import (#386)", () => {
 
       const queries = executeGraphQL.mock.calls.length;
       notify(resultOf(correlationId()));
-      await waitFor(() => expect(executeGraphQL.mock.calls.length).toBe(queries + 1));
+      await waitFor(() => expect(executeGraphQL.mock.calls).toHaveLength(queries + 1));
       expect(executeGraphQL.mock.calls.at(-1)![0].query).toBe(
         executeGraphQL.mock.calls[queries - 1][0].query,
       );
@@ -674,7 +674,7 @@ describe("Data tab import (#386)", () => {
       notify(resultOf(id));
       notify(resultOf(id));
       await waitFor(() => expect(toastMock.toast).toHaveBeenCalledTimes(1));
-      expect(executeGraphQL.mock.calls.length).toBe(queries + 1);
+      expect(executeGraphQL.mock.calls).toHaveLength(queries + 1);
     });
 
     it("handles a result that arrives before the endpoint's answer", async () => {
@@ -720,7 +720,7 @@ describe("Data tab import (#386)", () => {
 
       await user.click(importButton());
       const failure = await screen.findByTestId("data-import-failure");
-      expect(failure).toHaveAttribute("role", "status");
+      expect(failure.tagName).toBe("OUTPUT");
       expect(failure).toHaveTextContent("63 problems were found. Fix them and import again.");
       expect(
         within(screen.getByTestId("data-import-errors")).getAllByRole("listitem"),
@@ -813,7 +813,7 @@ describe("Data tab import (#386)", () => {
       const queries = executeGraphQL.mock.calls.length;
       expect(() => notify(resultOf(id))).not.toThrow();
       expect(toastMock.toast).not.toHaveBeenCalled();
-      expect(executeGraphQL.mock.calls.length).toBe(queries);
+      expect(executeGraphQL.mock.calls).toHaveLength(queries);
     });
   });
 

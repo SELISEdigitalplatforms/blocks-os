@@ -68,25 +68,20 @@ async function sha256Hex(file: File): Promise<string | undefined> {
   }
 }
 
-/**
- * Uploads the import file to the project's Storage as a Private file in the Data Gateway folder (§6.3): presign with the
- * declared size, PUT the bytes, and complete the upload when Storage requires it. The file id is returned only when the
- * upload is done and, if completion ran, verified. Nothing is deleted on a later failure (D19).
- */
-export async function uploadImportFile(
-  file: File,
-  steps: UploadSteps,
-): Promise<UploadResult | null> {
-  const proceed = steps.shouldContinue ?? (() => true);
-  const checksum = await sha256Hex(file);
-  if (!proceed()) return null;
+type ReadyUpload = IGetPreSignedUrlForUploadResponse & { fileId: string; uploadUrl: string };
 
+async function presignUpload(
+  file: File,
+  projectKey: string,
+  checksum: string | undefined,
+  presign: UploadSteps["presign"],
+): Promise<ReadyUpload | { ok: false; reason: UploadFailure }> {
   let presigned: IGetPreSignedUrlForUploadResponse;
   try {
-    presigned = await steps.presign({
+    presigned = await presign({
       itemId: "",
       name: file.name,
-      projectKey: steps.projectKey,
+      projectKey,
       configurationName: "Default",
       accessModifier: "Private",
       objectAccessLevel: undefined,
@@ -105,6 +100,44 @@ export async function uploadImportFile(
   if (!presigned?.isSuccess || !presigned.fileId || !presigned.uploadUrl) {
     return { ok: false, reason: presignRefusal(presigned) };
   }
+  return presigned as ReadyUpload;
+}
+
+/** Completes the upload; a refusal is returned, and null when Storage verified the file. */
+async function completeUpload(
+  fileId: string,
+  fileVersionId: string,
+  complete: UploadSteps["complete"],
+): Promise<{ ok: false; reason: UploadFailure } | null> {
+  let completion: ICompleteUploadResponse;
+  try {
+    completion = await complete({ fileId, fileVersionId });
+  } catch {
+    return { ok: false, reason: "refused" };
+  }
+  if (completion?.verificationStatus === "Verified") return null;
+  return {
+    ok: false,
+    reason:
+      completion?.rejectionReason === ACTUAL_SIZE_EXCEEDS_MAXIMUM ? "storage-limit" : "refused",
+  };
+}
+
+/**
+ * Uploads the import file to the project's Storage as a Private file in the Data Gateway folder (§6.3): presign with the
+ * declared size, PUT the bytes, and complete the upload when Storage requires it. The file id is returned only when the
+ * upload is done and, if completion ran, verified. Nothing is deleted on a later failure (D19).
+ */
+export async function uploadImportFile(
+  file: File,
+  steps: UploadSteps,
+): Promise<UploadResult | null> {
+  const proceed = steps.shouldContinue ?? (() => true);
+  const checksum = await sha256Hex(file);
+  if (!proceed()) return null;
+
+  const presigned = await presignUpload(file, steps.projectKey, checksum, steps.presign);
+  if ("reason" in presigned) return presigned;
   if (!proceed()) return null;
 
   try {
@@ -117,22 +150,8 @@ export async function uploadImportFile(
 
   if (presigned.uploadCompletionRequired && presigned.fileVersionId) {
     if (!proceed()) return null;
-    let completion: ICompleteUploadResponse;
-    try {
-      completion = await steps.complete({
-        fileId: presigned.fileId,
-        fileVersionId: presigned.fileVersionId,
-      });
-    } catch {
-      return { ok: false, reason: "refused" };
-    }
-    if (completion?.verificationStatus !== "Verified") {
-      return {
-        ok: false,
-        reason:
-          completion?.rejectionReason === ACTUAL_SIZE_EXCEEDS_MAXIMUM ? "storage-limit" : "refused",
-      };
-    }
+    const refusal = await completeUpload(presigned.fileId, presigned.fileVersionId, steps.complete);
+    if (refusal) return refusal;
   }
   return { ok: true, fileId: presigned.fileId };
 }

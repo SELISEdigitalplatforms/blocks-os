@@ -50,7 +50,8 @@ export function useDataImportRun({ schemaName, onSuccess, onFailure }: Options):
   const handleNotification = useCallback((notificationData: unknown) => {
     const result = parseDataImportNotification(notificationData);
     // Another import's notification, or one the tab cannot read, changes nothing (C7).
-    if (!result || result.correlationId !== correlationRef.current) return;
+    if (!result) return;
+    if (result.correlationId !== correlationRef.current) return;
     if (handledRef.current.has(result.correlationId)) return;
     handledRef.current.add(result.correlationId);
     correlationRef.current = null;

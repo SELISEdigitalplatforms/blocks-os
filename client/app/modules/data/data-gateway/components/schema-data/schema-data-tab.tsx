@@ -537,6 +537,16 @@ const VIEW_TOGGLES: { mode: ViewMode; icon: ReactNode; label: string }[] = [
   { mode: "list", icon: <List className="h-4 w-4" />, get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.LIST_VIEW"); } },
 ];
 
+/** Import's reason to be off: the Delete action's reason, else a running import of this tab; none when it is on. */
+function importDisabledReasonOf(
+  writeState: RowWriteState,
+  isImportRunning: boolean,
+  t: Translate,
+): string | undefined {
+  if (!writeState.delete) return writeState.reason;
+  return isImportRunning ? t("DATA_IMPORT.IMPORT_RUNNING") : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // SchemaDataTab
 // ---------------------------------------------------------------------------
@@ -842,9 +852,7 @@ export function SchemaDataTab({
   const importButtonRef = useRef<HTMLButtonElement>(null);
   // Import follows the Delete action's state (Edit's not-live reasons; enabled for a live schema while the
   // introspection loads, D15), and waits while an import of this tab runs (C12).
-  let importDisabledReason: string | undefined;
-  if (!writeState.delete) importDisabledReason = writeState.reason;
-  else if (isImportRunning) importDisabledReason = t("DATA_IMPORT.IMPORT_RUNNING");
+  const importDisabledReason = importDisabledReasonOf(writeState, isImportRunning, t);
   const openImport = () => {
     setIsImportLoaded(true);
     setIsImportOpen(true);
