@@ -34,6 +34,13 @@ const perfPrefix = `E2E perf ${runId}`;
 const BROWSER_TIME_ZONE = "Asia/Dhaka";
 const BROWSER_OFFSET_HOURS = 6;
 
+/**
+ * Budgets from this E2E runner against dev (#407 Q1: B, 2026-12-15). The spec's 300 / 800 ms (§5, H16)
+ * fit a runner close to dev; this runner's own round trip to dev is about 370 ms per call.
+ */
+const ACTIVE_P95_MS = 700;
+const ADMIN_P95_MS = 1200;
+
 const FORBIDDEN_ACTIVE_FIELDS = ["name", "apps", "startsAt", "endsAt", "isEnabled", "order"];
 const BANNER_TYPES = ["Info", "Warning", "Critical", "Success"];
 
@@ -44,7 +51,10 @@ function sharedProject() {
 }
 
 async function openEnvironment(page: Page, itemId: string, route = "dashboard") {
-  const me = page.waitForResponse(
+  // The console's own `Me` call is only the signal that the page is ready. Its body is read by a fresh
+  // call: the intercepted response's body is gone once the console navigates on after it (post-merge
+  // E2E, 2026-12-15: "No resource with given identifier found").
+  const loaded = page.waitForResponse(
     (r) => r.url().includes("/api/os/PlatformAdmin/Me") && r.status() === 200,
     { timeout: 60_000 },
   );
@@ -52,11 +62,15 @@ async function openEnvironment(page: Page, itemId: string, route = "dashboard") 
     await gotoE2e(page, buildProjectRouteUrl(itemId, route));
     await ensureAuthenticated(page);
   });
-  const body = (await (await me).json()) as {
-    isPlatformAdmin: boolean;
-    canManageBanners?: boolean;
-  };
-  return { headers, me: body };
+  await loaded;
+  const me = await pageApi<{ isPlatformAdmin: boolean; canManageBanners?: boolean }>(
+    page,
+    headers,
+    "GET",
+    "/api/os/PlatformAdmin/Me",
+  );
+  expect(me.status, "PlatformAdmin/Me").toBe(200);
+  return { headers, me: me.json };
 }
 
 const logTimes = (label: string, times: number[]) => {
@@ -135,7 +149,7 @@ test.describe("Platform banners — signed-in user", () => {
     });
   });
 
-  test("GetActive stays fast (p95 ≤ 300 ms over 100 calls)", async ({ page }) => {
+  test(`GetActive stays fast (p95 ≤ ${ACTIVE_P95_MS} ms over 100 calls)`, async ({ page }) => {
     test.setTimeout(180_000);
     const project = sharedProject();
     ({ headers } = await openEnvironment(page, project.itemId));
@@ -147,7 +161,7 @@ test.describe("Platform banners — signed-in user", () => {
       expect(call.status).toBe(200);
       times.push(call.ms);
     }
-    expect(logTimes("GetActive", times)).toBeLessThanOrEqual(300);
+    expect(logTimes("GetActive", times)).toBeLessThanOrEqual(ACTIVE_P95_MS);
   });
 });
 
@@ -428,12 +442,13 @@ test.describe("Platform banners — platform admin", () => {
       saveTimes.push(save.ms);
       created.push(save.json.banner.id);
     }
-    if (saveTimes.length >= 20) expect(logTimes("Save", saveTimes)).toBeLessThanOrEqual(800);
+    if (saveTimes.length >= 20)
+      expect(logTimes("Save", saveTimes)).toBeLessThanOrEqual(ADMIN_P95_MS);
 
     await listBanners(page);
     const listTimes: number[] = [];
     for (let i = 0; i < 100; i++) listTimes.push((await listBanners(page)).ms);
-    expect(logTimes("List", listTimes)).toBeLessThanOrEqual(800);
+    expect(logTimes("List", listTimes)).toBeLessThanOrEqual(ADMIN_P95_MS);
 
     if (created.length >= 2) {
       const reorderTimes: number[] = [];
@@ -446,7 +461,7 @@ test.describe("Platform banners — platform admin", () => {
         expect(reorder.status).toBe(200);
         reorderTimes.push(reorder.ms);
       }
-      expect(logTimes("Reorder", reorderTimes)).toBeLessThanOrEqual(800);
+      expect(logTimes("Reorder", reorderTimes)).toBeLessThanOrEqual(ADMIN_P95_MS);
     }
 
     const over = await pageApi<{ errors?: Record<string, unknown> }>(
@@ -478,6 +493,7 @@ test.describe("Platform banners — platform admin", () => {
       expect(removed.status).toBe(200);
       deleteTimes.push(removed.ms);
     }
-    if (deleteTimes.length >= 20) expect(logTimes("Delete", deleteTimes)).toBeLessThanOrEqual(800);
+    if (deleteTimes.length >= 20)
+      expect(logTimes("Delete", deleteTimes)).toBeLessThanOrEqual(ADMIN_P95_MS);
   });
 });
