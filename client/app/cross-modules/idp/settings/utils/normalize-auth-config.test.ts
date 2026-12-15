@@ -18,8 +18,7 @@ describe("normalizeAuthConfigResponse", () => {
       allowedGrantTypes: null as unknown as string[],
       getNumberOfWrongAttemptsToLockTheAccount: null as unknown as number,
       accountLockDurationInMinutes: null as unknown as number,
-      publicCertificatePath:
-        "https://blocksdev.blob.core.windows.net/***REMOVED***/cert.pfx",
+      publicCertificatePath: "https://blocksdev.blob.core.windows.net/***REMOVED***/cert.pfx",
       accountActivationPath: null as unknown as string,
       accountVerificationPath: null as unknown as string,
       recoverAccountPath: null as unknown as string,

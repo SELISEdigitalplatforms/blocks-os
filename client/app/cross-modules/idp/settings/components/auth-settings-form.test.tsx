@@ -78,7 +78,9 @@ describe("AuthSettingsForm", () => {
     render(<AuthSettingsForm config={config} />);
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "20" } });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
   });
 
   it("saves the form and shows a success toast", async () => {

@@ -270,7 +270,9 @@ const SsoSignupConfirmationField = ({ value, onChange }: SsoSignupConfirmationFi
 
   return (
     <FormItem className="space-y-4">
-      <FormDescription>{t("IAM_SETTINGS_FORM.SSO_SIGNUP_CONFIRMATION_DESCRIPTION")}</FormDescription>
+      <FormDescription>
+        {t("IAM_SETTINGS_FORM.SSO_SIGNUP_CONFIRMATION_DESCRIPTION")}
+      </FormDescription>
       <FormControl>
         <RadioGroup
           value={choice}

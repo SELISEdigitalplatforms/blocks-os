@@ -1,7 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
 
 const h = vi.hoisted(() => ({
   useGetIdentityProviderById: vi.fn(),
@@ -322,14 +325,18 @@ describe("IdentityProviderFormDialog", () => {
 
     await user.click(screen.getByRole("button", { name: "Add to list" }));
 
-    const rows = screen.getAllByPlaceholderText("https://your-app.com/callback") as HTMLInputElement[];
+    const rows = screen.getAllByPlaceholderText(
+      "https://your-app.com/callback",
+    ) as HTMLInputElement[];
     expect(rows).toHaveLength(1);
     expect(rows[0].value).toBe(expected);
     expect(panel.textContent).not.toContain("Not in the list yet.");
   });
 
   it("does not show the IAM login redirect URI for a non-social provider type", () => {
-    render(<IdentityProviderFormDialog open onOpenChange={vi.fn()} presetProviderType="blocks-oidc" />);
+    render(
+      <IdentityProviderFormDialog open onOpenChange={vi.fn()} presetProviderType="blocks-oidc" />,
+    );
     expect(screen.queryByTestId("login-redirect-uri")).toBeNull();
   });
 
@@ -487,7 +494,8 @@ describe("IdentityProviderFormDialog", () => {
     const mockEntries = (entries: unknown[]) =>
       h.useGetIdentityProviders.mockReturnValue({ data: { isSuccess: true, data: entries } });
     const displayName = () => screen.getByLabelText(/Display Name/) as HTMLInputElement;
-    const addButton = () => screen.getByRole("button", { name: "Add Provider" }) as HTMLButtonElement;
+    const addButton = () =>
+      screen.getByRole("button", { name: "Add Provider" }) as HTMLButtonElement;
     const fillCredentials = async (user: ReturnType<typeof userEvent.setup>) => {
       await user.type(screen.getByPlaceholderText("Enter client ID"), "client-abc");
       await user.type(screen.getByPlaceholderText("Enter client secret"), "secret-xyz");

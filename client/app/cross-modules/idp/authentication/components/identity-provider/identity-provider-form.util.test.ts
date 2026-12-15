@@ -136,7 +136,10 @@ describe("social login redirect URI helpers", () => {
   });
 
   it("fills the first empty row, else appends, and never duplicates", () => {
-    expect(addRedirectUriToList(["https://x", ""], "https://a")).toEqual(["https://x", "https://a"]);
+    expect(addRedirectUriToList(["https://x", ""], "https://a")).toEqual([
+      "https://x",
+      "https://a",
+    ]);
     expect(addRedirectUriToList(["https://x"], "https://a")).toEqual(["https://x", "https://a"]);
     expect(addRedirectUriToList(["https://a"], "https://a")).toEqual(["https://a"]);
   });
@@ -145,7 +148,8 @@ describe("social login redirect URI helpers", () => {
 describe("Microsoft tenant", () => {
   const TENANT_URL =
     "https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0/.well-known/openid-configuration";
-  const COMMON_URL = "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration";
+  const COMMON_URL =
+    "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration";
 
   it("builds and reads back a tenant discovery URL", () => {
     expect(microsoftDiscoveryUrl("contoso.onmicrosoft.com")).toBe(TENANT_URL);
@@ -154,7 +158,9 @@ describe("Microsoft tenant", () => {
 
   it("reads no tenant from common or from any other URL", () => {
     expect(microsoftTenantOf(COMMON_URL)).toBe("");
-    expect(microsoftTenantOf("https://accounts.google.com/.well-known/openid-configuration")).toBe("");
+    expect(microsoftTenantOf("https://accounts.google.com/.well-known/openid-configuration")).toBe(
+      "",
+    );
     expect(microsoftTenantOf(undefined)).toBe("");
   });
 
@@ -183,7 +189,12 @@ describe("Microsoft tenant", () => {
       requirePkce: false,
       blocksOidcWellKnownUrl: "",
       editedProvider: isEditing
-        ? { ...editedProvider, providerType: "social", provider: "microsoft", wellKnownUrl: TENANT_URL }
+        ? {
+            ...editedProvider,
+            providerType: "social",
+            provider: "microsoft",
+            wellKnownUrl: TENANT_URL,
+          }
         : undefined,
       editId: isEditing ? editedProvider.itemId : undefined,
       isEditing,
@@ -201,9 +212,27 @@ describe("Microsoft tenant", () => {
 
 describe("display names of several entries", () => {
   const entries = [
-    { ...editedProvider, itemId: "g1", provider: "google", providerType: "social", displayName: "Google" },
-    { ...editedProvider, itemId: "g2", provider: "google", providerType: "social", displayName: "Staff" },
-    { ...editedProvider, itemId: "m1", provider: "microsoft", providerType: "social", displayName: "Staff" },
+    {
+      ...editedProvider,
+      itemId: "g1",
+      provider: "google",
+      providerType: "social",
+      displayName: "Google",
+    },
+    {
+      ...editedProvider,
+      itemId: "g2",
+      provider: "google",
+      providerType: "social",
+      displayName: "Staff",
+    },
+    {
+      ...editedProvider,
+      itemId: "m1",
+      provider: "microsoft",
+      providerType: "social",
+      displayName: "Staff",
+    },
   ];
 
   it("treats a name as taken only within the same provider, ignoring case and spaces", () => {

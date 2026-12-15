@@ -81,7 +81,9 @@ describe("IamSettingsForm", () => {
 
   it("shows the stored default language, even when it is no longer a project language", () => {
     renderForm({ ...baseConfig, defaultLanguage: "fr-CH" });
-    expect(screen.getByRole("combobox", { name: "Default Language" }).textContent).toContain("fr-CH");
+    expect(screen.getByRole("combobox", { name: "Default Language" }).textContent).toContain(
+      "fr-CH",
+    );
   });
 
   it("saves the chosen default language", async () => {
@@ -273,10 +275,16 @@ describe("IamSettingsForm", () => {
     expect(automatic.getAttribute("aria-checked")).toBe("false");
     expect(screen.getByText("SSO sign-in when no account exists")).toBeTruthy();
     expect(screen.getByText("Recommended")).toBeTruthy();
-    expect(screen.getByText("Only applies while SSO sign-up is on (Signup Configuration tab).")).toBeTruthy();
-    expect(screen.getByText("People who start from the Sign up page are never asked.")).toBeTruthy();
     expect(
-      screen.getByText("Apps with their own login form keep creating accounts automatically for now."),
+      screen.getByText("Only applies while SSO sign-up is on (Signup Configuration tab)."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("People who start from the Sign up page are never asked."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Apps with their own login form keep creating accounts automatically for now.",
+      ),
     ).toBeTruthy();
   });
 
@@ -284,7 +292,9 @@ describe("IamSettingsForm", () => {
     renderForm({ ...baseConfig, confirmSsoSignUp: false });
 
     expect(
-      screen.getByRole("radio", { name: /Create the account automatically/ }).getAttribute("aria-checked"),
+      screen
+        .getByRole("radio", { name: /Create the account automatically/ })
+        .getAttribute("aria-checked"),
     ).toBe("true");
   });
 

@@ -55,7 +55,10 @@ export const microsoftDiscoveryUrl = (tenant: string): string =>
 
 /** The tenant a stored Microsoft discovery URL names; empty for "common" or any other URL. */
 export const microsoftTenantOf = (wellKnownUrl?: string | null): string => {
-  if (!wellKnownUrl?.startsWith(MICROSOFT_AUTHORITY) || !wellKnownUrl.endsWith(MICROSOFT_DISCOVERY_PATH)) {
+  if (
+    !wellKnownUrl?.startsWith(MICROSOFT_AUTHORITY) ||
+    !wellKnownUrl.endsWith(MICROSOFT_DISCOVERY_PATH)
+  ) {
     return "";
   }
   const tenant = wellKnownUrl.slice(MICROSOFT_AUTHORITY.length, -MICROSOFT_DISCOVERY_PATH.length);
@@ -63,7 +66,8 @@ export const microsoftTenantOf = (wellKnownUrl?: string | null): string => {
 };
 
 /** A directory id or domain: letters, digits, dots and hyphens. Empty is allowed. */
-export const isValidMicrosoftTenant = (tenant: string): boolean => /^[A-Za-z0-9.-]*$/.test(tenant.trim());
+export const isValidMicrosoftTenant = (tenant: string): boolean =>
+  /^[A-Za-z0-9.-]*$/.test(tenant.trim());
 
 /** True when another entry of the same provider already uses this display name. */
 export const isDisplayNameTaken = (
@@ -217,7 +221,9 @@ export const getSocialLoginRedirectUri = (
   provider: string | undefined,
   tenantId: string,
 ): string =>
-  providerType === "social" ? buildSocialLoginRedirectUri(iamBaseUrl, provider ?? "", tenantId) : "";
+  providerType === "social"
+    ? buildSocialLoginRedirectUri(iamBaseUrl, provider ?? "", tenantId)
+    : "";
 
 /** True when the list holds the URI exactly (IAM compares case-sensitively, after trimming). */
 export const hasRedirectUri = (uris: string[] | undefined, uri: string): boolean =>
