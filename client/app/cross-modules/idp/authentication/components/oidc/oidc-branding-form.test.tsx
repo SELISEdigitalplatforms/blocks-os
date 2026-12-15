@@ -1230,8 +1230,10 @@ describe("Email first page (#414)", () => {
     await user.click(screen.getByRole("tab", { name: "Pages" }));
     await user.click(screen.getByRole("tab", { name: "Email first" }));
   };
+  // A label is the field name, then its required mark.
   const field = (label: string) =>
-    screen.getByLabelText(new RegExp(`^${label}`)) as HTMLInputElement | HTMLTextAreaElement;
+    screen.getByLabelText((content) => content.startsWith(label)) as
+      HTMLInputElement | HTMLTextAreaElement;
 
   it("H10: lists 8 page tabs with Email first right after Login", async () => {
     const user = userEvent.setup();
