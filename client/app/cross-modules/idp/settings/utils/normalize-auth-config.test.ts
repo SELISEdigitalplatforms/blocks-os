@@ -66,6 +66,16 @@ describe("normalizeAuthConfigResponse", () => {
     expect(normalizeAuthConfigResponse({}).confirmSsoSignUp).toBe(true);
   });
 
+  it("#414 C10: reads emailFirstSignIn in either casing and treats absent or non-boolean as off", () => {
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: true }).emailFirstSignIn).toBe(true);
+    expect(normalizeAuthConfigResponse({ EmailFirstSignIn: true }).emailFirstSignIn).toBe(true);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: false }).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({}).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: null }).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: "true" }).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: 1 }).emailFirstSignIn).toBe(false);
+  });
+
   it("defaults collectPasswordOnActivation to true when the server omits it", () => {
     expect(normalizeAuthConfigResponse({}).collectPasswordOnActivation).toBe(true);
   });

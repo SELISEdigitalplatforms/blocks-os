@@ -316,4 +316,112 @@ describe("IamSettingsForm", () => {
     expect(saveButton().disabled).toBe(true);
     expect(resetButton().disabled).toBe(true);
   });
+
+  // #414 §6.2 (story #409 rule 9): "Ask for the email first on the IAM login page".
+  describe("email-domain SSO routing", () => {
+    const LABEL = "Ask for the email first on the IAM login page";
+    const emailFirstSwitch = () => screen.getByRole("switch", { name: LABEL });
+    const oidcSwitch = () => screen.getByRole("switch", { name: "OpenID Connect (OIDC)" });
+
+    it("H7: with OIDC on shows the section, its help text and the switch, off when never saved", () => {
+      renderForm({ ...baseConfig, isOidcEnabled: true });
+      expect(screen.getByText("Email-domain SSO routing")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "People enter their email first and go straight to the identity provider whose domains include it. Apps with their own login form are not affected.",
+        ),
+      ).toBeTruthy();
+      expect(emailFirstSwitch().getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("H7: sits after the SSO sign-in section and before Security", () => {
+      renderForm({ ...baseConfig, isOidcEnabled: true });
+      const sso = screen.getByText("SSO sign-in when no account exists");
+      const section = screen.getByText("Email-domain SSO routing");
+      const security = screen.getByText("Security");
+      expect(sso.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(
+        section.compareDocumentPosition(security) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("H7: shows a stored true", () => {
+      renderForm({ ...baseConfig, isOidcEnabled: true, emailFirstSignIn: true });
+      expect(emailFirstSwitch().getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("H8: a change marks the tab dirty and Save posts the switch with the rest as before", async () => {
+      const user = userEvent.setup();
+      renderForm({ ...baseConfig, isOidcEnabled: true, emailFirstSignIn: false });
+      expect(saveButton().disabled).toBe(true);
+      await user.click(emailFirstSwitch());
+      await waitFor(() => expect(saveButton().disabled).toBe(false));
+      expect(resetButton().disabled).toBe(false);
+      await user.click(saveButton());
+
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      const payload = h.mutateAsync.mock.calls[0][0];
+      expect(payload.emailFirstSignIn).toBe(true);
+      expect(payload.isOidcEnabled).toBe(true);
+      expect(payload.confirmSsoSignUp).toBe(true);
+      expect(payload.collectPasswordOnActivation).toBe(true);
+    });
+
+    it("H8: Reset puts back the loaded value", async () => {
+      const user = userEvent.setup();
+      renderForm({ ...baseConfig, isOidcEnabled: true, emailFirstSignIn: true });
+      await user.click(emailFirstSwitch());
+      await waitFor(() => expect(emailFirstSwitch().getAttribute("aria-checked")).toBe("false"));
+      await user.click(resetButton());
+      await waitFor(() => expect(emailFirstSwitch().getAttribute("aria-checked")).toBe("true"));
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it("keyboard: Space toggles the switch", async () => {
+      const user = userEvent.setup();
+      renderForm({ ...baseConfig, isOidcEnabled: true });
+      emailFirstSwitch().focus();
+      await user.keyboard(" ");
+      await waitFor(() => expect(emailFirstSwitch().getAttribute("aria-checked")).toBe("true"));
+    });
+
+    it("C9: with OIDC off the section is not rendered and a save sends the stored true", async () => {
+      const user = userEvent.setup();
+      renderForm({ ...baseConfig, isOidcEnabled: false, emailFirstSignIn: true });
+      expect(screen.queryByText("Email-domain SSO routing")).toBeNull();
+      expect(screen.queryByRole("switch", { name: LABEL })).toBeNull();
+
+      await user.click(screen.getByRole("switch", { name: "Logout on Password Change" }));
+      await user.click(saveButton());
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].emailFirstSignIn).toBe(true);
+      expect(h.mutateAsync.mock.calls[0][0].isOidcEnabled).toBe(false);
+    });
+
+    it("C9 / Ex 6: switch on, then OIDC off: the save sends the loaded false", async () => {
+      const user = userEvent.setup();
+      renderForm({ ...baseConfig, isOidcEnabled: true, emailFirstSignIn: false });
+      await user.click(emailFirstSwitch());
+      await waitFor(() => expect(emailFirstSwitch().getAttribute("aria-checked")).toBe("true"));
+      await user.click(oidcSwitch());
+      await waitFor(() => expect(screen.queryByText("Email-domain SSO routing")).toBeNull());
+      await user.type(screen.getByPlaceholderText("console.enterprise.cloud"), "x");
+      await waitFor(() => expect(saveButton().disabled).toBe(false));
+      await user.click(saveButton());
+
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      const payload = h.mutateAsync.mock.calls[0][0];
+      expect(payload.isOidcEnabled).toBe(false);
+      expect(payload.emailFirstSignIn).toBe(false);
+    });
+
+    it("C10: a config without the field shows the switch off and sends false", async () => {
+      const user = userEvent.setup();
+      renderForm({ ...baseConfig, isOidcEnabled: true });
+      await user.click(screen.getByRole("switch", { name: "Logout on Password Change" }));
+      await user.click(saveButton());
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].emailFirstSignIn).toBe(false);
+    });
+  });
 });

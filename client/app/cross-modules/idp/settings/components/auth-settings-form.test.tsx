@@ -116,4 +116,16 @@ describe("AuthSettingsForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(first.value).toBe("15");
   });
+
+  // #414 H9 (story #409 cc 17): the Auth tab sends the loaded email-first switch unchanged.
+  it.each([true, false])(
+    "H9: a token lifetime save sends the loaded emailFirstSignIn %s",
+    async (stored) => {
+      render(<AuthSettingsForm config={{ ...config, emailFirstSignIn: stored }} />);
+      fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "25" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].emailFirstSignIn).toBe(stored);
+    },
+  );
 });
