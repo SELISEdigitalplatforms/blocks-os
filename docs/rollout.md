@@ -21,8 +21,9 @@ Hosts per environment (the os host in the steps below is the one of that environ
 
 ## Database setup
 
-Two mongosh scripts in `db-scripts/`, run by someone with database access (details and the seed file formats:
-`db-scripts/README.md`):
+Two mongosh scripts, run by someone with database access. The scripts are internal and not in this repository: get them from the
+maintainers and put them in `db-scripts/` at the repository root (git-ignored). Details and the seed
+file formats are in their `db-scripts/README.md`.
 
 | Script | What |
 |---|---|

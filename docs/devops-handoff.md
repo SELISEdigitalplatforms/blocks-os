@@ -703,6 +703,9 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 
 ### Data setup scripts (run by someone with database access, not devops)
 
+The scripts are internal and not in this repository: get them from the
+maintainers and put them in `db-scripts/` at the repository root (git-ignored).
+
 `db-scripts/seed-root.js` (the root database, including the merged secret document) and
 `db-scripts/seed-tenant-permissions.js` (permission rows per tenant), with seed files prepared per environment and kept
 out of git (`db-scripts/README.md`): mongosh scripts run as `mongosh --nodb --file` with the connection string in the
