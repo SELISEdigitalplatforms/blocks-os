@@ -159,6 +159,8 @@
   "NAVIGATION_MENUS.USERS": "Users",
   "NAVIGATION_MENUS.VIEW_SUBSCRIPTION_DETAILS_AND_USAGE": "View subscription details and usage metrics",
   "NAVIGATION_MENUS.WEBHOOKS": "Webhooks",
+  "NAVIGATION_MENUS.BANNERS": "Banners",
+  "NAVIGATION_MENUS.NOTICES_AT_THE_TOP_OF_EVERY_BLOCKS_APP": "Notices at the top of every Blocks app",
   "ORGANIZATION_DISABLED_GATE.MESSAGE": "Your organization is disabled. Please contact your administrator or support.",
   "ORGANIZATION_DISABLED_GATE.SIGN_OUT": "Sign out",
   "ORGANIZATION_DISABLED_GATE.TITLE": "Organization disabled",
@@ -258,5 +260,10 @@
   "MERGE_ANNOUNCEMENT.DETAILS_HEADING": "What this means for you",
   "MERGE_ANNOUNCEMENT.DISMISS": "Dismiss announcement",
   "MERGE_ANNOUNCEMENT.LEARN_MORE": "Learn more",
-  "MERGE_ANNOUNCEMENT.REGION_LABEL": "Announcement"
+  "MERGE_ANNOUNCEMENT.REGION_LABEL": "Announcement",
+  "PLATFORM_BANNER.CLOSE": "Close",
+  "PLATFORM_BANNER.CLOSE_THIS_NOTICE": "Close this notice",
+  "PLATFORM_BANNER.LEARN_MORE": "Learn more",
+  "PLATFORM_BANNER.NOTE": "Note",
+  "PLATFORM_BANNER.WARNING": "Warning"
 }

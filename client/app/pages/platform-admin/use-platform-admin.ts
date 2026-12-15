@@ -35,6 +35,7 @@ export const usePlatformAdminAccess = (itemId?: string) => {
     isPlatformAdmin: granted,
     canReadTenants: granted && data?.canReadTenants === true,
     canRenewCertificates: granted && data?.canRenewCertificates === true,
+    canManageBanners: granted && data?.canManageBanners === true,
   };
 };
 

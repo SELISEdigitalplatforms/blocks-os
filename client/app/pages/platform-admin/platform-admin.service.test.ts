@@ -59,6 +59,51 @@ describe("renewCertificate", () => {
   });
 });
 
+describe("banners", () => {
+  const service = new PlatformAdminService();
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("reads the list and one banner from the banners controller", async () => {
+    vi.mocked(http.get).mockResolvedValue({ isSuccess: true });
+
+    await service.getBanners();
+    await service.getBanner("b 1/2");
+
+    expect(http.get).toHaveBeenNthCalledWith(1, "/api/os/PlatformAdminBanners/List");
+    expect(http.get).toHaveBeenNthCalledWith(2, "/api/os/PlatformAdminBanners/Get?id=b%201%2F2");
+  });
+
+  it("posts a save and a reorder, and deletes by id", async () => {
+    vi.mocked(http.post).mockResolvedValue({ isSuccess: true });
+    vi.mocked(http.delete).mockResolvedValue({ isSuccess: true });
+    const request = {
+      id: null,
+      version: null,
+      name: "Maintenance",
+      message: "We are down on Saturday",
+      type: "Warning" as const,
+      isClosable: true,
+      allApps: true,
+      apps: [],
+      startsAt: null,
+      endsAt: null,
+      isEnabled: false,
+      details: null,
+    };
+
+    await service.saveBanner(request);
+    await service.reorderBanners(["b", "a"]);
+    await service.deleteBanner("b-1");
+
+    expect(http.post).toHaveBeenNthCalledWith(1, PLATFORM_ADMIN_ENDPOINTS.BANNERS_SAVE, request);
+    expect(http.post).toHaveBeenNthCalledWith(2, PLATFORM_ADMIN_ENDPOINTS.BANNERS_REORDER, {
+      ids: ["b", "a"],
+    });
+    expect(http.delete).toHaveBeenCalledWith("/api/os/PlatformAdminBanners/Delete?id=b-1");
+  });
+});
+
 describe("toTenantsQueryString", () => {
   it("adds the sort when it is set", () => {
     expect(
