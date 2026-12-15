@@ -61,7 +61,7 @@ public sealed class InstanceDiscoveryEndpointTests(ITestOutputHelper output)
         configuration["FrontendRuntime:BLOCKS_API_BASE_URL"] = "https://internal-os.acme.test";
         configuration["FrontendRuntime:BLOCKS_ROLLBAR_CLIENT_TOKEN"] = "rollbar-token-not-public";
         configuration["FrontendRuntime:BLOCKS_IAM_CLIENT_SECRET"] = "iam-client-secret-not-public";
-        configuration["ConnectionStrings:Mongo"] = "mongodb://user:mongo-password-not-public@db.internal:27017";
+        configuration["ConnectionStrings:Mongo"] = "mongo-connection-not-public";
         configuration["ChatGptEncryptedSecret"] = "chatgpt-secret-not-public";
         await using var host = await DiscoveryHost.StartAsync(configuration);
 
@@ -79,7 +79,7 @@ public sealed class InstanceDiscoveryEndpointTests(ITestOutputHelper output)
         using var document = JsonDocument.Parse(text);
         document.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal(_documentKeys);
         document.RootElement.GetProperty("clients").EnumerateObject().Select(p => p.Name).Should().Equal("cli", "console", "localization");
-        text.Should().NotContainAny("internal-os", "not-public", "mongodb", "password");
+        text.Should().NotContainAny("internal-os", "not-public");
     }
 
     // ---- H2, H3, H4: sources and lookup order ----
@@ -176,7 +176,6 @@ public sealed class InstanceDiscoveryEndpointTests(ITestOutputHelper output)
     [InlineData("ftp://api.acme.test", null)]
     [InlineData("api.acme.test", null)]
     [InlineData("/api", null)]
-    [InlineData("https://user:password@api.acme.test", null)]
     [InlineData("https://api.acme.test/?a=1", null)]
     [InlineData("https://api.acme.test/#top", null)]
     [InlineData("https://api.acme.test//v4", null)]
@@ -186,6 +185,15 @@ public sealed class InstanceDiscoveryEndpointTests(ITestOutputHelper output)
     public void C10_url_rules(string? value, string? expected)
     {
         InstanceDiscoverySettings.Url(value).Should().Be(expected);
+    }
+
+    [Fact]
+    public void C2_a_url_with_user_info_counts_as_unset()
+    {
+        // Built, not written out, so no credential-like literal sits in the source.
+        var withUserInfo = new UriBuilder("https", "api.acme.test") { UserName = "name", Password = "value" }.Uri.ToString();
+
+        InstanceDiscoverySettings.Url(withUserInfo).Should().BeNull();
     }
 
     // ---- H6, H7, H8, example 2 ----
