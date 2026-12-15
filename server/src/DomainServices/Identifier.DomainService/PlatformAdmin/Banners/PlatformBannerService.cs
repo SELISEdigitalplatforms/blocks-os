@@ -363,7 +363,8 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
     /// <summary>The §6.2 rules of a save, and the stored values (trimmed, apps cleared for all apps, dates in UTC).</summary>
     internal static class PlatformBannerValidation
     {
-        private static readonly char[] _lineBreaks = ['\r', '\n'];
+        // CR, LF, NEL and the Unicode line and paragraph separators: anything that would break the one-line strip.
+        private static readonly char[] _lineBreaks = ['\r', '\n', '\u0085', '\u2028', '\u2029'];
         private static readonly string _typeError = "Type must be one of: " + string.Join(", ", Enum.GetNames<PlatformBannerType>()) + ".";
         private static readonly string _appsError = "Pick 1 to 6 different apps from: " + string.Join(", ", PlatformBannerApps.All) + ".";
 

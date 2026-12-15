@@ -18,12 +18,13 @@ import {
 const at = (marked: string): IMarkdownEdit => {
   if (marked.includes("|")) {
     const index = marked.indexOf("|");
-    return { value: marked.replace("|", ""), selectionStart: index, selectionEnd: index };
+    const value = marked.slice(0, index) + marked.slice(index + 1);
+    return { value, selectionStart: index, selectionEnd: index };
   }
   const start = marked.indexOf("[");
   const end = marked.indexOf("]") - 1;
   return {
-    value: marked.replace("[", "").replace("]", ""),
+    value: marked.slice(0, start) + marked.slice(start + 1, end + 1) + marked.slice(end + 2),
     selectionStart: start,
     selectionEnd: end,
   };

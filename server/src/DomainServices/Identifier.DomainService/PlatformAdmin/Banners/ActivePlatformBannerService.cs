@@ -93,7 +93,9 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
 
         private bool TryGetFresh(out ActiveBannerSnapshot snapshot)
         {
+            // A snapshot read before the last ClearCache is stale, even if it was cached after it.
             if (_cache.TryGetValue(CacheKey, out ActiveBannerSnapshot? cached) && cached is not null
+                && cached.Generation == Interlocked.Read(ref _generation)
                 && _timeProvider.GetUtcNow() - cached.ReadAt < CacheLifetime)
             {
                 snapshot = cached;
@@ -120,7 +122,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
                 }
 
                 var generation = Interlocked.Read(ref _generation);
-                snapshot = await ReadAsync(cancellationToken).ConfigureAwait(false);
+                snapshot = await ReadAsync(generation, cancellationToken).ConfigureAwait(false);
                 if (Interlocked.Read(ref _generation) == generation)
                 {
                     // The expiry only frees memory; freshness is judged with the TimeProvider above.
@@ -136,7 +138,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         }
 
         /// <summary>The enabled banners in list order. A failed read is the empty list, cached like any other.</summary>
-        private async Task<ActiveBannerSnapshot> ReadAsync(CancellationToken cancellationToken)
+        private async Task<ActiveBannerSnapshot> ReadAsync(long generation, CancellationToken cancellationToken)
         {
             var readAt = _timeProvider.GetUtcNow();
             try
@@ -148,7 +150,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
                     .Sort(PlatformBannerService.ListOrder)
                     .ToListAsync(cancellationToken)
                     .ConfigureAwait(false);
-                return new ActiveBannerSnapshot(banners, readAt);
+                return new ActiveBannerSnapshot(banners, readAt, generation);
             }
 #pragma warning disable CA1031 // Users' apps must not fail because of the database: any read error is an empty list.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -156,7 +158,9 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
             {
                 // The exception type only: its message could name a host or hold a connection string.
                 LogReadFailed(_logger, ex.GetType().Name);
-                return new ActiveBannerSnapshot([], readAt);
+                // Timed from the failure, not the start: an unreachable database takes its whole server-selection
+                // timeout to fail, and the next 30 s must not wait for it again.
+                return new ActiveBannerSnapshot([], _timeProvider.GetUtcNow(), generation);
             }
         }
 
@@ -173,9 +177,9 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         [LoggerMessage(Level = LogLevel.Warning, Message = "Platform banners could not be read. ExceptionType={ExceptionType}")]
         private static partial void LogReadFailed(ILogger logger, string exceptionType);
 
-        private sealed record ActiveBannerSnapshot(IReadOnlyList<PlatformBanner> Banners, DateTimeOffset ReadAt)
+        private sealed record ActiveBannerSnapshot(IReadOnlyList<PlatformBanner> Banners, DateTimeOffset ReadAt, long Generation)
         {
-            public static readonly ActiveBannerSnapshot Empty = new([], DateTimeOffset.MinValue);
+            public static readonly ActiveBannerSnapshot Empty = new([], DateTimeOffset.MinValue, -1);
         }
     }
 }

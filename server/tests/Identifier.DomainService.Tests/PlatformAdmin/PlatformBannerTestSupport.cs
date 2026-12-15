@@ -33,6 +33,9 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
 
         public bool Fail { get; set; }
 
+        /// <summary>Runs before a failing read throws: a test advances its clock here, as a real timeout takes time.</summary>
+        public Action? BeforeFail { get; set; }
+
         public IMongoDatabase GetDatabase(string tenantId) => _inner.GetDatabase(tenantId);
 
         public IMongoDatabase GetDatabase() => _inner.GetDatabase();
@@ -42,6 +45,7 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
             Interlocked.Increment(ref _reads);
             if (Fail)
             {
+                BeforeFail?.Invoke();
                 throw new TimeoutException("server db.internal:27017 is not reachable");
             }
 

@@ -314,7 +314,7 @@ export function PlatformBannersPage() {
 
   const onToggle = async (banner: IPlatformBannerListItem) => {
     try {
-      const result = await toggle.mutateAsync(banner.id);
+      const result = await toggle.mutateAsync(banner);
       const name = result.banner.name;
       showSuccessToast({
         description: result.banner.isEnabled
