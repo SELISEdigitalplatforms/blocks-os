@@ -9,6 +9,27 @@
   {
     "area": "localization",
     "method": "GET",
+    "template": "api/Assistant/Models",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/AssistantController.cs (AssistantController, AI model setting #375)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Assistant/Settings",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/AssistantController.cs (AssistantController, AI model setting #375)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Assistant/Settings",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/AssistantController.cs (AssistantController, AI model setting #375)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
     "template": "api/Config/GetCloudWebHook",
     "anonymous": false,
     "source": "blocks-localization/server/Api/Controllers/ConfigController.cs (ConfigController)"

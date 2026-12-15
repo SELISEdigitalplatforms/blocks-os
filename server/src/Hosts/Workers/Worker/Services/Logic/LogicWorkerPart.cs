@@ -41,7 +41,7 @@ namespace Logic.Worker;
 /// <summary>
 /// The logic worker's share of a worker process: workflow node execution (17 node queues) and the workflow triggers
 /// (email, data, action, schedule, error), workflow import, queued mail and mail status, mobile push, and the Functions
-/// result, retry and sweep services. The registrations are the old logic worker's (import/blocks-logic/server/Worker at
+/// services: the blocks-functions service events (deploy result, monitor data), the run grant request consumer, the snapshot backfill. The registrations are the old logic worker's (import/blocks-logic/server/Worker at
 /// the cut-off), moved onto the merged domain services: logic's Identifier and DataAccess copies are os's Identifier and
 /// Blocks.DataAccess now (Task 19). <c>BlocksAction</c> is handled by <see cref="BlocksActionConsumer"/> and
 /// <c>PublishScheduleCommand</c> by <see cref="SchedulerTriggerConsumer"/>; both type names are shared with other
@@ -64,12 +64,14 @@ public sealed class LogicWorkerPart : IWorkerPart
     }
 
     /// <summary>
-    /// None. The migration completion topic queue (<c>blocks_migration_topic1</c>) carries <c>MigrationCompletionEvent</c>,
-    /// which this part has no consumer for (the os part consumes it from its own topic queue), but the old worker drained
+    /// The function action queue (<see cref="LogicConstants.ActionFunctionQueue"/>): the blocks-functions service consumes
+    /// it (it puts Blocks actions in the function inboxes); this worker only declares it, so a Genesis send to it is
+    /// never dropped (RabbitMQ) even while that service is down. Not declared-only: the migration completion topic queue
+    /// (<c>blocks_migration_topic1</c>) carries <c>MigrationCompletionEvent</c>, which this part has no consumer for (the os part consumes it from its own topic queue), but the old worker drained
     /// it, so it stays consumed: declared only, it would fill up. <c>blocks_mail_status_listener</c> carries
     /// <c>MailSentEvent</c>, which no part registers a consumer for either; the old worker bound it deliberately.
     /// </summary>
-    public IReadOnlySet<string> DeclareOnlyQueues { get; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlySet<string> DeclareOnlyQueues { get; } = new HashSet<string>([LogicConstants.ActionFunctionQueue], StringComparer.Ordinal);
 
     public void AddServices(IServiceCollection services, IConfiguration areaConfiguration, IBlocksSecret secret)
     {
@@ -116,8 +118,8 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddSingleton<IConsumer<AddExcuationNodeEvent>, AddExcuationNodeConsumer>();
         services.AddSingleton<IConsumer<WorkflowImportEvent>, WorkflowImportConsumer>();
         services.AddSingleton<IConsumer<DataChangeEvent>, DataTriggerConsumer>();
-        // The Action trigger: one consumer for both logic action queues (workflows and functions).
-        // BlocksAction is shared with the os worker: the composed worker routes this part's action queues to it.
+        // The Action trigger for workflows (the function action queue is the blocks-functions service's).
+        // BlocksAction is shared with the os worker: the composed worker routes this part's action queue to it.
         services.AddSingleton<IConsumer<BlocksAction>, BlocksActionConsumer>();
         services.AddSingleton<IConsumer<EmailTriggerEvent>, EmailTriggerConsumer>();
         // The PublishScheduleCommand name is shared with the localization worker: routed by source queue in the composed worker.
@@ -132,7 +134,6 @@ public sealed class LogicWorkerPart : IWorkerPart
         // IScheduleService only (WorkflowService needs it). Hangfire and the schedule registry run in Scheduler.Worker.
         services.AddSchedulerServices();
         services.AddFunctionsServices(areaConfiguration);
-        services.AddFunctionsWorkerServices();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
         services.AddStorageDomainServices();
         services.RegisterBlocksStorageServices();

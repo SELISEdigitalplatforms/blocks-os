@@ -2,6 +2,7 @@
 using Blocks.Notifications;
 using Mail.DomainService.Dtos;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Services;
 using Mail.DomainService.Shared.Enums;
@@ -14,33 +15,43 @@ namespace Mail.DomainService.Mails
 {
     /// <summary>
     /// The two lookups a send makes in other stores right before the mail is handed to its sender:
-    /// the attachments (file storage) and the account password (Blocks Secrets). Grouped so
-    /// <see cref="SendMailService"/> takes them as one dependency.
+    /// the attachments (file storage) and the account password (Blocks Secrets), and the mailbox
+    /// record it writes for every attempt (story #373). Grouped so <see cref="SendMailService"/>
+    /// takes them as one dependency.
     /// </summary>
     public sealed class MailSendResolvers
     {
-        public MailSendResolvers(IMailAttachmentResolver attachments, IMailPasswordResolver password)
+        public MailSendResolvers(IMailAttachmentResolver attachments, IMailPasswordResolver password, IMailAttemptRecorder? attempts = null)
         {
             ArgumentNullException.ThrowIfNull(attachments);
             ArgumentNullException.ThrowIfNull(password);
 
             Attachments = attachments;
             Password = password;
+            Attempts = attempts;
         }
 
         public IMailAttachmentResolver Attachments { get; }
 
         public IMailPasswordResolver Password { get; }
+
+        /// <summary>Null only where no recorder is registered (unit tests of other parts).</summary>
+        public IMailAttemptRecorder? Attempts { get; }
     }
 
     public class SendMailService : ISendMailService
     {
         /// <summary>
-        /// The generic failure every provider reports. Unchanged and deliberately uninformative:
-        /// it is a public contract that consumers already branch on, and the detail belongs in
-        /// logs rather than in an event that crosses a service boundary.
+        /// The status event text of a failure an SMTP client reported after it was handed the
+        /// message. Unchanged, because consumers already match on it. The reason is not in this
+        /// text but in <see cref="MailSentEvent.FailureCode"/> (and the caller's response), which is
+        /// safe to publish because a code is a constant and never carries exception, reply,
+        /// address or secret text.
         /// </summary>
         private const string FailedToAcceptError = "The SMTP server did not accept the message.";
+
+        /// <summary>The status event text of a mail that reached the send step without its template or configuration. Unchanged.</summary>
+        private const string MappingIncompleteError = "The mail is missing its template or server configuration.";
 
         private readonly ILogger<SendMailService> _logger;
         private readonly IMailRepository _mailRepository;
@@ -50,6 +61,7 @@ namespace Mail.DomainService.Mails
         private readonly MailStatusEventOptions _statusEventOptions;
         private readonly IMailPasswordResolver _passwordResolver;
         private readonly IBuiltInNotificationSender? _builtIn;
+        private readonly IMailAttemptRecorder? _attemptRecorder;
 
         public SendMailService(
             ILogger<SendMailService> logger,
@@ -71,33 +83,39 @@ namespace Mail.DomainService.Mails
             _statusEventOptions = statusEventOptions.Value;
             _passwordResolver = resolvers.Password;
             _builtIn = builtInNotifications;
+            _attemptRecorder = resolvers.Attempts;
         }
 
-        public async Task<bool> ProcessSendMailAsync(MailToBeSent mailToBeSent)
+        /// <summary>The recorder the host injected; null only when none is registered (composition tests).</summary>
+        internal IMailAttemptRecorder? AttemptRecorder => _attemptRecorder;
+
+        public async Task<MailSendResult> ProcessSendMailAsync(MailToBeSent mailToBeSent)
         {
-            var sent = await SendCoreAsync(mailToBeSent);
-            if (!sent)
+            var result = await SendCoreAsync(mailToBeSent);
+            if (!result.Succeeded)
             {
-                await NotifyAdminsAsync(mailToBeSent);
+                await NotifyAdminsAsync(mailToBeSent, result.FailureCode!);
             }
 
-            return sent;
+            return result;
         }
 
         public async Task ReportRejectedAsync(MailToBeSent mailToBeSent, string reason)
         {
             ArgumentNullException.ThrowIfNull(mailToBeSent);
 
-            await PublishStatusAsync(mailToBeSent.ItemId, mailToBeSent.CorrelationId, mailToBeSent, 0, $"The mail was rejected: {reason}");
-            await NotifyAdminsAsync(mailToBeSent);
+            // The text keeps the validator's messages, as it always has; only the code is added.
+            await PublishStatusAsync(mailToBeSent, 0, $"The mail was rejected: {reason}", MailFailureCode.ValidationRejected);
+            await NotifyAdminsAsync(mailToBeSent, MailFailureCode.ValidationRejected);
         }
 
         /// <summary>
         /// A mail was not sent: tell the tenant admins (built-in <c>logic-mail-send-failed</c>). This path only
         /// posts to the Notifier; it never sends a mail, so a failing mail cannot start a mail loop. Test mails
-        /// are skipped (the caller already sees that result). Ids and the purpose only: no address, no body.
+        /// are skipped (the caller already sees that result). Ids, the purpose and the failure code only: no
+        /// address, no body.
         /// </summary>
-        private async Task NotifyAdminsAsync(MailToBeSent mail)
+        private async Task NotifyAdminsAsync(MailToBeSent mail, string failureCode)
         {
             if (_builtIn is null || mail.IsTestMail) return;
 
@@ -114,7 +132,13 @@ namespace Mail.DomainService.Mails
                         "Mail not sent",
                         "An outgoing mail was not sent. Check the mail template and the mail server settings.",
                         IsSuccess: false,
-                        Ids: new Dictionary<string, string?> { ["mailId"] = mail.ItemId, ["purpose"] = mail.Name, ["language"] = mail.Language }),
+                        Ids: new Dictionary<string, string?>
+                        {
+                            ["mailId"] = mail.ItemId,
+                            ["purpose"] = mail.Name,
+                            ["language"] = mail.Language,
+                            ["failureCode"] = failureCode
+                        }),
                     throttleKey: mail.Name);
             }
             catch (Exception ex)
@@ -123,7 +147,7 @@ namespace Mail.DomainService.Mails
             }
         }
 
-        private async Task<bool> SendCoreAsync(MailToBeSent mailToBeSent)
+        private async Task<MailSendResult> SendCoreAsync(MailToBeSent mailToBeSent)
         {
             if (mailToBeSent.MailServerConfiguration is null || mailToBeSent.EmailTemplate is null)
             {
@@ -133,8 +157,8 @@ namespace Mail.DomainService.Mails
                     mailToBeSent.Name,
                     mailToBeSent.Language,
                     mailToBeSent.MailServerConfiguration is null ? nameof(mailToBeSent.MailServerConfiguration) : nameof(mailToBeSent.EmailTemplate));
-                await PublishStatusAsync(mailToBeSent.ItemId, mailToBeSent.CorrelationId, mailToBeSent, 0, "The mail is missing its template or server configuration.");
-                return false;
+                await PublishStatusAsync(mailToBeSent, 0, MappingIncompleteError, MailFailureCode.MappingIncomplete);
+                return MailSendResult.Failed(MailFailureCode.MappingIncomplete);
             }
 
             // Provider first, before any transport is resolved. An unregistered provider is a
@@ -147,26 +171,13 @@ namespace Mail.DomainService.Mails
                     "MAIL FAILED (provider): itemId={ItemId} has provider {Provider}, which no outbound sender is registered for. No secret or network access was attempted.",
                     mailToBeSent.ItemId,
                     mailToBeSent.MailServerConfiguration.Provider);
-                await PublishStatusAsync(mailToBeSent.ItemId, mailToBeSent.CorrelationId, mailToBeSent, 0, FailedToAcceptError);
-                return false;
+                return await FailAsync(mailToBeSent, 0, MailSendResult.Failed(MailFailureCode.ProviderNotRegistered));
             }
 
             var mailBody = BuildMailBody(mailToBeSent);
-
-            try
+            if (!await TryResolveAttachmentsAsync(mailToBeSent, mailBody))
             {
-                mailBody.Attachments = await _attachmentResolver.ResolveAsync(mailToBeSent.Attachments);
-            }
-            catch (MailAttachmentException ex)
-            {
-                // Sending the mail without its attachment is the failure this change exists to
-                // remove, so an unresolvable attachment fails the whole send.
-                _logger.LogError(
-                    ex,
-                    "MAIL FAILED (attachments): itemId={ItemId} correlationId={CorrelationId} purpose={Purpose} reason={Reason}",
-                    mailToBeSent.ItemId, mailToBeSent.CorrelationId, mailToBeSent.Name, ex.Message);
-                await PublishStatusAsync(mailToBeSent.ItemId, mailToBeSent.CorrelationId, mailToBeSent, 0, ex.Message);
-                return false;
+                return await FailAsync(mailToBeSent, 0, MailSendResult.Failed(MailFailureCode.AttachmentFailed));
             }
 
             // Last, after every check that can fail without it, so a send that fails for another
@@ -186,8 +197,7 @@ namespace Mail.DomainService.Mails
                         configuration.ItemId,
                         resolved.FailureClass,
                         resolved.ExceptionType ?? MailLog.None);
-                    await PublishStatusAsync(mailToBeSent.ItemId, mailToBeSent.CorrelationId, mailToBeSent, mailBody.Attachments.Count, FailedToAcceptError);
-                    return false;
+                    return await FailAsync(mailToBeSent, mailBody.Attachments.Count, MailSendResult.Failed(PasswordFailureCode(resolved.FailureClass)));
                 }
 
                 // In memory only, for this one send; put back below so the plaintext does not
@@ -195,34 +205,136 @@ namespace Mail.DomainService.Mails
                 configuration.AccountPassword = resolved.Password!;
             }
 
-            bool success;
+            MailSendResult result;
+            Exception? thrown = null;
             try
             {
-                success = await sender.SendAsync(mailToBeSent, mailBody);
+                result = await sender.SendAsync(mailToBeSent, mailBody);
+            }
+            catch (Exception ex)
+            {
+                // Caught once, here, so a sender that throws (an address it cannot parse, or
+                // anything else) is reported like any other failure instead of escaping as a 500
+                // or a dead-lettered queue message. Never re-attempted.
+                thrown = ex;
+                result = MailSendResult.Failed(ClassifyThrown(ex));
             }
             finally
             {
                 configuration.AccountPassword = storedPassword;
             }
 
-            LogOutcome(success, mailToBeSent, mailBody.Attachments.Count, sender.EmitsOwnFailureDiagnostic);
+            LogSendOutcome(mailToBeSent, mailBody.Attachments.Count, sender.EmitsOwnFailureDiagnostic, result, thrown);
+            await PublishStatusAsync(mailToBeSent, mailBody.Attachments.Count, EventError(result), result.FailureCode);
 
-            await PublishStatusAsync(
+            return result;
+        }
+
+        /// <summary>
+        /// Resolves the mail's attachments onto <paramref name="mailBody"/>. False, after logging,
+        /// when they cannot be resolved: sending the mail without its attachment is the failure
+        /// this change exists to remove, so an unresolvable attachment fails the whole send.
+        /// </summary>
+        private async Task<bool> TryResolveAttachmentsAsync(MailToBeSent mailToBeSent, MailBody mailBody)
+        {
+            try
+            {
+                mailBody.Attachments = await _attachmentResolver.ResolveAsync(mailToBeSent.Attachments);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // Any exception, not only MailAttachmentException: a storage download that fails or
+                // times out (HttpRequestException, TaskCanceledException) must be reported, not
+                // escape as a 500. Nothing cancels a send from outside, so a cancellation here is
+                // that timeout. The log keeps the resolver's own message; the event and the
+                // response get only the code, because that message names file and principal ids.
+                _logger.LogError(
+                    ex,
+                    "MAIL FAILED (attachments): itemId={ItemId} correlationId={CorrelationId} purpose={Purpose} reason={Reason}",
+                    mailToBeSent.ItemId,
+                    mailToBeSent.CorrelationId,
+                    mailToBeSent.Name,
+                    AttachmentFailureReason(ex));
+                return false;
+            }
+        }
+
+        /// <summary>The resolver's own message, or only the type name for any other exception.</summary>
+        private static string AttachmentFailureReason(Exception exception) =>
+            exception is MailAttachmentException ? exception.Message : exception.GetType().Name;
+
+        /// <summary>The code of a password that could not be read, by its failure class.</summary>
+        private static string PasswordFailureCode(string? failureClass) =>
+            failureClass == MailPasswordResult.VaultUnavailable ? MailFailureCode.VaultUnavailable : MailFailureCode.CredentialFailed;
+
+        /// <summary>
+        /// The log of a send step: the usual summary, or, for a sender that threw, the one line
+        /// for that failure (the generic summary is not written for it).
+        /// </summary>
+        private void LogSendOutcome(MailToBeSent mailToBeSent, int attachmentCount, bool senderLogsItsOwnFailure, MailSendResult result, Exception? thrown)
+        {
+            if (thrown is null)
+            {
+                LogOutcome(result.Succeeded, mailToBeSent, attachmentCount, senderLogsItsOwnFailure);
+                return;
+            }
+
+            _logger.LogError(
+                thrown,
+                "MAIL FAILED (exception): itemId={ItemId} correlationId={CorrelationId} failureCode={FailureCode} exceptionType={ExceptionType}",
                 mailToBeSent.ItemId,
-                mailToBeSent.CorrelationId,
-                mailToBeSent,
-                mailBody.Attachments.Count,
-                success ? null : FailedToAcceptError);
+                mailToBeSent.CorrelationId ?? MailLog.None,
+                result.FailureCode,
+                thrown.GetType().Name);
+        }
 
-            return success;
+        /// <summary>
+        /// The code of an exception a sender threw. An address the composer cannot parse is a
+        /// MimeKit <c>ParseException</c>, which is a <see cref="FormatException"/>, or a System.Net
+        /// <see cref="FormatException"/>. Nothing wider: <see cref="ArgumentException"/> (a blank
+        /// or null address) is also thrown by unrelated code, so it stays a plain send failure.
+        /// Any <see cref="FormatException"/> counts (spec A4): the senders' only parsing is the
+        /// composition of the message from the mail's addresses and texts, so a format error
+        /// thrown from a send is a message that could not be built.
+        /// </summary>
+        internal static string ClassifyThrown(Exception exception) =>
+            exception is FormatException ? MailFailureCode.MessageInvalid : MailFailureCode.SendFailed;
+
+        /// <summary>
+        /// The status event text of a failure: the unchanged SMTP text for an SMTP client that was
+        /// handed the message, otherwise a sentence that names the code.
+        /// </summary>
+        private static string? EventError(MailSendResult result)
+        {
+            if (result.Succeeded)
+            {
+                return null;
+            }
+
+            return result.IsSmtpTransportFailure ? FailedToAcceptError : $"The mail was not sent ({result.FailureCode}).";
+        }
+
+        private async Task<MailSendResult> FailAsync(MailToBeSent mailToBeSent, int attachmentCount, MailSendResult result)
+        {
+            await PublishStatusAsync(mailToBeSent, attachmentCount, EventError(result), result.FailureCode);
+            return result;
         }
 
         /// <summary>
         /// Tells whoever asked for the mail how it went. Every entry point funnels through here,
-        /// so the API, the driver and both queue consumers all report identically.
+        /// so the API, the driver and both queue consumers all report identically. The attempt is
+        /// recorded in the tenant's mailbox first, whether or not the event is published.
         /// </summary>
-        private async Task PublishStatusAsync(string itemId, string? correlationId, MailToBeSent? mail, int attachmentCount, string? error)
+        private async Task PublishStatusAsync(MailToBeSent mail, int attachmentCount, string? error, string? failureCode)
         {
+            if (_attemptRecorder is not null)
+            {
+                await _attemptRecorder.RecordAsync(mail, error, failureCode);
+            }
+
+            var itemId = mail.ItemId;
+            var correlationId = mail.CorrelationId;
             if (!_statusEventOptions.Enabled)
             {
                 _logger.LogDebug("MAIL STATUS EVENT skipped for itemId={ItemId}: publishing is disabled.", itemId);
@@ -240,17 +352,18 @@ namespace Mail.DomainService.Mails
                         CorrelationId = correlationId,
                         IsSuccess = error is null,
                         Error = error,
-                        Purpose = mail?.Name,
-                        Language = mail?.Language,
-                        To = mail?.To ?? [],
+                        FailureCode = failureCode,
+                        Purpose = mail.Name,
+                        Language = mail.Language,
+                        To = mail.To ?? [],
                         AttachmentCount = attachmentCount,
                         SentOnUtc = DateTime.UtcNow
                     }
                 });
 
                 _logger.LogInformation(
-                    "MAIL STATUS EVENT published to {Queue}: itemId={ItemId} correlationId={CorrelationId} success={IsSuccess} error={Error}",
-                    _statusEventOptions.QueueName, itemId, correlationId, error is null, error ?? MailLog.None);
+                    "MAIL STATUS EVENT published to {Queue}: itemId={ItemId} correlationId={CorrelationId} success={IsSuccess} error={Error} failureCode={FailureCode}",
+                    _statusEventOptions.QueueName, itemId, correlationId, error is null, error ?? MailLog.None, failureCode ?? MailLog.None);
             }
             catch (Exception ex)
             {

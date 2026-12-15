@@ -36,7 +36,13 @@ import { FilterPopover } from "@/modules/data/data-gateway/components/schema-dat
 import { ProjectionPopover } from "@/modules/data/data-gateway/components/schema-data/toolbar/projection-popover";
 import { SortPopover } from "@/modules/data/data-gateway/components/schema-data/toolbar/sort-popover";
 import { ResetButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/reset-button";
+import { ExportDataButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/export-data-button";
+import { ImportDataButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/import-data-button";
 import { DataPagination } from "@/modules/data/data-gateway/components/schema-data/toolbar/data-pagination";
+import {
+  isBaseEntityAccessField,
+  OPERATION_ACCESS_PREVIEW,
+} from "@/modules/data/data-gateway/utils/schema-structure.utils";
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
@@ -44,6 +50,11 @@ const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 // The edit drawer and Monaco load only when a drawer first opens.
 const RecordEditDrawer = lazy(
   () => import("@/modules/data/data-gateway/components/schema-data/record-edit-drawer"),
+);
+
+// The import modal, its checks, the upload and the import state load only when "Import data" is first clicked (P-c).
+const DataImportPanel = lazy(
+  () => import("@/modules/data/data-gateway/components/schema-data/import-data/import-data-modal"),
 );
 
 type ViewMode = "list" | "json" | "table";
@@ -80,16 +91,21 @@ interface SchemaDataTabProps {
   piiFieldNames?: ReadonlySet<string>;
   /** The schema has saved but unpublished changes; the drawer then notes that it shows the published fields. */
   hasUnpublishedChanges?: boolean;
+  /** Paths (`Field` or `Dto.Field`) of the saved fields with a Reference rule; the import sample leaves them out. */
+  referenceFieldPaths?: ReadonlySet<string>;
 }
 
 const NO_PII: ReadonlySet<string> = new Set();
+const NO_REFERENCES: ReadonlySet<string> = new Set();
 const ITEM_ID = "ItemId";
 const HIDDEN_ITEM_ID: ReadonlySet<string> = new Set([ITEM_ID]);
 
 type TabError =
   | { kind: "message"; message: string }
   | { kind: "missing-fields"; fields: FieldDoesNotExistError[]; raw: string }
-  | { kind: "not-live"; raw: string };
+  | { kind: "not-live"; raw: string }
+  /** The gateway answered the list query with GraphQL errors and no list data (#144). */
+  | { kind: "rejected"; raw: string };
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -181,6 +197,28 @@ function buildSelectionFields(
   return lines;
 }
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The preview with the built-in `{ Roles UserIds Permissions }` shape for the base entity's access fields
+ * (Create/Read/Update/Delete typed OperationAccess) that have no object preview. The preview knows that shape
+ * only from the project's child schemas, which may not have loaded or may not include it; a project's own
+ * OperationAccess schema (an object preview) still wins, as on the gateway. The input is never mutated.
+ */
+function withAccessListShapes(
+  fields: TemplateField[],
+  previewData: Record<string, unknown>,
+): Record<string, unknown> {
+  let effective = previewData;
+  fields.forEach((field) => {
+    if (!isBaseEntityAccessField(field.name, field.type) || isPlainObject(previewData[field.name])) return;
+    if (effective === previewData) effective = { ...previewData };
+    effective[field.name] = OPERATION_ACCESS_PREVIEW;
+  });
+  return effective;
+}
+
 /** The selection built from the form fields and preview data, used while the live type is unknown. */
 function buildFormSelectionLines(
   fields: TemplateField[],
@@ -192,7 +230,7 @@ function buildFormSelectionLines(
     const filtered = fields.filter((f) => projectionFields.includes(f.name));
     if (filtered.length > 0) selectedFields = filtered;
   }
-  return buildSelectionFields(selectedFields, previewData);
+  return buildSelectionFields(selectedFields, withAccessListShapes(selectedFields, previewData));
 }
 
 /** The names a projection can pick from: the selectable fields when resolved, else the form fields. */
@@ -252,6 +290,23 @@ function tabWriteState(
   return { edit: true, delete: true };
 }
 
+/** The not-live or missing-fields error when every gateway error is a "Field … does not exist on type …"; else null. */
+function fieldErrorsToTabError(
+  errors: unknown,
+  raw: string,
+  listFieldName: string,
+  queryTypeName: string,
+): TabError | null {
+  const fieldErrors = parseFieldDoesNotExistErrors(errors);
+  if (!fieldErrors) return null;
+  const [first] = fieldErrors;
+  const isListFieldMissing =
+    fieldErrors.length === 1 && first.field === listFieldName && first.type === queryTypeName;
+  return isListFieldMissing
+    ? { kind: "not-live", raw }
+    : { kind: "missing-fields", fields: fieldErrors, raw };
+}
+
 /** Maps a failed request to what the error state shows; 404 and unknown errors keep today's text. */
 function toTabError(
   err: unknown,
@@ -264,17 +319,25 @@ function toTabError(
       return { kind: "message", message: translate("SCHEMA_DATA_TAB.PLEASE_CHECK_THE_SERVER_STATUS") };
     }
     // The gateway's errors array; `HttpError.message` is its JSON text.
-    const fieldErrors = parseFieldDoesNotExistErrors(err.errors);
-    if (fieldErrors) {
-      const [first] = fieldErrors;
-      const isListFieldMissing =
-        fieldErrors.length === 1 && first.field === listFieldName && first.type === queryTypeName;
-      return isListFieldMissing
-        ? { kind: "not-live", raw: err.message }
-        : { kind: "missing-fields", fields: fieldErrors, raw: err.message };
-    }
+    const fieldError = fieldErrorsToTabError(err.errors, err.message, listFieldName, queryTypeName);
+    if (fieldError) return fieldError;
   }
   return { kind: "message", message: err instanceof Error ? err.message : String(err) };
+}
+
+/**
+ * The error for a 200 list response that carries GraphQL `errors` and no list data, or null to show the
+ * response as today (rows, or the empty state). The details show the errors as JSON, like `HttpError.message`.
+ */
+function rejectedListToTabError(
+  listData: unknown,
+  errors: unknown,
+  listFieldName: string,
+  queryTypeName: string,
+): TabError | null {
+  if (listData != null || !Array.isArray(errors) || errors.length === 0) return null;
+  const raw = JSON.stringify(errors);
+  return fieldErrorsToTabError(errors, raw, listFieldName, queryTypeName) ?? { kind: "rejected", raw };
 }
 
 function safeResolveSelection(
@@ -428,11 +491,13 @@ function ErrorMessage({ error }: Readonly<{ error: TabError }>) {
   if (error.kind === "message") {
     return <p className="mt-1 max-w-xs text-xs text-muted-foreground">{error.message}</p>;
   }
-  if (error.kind === "not-live") {
+  if (error.kind === "not-live" || error.kind === "rejected") {
     return (
       <>
         <p className="mt-1 max-w-md text-xs text-muted-foreground">
-          {t("SCHEMA_DATA_TAB.THIS_SCHEMA_ISN_T_IN_THE")}
+          {error.kind === "not-live"
+            ? t("SCHEMA_DATA_TAB.THIS_SCHEMA_ISN_T_IN_THE")
+            : t("SCHEMA_DATA_TAB.THE_GATEWAY_COULDN_T_RUN_THE")}
         </p>
         <ErrorDetails raw={error.raw} />
       </>
@@ -472,6 +537,16 @@ const VIEW_TOGGLES: { mode: ViewMode; icon: ReactNode; label: string }[] = [
   { mode: "list", icon: <List className="h-4 w-4" />, get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.LIST_VIEW"); } },
 ];
 
+/** Import's reason to be off: the Delete action's reason, else a running import of this tab; none when it is on. */
+function importDisabledReasonOf(
+  writeState: RowWriteState,
+  isImportRunning: boolean,
+  t: Translate,
+): string | undefined {
+  if (!writeState.delete) return writeState.reason;
+  return isImportRunning ? t("DATA_IMPORT.IMPORT_RUNNING") : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // SchemaDataTab
 // ---------------------------------------------------------------------------
@@ -485,6 +560,7 @@ export function SchemaDataTab({
   isLive,
   piiFieldNames = NO_PII,
   hasUnpublishedChanges = false,
+  referenceFieldPaths = NO_REFERENCES,
 }: Readonly<SchemaDataTabProps>) {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
   const [viewMode, setViewMode] = useState<ViewMode>("table");
@@ -624,11 +700,18 @@ export function SchemaDataTab({
       if (!isCurrent()) return;
 
       const queryKey = `get${schemaName}s`;
-      const responseData = (response as Record<string, unknown> | null)
-        ?.data as Record<string, unknown> | undefined;
+      const body = response as Record<string, unknown> | null;
+      const responseData = body?.data as Record<string, unknown> | null | undefined;
       const queryResult = responseData?.[queryKey] as
         | Record<string, unknown>
+        | null
         | undefined;
+      // A 200 can still reject the query: GraphQL `errors` and no list data is an error, not an empty list.
+      const rejected = rejectedListToTabError(queryResult, body?.errors, queryKey, queryTypeName);
+      if (rejected) {
+        setError(rejected);
+        return;
+      }
       const items = queryResult?.items;
       const count = (queryResult?.totalCount as number) ?? 0;
 
@@ -760,6 +843,20 @@ export function SchemaDataTab({
   };
 
   const writeState = tabWriteState(isLive, publishedShape, selection, isWaitingForIntrospection, t);
+
+  // ---- Data import (#386) ----------------------------------------------------------------------
+
+  const [isImportLoaded, setIsImportLoaded] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isImportRunning, setIsImportRunning] = useState(false);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  // Import follows the Delete action's state (Edit's not-live reasons; enabled for a live schema while the
+  // introspection loads, D15), and waits while an import of this tab runs (C12).
+  const importDisabledReason = importDisabledReasonOf(writeState, isImportRunning, t);
+  const openImport = () => {
+    setIsImportLoaded(true);
+    setIsImportOpen(true);
+  };
 
   /** The row's id when a request may use it; otherwise a toast, and null. */
   const usableItemId = (row: Record<string, unknown>): string | null => {
@@ -907,8 +1004,14 @@ export function SchemaDataTab({
         {/* Spacer */}
         <div className="flex-1" />
 
-        {/* Right group: refresh + view toggles */}
+        {/* Right group: export data + refresh + view toggles */}
         <div className="flex items-center gap-1">
+          <ExportDataButton schemaName={schemaName} disabled={!showPagination} />
+          <ImportDataButton
+            disabledReason={importDisabledReason}
+            onClick={openImport}
+            buttonRef={importButtonRef}
+          />
           <Button
             size="icon"
             variant="ghost"
@@ -989,6 +1092,22 @@ export function SchemaDataTab({
             onClose={() => setEditTarget(null)}
             onRefetch={() => refetchCurrentPage()}
             onCloseAutoFocus={restoreFocus}
+          />
+        </Suspense>
+      )}
+      {isImportLoaded && (
+        <Suspense fallback={null}>
+          <DataImportPanel
+            open={isImportOpen}
+            onOpenChange={setIsImportOpen}
+            schemaName={schemaName}
+            rawIntrospection={rawIntrospection}
+            introspectionPending={introspectionPending}
+            hasUnpublishedChanges={hasUnpublishedChanges}
+            referenceFieldPaths={referenceFieldPaths}
+            onRunningChange={setIsImportRunning}
+            onImported={() => refetchCurrentPage()}
+            returnFocusRef={importButtonRef}
           />
         </Suspense>
       )}

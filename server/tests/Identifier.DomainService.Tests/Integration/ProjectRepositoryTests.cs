@@ -22,6 +22,7 @@ namespace Identifier.DomainService.Tests.Integration
     [Collection(MongoIntegrationCollection.Name)]
     public class ProjectRepositoryTests
     {
+        private const string PlainConnection = "mongodb://x";
         private readonly MongoIntegrationFixture _fixture;
 
         public ProjectRepositoryTests(MongoIntegrationFixture fixture)
@@ -31,7 +32,8 @@ namespace Identifier.DomainService.Tests.Integration
 
         private ProjectRepository NewRepository() => NewRepository(_fixture.DbContextProvider);
 
-        private ProjectRepository NewRepository(IDbContextProvider provider, IEncodingService? encodingService = null)
+        private ProjectRepository NewRepository(IDbContextProvider provider, IEncodingService? encodingService = null,
+            ITenantDbConnectionProtector? connectionProtector = null)
         {
             var secret = new Mock<IBlocksSecret>();
             secret.SetupGet(s => s.DatabaseConnectionString).Returns("mongodb://localhost:27017");
@@ -42,7 +44,8 @@ namespace Identifier.DomainService.Tests.Integration
             var encoding = new Mock<IEncodingService>();
             encoding.Setup(e => e.EncodeToBase26Async(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
                     .ReturnsAsync("abcde");
-            return new ProjectRepository(provider, config, secret.Object, encodingService ?? encoding.Object, Mock.Of<IDataGatewayRootProvisioner>(), new Blocks.TestSupport.PassThroughBlocksDataAccess(), Mock.Of<IStorageConfigurationSeedCopier>(), Mock.Of<IMailConfigurationSeedCopier>());
+            return new ProjectRepository(provider, config, secret.Object, encodingService ?? encoding.Object, Mock.Of<IDataGatewayRootProvisioner>(), new Blocks.TestSupport.PassThroughBlocksDataAccess(), Mock.Of<IStorageConfigurationSeedCopier>(), Mock.Of<IMailConfigurationSeedCopier>(),
+                connectionProtector ?? Blocks.TestSupport.TestTenantDbKeys.NoKey());
         }
 
         // The real encoder over the same throwaway database, for tests about the urls it produces.
@@ -66,7 +69,7 @@ namespace Identifier.DomainService.Tests.Integration
                 CreatedBy = createdBy,
                 Name = name,
                 Environment = "dev",
-                DbConnectionString = "mongodb://x",
+                DbConnectionString = PlainConnection,
                 IsDisabled = false,
                 JwtTokenParameters = new JwtTokenParameters
                 {
@@ -230,6 +233,86 @@ namespace Identifier.DomainService.Tests.Integration
 
             var loaded = await repo.GetByIdAsync(project.ItemId);
             loaded.Name.Should().Be("After");
+        }
+
+        private async Task<string> StoredConnectionAsync(string itemId) =>
+            (await _fixture.Collection<BsonDocument>("Tenants").Find(new BsonDocument("_id", itemId)).SingleAsync())
+                [nameof(Tenant.DbConnectionString)].AsString;
+
+        [Fact]
+        public async Task InsertProjectAsync_WithKey_StoresEncrypted_AndLeavesCallerObjectPlain()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            using var _ = new IntegrationContext(tenant);
+            var repo = NewRepository(_fixture.DbContextProvider, connectionProtector: Blocks.TestSupport.TestTenantDbKeys.Protector());
+            var project = NewTenant("enc-" + tenant, "grp-" + tenant, UserOf(tenant));
+
+            await repo.InsertProjectAsync(project);
+
+            var stored = await StoredConnectionAsync(project.ItemId);
+            stored.Should().StartWith("enc:v1:t1:");
+            Blocks.TestSupport.TestTenantDbKeys.Protector().Decrypt(project.TenantId, stored).Should().Be(PlainConnection);
+            project.DbConnectionString.Should().Be(PlainConnection, "the caller's object may be the cached tenant and must stay plain");
+        }
+
+        // DisableProject and domain verification save a tenant taken from the Genesis cache, which holds the plain string.
+        [Fact]
+        public async Task UpdateProjectAsync_PlainTenantFromCache_IsStoredEncrypted()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            using var _ = new IntegrationContext(tenant);
+            var project = NewTenant("cache-" + tenant, "grp-" + tenant, UserOf(tenant));
+            await InsertTenantsAsync(project);
+
+            await NewRepository(_fixture.DbContextProvider, connectionProtector: Blocks.TestSupport.TestTenantDbKeys.Protector())
+                .UpdateProjectAsync(project);
+
+            (await StoredConnectionAsync(project.ItemId)).Should().StartWith("enc:v1:");
+        }
+
+        [Fact]
+        public async Task UpdateProjectAsync_AlreadyEncryptedValue_IsKeptAsStored()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            using var _ = new IntegrationContext(tenant);
+            var project = NewTenant("kept-" + tenant, "grp-" + tenant, UserOf(tenant));
+            project.DbConnectionString = Blocks.TestSupport.TestTenantDbKeys.Encrypt(project.TenantId, PlainConnection);
+            var encrypted = project.DbConnectionString;
+            await InsertTenantsAsync(project);
+            project.Name = "Renamed";
+
+            await NewRepository(_fixture.DbContextProvider, connectionProtector: Blocks.TestSupport.TestTenantDbKeys.Protector())
+                .UpdateProjectAsync(project);
+
+            (await StoredConnectionAsync(project.ItemId)).Should().Be(encrypted);
+        }
+
+        // Before the key is configured (rollout), writes stay exactly as they were.
+        [Fact]
+        public async Task UpdateProjectAsync_NoKey_KeepsPlainValue()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            using var _ = new IntegrationContext(tenant);
+            var project = NewTenant("nokey-" + tenant, "grp-" + tenant, UserOf(tenant));
+            await InsertTenantsAsync(project);
+
+            await NewRepository().UpdateProjectAsync(project);
+
+            (await StoredConnectionAsync(project.ItemId)).Should().Be(PlainConnection);
+        }
+
+        [Fact]
+        public async Task SaveRepoInfoAsync_EncryptedStoredValue_OpensProjectDbWithPlainConnection()
+        {
+            var provider = new Mock<IDbContextProvider>();
+            provider.Setup(p => p.GetDatabase(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns(Mock.Of<IMongoDatabase>());
+            var project = NewTenant("repo-info", "grp-repo-info", "creator");
+            project.DbConnectionString = Blocks.TestSupport.TestTenantDbKeys.Encrypt(project.TenantId, "mongodb://project-host");
+
+            await NewRepository(provider.Object, connectionProtector: Blocks.TestSupport.TestTenantDbKeys.Protector())
+                .SaveRepoInfoAsync(project, resources: null);
+
+            provider.Verify(p => p.GetDatabase("mongodb://project-host", project.DBName, false), Times.Once);
         }
 
         [Fact]

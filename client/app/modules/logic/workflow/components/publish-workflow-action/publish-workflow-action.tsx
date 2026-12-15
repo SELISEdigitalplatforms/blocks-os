@@ -18,6 +18,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { useWorkflowStore } from "@/modules/logic/workflow/store";
 import { manualPublishWarning } from "@/modules/logic/workflow/utils/manual-trigger";
+import { useFunctionStepWarningLines } from "@/modules/logic/workflow/hooks/use-function-step-warnings";
 
 interface PublishWorkflowActionProps {
   isDirty?: boolean;
@@ -61,7 +62,23 @@ export const PublishWorkflowAction = ({
     ) : (
       <Banner variant="warning">{t("PUBLISH_WORKFLOW_ACTION.MANUAL_TRIGGERS_NEVER_START")}</Banner>
     );
-  const manualTriggerNotice = manualTriggerBanner ?? undefined;
+  // Function steps that will (or may) be refused: a private function in a workflow that can run without a user, etc.
+  const functionWarnings = useFunctionStepWarningLines();
+  const functionStepBanner =
+    functionWarnings.length === 0 ? null : (
+      <Banner variant="warning" title={t("PUBLISH_WORKFLOW_ACTION.FUNCTION_STEPS_MAY_FAIL")}>
+        {functionWarnings.map((line) => (
+          <span key={line} className="block">{line}</span>
+        ))}
+      </Banner>
+    );
+  const manualTriggerNotice =
+    manualTriggerBanner || functionStepBanner ? (
+      <>
+        {manualTriggerBanner}
+        {functionStepBanner}
+      </>
+    ) : undefined;
 
   const handleOpenPublishDialog = () => {
     if (!isPublished && !isDirty) {

@@ -9,9 +9,6 @@ e2e/
 **/Secret.json
 **/*.user
 
-# The function runner. It deploys to its own VM via sandbox/deploy.sh and is never built into an image.
-sandbox
-
 # Agent scratch (test temp folders, logs) and agent worktrees (.claude/worktrees)
 .superpowers/
 .worktrees/

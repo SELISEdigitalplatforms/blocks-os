@@ -26,13 +26,6 @@ namespace Workflow.DomainService.Repositories
         Task<long> GetWorkflowsCountAsync(string tenantId, string? search, bool? isPublished, bool? hasErrorTrigger, string? excludeItemId);
 
         /// <summary>
-        /// Workflows with a function step pointing at <paramref name="functionId"/>, so deleting a
-        /// function can say what it would break. Projected to identity only — the caller wants
-        /// names, not definitions.
-        /// </summary>
-        Task<List<WorkflowEntity>> GetWorkflowsUsingFunctionAsync(string tenantId, string functionId, int limit = 50);
-
-        /// <summary>
         /// The ids of the workflows the caller may see (row access as <see cref="GetWorkflowsCountAsync"/>): those among
         /// <paramref name="ids"/>, or every visible one when <paramref name="ids"/> is null. Empty when the read is denied.
         /// </summary>

@@ -2,14 +2,10 @@ using System.Text.Json;
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Logic;
 using FluentAssertions;
-using Functions.DomainService.Events;
-using Functions.DomainService.Queue;
-using Functions.DomainService.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
-using StackExchange.Redis;
 using Workflow.DomainService.Entities;
 using Workflow.DomainService.Repositories;
 using Workflow.DomainService.Utils;
@@ -18,15 +14,14 @@ namespace Workers.Tests.LogicHost;
 
 /// <summary>
 /// Plan Task 21: a <see cref="BlocksAction"/> delivered three times (in turn, at the same moment on three replicas, and
-/// through RabbitMQ to two replicas: once on each logic action queue plus a redelivery) starts one workflow execution
-/// and one function run. Real Mongo (EphemeralMongo), real Redis and RabbitMQ (Testcontainers), the host's own
-/// registrations and Genesis's dispatch.
+/// through RabbitMQ to two replicas: once on each logic action queue plus a redelivery) starts one workflow execution.
+/// Real Mongo (EphemeralMongo), real Redis and RabbitMQ (Testcontainers), the host's own registrations and Genesis's
+/// dispatch.
 /// <para>
-/// The old worker did the same thing the same way (the code is unchanged from the cut-off): one
-/// <c>BlocksActionConsumer</c> takes both action queues and runs both sides; each side dedupes on the event id with a
-/// short Redis SET NX lock (two deliveries at once) and a stored record found by the event id (every later delivery):
-/// <c>ActionStartGuard</c> + <c>WorkflowExecutionRepository.ExistsForActionAsync</c> for workflows,
-/// <c>FunctionInvocationService.InvokeFromEventAsync</c> + <c>FunctionRunRepository.FindEventRunAsync</c> for functions.
+/// The workflow side dedupes on the event id with a short Redis SET NX lock (two deliveries at once) and a stored
+/// record found by the event id (every later delivery): <c>ActionStartGuard</c> +
+/// <c>WorkflowExecutionRepository.ExistsForActionAsync</c>. A message from the function action queue starts no
+/// workflow here: the blocks-functions service consumes that queue (the OS worker only declares it).
 /// </para>
 /// </summary>
 [Collection(LogicBrokerCollection.Name)]
@@ -41,7 +36,6 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
     private readonly InMemoryKeyValueStore _keyValues = new();
     private readonly string _tenant = "T" + Guid.NewGuid().ToString("N")[..12];
     private readonly string _workflowId = "wf-" + Guid.NewGuid().ToString("N")[..8];
-    private readonly string _functionId = "fn-" + Guid.NewGuid().ToString("N")[..8];
     private readonly string _eventId = "evt_" + Guid.NewGuid().ToString("N");
     private readonly List<LogicReplica> _replicas = [];
 
@@ -72,7 +66,7 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         _mongo.Dispose();
     }
 
-    /// <summary>The action (both switches on), a published workflow listening to it, a deployed function subscribed to it.</summary>
+    /// <summary>The action (both switches on) and a published workflow listening to it.</summary>
     private async Task SeedAsync()
     {
         _keyValues.Rows[ActionConstants.ActionKey(ActionName)] = new ActionDefinition
@@ -110,37 +104,11 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
             Snapshot = Workflow(),
             CreatedDate = DateTime.UtcNow,
         });
-
-        var versionId = "fv-" + _functionId;
-        await _mongo.Database.GetCollection<FunctionEntity>(FunctionsConstants.FunctionsCollection).InsertOneAsync(new FunctionEntity
-        {
-            ItemId = _functionId,
-            Name = "on-user-created",
-            Status = FunctionStatus.Live,
-            ActiveVersionId = versionId,
-        });
-        await _mongo.Database.GetCollection<FunctionVersionEntity>(FunctionsConstants.FunctionVersionsCollection).InsertOneAsync(new FunctionVersionEntity
-        {
-            ItemId = versionId,
-            FunctionId = _functionId,
-            Number = 1,
-            ImageDigest = "registry.test/fn@sha256:" + new string('a', 64),
-            // Never names the access token: no delegation grant is made for its runs.
-            Source = new FunctionSource { IndexJs = "export default async () => ({ ok: true });" },
-        });
-        await _mongo.Database.GetCollection<FunctionEventSettingsEntity>(FunctionsConstants.FunctionEventSettingsCollection).InsertOneAsync(new FunctionEventSettingsEntity
-        {
-            ItemId = FunctionEventSettingsEntity.IdFor(_functionId, versionId),
-            FunctionId = _functionId,
-            VersionId = versionId,
-            TriggerEvents = [ActionName],
-            ActionsEnabled = true,
-        });
     }
 
-    private LogicReplica Replica(RaceGate? workflowCheck = null, RaceGate? functionCheck = null)
+    private LogicReplica Replica(RaceGate? workflowCheck = null)
     {
-        var replica = LogicReplica.Create(_broker, _mongo.DbContextProvider, _keyValues, workflowCheck, functionCheck);
+        var replica = LogicReplica.Create(_broker, _mongo.DbContextProvider, _keyValues, workflowCheck);
         _replicas.Add(replica);
         return replica;
     }
@@ -174,10 +142,6 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         _mongo.Database.GetCollection<WorkflowExecutionEntity>("WorkflowExecutions")
             .CountDocumentsAsync(WorkflowExecutionRepository.ActionExecutionFilter(_workflowId, _eventId));
 
-    private async Task<List<FunctionRunEntity>> FunctionRunsAsync() =>
-        await _mongo.Database.GetCollection<FunctionRunEntity>(FunctionsConstants.FunctionRunsCollection)
-            .Find(r => r.FunctionId == _functionId && r.InvokedById == _eventId).ToListAsync();
-
     private async Task<uint> NodeMessagesAsync()
     {
         uint total = 0;
@@ -189,43 +153,16 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         return total;
     }
 
-    /// <summary>Run jobs queued for the runners (both run streams) that belong to this test's runs.</summary>
-    private async Task<int> QueuedRunJobsAsync(IEnumerable<string> runIds)
-    {
-        var ids = runIds.ToHashSet(StringComparer.Ordinal);
-        var multiplexer = await ConnectionMultiplexer.ConnectAsync(_broker.RedisConnection);
-        await using var _ = multiplexer;
-        var database = multiplexer.GetDatabase();
-        var jobs = 0;
-        foreach (var stream in new[] { FunctionQueueKeys.RunsStream, FunctionQueueKeys.EventRunsStream })
-        {
-            foreach (var entry in await database.StreamRangeAsync(stream))
-            {
-                if (entry.Values.Any(v => v.Name == "runId" && ids.Contains((string)v.Value!)))
-                {
-                    jobs++;
-                }
-            }
-        }
-
-        return jobs;
-    }
-
     private async Task AssertOneStartEachAsync(params LogicReplica[] replicas)
     {
         var because = "replica logs: " + string.Join(Environment.NewLine, replicas.Select(r => r.Errors.ToString()));
 
         (await WorkflowStartsAsync()).Should().Be(1, "one workflow execution per event and workflow; " + because);
         (await NodeMessagesAsync()).Should().Be(1u, "one node message: the one execution's trigger step; " + because);
-
-        var runs = await FunctionRunsAsync();
-        runs.Should().ContainSingle("one function run per event and function; " + because)
-            .Which.InvokedBy.Should().Be(InvokedByType.Event);
-        (await QueuedRunJobsAsync(runs.Select(r => r.ItemId))).Should().Be(1, "one run job queued for the runners; " + because);
     }
 
     [Fact]
-    public async Task Delivered_three_times_in_turn_it_starts_one_workflow_and_one_function()
+    public async Task Delivered_three_times_in_turn_it_starts_one_workflow()
     {
         var replica = Replica();
 
@@ -238,16 +175,12 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Delivered_three_times_at_once_on_three_replicas_it_starts_one_workflow_and_one_function()
+    public async Task Delivered_three_times_at_once_on_three_replicas_it_starts_one_workflow()
     {
-        // Each side's "already started?" read holds a delivery until all three are there (or 3 s have passed), so the
+        // The workflow side's "already started?" read holds a delivery until all three are there (or 3 s have passed), so the
         // three are certain to race for it: only the Redis start lock can keep two of them from starting too.
         var workflowCheck = new RaceGate(3, TimeSpan.FromSeconds(3));
-        var functionCheck = new RaceGate(3, TimeSpan.FromSeconds(3));
-        LogicReplica[] replicas =
-        [
-            Replica(workflowCheck, functionCheck), Replica(workflowCheck, functionCheck), Replica(workflowCheck, functionCheck),
-        ];
+        LogicReplica[] replicas = [Replica(workflowCheck), Replica(workflowCheck), Replica(workflowCheck)];
         var json = OldJson();
         using var start = new Barrier(replicas.Length);
 
@@ -261,11 +194,10 @@ public sealed class BlocksActionIdempotenceTests : IAsyncLifetime
         await AssertOneStartEachAsync(replicas);
         // The lock turned deliveries away before the read (one that comes after the first start sees its record instead).
         workflowCheck.Arrived.Should().BeLessThan(3);
-        functionCheck.Arrived.Should().BeLessThan(3);
     }
 
     [Fact]
-    public async Task Sent_through_RabbitMQ_to_both_action_queues_and_redelivered_it_starts_one_workflow_and_one_function()
+    public async Task Sent_through_RabbitMQ_to_both_action_queues_and_redelivered_it_starts_one_workflow()
     {
         LogicReplica[] replicas = [Replica(), Replica()];
         foreach (var replica in replicas)

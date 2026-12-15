@@ -76,7 +76,7 @@ public sealed class RuntimeConfigRewriterTests : IDisposable
     [Fact]
     public void Token_list_is_the_union_of_the_five_consoles()
     {
-        RuntimeConfigRewriter.FrontendRuntimeKeys.Should().HaveCount(47)
+        RuntimeConfigRewriter.FrontendRuntimeKeys.Should().HaveCount(48)
             .And.OnlyHaveUniqueItems()
             .And.Contain(["BLOCKS_PUBLIC_API_BASE_URL", "BLOCKS_DATA_IMPORT_SAMPLE_FILE", "BLOCKS_GRAPHQL_PUBLIC_URL", "BLOCKS_ALLOWED_SERVICES"])
             .And.NotContain("BLOCKS_GRAPHQL_DEPRECATED_SINCE");

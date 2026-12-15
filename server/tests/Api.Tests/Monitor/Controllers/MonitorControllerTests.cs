@@ -673,9 +673,10 @@ namespace Api.Tests.Monitor.Controllers
             // One version per package (design 6.4): ReleaseDriver.OS 4.0.7 and Genesis.OS 4.7.0, the highest in use
             // (monitor was on 4.0.3 / 4.5.7 at the cut-off; Genesis.OS 4.6.6 -> 4.6.7 in 129a9bc3, 4.6.7 -> 4.6.8 in #225;
             // #330 moved both up for several custom domains per repository: Repo.CustomDeploymentUrls and the
-            // driver's GetCustomDomainUsageAsync).
+            // driver's GetCustomDomainUsageAsync; ReleaseDriver.OS 4.0.6 -> 4.0.7 in 460c2e7e so custom domains save;
+            // Genesis.OS 4.7.0 -> 4.7.1 in #378 for the mail attempt fields of MailBoxEntity and MailStatus.Failed).
             props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.7\"");
-            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.0\"");
+            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.1\"");
         }
 
         private static string LocateDirectoryPackagesProps()

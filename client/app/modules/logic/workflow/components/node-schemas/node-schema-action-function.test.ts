@@ -1,172 +1,120 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { getFunctions } = vi.hoisted(() => ({ getFunctions: vi.fn() }));
-
-vi.mock("@/modules/logic/functions/services/function.service", () => ({
-  functionService: { getFunctions },
-}));
+import { describe, expect, it } from "vitest";
 
 import {
   NodeSchemaActionFunction,
+  buildFunctionOptions,
+  buildRouteOptions,
+  buildWarningDetails,
+  timeoutProblem,
 } from "@/modules/logic/workflow/components/node-schemas/node-schema-action-function";
+import { NodeSchemasDefinition } from "@/modules/logic/workflow/components/node-schemas/node-schemas";
+import type { IDeployedFunction } from "@/modules/logic/workflow/services/deployed-functions.service";
+import type { WorkflowNode } from "@/modules/logic/workflow/models/node.model";
 
-const NIGHTLY = "Nightly rollup";
 const field = (key: string) => NodeSchemaActionFunction.schema.parameters.find((p) => p.key === key)!;
 
-beforeEach(() => {
-  vi.clearAllMocks();
+const fn = (extra: Partial<IDeployedFunction> = {}): IDeployedFunction => ({
+  id: "orders",
+  name: "Orders",
+  visibility: "private",
+  triggers: ["http"],
+  routes: [],
+  access: null,
+  needsSignedInCaller: true,
+  hasAccessRules: false,
+  canBeCalledOverHttp: true,
+  ...extra,
 });
 
-describe("NodeSchemaActionFunction", () => {
-  it("declares the function node's type/category/version", () => {
-    expect(NodeSchemaActionFunction.schema.type).toBe("function");
-    expect(NodeSchemaActionFunction.schema.category).toBe("action");
-    expect(NodeSchemaActionFunction.schema.version).toBe("v1");
+const trigger = (type: string, parameters: Record<string, unknown> = {}) =>
+  ({ id: type, category: "trigger", type, parameters }) as unknown as WorkflowNode;
+
+describe("NodeSchemaActionFunction (v3)", () => {
+  it("is the v3 function action, and v1/v2 steps load through the same schema", () => {
+    expect(NodeSchemaActionFunction.schema).toMatchObject({ type: "function", category: "action", version: "v3" });
+    expect(NodeSchemasDefinition.actionfunctionv1).toBe(NodeSchemaActionFunction);
+    expect(NodeSchemasDefinition.actionfunctionv2).toBe(NodeSchemaActionFunction);
+    expect(NodeSchemasDefinition.actionfunctionv3).toBe(NodeSchemaActionFunction);
   });
 
-  it("defaults to item input mode with no function selected", () => {
-    expect(NodeSchemaActionFunction.defaults.parameters).toEqual({
+  it("defaults to a POST by id with the input item as body and a 60 s wait", () => {
+    expect(NodeSchemaActionFunction.defaults.parameters).toMatchObject({
       functionId: "",
+      route: "",
+      method: "POST",
       inputMode: "item",
-      inputExpression: "",
+      timeoutSeconds: 60,
     });
   });
 
-  it("requires a function to be selected", () => {
-    expect(field("functionId").required).toBe(true);
+  it("offers no header field that could carry the project key or token: the info says Blocks sets them", () => {
+    expect(field("headers").info).toContain("x-blocks-key");
+    expect(field("headers").info).toContain("Authorization");
   });
 
-  it("only shows the input JSON editor and its help when inputMode is expression", () => {
-    expect(field("inputExpression").dependsOn).toEqual({ key: "inputMode", value: "expression" });
-    expect(field("inputJsonNotes").dependsOn).toEqual({ key: "inputMode", value: "expression" });
+  it("shows the method only for a call by id and path values only for a route", () => {
+    expect(field("method").dependsOn).toEqual({ key: "route", value: "" });
+    expect(field("pathParameters").dependsOn).toEqual({ key: "route", value: "", operator: "notEquals" });
   });
 
-  it("presents the custom input as a JSON editor with a worked placeholder", () => {
-    // A payload, not a one-line expression: the same editor the Proxy and HTTP nodes use for a
-    // body, so it is multi-line, validates the JSON and highlights {{ }} placeholders.
-    const editor = field("inputExpression");
-    expect(editor.type).toBe("json-code-editor");
-    expect(editor.placeholder).toContain("{{$json.");
-    expect(editor.info).toBeTruthy();
+  it("limits the wait to 1..120 s and tells how to do longer work", () => {
+    expect(field("timeoutSeconds")).toMatchObject({ min: 1, max: 120, wholeNumber: true });
+    expect(field("timeoutSeconds").info).toContain("ctx.queue.add");
+    expect(timeoutProblem(60)).toBe("");
+    expect(timeoutProblem(null)).toBe("");
+    expect(timeoutProblem(121)).not.toBe("");
+    expect(timeoutProblem(0)).not.toBe("");
   });
 
-  it("explains the placeholder syntax in an expandable note", () => {
-    const notes = field("inputJsonNotes");
-    expect(notes.type).toBe("callout-accordion-display");
-    const value = notes.displayValue!({}, {} as never) as { title: string; description: unknown };
-    expect(value.title).toBe("How to build the input");
-    expect(value.description).toBeDefined();
-    // Never persisted: a mode change cascades defaults into every dependent field.
-    expect(notes.transient).toBe(true);
+  it("lists deployed functions with their visibility and keeps a saved one that is gone, disabled", () => {
+    const options = buildFunctionOptions([fn(), fn({ id: "hello", name: "hello", needsSignedInCaller: false, visibility: "public" })], "old-one");
+    expect(options[0]).toMatchObject({ value: "old-one", disabled: true });
+    expect(options[1]).toMatchObject({ value: "orders", label: "Orders (orders)", description: "Restricted or Signed-in — needs a token" });
+    expect(options[2]).toMatchObject({ value: "hello", label: "hello", description: "Public — anyone can call it" });
   });
 
-  it("gives every user-facing field a tooltip", () => {
-    for (const key of ["functionId", "inputMode", "inputExpression"]) {
-      expect(field(key).info, key).toBeTruthy();
-    }
+  it("shows the declared routes next to the Public/Restricted badge, and an empty state when nothing is deployed", () => {
+    const routed = fn({ routes: [{ method: "GET", path: "/orders/:id" }, { method: "POST", path: "/orders" }] });
+    expect(buildFunctionOptions([routed], "")[0].description).toBe("Restricted or Signed-in — needs a token · GET /orders/:id, POST /orders");
+    expect(buildFunctionOptions([], "")).toEqual([{ value: "", label: "No deployed functions yet — deploy first", disabled: true }]);
+    expect(buildFunctionOptions(undefined, "")).toEqual([]);
   });
 
-  it("offers no wait setting — the step waits for the run, and that is not a choice", () => {
-    // A step that waits a different length of time from the run it started either abandons a run
-    // that goes on to execute and fire its output actions, or idles past one that cannot still be
-    // in flight. Neither is a decision worth offering.
-    expect(
-      NodeSchemaActionFunction.schema.parameters.find((p) => p.key === "waitTimeoutSec"),
-    ).toBeUndefined();
-    expect(NodeSchemaActionFunction.defaults.parameters).not.toHaveProperty("waitTimeoutSec");
+  it("labels a saved function that is no longer in the live version", () => {
+    expect(buildFunctionOptions([fn()], "gone")[0]).toMatchObject({ value: "gone", label: "gone — Not found in the live version", disabled: true });
+    expect(buildWarningDetails([fn()], { functionId: "gone" }, [trigger("manual")]).message).toContain("not found in the live version");
   });
 
-  it("labels the input modes by what the function receives", () => {
-    expect(field("inputMode").options).toEqual([
-      { label: "Previous step's output", value: "item" },
-      { label: "Custom JSON", value: "expression" },
-    ]);
+  it("offers the function's routes, or a call by id when it has none", () => {
+    expect(buildRouteOptions([fn()], "orders")).toEqual([{ value: "", label: "Call by function id (orders)" }]);
+    const routed = fn({ routes: [{ method: "GET", path: "/orders/:id" }] });
+    expect(buildRouteOptions([routed], "orders")).toEqual([{ value: "GET /orders/:id", label: "GET /orders/:id" }]);
   });
 
-  const loadOptions = (data: Record<string, unknown> = {}) =>
-    (field("functionId").options as (data: unknown, config: unknown) => Promise<unknown>)(data, {});
-
-  it("loads only Live functions for the function picker, mapped to id/name options", async () => {
-    getFunctions.mockResolvedValue({
-      data: [
-        { id: "fn_1", name: "Send confirmation", workflowEnabled: true },
-        { id: "fn_2", name: "Sync inventory", workflowEnabled: true },
-      ],
-      totalCount: 2,
-    });
-
-    const options = await loadOptions();
-
-    expect(getFunctions).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "Live" }),
+  it("warns in the form when a private function is used by a workflow that can run without a user", () => {
+    const details = buildWarningDetails([fn()], { functionId: "orders" }, [trigger("schedule")]);
+    expect(details.tone).toBe("warning");
+    expect(details.message).toBe(
+      "This function is Restricted or Signed-in: the call needs a valid token (a signed-in user's, or a client's). Runs started by a user carry it; runs started by a schedule, an action, a webhook without sign-in, or a function have no user and will get 401.",
     );
-    expect(options).toEqual([
-      { value: "fn_1", label: "Send confirmation", disabled: false },
-      { value: "fn_2", label: "Sync inventory", disabled: false },
-    ]);
   });
 
-  it("hides a function whose workflow trigger is off", async () => {
-    // The server rejects it with "this function cannot be invoked from a workflow", so picking it
-    // could only ever fail at run time.
-    getFunctions.mockResolvedValue({
-      data: [
-        { id: "fn_3", name: NIGHTLY, workflowEnabled: false },
-        { id: "fn_4", name: "Send receipt", workflowEnabled: true },
-      ],
-      totalCount: 2,
-    });
-
-    const options = await loadOptions({ functionId: "" });
-
-    expect(options).toEqual([{ value: "fn_4", label: "Send receipt", disabled: false }]);
+  it("shows the Private hint as plain text (no warning) when the workflow always has a signed-in user", () => {
+    const details = buildWarningDetails([fn()], { functionId: "orders" }, [trigger("manual")]);
+    expect(details.tone).toBeUndefined();
+    expect(details.message).toContain("This function is Restricted or Signed-in: the call needs a valid token (a signed-in user's, or a client's).");
   });
 
-  it("keeps the function the node already uses, disabled and labelled, even with its workflow trigger off", async () => {
-    // Hiding it would wipe the node's selection, since SelectField drops a value it cannot find
-    // among the options. Only this one stays; other trigger-off functions are still hidden.
-    getFunctions.mockResolvedValue({
-      data: [
-        { id: "fn_3", name: NIGHTLY, workflowEnabled: false },
-        { id: "fn_5", name: "Old export", workflowEnabled: false },
-      ],
-      totalCount: 2,
-    });
-
-    const options = await loadOptions({ functionId: "fn_3" });
-
-    expect(options).toEqual([
-      { value: "fn_3", label: "Nightly rollup — workflow trigger off", disabled: true },
-    ]);
+  it("says a Public function can be called by anyone, and nothing before a function is picked", () => {
+    const hello = fn({ id: "hello", needsSignedInCaller: false, visibility: "public" });
+    expect(buildWarningDetails([hello], { functionId: "hello" }, [trigger("schedule")])).toEqual({ fields: [], message: "This function is Public: anyone can call it." });
+    expect(buildWarningDetails([hello], { functionId: "" }, [trigger("schedule")])).toEqual({ fields: [] });
   });
 
-  it("treats a node with no saved function id as having none to keep", async () => {
-    getFunctions.mockResolvedValue({
-      data: [{ id: "fn_3", name: NIGHTLY, workflowEnabled: false }],
-      totalCount: 1,
-    });
-
-    await expect(loadOptions({ functionId: 42 })).resolves.toEqual([]);
-  });
-
-  it("yields an empty list when the functions cannot be loaded, instead of rejecting", async () => {
-    // SelectField has no rejection path: an unhandled rejection is all the user would get, and an
-    // empty list is the one result that leaves an already-saved selection untouched.
-    getFunctions.mockRejectedValue(new Error("network down"));
-
-    await expect(loadOptions()).resolves.toEqual([]);
-  });
-
-  it("tolerates a response with no data", async () => {
-    getFunctions.mockResolvedValue({ data: null, totalCount: 0 });
-
-    await expect(loadOptions()).resolves.toEqual([]);
-  });
-
-  it("has an identity transform and a guide, like every other node schema", () => {
-    expect(typeof NodeSchemaActionFunction.transform).toBe("function");
-    const node = { parameters: { functionId: "fn_1" } };
-    expect(NodeSchemaActionFunction.transform!(node as never)).toBe(node);
-    expect(NodeSchemaActionFunction.guide).toBeDefined();
+  it("names the roles and permissions a starting user needs", () => {
+    const guarded = fn({ hasAccessRules: true, access: { roles: ["admin"], permissions: ["orders.read"], roleMatch: "any", permissionMatch: "any", combine: "or" } });
+    const details = buildWarningDetails([guarded], { functionId: "orders" }, [trigger("manual")]);
+    expect(details.message).toContain("role admin, permission orders.read");
+    expect(details.message).toContain("403");
   });
 });

@@ -473,7 +473,7 @@ this worker. Replicas: 0 until switch-over, any number afterwards.
   - Keep the overlap at zero. If overlap happens, list the Warning tenants (those without the index) and check them
     for duplicates.
 
-## Logic console and sandbox (Task 24)
+## Logic console (Task 24)
 
 The logic pages live in the one console now, at the old logic console's paths under the environment route:
 `/app/:itemId/workflow`, `/schedule`, `/functions`, `/proxy` (a side-nav group "Logic"; the old `/open-in-os/actions` URL redirects to os's Actions page). No path
@@ -504,15 +504,50 @@ editor. The old console served Monaco's AMD build from `/monaco/vs`; that path i
 `blob:` worker is used, so the Content-Security-Policy needs nothing new. `@xyflow/react` (the workflow canvas) and Monaco load
 only when a logic page that uses them opens.
 
-### Sandbox (function runner)
+### Functions
 
-`sandbox/` is `import/blocks-logic/sandbox` as it was: it deploys to its own VM with `sandbox/deploy.sh`, is in `.dockerignore`
-and in no image. Its four projects are in `server/Blocks.slnx` (folder `/sandbox/`), so CI builds and tests them with the rest.
-`sandbox/src/Directory.Build.props` and `Directory.Packages.props` stay its own (stricter analyzers, its own package pins). One
-change: IDE1006 (naming rule violations) is a warning there, not an error (`WarningsNotAsErrors`): the repository's merged root
-`.editorconfig` sets it explicitly, which flags the runner's private-field names (392 warnings; blocks-logic's did not). The
-logic domain tests (Functions) reference `sandbox/src/Blocks.FunctionRunner.Contracts` (pinned by
-`RunnerContractsReferenceTests`), so nothing points into `import/blocks-logic/sandbox` any more.
+The old function runner (`sandbox/`, its own VM) was removed on 2026-12-02: every tenant runs on the Tenant Function App
+(`docs/function-app.md`). The runner VM and its deploy workflow are no longer used by this repo.
+
+## Function App
+
+OS BE never calls the blocks-functions service: the console calls its user API directly at
+`<Blocks host>/api/fn/manage/...` (tenant = `x-blocks-key`; ingress: `PathPrefix /api/fn/manage`, no rewrite, ahead of the tenant `/api/fn` route; see the service's
+`service-api.yaml`). `FrontendRuntime:BLOCKS_FUNCTIONS_BASE_URL` is that host (no path; empty = the console's own
+origin) and is added to the console's `connect-src`. Setup order and the full key table: `deploy/DEVOPS.md` in the
+blocks-functions repo (step 10, section `Functions:App`).
+
+- Removed (2026-12-06): `Functions:App:Service:BaseUrl`, `:Issuer`, `:Audience` and the secret `:SigningKeyPem`
+  (delete it from the vault), and the Redis key `fnsys:os-jwks`.
+- Removed (2026-12-06): `Functions:App:Mongo:DatabaseFormat` — the pods' DB login is on the tenant's own database
+  (`Tenants.DBName`); there is no separate `fn_<tenant>` database.
+- Removed (2026-12-06): `Functions:App:Mongo:Url`, `Functions:App:Blocks:BaseUrl` and `Functions:App:RunGrants:*` (OS no
+  longer issues pod logins, writes no tenant snapshot and holds no run grants), the Blocks Redis keys `fnsys:*` (OS
+  writes none; delete leftovers), the tenant secrets `fn-app-redis-password` / `fn-app-mongo-password`, and the bus
+  queue `blocks_logic_function_service_events` (OS consumes nothing from the Function BE; the queue can be deleted
+  once the Function BE stops sending).
+- In git (appsettings of Api and Worker, per env): `Gateway:BaseUrl` (the cluster Gateway
+  that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
+  "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
+- From the vault or environment (never in git): `Npm:RegistryUrl`.
+- **Removed (2026-12-12): `Functions:App:Redis:WriterConnectionString`** and its Redis writer login. OS writes nothing
+  to the functions Redis any more: Blocks Actions for functions, the settings change signal and the Playground runs are
+  the Function BE's. Delete the value from the vault/environment of the Api and the worker and drop the Redis ACL user
+  it named; the ACL change asked on 2026-12-11 (`+ping +echo +xadd +xlen +set +del` on `fn:{*}:...`) is **no longer
+  needed**.
+- **Function action queue (2026-12-12):** the Function BE consumes `blocks_logic_action_function_listener` (same
+  `MessageConnectionString`, Azure Service Bus or RabbitMQ; Helm `actionConsumer`, env `FN_ACTION_CONSUMER`, default
+  on). The OS worker only declares it. On Azure Service Bus the Function BE's login needs Listen on that queue (it
+  already has Send for the action queues); RabbitMQ needs read/configure on that queue for its user.
+  **Cut-over:** both may read the same queue for a short time (competing consumers: each message goes to one of them,
+  and both write the same idempotency marker), so the order of the two deploys does not matter; deploy the Function BE
+  first. While neither reads it, messages wait in the queue (nothing is lost).
+- OS BE and the Function BE share nothing at run time: no HTTP between them, no Redis keys; the only bus link is the
+  Genesis function action queue, which the Function BE reads. The Function BE reads the OS
+  data (`FunctionAppTenants` and the workspace collections, all in the tenant DB) read-only from Mongo (`docs/function-app.md`
+  "What the Function BE reads").
+- A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
+- Restart the Api and the worker after a change.
 
 ## Helm values files (in `l0-yml-argo-helm`)
 
@@ -668,6 +703,9 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 
 ### Data setup scripts (run by someone with database access, not devops)
 
+The scripts are internal and not in this repository: get them from the
+maintainers and put them in `db-scripts/` at the repository root (git-ignored).
+
 `db-scripts/seed-root.js` (the root database, including the merged secret document) and
 `db-scripts/seed-tenant-permissions.js` (permission rows per tenant), with seed files prepared per environment and kept
 out of git (`db-scripts/README.md`): mongosh scripts run as `mongosh --nodb --file` with the connection string in the
@@ -732,6 +770,34 @@ two-worker change. The topics here are `blocks_migration_topic` (os) and `blocks
 
 RabbitMQ is not affected: queues are shared by name, and the Api declares queues and binds no consumer.
 
+## Data import into a schema (story #362)
+
+`POST /api/data/schema-exchange/import-data` queues a `DataImportEvent` on `blocks_uds_import_export_listener`; the worker's
+data part (`DataImportEventConsumer`, gated kind `DataImport`) imports the JSON file all or nothing and answers with a
+`data-import` notification to the caller. Phase 1 (#385) is server only; the console (#386) calls it.
+
+- **(a) Apply the notification config row before the console change is promoted.** Add `notification-config:data-import`
+  to the root tenant's `KeyValueStores` on dev, stg and prod (the row is in
+  `server/tests/Identifier.DomainService.Tests/TestData/notification-configs.builtin.json`, after `schema-import`:
+  `Scope` 1 Console, `NotifyMethod` `data-import`, live, not push). Without it the console never hears the result.
+- **(b) Optional setting:** `Worker__HeavyJobs__DataImport__Max` (default 2 imports at once per worker pod; more wait in
+  the gate). A value below 1 or not a whole number stops the worker at startup naming the setting.
+- **(c) Transactions are required.** The import writes in one MongoDB transaction, so the project's data source must be a
+  replica set. A standalone data source answers 501 `ATOMIC_NOT_SUPPORTED` and nothing is queued.
+- **(d) Files are kept.** Imported files stay in the project's Storage (Data Gateway folder, Private) until someone deletes
+  them by hand; they count against Storage.
+- The worker now hosts the gateway engine, its transactions and the after-write queue (a hosted service) for the data
+  part, and reads the published-schema stores as the Api does. No new collection, index, secret or queue.
+
+Known limitations:
+
+- **(e) Console only.** Only the console's impersonated project session may call the endpoint. Scripts, the CLI, a project
+  user's own token and client-credentials tokens get 403 `IMPORT_NOT_ALLOWED`. The job writes as root (row and column rules
+  are not applied, schema validation is).
+- **(f) No per-schema lock.** Concurrent imports into one schema are settled by the ItemId and unique checks plus the
+  unique indexes inside the transaction; the loser fails with duplicate errors and writes nothing.
+- Redelivery runs the import again (see "Long jobs on redelivery").
+
 ## Long jobs on redelivery (design §9.2, checked)
 
 The broker redelivers a message only when its consumer crashed or the pod was killed before the ack (Genesis renews the
@@ -745,6 +811,7 @@ repeats paid work, so no job lock was added; the notification or webhook at the 
 | data schema import (`SchemaImportEventConsumer`) | The review (`POST .../schema-exchange/import/preview`) is read-only: it writes nothing, no change log and no audit row. The apply (`POST .../schema-exchange/import`) checks the selection (file hash, each schema's fingerprint, blocked rows, required schemas) and queues the event with the per-part hashes and the planned `IsUniqueData` index operations (`UniqueIndexOps`) it checked. The job runs the analysis again and resumes per part: a part already equal to the file is done and skipped, a part still equal to what the apply checked is written, anything else skips that schema as `changedAfterPreview`. Policies and validations are written as diffs; index drops and creates are idempotent (an index already there or already gone is not an error), and the `UniqueIndexOps` are replayed from the event, so a crash after the schema write is finished on redelivery. A second delivery reports the schemas as unchanged and writes no change log and no audit row. An event queued before the review existed (no `Items`) imports every schema of the file as before. | data unchanged; a no-op redelivery adds no change log or audit row; notification sent again |
 | data schema export (`SchemaExportEventConsumer`) | uploads the same file to the same `FileId` again | idempotent; notification sent again |
 | LMT archive restore (`ArchiveRestoreConsumer`) | `TryBeginProcessingAsync` claims the request with one conditional update (not in progress, not finished): a duplicate delivery loses and does nothing. A pod killed mid-restore leaves the request `InProgress`, so it is not resumed; ask for the restore again | never runs twice; an interrupted restore is requested again, as before |
+| data import into a schema (`DataImportEventConsumer`, #385) | runs the import again: records without ItemIds are inserted a second time; records with supplied ItemIds fail the second run with duplicate errors (`VALIDATION_FAILED`) and nothing more is written | accepted (story #362, D23); a second notification is sent (a failure one when ItemIds were supplied) |
 | logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (logic part section; follow-up in `docs/follow-ups.md`) |
 
 During a rolling deploy of the schema-import review (Phase 3), an old worker pod can take an import queued by a new Api pod and process it the old way: every schema in the file, no stale check, no index sync. This is accepted and matches the import before this change. Phase 3 and its console change (Phase 4) are promoted together; rolling back one means rolling back both.

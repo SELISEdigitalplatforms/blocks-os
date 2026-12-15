@@ -61,6 +61,19 @@ describe("EmailUsageFilterToolbar", () => {
     expect(screen.getByTestId("filter-keys").textContent).toContain("sendDate");
   });
 
+  it("offers Failed among the outbound status options (story #373 H14)", () => {
+    render(<EmailUsageFilterToolbar isInbound={false} />);
+    const filters = h.toolbarProps!.filters as Array<{
+      key: string;
+      props?: { options?: unknown };
+    }>;
+    const options = filters.find((f) => f.key === "status")!.props!.options as Array<{
+      label: string;
+      value: string;
+    }>;
+    expect(options).toContainEqual({ label: "Failed", value: "Failed" });
+  });
+
   it("omits the status filter for inbound usage", () => {
     render(<EmailUsageFilterToolbar isInbound />);
     expect(screen.getByTestId("filter-keys").textContent).not.toContain("status");

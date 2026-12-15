@@ -67,7 +67,8 @@ describe("upgradeNode", () => {
       const upgraded = upgradeNode(
         node({ category: definition.category, type: definition.type, version: "v1" }),
       );
-      expect(upgraded.version).toBe("v2");
+      // The function step goes on to v3 (an HTTP call to the Function App); its handle keys stay the same.
+      expect(upgraded.version).toBe(definition.type === "function" ? "v3" : "v2");
       expect(upgraded.handle?.sources.map((e) => e.key)).toEqual(OLD_HANDLE_IDS[definition.type].source);
       expect(upgraded.handle?.targets.map((e) => e.key)).toEqual(OLD_HANDLE_IDS[definition.type].target);
     }
@@ -156,9 +157,9 @@ describe("upgradeNode", () => {
     }
   });
 
-  it("every definition is created at v2", () => {
+  it("every definition is created at v2, except the function step at v3", () => {
     for (const definition of NodeDefinitions) {
-      expect(definition.version).toBe("v2");
+      expect(definition.version).toBe(definition.type === "function" ? "v3" : "v2");
     }
   });
 

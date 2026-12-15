@@ -59,6 +59,7 @@ import {
   DmsPermissionFlags,
 } from "@/modules/data/storage/models/dms.model";
 import { canAddToDirectory, itemActions } from "@/modules/data/storage/utils/permission-actions";
+import { getStorageDisplayName } from "@/modules/data/storage/utils/storage-provider";
 import { DmsItemType, IDmsFileAndDirectoryInfo } from "@/modules/data/storage/models/storage.model";
 import { useProjectStore, type TFunction } from "@seliseblocks/genesis-os";
 
@@ -595,6 +596,10 @@ export function StorageDetail() {
     );
   }
 
+  // The configuration's name, or its provider label when the name is empty. Display only:
+  // requests send `storage.name`.
+  const storageDisplayName = getStorageDisplayName(storage);
+
   return (
     <main className="flex flex-col">
       {/* Breadcrumb */}
@@ -616,11 +621,11 @@ export function StorageDetail() {
                 className="cursor-pointer text-foreground hover:text-foreground"
                 onClick={() => handleBreadcrumbClick(-1)}
               >
-                {storage.storageStrategy}
+                {storageDisplayName}
               </BreadcrumbLink>
             ) : (
               <BreadcrumbPage className="text-low-emphasis">
-                {storage.storageStrategy}
+                {storageDisplayName}
               </BreadcrumbPage>
             )}
           </BreadcrumbItem>
@@ -647,11 +652,7 @@ export function StorageDetail() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h1 className="text-xl font-semibold">
-            {storage.storageStrategy === "S3Compatible"
-              ? t("STORAGE_DETAIL.AWS_S3_COMPATIBLE")
-              : storage.storageStrategy}
-          </h1>
+          <h1 className="text-xl font-semibold">{storageDisplayName}</h1>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -1138,7 +1139,6 @@ export function StorageDetail() {
         <UploadDmsFileModal
           open={isUploadModalOpen}
           onOpenChange={setIsUploadModalOpen}
-          configurationName={storage.storageStrategy}
           name={storage.name}
           parentId={currentParentId}
           dmsWorkspaceId={storageId}
@@ -1153,7 +1153,7 @@ export function StorageDetail() {
           open={isCreateDirectoryModalOpen}
           onOpenChange={setIsCreateDirectoryModalOpen}
           parentId={currentParentId}
-          configurationName={storage.storageStrategy}
+          configurationName={storage.name}
           onSuccess={() => childrenQuery.refetch()}
         />
       )}

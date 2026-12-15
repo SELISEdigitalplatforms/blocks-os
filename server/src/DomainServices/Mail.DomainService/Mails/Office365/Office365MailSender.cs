@@ -42,7 +42,7 @@ namespace Mail.DomainService.Mails.Office365
         /// </summary>
         public bool EmitsOwnFailureDiagnostic => true;
 
-        public Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
+        public Task<MailSendResult> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
         {
             var configuration = mailToBeSent.MailServerConfiguration;
             var blocksTenantId = BlocksContext.GetContext()?.TenantId;
@@ -61,7 +61,7 @@ namespace Mail.DomainService.Mails.Office365
                     password ? Office365ConfigurationContract.SmtpPort : Office365GraphMailSender.GraphPort,
                     exception: null,
                     reason: invalid);
-                return Task.FromResult(false);
+                return Task.FromResult(MailSendResult.Failed(Office365FailureCode.ConfigInvalid));
             }
 
             return configuration.AuthenticationType == MailAuthenticationType.Password

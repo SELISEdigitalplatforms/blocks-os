@@ -1,48 +1,48 @@
 using Blocks.Genesis;
-using Functions.DomainService.Services;
 using Workflow.DomainService.Actions;
 
 namespace Logic.Worker.Consumers.Actions
 {
     /// <summary>
-    /// Consumes <see cref="BlocksAction"/> from both logic action queues (<see cref="ActionConstants.WorkflowQueue"/> and
-    /// <see cref="ActionConstants.FunctionQueue"/>). Genesis routes a message to its consumer by type name only and does
-    /// not say which queue it came from, so one host can have only one <see cref="BlocksAction"/> consumer: this one runs
-    /// both targets, each of which re-reads its own switch and skips what an earlier delivery of the same event id already
-    /// started. The tenant is the message's (<see cref="BlocksContext"/>), never the data's.
+    /// Consumes <see cref="BlocksAction"/> from the workflow action queue (<see cref="ActionConstants.WorkflowQueue"/>) and
+    /// starts the workflows of the action. Blocks actions for functions (<see cref="ActionConstants.FunctionQueue"/>) are
+    /// read by the blocks-functions service, not here: this worker only declares that queue. A message that still comes
+    /// from it (an old configuration) is left alone, so a function action never starts workflows by mistake.
+    /// The tenant is the message's (<see cref="BlocksContext"/>), never the data's.
     /// </summary>
     public class BlocksActionConsumer : IConsumer<BlocksAction>
     {
         private readonly IActionWorkflowTriggerService _workflows;
-        private readonly IFunctionActionTriggerService _functions;
         private readonly ILogger<BlocksActionConsumer> _logger;
 
-        public BlocksActionConsumer(
-            IActionWorkflowTriggerService workflows,
-            IFunctionActionTriggerService functions,
-            ILogger<BlocksActionConsumer> logger)
+        public BlocksActionConsumer(IActionWorkflowTriggerService workflows, ILogger<BlocksActionConsumer> logger)
         {
             _workflows = workflows;
-            _functions = functions;
             _logger = logger;
         }
 
         public async Task Consume(BlocksAction context)
         {
             ArgumentNullException.ThrowIfNull(context);
-            _logger.LogInformation("BlocksActionConsumer: received action {Action} ({EventId})", context.Action, context.Id);
+            if (!StartsWorkflows(MessageContext.Queue))
+            {
+                _logger.LogWarning("BlocksActionConsumer: action {Action} ({EventId}) came from the function queue; the blocks-functions service delivers it", context.Action, context.Id);
+                return;
+            }
 
+            _logger.LogInformation("BlocksActionConsumer: received action {Action} ({EventId})", context.Action, context.Id);
             try
             {
                 await _workflows.StartAsync(context);
             }
             catch (Exception ex)
             {
-                // The functions still run when the workflow side fails.
+                // As before: logged and completed (each workflow start has its own dedupe and retries).
                 _logger.LogError(ex, "Action {Action} ({EventId}) failed for workflows", context.Action, context.Id);
             }
-
-            await _functions.StartAsync(context);
         }
+
+        /// <summary>False only for the function queue (the blocks-functions service reads it); an unknown queue starts workflows.</summary>
+        internal static bool StartsWorkflows(string? queue) => queue != ActionConstants.FunctionQueue;
     }
 }

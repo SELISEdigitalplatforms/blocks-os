@@ -1,0 +1,42 @@
+import { api } from "@/lib/http-client";
+import { FUNCTION_APP_ENDPOINTS as E } from "@/modules/logic/function-app/constants/function-app.constant";
+import type { IWorkspaceDiffEntry } from "@/modules/logic/function-app/types/function-app.types";
+import { query } from "@/modules/logic/function-app/utils/query";
+import type {
+  IConflictView,
+  IDiffQuery,
+  IDiffSummaryEntry,
+  ISaveVersionResult,
+  IWorkspaceUpdateResult,
+} from "@/modules/logic/function-app/components/scm/scm.types";
+
+/** Source control calls of the workspace: compare, save a version, discard, restore, get latest, conflicts. */
+export class ScmService {
+  private readonly http = api.logic;
+
+  getDiff = (diff: IDiffQuery): Promise<IWorkspaceDiffEntry[]> =>
+    this.http.get(`${E.WORKSPACE_DIFF}${query({ from: diff.from, to: diff.to, path: diff.path })}`);
+
+  getDiffSummary = (diff: IDiffQuery): Promise<IDiffSummaryEntry[]> =>
+    this.http.get(`${E.WORKSPACE_DIFF}/summary${query({ from: diff.from, to: diff.to, path: diff.path })}`);
+
+  /** 409: a stale version (`{ code, message }`) or the conflicts a merge left (`committed` false). */
+  saveVersion = (message: string, expectedVersion: number): Promise<ISaveVersionResult> =>
+    this.http.post(E.WORKSPACE_COMMIT, { message: message.trim() || undefined, expectedVersion });
+
+  /** One file (path) or every change back to the last saved version. */
+  discard = (expectedVersion: number, path?: string | null): Promise<{ version: number }> =>
+    this.http.post(E.WORKSPACE_DISCARD, { expectedVersion, path: path ?? undefined });
+
+  /** A new version with exactly the files of an older one. */
+  restoreVersion = (commitId: string, message?: string): Promise<ISaveVersionResult> =>
+    this.http.post(`${E.WORKSPACE}/versions/${encodeURIComponent(commitId)}/restore`, { message });
+
+  /** Takes the newest saved version into the draft without saving. */
+  getLatest = (expectedVersion: number): Promise<IWorkspaceUpdateResult> =>
+    this.http.post(`${E.WORKSPACE}/update`, { expectedVersion });
+
+  getConflict = (path: string): Promise<IConflictView> => this.http.get(`${E.WORKSPACE}/conflicts${query({ path })}`);
+}
+
+export const scmService = new ScmService();

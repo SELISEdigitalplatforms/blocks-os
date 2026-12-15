@@ -119,7 +119,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateService().ProcessSendMailAsync(_given!);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _smtp.Sent.Should().NotBeNull();
             _smtp.Sent!.Subject.Should().Be("Invoice INV-2026-000043");
             _smtp.Sent.Attachments.Should().BeEmpty();
@@ -139,7 +139,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateService().ProcessSendMailAsync(_given!);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
 
             var attachment = _smtp.Sent!.Attachments.Single();
             attachment.ContentDisposition.FileName.Should().Be("INV-2026-000043.pdf");
@@ -156,9 +156,12 @@ namespace Mail.DomainService.Tests
             var result = await CreateService().ProcessSendMailAsync(_given!);
 
             // Delivering the mail without its attachment is the defect being fixed, so nothing is sent.
-            result.Should().BeFalse();
+            // E4 (D16 b): the event names the code, no longer the resolver's message.
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(MailFailureCode.AttachmentFailed);
             _smtp.Sent.Should().BeNull();
-            PublishedEvent()!.Error.Should().Contain("no Download grant");
+            PublishedEvent()!.Error.Should().Be("The mail was not sent (MAIL_ATTACHMENT_FAILED).");
+            PublishedEvent()!.FailureCode.Should().Be(MailFailureCode.AttachmentFailed);
         }
 
         [Fact]
@@ -168,7 +171,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateService().ProcessSendMailAsync(AMail());
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _repository.Invocations.Should().BeEmpty();
         }
 
@@ -180,10 +183,12 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateService().ProcessSendMailAsync(mail);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(MailFailureCode.MappingIncomplete);
             _smtp.Sent.Should().BeNull();
             PublishedEvent()!.IsSuccess.Should().BeFalse();
             PublishedEvent()!.Error.Should().Be("The mail is missing its template or server configuration.");
+            PublishedEvent()!.FailureCode.Should().Be(MailFailureCode.MappingIncomplete);
         }
 
         [Fact]
@@ -194,7 +199,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateService().ProcessSendMailAsync(AMail());
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             PublishedEvent()!.Error.Should().Be("The SMTP server did not accept the message.");
         }
 
@@ -227,7 +232,7 @@ namespace Mail.DomainService.Tests
             var result = await CreateService().ProcessSendMailAsync(_given!);
 
             // The mail was accepted by the SMTP server; a broken bus must not rewrite that outcome.
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
         }
 
         [Fact]
@@ -253,7 +258,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateService().ProcessSendMailAsync(_given!);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _messageClient.Invocations.Should().BeEmpty();
         }
 
@@ -386,7 +391,7 @@ namespace Mail.DomainService.Tests
             var result = await CreateSecretAwareService(new MailKitSmtpClient(NullLogger<MailKitSmtpClient>.Instance, new ConfigurationBuilder().Build()))
                 .ProcessSendMailAsync(mail);
 
-            result.Should().BeTrue(server.Describe());
+            result.Succeeded.Should().BeTrue(server.Describe());
             server.Credentials.Should().Equal(("user", SecretPassword));
             _secrets!.Reads().Should().Be(1);
             seen.Single()!.TenantId.Should().Be(TenantId);
@@ -409,7 +414,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateSecretAwareService().ProcessSendMailAsync(mail);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _netSmtp.Passwords.Should().Equal(SecretPassword);
             _smtp.Connects.Should().Be(0);
             _secrets!.Reads().Should().Be(1);
@@ -425,7 +430,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Office365Smtp));
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _o365Smtp.Credentials.Should().Equal(("support@contoso.com", SecretPassword));
             _secrets!.Reads().Should().Be(1);
         }
@@ -444,7 +449,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(provider, accountPassword: "app-pass-1", reference: null));
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _smtp.Credentials.Concat(_o365Smtp.Credentials).Should().Equal(
                 (provider == MailServiceProvider.Office365Smtp ? "support@contoso.com" : "user", "app-pass-1"));
             _secrets.Invocations.Should().BeEmpty();
@@ -459,7 +464,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho, "app-pass-1", reference: ""));
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _smtp.Credentials.Should().Equal(("user", "app-pass-1"));
             _secrets.Invocations.Should().BeEmpty();
         }
@@ -476,7 +481,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateSecretAwareService().ProcessSendMailAsync(mail);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _smtp.Credentials.Should().Equal(("user", SecretPassword));
             _secrets!.Reads().Should().Be(1);
         }
@@ -491,7 +496,7 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Gmail, accountPassword: "old-pass"));
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _smtp.Credentials.Should().Equal(("user", SecretPassword));
         }
 
@@ -506,9 +511,9 @@ namespace Mail.DomainService.Tests
             var service = CreateSecretAwareService();
             var mail = ReferencedMail(MailServiceProvider.Zoho, accountPassword: "");
 
-            (await service.ProcessSendMailAsync(mail)).Should().BeTrue();
+            (await service.ProcessSendMailAsync(mail)).Succeeded.Should().BeTrue();
             mail.MailServerConfiguration.AccountPassword.Should().BeEmpty();
-            (await service.ProcessSendMailAsync(mail)).Should().BeTrue();
+            (await service.ProcessSendMailAsync(mail)).Succeeded.Should().BeTrue();
 
             _secrets!.Reads().Should().Be(2);
             _smtp.Credentials.Should().Equal(("user", SecretPassword), ("user", SecretPassword));
@@ -519,7 +524,8 @@ namespace Mail.DomainService.Tests
         [Fact]
         public async Task ThePlaintextIsPutBack_EvenWhenTheTransportThrows()
         {
-            // C4: the record never keeps the plaintext past the send attempt.
+            // C4: the record never keeps the plaintext past the send attempt. #377 C2: the throw is
+            // now caught and reported as MAIL_SEND_FAILED instead of propagating.
             using var _ = InTenant();
             GivenSecret();
             GivenAttachments();
@@ -532,9 +538,10 @@ namespace Mail.DomainService.Tests
                 _messageClient.Object, Options.Create(_statusOptions));
             var mail = ReferencedMail(MailServiceProvider.Zoho, accountPassword: "old-pass");
 
-            var act = () => service.ProcessSendMailAsync(mail);
+            var result = await service.ProcessSendMailAsync(mail);
 
-            await act.Should().ThrowAsync<InvalidOperationException>();
+            result.FailureCode.Should().Be(MailFailureCode.SendFailed);
+            PublishedEvent()!.Error.Should().Be("The mail was not sent (MAIL_SEND_FAILED).");
             mail.MailServerConfiguration.AccountPassword.Should().Be("old-pass");
         }
 
@@ -582,8 +589,10 @@ namespace Mail.DomainService.Tests
         [InlineData(nameof(InvalidOperationException), "unexpected")]
         public async Task SecretReadFailure_FailsTheSendBeforeAnySmtpConnection_WithoutFallingBack(string failure, string failureClass)
         {
-            // C1 (E3), C2 (E4), C3, C4, Q4: false, FailedToAcceptError, no SMTP connect, admins
-            // notified, one MAIL FAILED (credential) line free of the password and the reference.
+            // C1 (E3), C2 (E4), C3, C4, Q4: a failure, no SMTP connect, admins notified, one MAIL
+            // FAILED (credential) line free of the password and the reference. #377 E5/E6 (H5): the
+            // event names MAIL_VAULT_UNAVAILABLE or MAIL_CREDENTIAL_FAILED.
+            var code = failureClass == "vault_unavailable" ? MailFailureCode.VaultUnavailable : MailFailureCode.CredentialFailed;
             using var _ = InTenant();
             GivenSecretFails(failure);
             GivenAttachments();
@@ -592,9 +601,11 @@ namespace Mail.DomainService.Tests
             {
                 var result = await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(provider, accountPassword: "old-pass"));
 
-                result.Should().BeFalse();
+                result.Succeeded.Should().BeFalse();
+                result.FailureCode.Should().Be(code);
                 PublishedEvent()!.IsSuccess.Should().BeFalse();
-                PublishedEvent()!.Error.Should().Be("The SMTP server did not accept the message.");
+                PublishedEvent()!.Error.Should().Be($"The mail was not sent ({code}).");
+                PublishedEvent()!.FailureCode.Should().Be(code);
             }
 
             SmtpConnections.Should().Be(0);
@@ -623,7 +634,7 @@ namespace Mail.DomainService.Tests
             var mail = ReferencedMail(MailServiceProvider.Zoho);
             mail.IsTestMail = true;
 
-            (await CreateSecretAwareService().ProcessSendMailAsync(mail)).Should().BeFalse();
+            (await CreateSecretAwareService().ProcessSendMailAsync(mail)).Succeeded.Should().BeFalse();
 
             _builtIn.Invocations.Should().BeEmpty();
         }
@@ -637,8 +648,8 @@ namespace Mail.DomainService.Tests
             GivenAttachments();
             var service = CreateSecretAwareService();
 
-            (await service.ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho))).Should().BeFalse();
-            (await service.ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho, "app-pass-1", reference: null))).Should().BeTrue();
+            (await service.ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho))).Succeeded.Should().BeFalse();
+            (await service.ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho, "app-pass-1", reference: null))).Succeeded.Should().BeTrue();
 
             _smtp.Credentials.Should().Equal(("user", "app-pass-1"));
         }
@@ -650,7 +661,7 @@ namespace Mail.DomainService.Tests
             _secrets = new Mock<Blocks.Secrets.ISecretService>(MockBehavior.Strict);
             GivenAttachments();
 
-            (await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho))).Should().BeFalse();
+            (await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho))).Succeeded.Should().BeFalse();
 
             _secrets.Invocations.Should().BeEmpty();
             SmtpConnections.Should().Be(0);
@@ -684,7 +695,7 @@ namespace Mail.DomainService.Tests
             GivenAttachments();
             var service = CreateSecretAwareService();
 
-            Task<bool> Send(string tenant, string reference) => Task.Run(async () =>
+            Task<MailSendResult> Send(string tenant, string reference) => Task.Run(async () =>
             {
                 using var _ = InTenant(tenant);
                 return await service.ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho, reference: reference));
@@ -692,7 +703,7 @@ namespace Mail.DomainService.Tests
 
             var results = await Task.WhenAll(Send("tenant-a", "ref-a"), Send("tenant-b", "ref-b"));
 
-            results.Should().OnlyContain(r => r);
+            results.Should().OnlyContain(r => r.Succeeded);
             tenants.Should().BeEquivalentTo(new[] { ("ref-a", "tenant-a"), ("ref-b", "tenant-b") });
         }
 
@@ -705,7 +716,7 @@ namespace Mail.DomainService.Tests
             var mail = ReferencedMail(MailServiceProvider.Zoho);
             mail.EmailTemplate = null!;
 
-            (await CreateSecretAwareService().ProcessSendMailAsync(mail)).Should().BeFalse();
+            (await CreateSecretAwareService().ProcessSendMailAsync(mail)).Succeeded.Should().BeFalse();
 
             _secrets.Invocations.Should().BeEmpty();
             PublishedEvent()!.Error.Should().Be("The mail is missing its template or server configuration.");
@@ -720,9 +731,9 @@ namespace Mail.DomainService.Tests
 
             var result = await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail((MailServiceProvider)99));
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _secrets.Invocations.Should().BeEmpty();
-            PublishedEvent()!.Error.Should().Be("The SMTP server did not accept the message.");
+            PublishedEvent()!.Error.Should().Be("The mail was not sent (MAIL_PROVIDER_NOT_REGISTERED).");
         }
 
         [Fact]
@@ -734,7 +745,7 @@ namespace Mail.DomainService.Tests
             _resolver.Setup(r => r.ResolveAsync(It.IsAny<IEnumerable<string>?>(), It.IsAny<CancellationToken>()))
                      .ThrowsAsync(new MailAttachmentException("no Download grant"));
 
-            (await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho))).Should().BeFalse();
+            (await CreateSecretAwareService().ProcessSendMailAsync(ReferencedMail(MailServiceProvider.Zoho))).Succeeded.Should().BeFalse();
 
             _secrets.Invocations.Should().BeEmpty();
         }
@@ -750,11 +761,11 @@ namespace Mail.DomainService.Tests
             mail.MailServerConfiguration.AuthenticationType = MailAuthenticationType.OAuthClientCredentials;
             var sender = new Mock<IOutboundMailSender>();
             sender.SetupGet(s => s.Provider).Returns(MailServiceProvider.Office365Smtp);
-            sender.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(true);
+            sender.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(MailSendResult.Success());
             var service = new SendMailService(_log, _repository.Object, new OutboundMailSenderRegistry([sender.Object]), new MailSendResolvers(_resolver.Object, MailSecretsTestDoubles.PasswordResolver(_secrets)),
                 _messageClient.Object, Options.Create(_statusOptions));
 
-            (await service.ProcessSendMailAsync(mail)).Should().BeTrue();
+            (await service.ProcessSendMailAsync(mail)).Succeeded.Should().BeTrue();
 
             _secrets.Invocations.Should().BeEmpty();
         }
@@ -791,7 +802,7 @@ namespace Mail.DomainService.Tests
         private int PublishedEvents => _messageClient.Invocations
             .Count(i => i.Arguments.FirstOrDefault() is ConsumerMessage<MailSentEvent>);
 
-        private static async Task<bool> RunWithWaits(ManualTimeProvider time, Task<bool> send, params int[] waitSeconds)
+        private static async Task<MailSendResult> RunWithWaits(ManualTimeProvider time, Task<MailSendResult> send, params int[] waitSeconds)
         {
             foreach (var seconds in waitSeconds)
             {
@@ -818,7 +829,7 @@ namespace Mail.DomainService.Tests
 
             var result = await RunWithWaits(time, CreateSecretAwareService(mailKit).ProcessSendMailAsync(mail), 10);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             mailKit.Sessions.Should().HaveCount(2);
             mailKit.Sessions[1].Credentials.Should().Be(("user", SecretPassword));
             mailKit.Sessions.Sum(s => s.SendCount).Should().Be(1);
@@ -845,7 +856,7 @@ namespace Mail.DomainService.Tests
 
             var result = await RunWithWaits(time, CreateSecretAwareService(mailKit).ProcessSendMailAsync(ReferencedMail(MailServiceProvider.AmazonSes)), 10, 60);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             mailKit.Sessions.Should().HaveCount(3);
             _resolver.Verify(r => r.ResolveAsync(It.IsAny<IEnumerable<string>?>(), It.IsAny<CancellationToken>()), Times.Once);
             _secrets!.Reads().Should().Be(1);

@@ -36,6 +36,7 @@ namespace Identifier.DomainService.Projects
         private readonly ICryptoService _cryptoService;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IBuiltInNotificationSender? _notificationSender;
+        private readonly ITenantDbConnectionProtector _connectionProtector;
         private readonly IRepositoryDomainUsage _repositoryDomainUsage;
 
         private const string _tenantTokenPublicCertificateCachePrefix = "tetocertpublic::";
@@ -59,9 +60,11 @@ namespace Identifier.DomainService.Projects
                                         ICacheClient cacheClient,
                                         ICryptoService cryptoService,
                                         IHttpClientFactory httpClientFactory,
+                                        ITenantDbConnectionProtector connectionProtector,
                                         IRepositoryDomainUsage repositoryDomainUsage,
                                         IBuiltInNotificationSender? notificationSender = null)
         {
+            _connectionProtector = connectionProtector;
             _repositoryDomainUsage = repositoryDomainUsage;
             _projectRepository = projectRepository;
             _blocksSecret = blocksSecret;
@@ -690,7 +693,9 @@ namespace Identifier.DomainService.Projects
                 IsAcceptBlocksTerms = createProjectRequest.IsAcceptBlocksTerms,
                 IsUseBlocksExclusively = createProjectRequest.IsUseBlocksExclusively,
                // ApplicationDomain = applicationDomain,
-                DbConnectionString = connectionString,
+                // Stored encrypted when a key is configured; this object also goes on the identifier queue,
+                // so the plain string never leaves this process. Readers decrypt (ProjectRepository).
+                DbConnectionString = _connectionProtector.CanEncrypt ? _connectionProtector.Encrypt(tenantId, connectionString) : connectionString,
                // CookieDomain = applicationContext.CookieDomain,
                // IsDomainVerified = applicationContext.CookieDomain == IdentifierConstants.BlocsDomain,
 
@@ -1215,7 +1220,8 @@ namespace Identifier.DomainService.Projects
             {
                 Action = UpsertAction,
                 TenantId = project.TenantId,
-                Tenant = project
+                // The cached tenant holds the plain connection string; broadcast the stored form.
+                Tenant = _connectionProtector.ToStoredCopy(project)
             });
 
             // Every host this project put on the reverse proxy loses its vhost —

@@ -106,7 +106,7 @@ public class DatabaseRoutingTests
         var dataGatewayRoot = new Mock<IDataGatewayRootProvisioner>();
         var storageSeedCopier = new Mock<IStorageConfigurationSeedCopier>();
         var mailSeedCopier = new Mock<IMailConfigurationSeedCopier>();
-        var repository = new ProjectRepository(provider.Object, new ConfigurationBuilder().Build(), secret, encoding.Object, dataGatewayRoot.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess(), storageSeedCopier.Object, mailSeedCopier.Object);
+        var repository = new ProjectRepository(provider.Object, new ConfigurationBuilder().Build(), secret, encoding.Object, dataGatewayRoot.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess(), storageSeedCopier.Object, mailSeedCopier.Object, Blocks.TestSupport.TestTenantDbKeys.NoKey());
         var tenant = new Tenant
         {
             TenantId = "new-stg", TenantGroupId = "group", Environment = "stg", Name = "Placement test",

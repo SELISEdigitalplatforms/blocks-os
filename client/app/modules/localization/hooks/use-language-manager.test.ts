@@ -63,6 +63,9 @@ vi.mock("@/modules/localization/services/language-manager.service", () => ({
     getGlossaryUsage: vi.fn(),
     getWebhook: vi.fn(),
     saveWebhook: vi.fn(),
+    getAiModels: vi.fn(),
+    getAiSettings: vi.fn(),
+    saveAiSettings: vi.fn(),
   },
 }));
 
@@ -1646,6 +1649,79 @@ describe("localization/hooks/use-language-manager", () => {
     expect(svc.saveWebhook).toHaveBeenCalledWith(
       expect.objectContaining({ projectKey: "tenant-1" }),
     );
+  });
+
+  // ─── AI model setting (#375) ────────────────────────────────────────────────
+  describe("AI model setting", () => {
+    type BlocksWindow = Window & { __BLOCKS_ENV__?: Record<string, string | undefined> };
+    const setFlag = (value?: string) => {
+      (globalThis.window as BlocksWindow).__BLOCKS_ENV__ = {
+        BLOCKS_LOCALIZATION_AI_MODEL_SELECTION: value,
+      };
+    };
+
+    afterEach(() => {
+      delete (globalThis.window as BlocksWindow).__BLOCKS_ENV__;
+    });
+
+    it.each([["false"], [""], ["__BLOCKS_LOCALIZATION_AI_MODEL_SELECTION__"], [undefined]])(
+      "C3: requests nothing while the flag is %s",
+      async (value) => {
+        setFlag(value);
+        const models = renderQ(() => hooks.useGetAiModels());
+        const settings = renderQ(() => hooks.useGetAiSettings());
+
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(models.result.current.fetchStatus).toBe("idle");
+        expect(settings.result.current.fetchStatus).toBe("idle");
+        expect(svc.getAiModels).not.toHaveBeenCalled();
+        expect(svc.getAiSettings).not.toHaveBeenCalled();
+      },
+    );
+
+    it("requests nothing without a selected project", async () => {
+      setFlag("true");
+      project.tenantId = "";
+      renderQ(() => hooks.useGetAiModels());
+      renderQ(() => hooks.useGetAiSettings());
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(svc.getAiModels).not.toHaveBeenCalled();
+      expect(svc.getAiSettings).not.toHaveBeenCalled();
+    });
+
+    it("loads the models and the settings per project while the flag is on", async () => {
+      setFlag("true");
+      svc.getAiModels.mockResolvedValue([{ id: "m1", name: "GPT-4o Mini", isDefault: true }]);
+      svc.getAiSettings.mockResolvedValue({
+        modelId: null,
+        isAllowed: true,
+        defaultModelId: "m1",
+        updatedBy: null,
+        updatedDate: null,
+      });
+
+      const models = renderQ(() => hooks.useGetAiModels());
+      const settings = renderQ(() => hooks.useGetAiSettings());
+
+      await waitFor(() => expect(models.result.current.isSuccess).toBe(true));
+      await waitFor(() => expect(settings.result.current.isSuccess).toBe(true));
+      expect(models.result.current.data?.[0].name).toBe("GPT-4o Mini");
+      expect(hooks.aiModelQueryKeys.models("tenant-1")).toEqual(["localization-ai-models", "tenant-1"]);
+      expect(hooks.aiModelQueryKeys.settings("tenant-1")).toEqual(["localization-ai-settings", "tenant-1"]);
+    });
+
+    it("H8: a save posts the model and refreshes the settings query", async () => {
+      svc.saveAiSettings.mockResolvedValue({ isSuccess: true });
+      const { wrapper, queryClient } = createQueryWrapper();
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      const { result } = renderHook(() => hooks.useSaveAiSettings(), { wrapper });
+
+      await result.current.mutateAsync({ modelId: null });
+
+      expect(svc.saveAiSettings).toHaveBeenCalledWith({ modelId: null });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["localization-ai-settings"] });
+    });
   });
 
   // ─── Polling hook ───────────────────────────────────────────────────────────

@@ -100,5 +100,9 @@
   "UPDATE_ROLE.NAME_REQUIRED": "Name field must not be empty",
   "UPDATE_ROLE.TITLE": "Update Role",
   "UPDATE_ROLE.UPDATED_SUCCESS": "Role updated successfully",
-  "UPDATE_ROLE.UPDATING": "Updating..."
+  "UPDATE_ROLE.UPDATING": "Updating...",
+  "PERMISSION_GROUP_SECTION.FUNCTIONS": "Functions",
+  "PERMISSION_GROUP_SECTION.FROM_FUNCTION_APP": "from function app",
+  "PERMISSION_GROUP_SECTION.FUNCTIONS_NOTE": "kept in sync when function settings are saved · unused ones are archived",
+  "PERMISSION_TOGGLE_CARD.OPEN_FUNCTION": "Open function"
 }

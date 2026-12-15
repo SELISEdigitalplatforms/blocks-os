@@ -36,7 +36,7 @@ namespace Configuration.DomainService.Tests.Webhooks
             var outcome = await Service().UpdateAsync(new UpdateActionRequest { Name = "iam.user.created", Target = "function", Enabled = false }, CancellationToken.None);
 
             outcome.IsOk.Should().BeTrue();
-            _repository.Verify(r => r.DisableAsync("iam.user.created", "Function", It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(r => r.DisableAsync("iam.user.created", "Function", false, It.IsAny<CancellationToken>()), Times.Once);
             _repository.Verify(r => r.EnableAsync(It.IsAny<ActionDefinition>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -50,6 +50,41 @@ namespace Configuration.DomainService.Tests.Webhooks
 
             _repository.Setup(r => r.GetCatalogAsync(It.IsAny<CancellationToken>())).ReturnsAsync([new ActionDefinition { Name = "other" }]);
             (await service.UpdateAsync(request, CancellationToken.None)).ErrorCode.Should().Be(ActionErrorCodes.ActionNotFound);
+            _repository.Verify(r => r.EnableAsync(It.IsAny<ActionDefinition>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        private static readonly ActionDefinition FunctionAction = new() { Name = "fn.order.created", Label = "Order created", Service = "function", Workflow = true };
+
+        [Fact]
+        public async Task Gets_ListsTheCatalogAndTheTenantsFunctionActions()
+        {
+            _repository.Setup(r => r.GetCatalogAsync(It.IsAny<CancellationToken>())).ReturnsAsync([Catalog]);
+            _repository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([FunctionAction]);
+
+            var views = await Service().GetsAsync(CancellationToken.None);
+
+            views.Select(v => v.Name).Should().Equal("iam.user.created", "fn.order.created");
+            views[1].Should().Match<ActionView>(v => v.Service == "function" && v.Workflow && v.Label == "Order created");
+        }
+
+        [Fact]
+        public async Task Update_FunctionAction_UsesTheTenantEntry_AndKeepsItWhenSwitchedOff()
+        {
+            _repository.Setup(r => r.GetAsync("fn.order.created", It.IsAny<CancellationToken>())).ReturnsAsync(FunctionAction);
+
+            var outcome = await Service().UpdateAsync(new UpdateActionRequest { Name = "fn.order.created", Target = "workflow", Enabled = false }, CancellationToken.None);
+
+            outcome.IsOk.Should().BeTrue();
+            _repository.Verify(r => r.DisableAsync("fn.order.created", "Workflow", true, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(r => r.GetCatalogAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Update_UnknownFunctionAction_IsNotFound()
+        {
+            var outcome = await Service().UpdateAsync(new UpdateActionRequest { Name = "fn.never.declared", Target = "workflow", Enabled = true }, CancellationToken.None);
+
+            outcome.ErrorCode.Should().Be(ActionErrorCodes.ActionNotFound);
             _repository.Verify(r => r.EnableAsync(It.IsAny<ActionDefinition>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 

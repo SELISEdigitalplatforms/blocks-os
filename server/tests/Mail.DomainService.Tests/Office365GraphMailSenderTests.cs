@@ -78,7 +78,7 @@ namespace Mail.DomainService.Tests
             Content = new byte[bytes]
         };
 
-        private Task<bool> Send(MailToBeSent? mail = null, MailBody? body = null) =>
+        private Task<MailSendResult> Send(MailToBeSent? mail = null, MailBody? body = null) =>
             Sender().SendAsync(mail ?? AMail(), body ?? ABody(), "blocks-tenant");
 
         // ---------- token ----------
@@ -108,7 +108,7 @@ namespace Mail.DomainService.Tests
                 .Setup(t => t.GetTokenAsync(It.IsAny<Office365TokenRequest>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new SecretNotFoundException("secret-1"));
 
-            (await Send()).Should().BeFalse();
+            (await Send()).Succeeded.Should().BeFalse();
             _session.Created.Should().BeFalse();
             _logger.Codes.Should().Equal(Office365FailureCode.SecretResolutionFailed);
         }
@@ -120,7 +120,7 @@ namespace Mail.DomainService.Tests
                 .Setup(t => t.GetTokenAsync(It.IsAny<Office365TokenRequest>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new SecretVaultException("down", "Get", "secret-1"));
 
-            (await Send()).Should().BeFalse();
+            (await Send()).Succeeded.Should().BeFalse();
             _session.Created.Should().BeFalse();
             _logger.Codes.Should().Equal(Office365FailureCode.VaultUnavailable);
         }
@@ -132,7 +132,7 @@ namespace Mail.DomainService.Tests
                 .Setup(t => t.GetTokenAsync(It.IsAny<Office365TokenRequest>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("AADSTS7000215"));
 
-            (await Send()).Should().BeFalse();
+            (await Send()).Succeeded.Should().BeFalse();
             _session.Created.Should().BeFalse();
             _logger.Codes.Should().Equal(Office365FailureCode.TokenAcquisitionFailed);
         }
@@ -144,7 +144,7 @@ namespace Mail.DomainService.Tests
         {
             var result = await Send();
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _session.Calls.Should().Equal("sendMail mailer@contoso.com");
         }
 
@@ -179,7 +179,7 @@ namespace Mail.DomainService.Tests
             var mail = AMail();
             mail.MailServerConfiguration.SenderAddress = "";
 
-            (await Send(mail)).Should().BeTrue();
+            (await Send(mail)).Succeeded.Should().BeTrue();
             _session.Sent!.From.Should().BeNull();
         }
 
@@ -189,9 +189,14 @@ namespace Mail.DomainService.Tests
             var mail = AMail();
             mail.To = ["not an address"];
 
-            (await Send(mail)).Should().BeFalse();
+            // C9, D28: the same code as every other provider, returned and logged alike.
+            var result = await Send(mail);
+
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(MailFailureCode.MessageInvalid);
+            result.IsSmtpTransportFailure.Should().BeFalse();
             _session.Calls.Should().BeEmpty();
-            _logger.Codes.Should().Equal(Office365FailureCode.RecipientRejected);
+            _logger.Codes.Should().Equal(MailFailureCode.MessageInvalid);
         }
 
         [Fact]
@@ -213,7 +218,7 @@ namespace Mail.DomainService.Tests
         {
             var result = await Send(body: ABody(Attachment("small.pdf", 1024), Attachment("big.pdf", ThreeMegabytes)));
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _session.Calls.Should().Equal(
                 "createDraft mailer@contoso.com",
                 "addAttachment draft-1 small.pdf",
@@ -227,7 +232,7 @@ namespace Mail.DomainService.Tests
         {
             var result = await Send(body: ABody(Attachment("a.pdf", ThreeMegabytes / 2), Attachment("b.pdf", ThreeMegabytes / 2)));
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _session.Calls.Should().Equal(
                 "createDraft mailer@contoso.com",
                 "addAttachment draft-1 a.pdf",
@@ -242,7 +247,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Send(body: ABody(Attachment("big.pdf", ThreeMegabytes)));
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _session.Calls.Should().Equal(
                 "createDraft mailer@contoso.com",
                 "uploadAttachment draft-1 big.pdf",
@@ -257,7 +262,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Send(body: ABody(Attachment("big.pdf", ThreeMegabytes)));
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _session.Calls.Count(c => c.StartsWith("sendDraft", StringComparison.Ordinal)).Should().Be(1);
             _session.Calls.Last().Should().Be("deleteDraft draft-1");
         }
@@ -270,7 +275,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Send(body: ABody(Attachment("big.pdf", ThreeMegabytes)));
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _logger.Codes.Should().ContainSingle("the send failure is reported once; the cleanup is only a warning");
         }
 
@@ -279,7 +284,7 @@ namespace Mail.DomainService.Tests
         {
             _session.Throw["createDraft"] = new ODataError { ResponseStatusCode = 403, Error = new MainError { Code = "ErrorAccessDenied" } };
 
-            (await Send(body: ABody(Attachment("big.pdf", ThreeMegabytes)))).Should().BeFalse();
+            (await Send(body: ABody(Attachment("big.pdf", ThreeMegabytes)))).Succeeded.Should().BeFalse();
             _session.Calls.Should().Equal("createDraft mailer@contoso.com");
         }
 
@@ -292,7 +297,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Send();
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _session.Calls.Should().Equal("sendMail mailer@contoso.com");
             _logger.Codes.Should().Equal(Office365FailureCode.Throttled);
         }
@@ -331,6 +336,94 @@ namespace Mail.DomainService.Tests
             var error = new ODataError { ResponseStatusCode = status, Error = code is null ? null : new MainError { Code = code } };
 
             Office365GraphMailSender.Classify(error).Should().Be(expected);
+        }
+
+        public static TheoryData<string, Exception, string> GraphFailures() => new()
+        {
+            { "token", new SecretVaultException("down", "Get", "secret-1"), Office365FailureCode.VaultUnavailable },
+            { "token", new SecretNotFoundException("secret-1"), Office365FailureCode.SecretResolutionFailed },
+            { "token", new InvalidOperationException("AADSTS90002 sentinel"), Office365FailureCode.TokenAcquisitionFailed },
+            { "sendMail", new HttpRequestException("tls", new System.Security.Authentication.AuthenticationException("bad cert")), Office365FailureCode.TlsFailed },
+            { "sendMail", new ODataError { ResponseStatusCode = 401 }, Office365FailureCode.AuthenticationFailed },
+            { "sendMail", new ODataError { ResponseStatusCode = 403, Error = new MainError { Code = "ErrorAccessDenied" } }, Office365FailureCode.PermissionDenied },
+            { "sendMail", new ODataError { ResponseStatusCode = 404, Error = new MainError { Code = "ErrorInvalidUser" } }, Office365FailureCode.MailboxNotFound },
+            { "sendMail", new ODataError { ResponseStatusCode = 403, Error = new MainError { Code = "ErrorSendAsDenied" } }, Office365FailureCode.SendAsDenied },
+            { "sendMail", new ODataError { ResponseStatusCode = 429, Error = new MainError { Code = "ApplicationThrottled" } }, Office365FailureCode.Throttled },
+            { "sendMail", new ODataError { ResponseStatusCode = 400, Error = new MainError { Code = "ErrorInvalidRecipients" } }, Office365FailureCode.RecipientRejected },
+            { "sendMail", new ODataError { ResponseStatusCode = 413 }, Office365FailureCode.MessageTooLarge },
+            { "sendMail", new TaskCanceledException("timeout"), Office365FailureCode.GraphFailed }
+        };
+
+        [Theory]
+        [MemberData(nameof(GraphFailures))]
+        public async Task EveryGraphFailure_ReturnsTheCodeItsLogLineCarries(string step, Exception failure, string expected)
+        {
+            // #377 H2, E8: the returned code is the logged code, and neither is a transport failure.
+            if (step == "token")
+            {
+                _tokens
+                    .Setup(t => t.GetTokenAsync(It.IsAny<Office365TokenRequest>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(failure);
+            }
+            else
+            {
+                _session.Throw[step] = failure;
+            }
+
+            var result = await Send();
+
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(expected);
+            result.IsSmtpTransportFailure.Should().BeFalse();
+            _logger.Codes.Should().Equal(expected);
+        }
+
+        [Fact]
+        public async Task AFailedDraftSend_ReturnsTheCodeItsLogLineCarries()
+        {
+            // #377 H2 on the draft path.
+            _session.Throw["sendDraft"] = new ODataError { ResponseStatusCode = 403 };
+
+            var result = await Send(body: ABody(Attachment("big.pdf", ThreeMegabytes)));
+
+            result.FailureCode.Should().Be(Office365FailureCode.PermissionDenied);
+            _logger.Codes.Should().Equal(Office365FailureCode.PermissionDenied);
+        }
+
+        [Fact]
+        public async Task AFailedDraftCreation_ReturnsTheCodeItsLogLineCarries()
+        {
+            _session.Throw["createDraft"] = new ODataError { ResponseStatusCode = 404 };
+
+            var result = await Send(body: ABody(Attachment("big.pdf", ThreeMegabytes)));
+
+            result.FailureCode.Should().Be(Office365FailureCode.MailboxNotFound);
+            _logger.Codes.Should().Equal(Office365FailureCode.MailboxNotFound);
+        }
+
+        [Theory]
+        [InlineData("to")]
+        [InlineData("cc")]
+        [InlineData("bcc")]
+        [InlineData("replyTo")]
+        public async Task AnUnparsableAddressInAnyField_IsMailMessageInvalid_WithNoGraphRequest(string field)
+        {
+            // #377 C9, D28.
+            var mail = AMail();
+            string[] bad = ["not an address"];
+            switch (field)
+            {
+                case "to": mail.To = bad; break;
+                case "cc": mail.Cc = bad; break;
+                case "bcc": mail.Bcc = bad; break;
+                default: mail.ReplyTo = bad; break;
+            }
+
+            var result = await Send(mail);
+
+            result.FailureCode.Should().Be(MailFailureCode.MessageInvalid);
+            _session.Calls.Should().BeEmpty();
+            _logger.Codes.Should().Equal(MailFailureCode.MessageInvalid);
         }
 
         [Fact]
@@ -402,7 +495,7 @@ namespace Mail.DomainService.Tests
             Blocks.Genesis.BlocksContext.SetContext(Blocks.Genesis.BlocksContext.Create("blocks-tenant", [], "user", true, "", "", DateTime.MaxValue, "", [], "", "", "", "", "", "blocks-tenant"), true);
             try
             {
-                (await service.ProcessSendMailAsync(mail)).Should().BeTrue();
+                (await service.ProcessSendMailAsync(mail)).Succeeded.Should().BeTrue();
             }
             finally
             {

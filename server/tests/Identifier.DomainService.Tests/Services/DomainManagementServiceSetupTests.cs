@@ -32,13 +32,17 @@ namespace Identifier.DomainService.Tests.Services
             })
             .Build();
 
-        private DomainManagementService Service() => new(
+        private DomainManagementService Service(params (string Key, string Value)[] overrides) => new(
             _logger.Object,
             _blocksSecret.Object,
             _projectRepo.Object,
             new HttpClient(),
             _tenants.Object,
-            _configuration);
+            overrides.Length == 0
+                ? _configuration
+                : new ConfigurationBuilder().AddConfiguration(_configuration)
+                    .AddInMemoryCollection(overrides.ToDictionary(o => o.Key, o => (string?)o.Value)).Build(),
+            Blocks.TestSupport.TestTenantDbKeys.NoKey());
 
         private void GivenApplications(params Applications[] applications)
         {
@@ -64,7 +68,7 @@ namespace Identifier.DomainService.Tests.Services
         }
 
         [Fact]
-        public async Task GetDomainSetupGuideAsync_PlatformDomain_UsesDefaultApiAndNoRecords()
+        public async Task GetDomainSetupGuideAsync_PlatformDomain_UsesConfiguredPublicApiAndNoRecords()
         {
             using var _ = new BlocksTestContext(tenantId: "t1");
             GivenApplications(new Applications
@@ -75,11 +79,54 @@ namespace Identifier.DomainService.Tests.Services
                 DomainType = DomainType.PlatformSubdomain,
             });
 
-            var item = (await Service().GetDomainSetupGuideAsync()).Applications.Single();
+            var item = (await Service(("FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL", " https://blocksapi.dev.slsblx.com/ ")).GetDomainSetupGuideAsync()).Applications.Single();
 
             item.IsPlatformDomain.Should().BeTrue();
             item.ApiBaseUrl.Should().Be("https://blocksapi.dev.slsblx.com");
             item.Records.Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData("https://dbrxlx.dev.slsblx.com", ".dev.slsblx.com", "blocksapi.dev", "https://blocksapi.dev.slsblx.com")]
+        [InlineData("https://dbrxlx.dev.slsblx.com", ".dev.slsblx.com", "dev-blocksapi", "https://blocksapi.dev.slsblx.com")]
+        [InlineData("https://dbrxlx.stg.slsblx.com", ".stg.slsblx.com", "blocksapi.stg", "https://blocksapi.stg.slsblx.com")]
+        [InlineData("https://dbrxlx.slsblx.com", ".slsblx.com", "blocksapi", "https://blocksapi.slsblx.com")]
+        public async Task GetDomainSetupGuideAsync_PlatformDomain_UsesConfiguredPublicApi_NotCnameLabelOrIdentifier(string domain, string identifier, string cnameLabel, string configured)
+        {
+            using var _ = new BlocksTestContext(tenantId: "t1");
+            GivenApplications(new Applications
+            {
+                Domain = domain,
+                CookieDomain = "slsblx.com",
+                IsDomainVerified = true,
+                DomainType = DomainType.PlatformSubdomain,
+            });
+
+            var item = (await Service(
+                ("CnameRecordDomain", cnameLabel),
+                ("KbtclIdentifier", identifier),
+                ("FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL", configured)).GetDomainSetupGuideAsync()).Applications.Single();
+
+            item.ApiBaseUrl.Should().Be(configured);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task GetDomainSetupGuideAsync_PlatformDomain_PublicApiNotConfigured_IsEmpty(string configured)
+        {
+            using var _ = new BlocksTestContext(tenantId: "t1");
+            GivenApplications(new Applications
+            {
+                Domain = "https://dbrxlx.dev.slsblx.com",
+                CookieDomain = "slsblx.com",
+                IsDomainVerified = true,
+                DomainType = DomainType.PlatformSubdomain,
+            });
+
+            var item = (await Service(("CnameRecordDomain", "blocksapi.dev"), ("FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL", configured)).GetDomainSetupGuideAsync()).Applications.Single();
+
+            item.ApiBaseUrl.Should().BeEmpty();
         }
 
         [Fact]

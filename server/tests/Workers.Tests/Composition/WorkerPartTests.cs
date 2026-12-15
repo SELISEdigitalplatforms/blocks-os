@@ -80,14 +80,17 @@ public class WorkerPartTests
     /// those parts consume, but the old hosts drained them, so they stay consumed (declared only, they would fill up).
     /// </summary>
     [Fact]
-    public void Os_logic_data_scheduler_monitor_and_the_lmt_parts_declare_nothing()
+    public void Os_data_scheduler_monitor_and_the_lmt_parts_declare_nothing()
     {
         new OsWorkerPart().DeclareOnlyQueues.Should().BeEmpty();
-        new LogicWorkerPart().DeclareOnlyQueues.Should().BeEmpty();
         new DataWorkerPart().DeclareOnlyQueues.Should().BeEmpty();
         new SchedulerWorkerPart().DeclareOnlyQueues.Should().BeEmpty();
         new MonitorWorkerPart().DeclareOnlyQueues.Should().BeEmpty();
         new LmtManagedServiceWorkerPart().DeclareOnlyQueues.Should().BeEmpty();
         new LmtArchiveRestoreWorkerPart().DeclareOnlyQueues.Should().BeEmpty();
     }
+
+    [Fact]
+    public void Logic_declares_only_the_function_action_queue_which_the_blocks_functions_service_consumes()
+        => new LogicWorkerPart().DeclareOnlyQueues.Should().BeEquivalentTo("blocks_logic_action_function_listener");
 }

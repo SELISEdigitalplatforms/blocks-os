@@ -13,6 +13,7 @@ import {
 import { ACTIONS_I18N_MODULE } from "../constants/actions.constant";
 import { ACTION_TARGETS, type ActionTarget, type IAction } from "../models/actions.model";
 import { buildPayloadExample } from "../utils/action-groups";
+import { isTargetSupported } from "../utils/action-targets";
 
 interface ActionGroupTableProps {
   title: string;
@@ -116,11 +117,13 @@ function ActionRows({
         </TableCell>
         {ACTION_TARGETS.map((target) => (
           <TableCell key={target} className="text-center">
-            <Switch
-              checked={action[target]}
-              disabled={busy.has(switchKey(action.name, target))}
-              aria-label={`${action.label} - ${targetLabels[target]}`}
-              onCheckedChange={(on) => (on ? onTurnOn : onTurnOff)(action, target)}
+            <TargetSwitch
+              action={action}
+              target={target}
+              busy={busy.has(switchKey(action.name, target))}
+              label={`${action.label} - ${targetLabels[target]}`}
+              onTurnOn={onTurnOn}
+              onTurnOff={onTurnOff}
             />
           </TableCell>
         ))}
@@ -149,5 +152,35 @@ function ActionRows({
         </TableRow>
       )}
     </>
+  );
+}
+
+interface TargetSwitchProps {
+  action: IAction;
+  target: ActionTarget;
+  busy: boolean;
+  label: string;
+  onTurnOn: (action: IAction, target: ActionTarget) => void;
+  onTurnOff: (action: IAction, target: ActionTarget) => void;
+}
+
+/** One switch; a target a function action cannot reach is shown off and disabled, with the reason as its tooltip. */
+function TargetSwitch({ action, target, busy, label, onTurnOn, onTurnOff }: Readonly<TargetSwitchProps>) {
+  const { t } = useT(ACTIONS_I18N_MODULE);
+  if (!isTargetSupported(action, target)) {
+    const reason = t("ACTIONS_PAGE.NOT_FOR_FUNCTION_ACTIONS");
+    return (
+      <span title={reason} className="inline-flex">
+        <Switch checked={false} disabled aria-label={`${label} (${reason})`} />
+      </span>
+    );
+  }
+  return (
+    <Switch
+      checked={action[target]}
+      disabled={busy}
+      aria-label={label}
+      onCheckedChange={(on) => (on ? onTurnOn : onTurnOff)(action, target)}
+    />
   );
 }

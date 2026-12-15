@@ -119,7 +119,8 @@ public sealed class HostTests(ApiFactory api)
             }
         }
 
-        checkedCount.Should().BeGreaterThan(controllers);
+        // Every controller action but the exempt ones, plus the hub and GraphQL.
+        checkedCount.Should().BeGreaterThan(controllers - OutsideTenantValidation.Count);
         notCovered.Should().BeEmpty("tenant validation must refuse a request for no tenant before the endpoint runs");
 
         // And the exempt ones are exempt by design, not by accident: they exist and are anonymous.
@@ -166,7 +167,7 @@ public sealed class HostTests(ApiFactory api)
     {
         [Areas.Os] = [typeof(SecretExceptionFilter), typeof(DataValidationExceptionFilter), typeof(OrganizationAccessDeniedExceptionFilter), typeof(ProjectPolicyFilter)],
         [Areas.Data] = [],
-        [Areas.Logic] = [typeof(SecretExceptionFilter), typeof(FunctionExceptionFilter), typeof(DataValidationExceptionFilter)],
+        [Areas.Logic] = [typeof(SecretExceptionFilter), typeof(FunctionAppExceptionFilter), typeof(DataValidationExceptionFilter)],
         [Areas.Localization] = [],
         [Areas.Monitor] = [typeof(DataValidationExceptionFilter)],
     };

@@ -12,6 +12,7 @@ import { useMemo } from "react";
 import { PermissionSelectionRow } from "./permission-selection-row";
 import { isChecked } from "./permission-selection-utils";
 import { PermissionGroup, useRoleDetailsStore } from "./role-details-state";
+import { isFunctionsGroup } from "./function-permissions";
 type PermissionGroupSectionProps = {
   group: PermissionGroup;
   onTrigger: () => void;
@@ -71,7 +72,14 @@ export const PermissionGroupSection = ({ group, onTrigger }: PermissionGroupSect
             />
             <div className="text-left">
               <div className="flex items-center gap-1">
-                <h3 className="text-sm font-bold uppercase text-foreground">{group.name}</h3>
+                <h3 className="text-sm font-bold uppercase text-foreground">
+                  {isFunctionsGroup(group.name) ? t("PERMISSION_GROUP_SECTION.FUNCTIONS") : group.name}
+                </h3>
+                {isFunctionsGroup(group.name) && (
+                  <span className="ml-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    {t("PERMISSION_GROUP_SECTION.FROM_FUNCTION_APP")}
+                  </span>
+                )}
                 <TooltipProvider>
                   <Tooltip>
                     {!isAllDependencyPermissionsChecked && (
@@ -87,6 +95,7 @@ export const PermissionGroupSection = ({ group, onTrigger }: PermissionGroupSect
               </div>
               <span className="text-xs text-foreground/60">
                 {t("PERMISSION_GROUP_SECTION.TOTAL", { count: group.permissions.length })}
+                {isFunctionsGroup(group.name) && ` · ${t("PERMISSION_GROUP_SECTION.FUNCTIONS_NOTE")}`}
               </span>
             </div>
           </div>

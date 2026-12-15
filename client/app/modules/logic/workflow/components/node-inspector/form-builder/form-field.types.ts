@@ -106,6 +106,8 @@ export interface ReadonlyDetailField {
 export interface ReadonlyDetails {
   fields: ReadonlyDetailField[];
   message?: string;
+  /** "warning" shows `message` as a warning banner instead of plain text. */
+  tone?: "warning";
   link?: { label: string; path: string };
 }
 

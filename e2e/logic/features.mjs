@@ -73,12 +73,6 @@ export const LOGIC_FEATURES = [
     spec: "tests/03-workflow/manual-trigger.spec.ts",
   },
   {
-    id: "monaco-editors",
-    name: "Functions — bundled Monaco editors",
-    enabled: true,
-    spec: "tests/04-functions/monaco-editors.spec.ts",
-  },
-  {
     id: "api-paths",
     name: "Logic API — paths that used to fail with 500",
     enabled: true,

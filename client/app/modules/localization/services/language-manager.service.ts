@@ -10,6 +10,8 @@ import {
 } from "@/modules/localization/constants/endpoint.constant";
 import {
   ExportHistoryFilters,
+  IAiModel,
+  IAiSettings,
   IBlocksLanguageKey,
   IBlocksLanguageKeyResponse,
   IGetExportHistory,
@@ -634,6 +636,18 @@ export class LanguageManagerService {
     return this.httpClient.post(GLOSSARY_ENDPOINTS.MATCH, payload, undefined, {
       signal: options?.signal,
     });
+  };
+
+  getAiModels = (): Promise<IAiModel[]> => {
+    return this.httpClient.get(LANGUAGE_ASSISTANT_ENDPOINTS.GET_AI_MODELS);
+  };
+
+  getAiSettings = (): Promise<IAiSettings> => {
+    return this.httpClient.get(LANGUAGE_ASSISTANT_ENDPOINTS.AI_SETTINGS);
+  };
+
+  saveAiSettings = (payload: { modelId: string | null }): Promise<{ isSuccess: boolean }> => {
+    return this.httpClient.post(LANGUAGE_ASSISTANT_ENDPOINTS.AI_SETTINGS, payload);
   };
 
   getWebhook = (): Promise<IWebhookConfig | null> => {

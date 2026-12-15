@@ -583,6 +583,20 @@
   {
     "area": "data",
     "method": "POST",
+    "template": "api/schema-exchange/export-data",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Data/DataGateway/SchemaExchangeController.cs (SchemaExchangeController, schema data export #345)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
+    "template": "api/schema-exchange/import-data",
+    "anonymous": true,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Data/DataGateway/SchemaExchangeController.cs (SchemaExchangeController, data import #385)"
+  },
+  {
+    "area": "data",
+    "method": "POST",
     "template": "api/schema-exchange/import",
     "anonymous": false,
     "source": "blocks-data/server/Api/Controllers/DataGateway/SchemaExchangeController.cs (SchemaExchangeController)"
