@@ -154,7 +154,14 @@ test.describe("Instance discovery document (#394)", () => {
       // C12: Genesis's CORS never runs, so no origin echo and no credentials.
       expect(headers["access-control-allow-origin"]).toBe("*");
       expect(headers["access-control-allow-credentials"]).toBeUndefined();
-      expect(headers["x-content-type-options"]).toBe("nosniff");
+      // The proxy in front of dev repeats this header on every route ("nosniff, nosniff"); every value
+      // must still be nosniff (post-merge E2E, 2026-12-15).
+      const noSniff = (headers["x-content-type-options"] ?? "").split(",").map((v) => v.trim());
+      expect(noSniff.length).toBeGreaterThan(0);
+      expect(
+        noSniff.every((v) => v === "nosniff"),
+        noSniff.join(", "),
+      ).toBe(true);
     }
 
     const head = await api.head(DISCOVERY_PATH);
