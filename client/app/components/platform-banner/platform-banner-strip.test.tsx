@@ -66,4 +66,12 @@ describe("PlatformBannerStrip", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("gives the close button a 44 × 44 px target on small screens and 36 × 36 px from sm (H13)", () => {
+    render(<PlatformBannerStrip banner={strip({ isClosable: true })} onClose={vi.fn()} />);
+    const close = screen.getByRole("button", { name: "Close this notice" });
+
+    ["h-11", "w-11", "sm:h-9", "sm:w-9"].forEach((cls) => expect(close.classList).toContain(cls));
+    expect(close.querySelector("svg")?.getAttribute("class")).toContain("h-[18px] w-[18px]");
+  });
 });
