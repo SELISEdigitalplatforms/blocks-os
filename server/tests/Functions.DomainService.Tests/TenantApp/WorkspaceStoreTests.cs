@@ -138,6 +138,40 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
+        public async Task CommitOfAnUntouchedNewWorkspace_StoresTheDefaultFilesAndMovesTheHead()
+        {
+            var result = await _commits.CommitAsync(_tenant, U1, null, "start", 0);
+
+            result.Committed.Should().BeTrue();
+            result.Version.Should().Be(1);
+            result.Commit!.FileCount.Should().Be(WorkspaceDefaults.Files.Count);
+            var copy = await _workspace.GetWorkingCopyAsync(_tenant, U1);
+            copy.BaseCommitId.Should().Be(result.Commit.Id);
+            copy.Files.Select(f => f.Path).Should().BeEquivalentTo(WorkspaceDefaults.Files.Keys);
+            copy.Files.Should().OnlyContain(f => f.Status == WorkspaceFileStatus.Unchanged);
+        }
+
+        [Fact]
+        public async Task CommitOfAnUntouchedNewWorkspace_OnAWrongVersion_IsAConflict()
+        {
+            var act = () => _commits.CommitAsync(_tenant, U1, null, "start", 3);
+
+            (await act.Should().ThrowAsync<FunctionAppException>()).Which.StatusCode.Should().Be(409);
+        }
+
+        [Fact]
+        public async Task CommitWithNoStoredCopy_OnAHeadWithoutEdits_HasNoChanges()
+        {
+            await SeedAsync();
+
+            var act = () => _commits.CommitAsync(_tenant, U2, null, "nothing", 0);
+
+            var error = (await act.Should().ThrowAsync<FunctionAppException>()).Which;
+            error.StatusCode.Should().Be(400);
+            error.Message.Should().Contain("no changes");
+        }
+
+        [Fact]
         public async Task CommitWithoutChanges_IsRefused()
         {
             await SeedAsync();

@@ -49,8 +49,8 @@ namespace Functions.DomainService.TenantApp.Workspace
             WorkspaceService.RequireUser(userId);
             var text = MessageOf(message);
 
-            var copy = await _copies.GetAsync(tenantId, userId, cancellationToken)
-                ?? throw FunctionAppException.BadRequest("There is nothing to commit.");
+            // Same loader as the editor: a user with no stored copy sees (and may commit) the default files or the head.
+            var copy = await _drafts.LoadAsync(tenantId, userId, cancellationToken);
             if (copy.Version != expectedVersion) throw FunctionAppException.Conflict("The working copy changed since you loaded it; reload and try again.");
             await _merge.RequireResolvedAsync(tenantId, copy, cancellationToken);
 
