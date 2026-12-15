@@ -25,6 +25,12 @@ export const getHexColorMessage = () =>
 export const getHexOrRgbaColorMessage = () =>
   tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.MESSAGE_HEX_OR_RGBA_COLOR");
 export const getTextMessage = () => tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.MESSAGE_TEXT");
+/** The 1-500 message of the email step's two longer texts (story #409 rule 12). */
+export const getLongTextMessage = () =>
+  tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.MESSAGE_LONG_TEXT");
+
+/** Most page texts are capped at this many characters; a field can set its own `maxLength`. */
+export const DEFAULT_PAGE_FIELD_MAX_LENGTH = 200;
 export const getUrlMessage = () => tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.MESSAGE_URL");
 
 export const isAbsoluteHttpUrl = (value: string) => {
@@ -115,6 +121,11 @@ export type OidcPageKey = Exclude<keyof IOidcUiTemplate["pages"], "shared">;
 export const getPageOptions = (): Array<{ key: OidcPageKey; label: string }> => [
   { key: "signup", label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.PAGE_SIGNUP") },
   { key: "login", label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.PAGE_LOGIN") },
+  // The step before the login form, so it follows Login (story #409, T7).
+  {
+    key: "emailFirst",
+    label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.PAGE_EMAIL_FIRST"),
+  },
   {
     key: "forgotPassword",
     label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.PAGE_FORGOT_PASSWORD"),
@@ -139,9 +150,46 @@ type PageField = {
   placeholder?: string;
   /** "url" swaps the 1-200 character rule for an absolute http/https URL check. */
   type?: "url";
+  /** The text limit; `DEFAULT_PAGE_FIELD_MAX_LENGTH` (200) when absent. */
+  maxLength?: number;
+  /** A line of help shown under the field. */
+  hint?: string;
 };
 
 export const getPageFields = (): Record<OidcPageKey, PageField[]> => ({
+  emailFirst: [
+    { key: "heading", label: tStatic(I18N_MODULE, KEY_FIELD_HEADING) },
+    { key: "emailLabel", label: tStatic(I18N_MODULE, KEY_FIELD_EMAIL_LABEL) },
+    {
+      key: "continueButton",
+      label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.FIELD_CONTINUE_BUTTON"),
+    },
+    {
+      key: "providerChoiceHeading",
+      label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.FIELD_PROVIDER_CHOICE_HEADING"),
+    },
+    {
+      key: "redirectingMessage",
+      label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.FIELD_REDIRECTING_MESSAGE"),
+      multiline: true,
+      maxLength: 500,
+      hint: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.HINT_PROVIDER_PLACEHOLDER"),
+    },
+    {
+      key: "signInAnotherWayLink",
+      label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.FIELD_SIGN_IN_ANOTHER_WAY_LINK"),
+    },
+    {
+      key: "useDifferentEmailLink",
+      label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.FIELD_USE_DIFFERENT_EMAIL_LINK"),
+    },
+    {
+      key: "noMatchMessage",
+      label: tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.FIELD_NO_MATCH_MESSAGE"),
+      multiline: true,
+      maxLength: 500,
+    },
+  ],
   login: [
     { key: "heading", label: tStatic(I18N_MODULE, KEY_FIELD_HEADING) },
     {
@@ -541,10 +589,14 @@ export const getPageFields = (): Record<OidcPageKey, PageField[]> => ({
   ],
 });
 
-const validText = (value: string | null | undefined, optional = false) =>
+const validText = (
+  value: string | null | undefined,
+  optional = false,
+  maxLength = DEFAULT_PAGE_FIELD_MAX_LENGTH,
+) =>
   optional && value === null
     ? true
-    : typeof value === "string" && value.trim().length > 0 && value.length <= 200;
+    : typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 
 export const validateOidcUiTemplate = (template: IOidcUiTemplate) => {
   const errors: Record<string, string> = {};
@@ -574,7 +626,7 @@ export const validateOidcUiTemplate = (template: IOidcUiTemplate) => {
 
   getPageOptions().forEach(({ key: pageKey }) => {
     const page = template.pages[pageKey] as unknown as Record<string, string | null>;
-    getPageFields()[pageKey].forEach(({ key, optional, type }) => {
+    getPageFields()[pageKey].forEach(({ key, optional, type, maxLength }) => {
       const value = page[key];
       if (type === "url") {
         if (optional && value === null) return;
@@ -583,7 +635,12 @@ export const validateOidcUiTemplate = (template: IOidcUiTemplate) => {
         }
         return;
       }
-      if (!validText(value, optional)) errors[`pages.${pageKey}.${key}`] = getTextMessage();
+      if (!validText(value, optional, maxLength)) {
+        errors[`pages.${pageKey}.${key}`] =
+          (maxLength ?? DEFAULT_PAGE_FIELD_MAX_LENGTH) > DEFAULT_PAGE_FIELD_MAX_LENGTH
+            ? getLongTextMessage()
+            : getTextMessage();
+      }
     });
   });
   (["footerText", "helpPrompt", "supportLinkText"] as const).forEach((key) => {

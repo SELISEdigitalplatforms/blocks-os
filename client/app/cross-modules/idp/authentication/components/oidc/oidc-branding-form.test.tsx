@@ -383,7 +383,8 @@ describe("OidcBrandingForm", { timeout: 15_000 }, () => {
     });
     expect(Object.keys(payload.theme.light)).toHaveLength(12);
     expect(Object.keys(payload.theme.dark)).toHaveLength(12);
-    expect(Object.keys(payload.pages)).toHaveLength(8);
+    // #414: emailFirst is the ninth key (7 pages + shared, now 8 + shared).
+    expect(Object.keys(payload.pages)).toHaveLength(9);
     expect(h.showSuccessToast).toHaveBeenCalledWith({
       description: "Template saved successfully",
     });
@@ -1192,5 +1193,205 @@ describe("OidcBrandingForm", { timeout: 15_000 }, () => {
       expect(payload.branding.logoUrlLight).toBe("https://cdn.example.com/light.png");
       expect(payload.layout).toEqual({ showAnimationPanel: false });
     });
+  });
+});
+
+// #414 §6.3 (story #409 rule 12): the IAM login page's email step as an "Email first" page.
+describe("Email first page (#414)", () => {
+  const EMAIL_FIRST_DEFAULTS = {
+    heading: "Sign in",
+    emailLabel: "Email",
+    continueButton: "Continue",
+    providerChoiceHeading: "Choose how to sign in",
+    redirectingMessage: "Taking you to {provider}\u2026",
+    signInAnotherWayLink: "Sign in another way",
+    useDifferentEmailLink: "Use a different email",
+    noMatchMessage: "We couldn't find a company sign-in for this email. Choose how to sign in.",
+  };
+  const FIELD_LABELS = [
+    "Heading",
+    "Email label",
+    "Continue button",
+    "Provider choice heading",
+    "Redirecting message",
+    "Sign in another way link",
+    "Use a different email link",
+    "No match message",
+  ];
+  const withoutEmailFirst = () => {
+    const template = structuredClone(DEFAULT_OIDC_UI_TEMPLATE) as unknown as {
+      pages: Record<string, unknown>;
+    };
+    delete template.pages.emailFirst;
+    return template;
+  };
+  const openEmailFirst = async (user: ReturnType<typeof userEvent.setup>) => {
+    await renderForm();
+    await user.click(screen.getByRole("tab", { name: "Pages" }));
+    await user.click(screen.getByRole("tab", { name: "Email first" }));
+  };
+  const field = (label: string) =>
+    screen.getByLabelText(new RegExp(`^${label}`)) as HTMLInputElement | HTMLTextAreaElement;
+
+  it("H10: lists 8 page tabs with Email first right after Login", async () => {
+    const user = userEvent.setup();
+    await renderForm();
+    await user.click(screen.getByRole("tab", { name: "Pages" }));
+    const pages = within(screen.getByRole("tablist", { name: "OIDC page" }))
+      .getAllByRole("tab")
+      .map((tab) => tab.textContent);
+    expect(pages).toEqual([
+      "Signup",
+      "Login",
+      "Email first",
+      "Forgot Password",
+      "Reset Password",
+      "Activation",
+      "MFA",
+      "Account Selector",
+    ]);
+  });
+
+  it("H11, H14: a template without emailFirst shows its 8 fields filled with the defaults", async () => {
+    h.useGetOidcTemplate.mockReturnValue({
+      data: withoutEmailFirst(),
+      isLoading: false,
+      isError: false,
+    });
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    expect(screen.getByText("8 editable fields")).toBeTruthy();
+    expect(screen.getByTestId("preview").getAttribute("data-page")).toBe("emailFirst");
+    expect(FIELD_LABELS.map((label) => field(label).value)).toEqual(
+      Object.values(EMAIL_FIRST_DEFAULTS),
+    );
+    expect(screen.getByLabelText(/Footer/)).toBeTruthy();
+    expect(screen.getByText("{provider} is replaced with the provider's name.")).toBeTruthy();
+    expect(latestActions().isDirty).toBe(false);
+    expect(latestActions().isValid).toBe(true);
+  });
+
+  it("H14: null page or null fields load as the defaults", async () => {
+    const template = withoutEmailFirst();
+    template.pages.emailFirst = { ...EMAIL_FIRST_DEFAULTS, heading: null, continueButton: "Go" };
+    h.useGetOidcTemplate.mockReturnValue({ data: template, isLoading: false, isError: false });
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    expect(field("Heading").value).toBe("Sign in");
+    expect(field("Continue button").value).toBe("Go");
+  });
+
+  it("H11: shows the stored texts", async () => {
+    const template = withoutEmailFirst();
+    template.pages.emailFirst = { ...EMAIL_FIRST_DEFAULTS, heading: "Welcome back" };
+    h.useGetOidcTemplate.mockReturnValue({ data: template, isLoading: false, isError: false });
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    expect(field("Heading").value).toBe("Welcome back");
+  });
+
+  it("C11: the two messages take 500 characters, every other field keeps 200", async () => {
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    expect(field("Redirecting message").tagName).toBe("TEXTAREA");
+    expect(field("No match message").tagName).toBe("TEXTAREA");
+    expect(field("Redirecting message").maxLength).toBe(500);
+    expect(field("No match message").maxLength).toBe(500);
+    for (const label of FIELD_LABELS.filter((l) => !l.endsWith("message"))) {
+      expect(field(label).maxLength).toBe(200);
+    }
+    await user.click(screen.getByRole("tab", { name: "Login" }));
+    expect(field("Activation error message").maxLength).toBe(200);
+  });
+
+  it("C11: an empty or whitespace-only field shows its error and blocks both saves", async () => {
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    await user.clear(field("Heading"));
+    expect(screen.getByText("Heading must be between 1 and 200 characters")).toBeTruthy();
+    expect(latestActions().isValid).toBe(false);
+    expect(
+      (screen.getByRole("button", { name: "Save Email first page" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await user.type(field("Heading"), "E2E Sign in");
+    fireEvent.change(field("No match message"), { target: { value: "   " } });
+    expect(screen.getByText("No match message must be between 1 and 500 characters")).toBeTruthy();
+    expect(latestActions().isValid).toBe(false);
+  });
+
+  it("Ex 7 / H13: Save page sends 9 page keys with the draft Email first and shows its toast", async () => {
+    h.useGetOidcTemplate.mockReturnValue({
+      data: withoutEmailFirst(),
+      isLoading: false,
+      isError: false,
+    });
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    await user.clear(field("Heading"));
+    await user.type(field("Heading"), "Welcome");
+    await user.click(screen.getByRole("button", { name: "Save Email first page" }));
+
+    await waitFor(() => expect(h.saveTemplate).toHaveBeenCalledTimes(1));
+    const payload = h.saveTemplate.mock.calls[0][0];
+    expect(Object.keys(payload.pages)).toHaveLength(9);
+    expect(payload.pages.emailFirst).toEqual({ ...EMAIL_FIRST_DEFAULTS, heading: "Welcome" });
+    expect(h.showSuccessToast).toHaveBeenCalledWith({
+      description: "Email first page saved successfully",
+    });
+  });
+
+  it("H13: Save page on Email first leaves another page's pending edit out", async () => {
+    const user = userEvent.setup();
+    await renderForm();
+    await user.click(screen.getByRole("tab", { name: "Pages" }));
+    await user.click(screen.getByRole("tab", { name: "Login" }));
+    await user.clear(field("Heading"));
+    await user.type(field("Heading"), "Unsaved login heading");
+    await user.click(screen.getByRole("tab", { name: "Email first" }));
+    await user.clear(field("Continue button"));
+    await user.type(field("Continue button"), "Next");
+    await user.click(screen.getByRole("button", { name: "Save Email first page" }));
+
+    await waitFor(() => expect(h.saveTemplate).toHaveBeenCalledTimes(1));
+    const payload = h.saveTemplate.mock.calls[0][0];
+    expect(payload.pages.emailFirst.continueButton).toBe("Next");
+    expect(payload.pages.login.heading).toBe(DEFAULT_OIDC_UI_TEMPLATE.pages.login.heading);
+  });
+
+  it("H13, C18: a null template's first whole save sends 9 page keys with all 8 Email first texts", async () => {
+    h.useGetOidcTemplate.mockReturnValue({ data: null, isLoading: false, isError: false });
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    await user.clear(field("Use a different email link"));
+    await user.type(field("Use a different email link"), "Not you?");
+    await act(async () => latestActions().onSave());
+
+    await waitFor(() => expect(h.saveTemplate).toHaveBeenCalledTimes(1));
+    const payload = h.saveTemplate.mock.calls[0][0];
+    expect(Object.keys(payload.pages)).toHaveLength(9);
+    expect(payload.pages.emailFirst).toEqual({
+      ...EMAIL_FIRST_DEFAULTS,
+      useDifferentEmailLink: "Not you?",
+    });
+  });
+
+  it("C12: an IAM error on Pages.EmailFirst.* shows inline and names page and field in the toast", async () => {
+    h.saveTemplate.mockResolvedValue({
+      isSuccess: false,
+      errors: { "Pages.EmailFirst.RedirectingMessage": "must be between 1 and 500 characters" },
+    });
+    const user = userEvent.setup();
+    await openEmailFirst(user);
+    await user.type(field("Redirecting message"), " now");
+    await user.click(screen.getByRole("button", { name: "Save Email first page" }));
+
+    expect(
+      await screen.findByText("Redirecting message must be between 1 and 500 characters"),
+    ).toBeTruthy();
+    expect(h.showErrorToast).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(h.showErrorToast.mock.calls[0][0])).toContain(
+      "Email first · Redirecting message",
+    );
   });
 });
