@@ -298,6 +298,12 @@ export const OS_FEATURES = [
     spec: "os/tests/07-platform-admin/platform-banners.spec.ts",
   },
   {
+    id: "platform-banners-display",
+    name: "Platform banners — shown in the OS console",
+    enabled: true,
+    spec: "os/tests/07-platform-admin/platform-banners-display.spec.ts",
+  },
+  {
     id: "instance-discovery",
     name: "Instance discovery — /.well-known/blocks.json (#394)",
     enabled: true,

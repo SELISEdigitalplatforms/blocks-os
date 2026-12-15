@@ -14,6 +14,12 @@ namespace Functions.DomainService.TenantApp.Tenants
         [JsonPropertyName("cpuLimit")] public string CpuLimit { get; set; } = string.Empty;
         [JsonPropertyName("memoryRequest")] public string MemoryRequest { get; set; } = string.Empty;
         [JsonPropertyName("memoryLimit")] public string MemoryLimit { get; set; } = string.Empty;
+
+        /// <summary>
+        /// The pod size the Function BE uses when a plan has none. Mirrors blocks-functions
+        /// <c>packages/contracts/src/service-api.ts:126</c> <c>DEFAULT_POD_SIZE</c>; OS has no other source for it.
+        /// </summary>
+        public static FunctionAppPlanSize Default() => new() { CpuRequest = "120m", CpuLimit = "250m", MemoryRequest = "256Mi", MemoryLimit = "384Mi" };
     }
 
     /// <summary>
@@ -44,6 +50,15 @@ namespace Functions.DomainService.TenantApp.Tenants
         /// ScaleDownPods, ScaleDownSeconds, CalmSeconds), set by hand in the database only. Kept exactly as stored.
         /// </summary>
         [JsonIgnore, BsonIgnoreIfNull] public BsonValue? Scale { get; set; }
+
+        /// <summary>Max pods of a subscribed plan that has none. Mirrors blocks-functions <c>service-api.ts:152</c> <c>DEFAULT_SUBSCRIBED_MAX_PODS</c>.</summary>
+        public const int DefaultSubscribedMaxPods = 3;
+
+        /// <summary>
+        /// The plan of a project that has none: free, one pod, the default size. Mirrors blocks-functions
+        /// <c>service-api.ts:253</c> <c>DEFAULT_PLAN</c>.
+        /// </summary>
+        public static FunctionAppPlan Default() => new() { Plan = FunctionAppPlanService.Free, MaxPods = 1, Size = FunctionAppPlanSize.Default() };
     }
 
     /// <summary>Reads and changes the tenant's plan (who may: <c>blocks-logic::function::manage</c>, as before).</summary>
