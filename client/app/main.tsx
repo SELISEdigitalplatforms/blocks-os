@@ -15,7 +15,7 @@ import { RollbarProvider } from "@seliseblocks/genesis-os/observability";
 import { captureDeepLink } from "@/lib/deep-link";
 import { applyDocumentDirection, DocumentDirection } from "@/lib/document-direction";
 import { getLanguageCode } from "@seliseblocks/genesis-os";
-import { MergeAnnouncementBanner } from "@/components/merge-announcement/merge-announcement-banner";
+import { PlatformBannerStack } from "@/components/platform-banner/platform-banner-stack";
 import { DataTransferProvider } from "@/components/data-transfer";
 
 // Before the router mounts: the guards redirect straight away and drop the query string.
@@ -42,8 +42,7 @@ createRoot(document.getElementById("root")!).render(
               >
                 <DocumentDirection />
                 <DataTransferProvider />
-                {/* Temporary: Blocks OS merge announcement (until 20 Dec 2026). */}
-                <MergeAnnouncementBanner />
+                <PlatformBannerStack />
                 <RouterProvider router={router} />
               </BlocksAppLayout>
               <Toaster />
