@@ -81,11 +81,7 @@ internal sealed class InstanceDiscoveryHandler(Func<InstanceDiscoverySettings> r
         }
         catch (Exception exception)
         {
-            // Type and stack only: an exception message could quote a configuration value.
-            logger.LogError(
-                "Instance discovery document could not be built: {ExceptionType} {StackTrace}",
-                exception.GetType().FullName,
-                exception.StackTrace);
+            LogFailure(exception);
             (status, cacheControl, body) = (StatusCodes.Status500InternalServerError, NoStoreCacheControl, _serverErrorBody);
         }
 
@@ -101,6 +97,16 @@ internal sealed class InstanceDiscoveryHandler(Func<InstanceDiscoverySettings> r
             await response.Body.WriteAsync(body, context.RequestAborted).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Logs the failure's type and stack only, never the exception object: its message could quote a configuration
+    /// value (C7).
+    /// </summary>
+    private void LogFailure(Exception exception) =>
+        logger.LogError(
+            "Instance discovery document could not be built: {ExceptionType} {StackTrace}",
+            exception.GetType().FullName,
+            exception.StackTrace);
 
     private void LogMissingOnce(IReadOnlyList<string> missing)
     {
