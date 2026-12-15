@@ -178,6 +178,12 @@ export const OS_FEATURES = [
     spec: "os/tests/04-identity-and-access/01-settings-flow.spec.ts",
   },
   {
+    id: "email-domain-sso",
+    name: "Secrets & Configs — Email-domain SSO routing, story AC16 (#409)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/19-email-domain-sso-409.spec.ts",
+  },
+  {
     id: "users",
     name: "Identity & Access — Users & Organizations",
     enabled: true,
