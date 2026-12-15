@@ -293,6 +293,8 @@
   "GUIDE_REF.FETCH_LIMIT_3_VALUE": "the whole call, body included, must end within 5 minutes",
   "GUIDE_REF.FETCH_LIMIT_4_LABEL": "Refused modules",
   "GUIDE_REF.FETCH_LIMIT_4_VALUE": "http, https, http2, net, tls, dgram, dns, child_process, worker_threads, cluster, vm, inspector",
+  "GUIDE_REF.FETCH_LIMIT_5_LABEL": "Calling other services",
+  "GUIDE_REF.FETCH_LIMIT_5_VALUE": "only over HTTP or HTTPS, with fetch or ctx.blocks. Raw connections (net, tls, dgram) are blocked at run time, so packages that open their own connections fail: Azure Service Bus over AMQP, SMTP mail clients, Redis, MongoDB or SQL drivers, MQTT. Use the service's HTTP API with fetch instead (for example the Service Bus REST send with a SAS token).",
   "GUIDE_REF.FETCH_MEANING": "Use only the global fetch for every outgoing HTTP call. The modules http, https, http2, net, tls, dgram and dns (also as node:http and so on) are refused: the lint step stops the deploy. Libraries that use them need their fetch mode (axios: adapter: \"fetch\"). Call public addresses only; call Blocks APIs through ctx.blocks.",
   "GUIDE_REF.GROUP_CALLER": "Who is calling",
   "GUIDE_REF.GROUP_DATA": "Data",
