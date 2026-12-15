@@ -366,6 +366,24 @@ describe("PlatformBannerStack", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("removes the stack and the window when the user signs out (C1)", async () => {
+    const user = userEvent.setup();
+    const { rerender, queryClient } = renderStack();
+    await user.click(await screen.findByRole("button", { name: "Learn more" }));
+    await screen.findByRole("dialog", { name: a1.details!.title });
+
+    store.auth.isAuthenticated = false;
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <PlatformBannerStack />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("region", { name: "Notices" })).toBeNull();
+    expect(document.documentElement).not.toHaveAttribute("data-platform-banners");
+  });
+
   it("keeps an open window when its banner disappears (C7, E10)", async () => {
     const user = userEvent.setup();
     const { queryClient } = renderStack();
