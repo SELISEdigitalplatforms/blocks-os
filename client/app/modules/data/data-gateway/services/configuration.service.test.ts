@@ -390,6 +390,19 @@ describe("ConfigurationService", () => {
     });
   });
 
+  // ─── importData ─────────────────────────────────────────────────────────────
+  describe("importData", () => {
+    it("POSTs exactly the schema name, file id and correlation id to the import-data endpoint", async () => {
+      const payload = { schemaName: "Product", fileId: "f-1", messageCoRelationId: "c-1" };
+      vi.mocked(http.post).mockResolvedValue({ isSuccess: true, data: { acknowledged: true, itemId: "f-1" } });
+
+      const result = await configurationService.importData(payload);
+
+      expect(http.post).toHaveBeenCalledWith(`${API_BASES.UDS}/schema-exchange/import-data`, payload);
+      expect(result).toEqual({ isSuccess: true, data: { acknowledged: true, itemId: "f-1" } });
+    });
+  });
+
   // ─── exportSchemaData ───────────────────────────────────────────────────────
   describe("exportSchemaData", () => {
     it("should POST the schema name and correlation id to the export-data endpoint", async () => {
