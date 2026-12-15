@@ -114,8 +114,9 @@ export class BannersListPage {
     return this.page.getByRole("row").filter({ hasText: name });
   }
 
+  /** A status filter: its accessible name is the label followed by the count, "Live now (2)". */
   filter(label: string): Locator {
-    return this.page.getByRole("button", { name: new RegExp(`^${label} \\(\\d+\\)$`) });
+    return this.page.getByRole("button", { name: `${label} (` });
   }
 
   async expectToast(text: string) {
