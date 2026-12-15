@@ -29,7 +29,9 @@ export const useCreateIdentityProvider = () => {
   return useMutation({
     mutationKey: [...QUERY_KEY, "create"],
     mutationFn: (provider: IdentityProvider) => identityProviderService.create(provider),
-    onSuccess: () => {
+    // On error too: IAM can save the provider and then fail on its domains (story #409 rule 4),
+    // so the list must show the entry for the display-name check and for a repair.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });
@@ -41,7 +43,9 @@ export const useUpdateIdentityProvider = () => {
     mutationKey: [...QUERY_KEY, "update"],
     mutationFn: ({ id, provider }: { id: string; provider: IdentityProvider }) =>
       identityProviderService.update(id, provider),
-    onSuccess: () => {
+    // On error too: IAM can save the provider and then fail on its domains (story #409 rule 4),
+    // so the list must show the entry for the display-name check and for a repair.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });

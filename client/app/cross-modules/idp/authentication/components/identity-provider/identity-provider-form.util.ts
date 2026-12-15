@@ -135,6 +135,8 @@ type BuildIdentityProviderPayloadArgs = {
   editedProvider?: IdentityProvider;
   editId?: string;
   isEditing: boolean;
+  /** The Domains chips, in order. Sent only for a social entry (story #409 rule 3). */
+  domains?: string[];
 };
 
 export const buildIdentityProviderPayload = ({
@@ -148,6 +150,7 @@ export const buildIdentityProviderPayload = ({
   editedProvider,
   editId,
   isEditing,
+  domains = [],
 }: BuildIdentityProviderPayloadArgs): IdentityProvider => {
   const providerType = (values.providerType ||
     editedProvider?.providerType ||
@@ -180,10 +183,17 @@ export const buildIdentityProviderPayload = ({
     initialPermissions: selectedPermissions.map((permission) => permission.resource),
   };
 
+  // A social entry always sends its full list (an update replaces the stored one, [] clears it);
+  // other types never send the key, not even a read value carried by the edit spread.
+  const domainFields = providerType === "social" ? { domains: [...domains] } : {};
+
   if (isEditing && editedProvider) {
+    const readFields: IdentityProvider = { ...editedProvider };
+    delete readFields.domains;
     return {
-      ...editedProvider,
+      ...readFields,
       ...sharedFields,
+      ...domainFields,
       // The API never returns the stored secret. Empty keeps it; a typed value replaces it.
       clientSecret: values.clientSecret,
       isActive: editedProvider.isActive,
@@ -193,6 +203,7 @@ export const buildIdentityProviderPayload = ({
 
   return {
     ...sharedFields,
+    ...domainFields,
     clientSecret: values.clientSecret,
     isActive: true,
   };
@@ -235,4 +246,76 @@ export const addRedirectUriToList = (uris: string[], uri: string): string[] => {
   const emptyIdx = uris.findIndex((u) => !u.trim());
   if (emptyIdx === -1) return [...uris, uri];
   return uris.map((u, i) => (i === emptyIdx ? uri : u));
+};
+
+/** Story #409 rule 3: an entry holds at most this many email domains. */
+export const MAX_PROVIDER_DOMAINS = 50;
+
+// Letters of any script are allowed before the IDN conversion; anything else (@ / : * % _,
+// spaces, a scheme) is refused before the browser's URL parser could silently drop or decode it.
+const DOMAIN_INPUT_PATTERN = /^[a-z0-9.\-\p{L}\p{M}]+$/u;
+const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const ASCII_PATTERN = /^[ -~]*$/;
+
+/**
+ * The stored form of a typed email domain (story #409 rule 3): trimmed, lower-cased, one trailing
+ * dot dropped and, for a domain with non-ASCII letters, converted to punycode. A value that cannot
+ * be a domain comes back trimmed and lower-cased only, so `domainError` refuses it.
+ */
+export const normalizeEmailDomain = (value: string): string => {
+  let domain = value.trim().toLowerCase();
+  if (!DOMAIN_INPUT_PATTERN.test(domain)) return domain;
+  if (domain.endsWith(".")) domain = domain.slice(0, -1);
+  if (ASCII_PATTERN.test(domain)) return domain;
+  try {
+    return new URL(`http://${domain}`).hostname;
+  } catch {
+    return domain;
+  }
+};
+
+/** True for a normalised domain IAM accepts: 1-253 characters, two or more valid labels. */
+export const isValidEmailDomain = (domain: string): boolean => {
+  if (domain.length < 1 || domain.length > 253) return false;
+  const labels = domain.split(".");
+  if (labels.length < 2 || !labels.every((label) => DOMAIN_LABEL_PATTERN.test(label))) return false;
+  return !/^\d+$/.test(labels[labels.length - 1]);
+};
+
+export type DomainError = "invalid" | "duplicate" | "limit";
+
+/** Why a normalised domain cannot join the list, or null when it can. */
+export const domainError = (domain: string, current: string[]): DomainError | null => {
+  if (!isValidEmailDomain(domain)) return "invalid";
+  if (current.includes(domain)) return "duplicate";
+  if (current.length >= MAX_PROVIDER_DOMAINS) return "limit";
+  return null;
+};
+
+/** A domain error IAM returned: under `Domains[i]` (that entry) or `Domains` (the whole list). */
+export type DomainServerError = { index: number | null; message: string };
+
+const DOMAIN_ERROR_KEY = /^domains(?:\[(\d+)\])?$/i;
+
+/**
+ * Splits an IAM save error body into the domain errors, shown under the Domains field, and every
+ * other key, still shown as a toast. `others` is null when nothing is left for the toast.
+ */
+export const splitDomainServerErrors = (
+  errors: Record<string, string | string[]>,
+): { domainErrors: DomainServerError[]; others: Record<string, string | string[]> | null } => {
+  const domainErrors: DomainServerError[] = [];
+  const others: Record<string, string | string[]> = {};
+  for (const [key, value] of Object.entries(errors)) {
+    const match = DOMAIN_ERROR_KEY.exec(key);
+    if (!match) {
+      others[key] = value;
+      continue;
+    }
+    domainErrors.push({
+      index: match[1] === undefined ? null : Number(match[1]),
+      message: Array.isArray(value) ? value.join(", ") : String(value),
+    });
+  }
+  return { domainErrors, others: Object.keys(others).length ? others : null };
 };
