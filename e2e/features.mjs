@@ -285,6 +285,12 @@ export const OS_FEATURES = [
     enabled: true,
     spec: "os/tests/06-project-settings/05-migration-flow.spec.ts",
   },
+  {
+    id: "platform-banners",
+    name: "Platform Admin — banners",
+    enabled: true,
+    spec: "os/tests/07-platform-admin/platform-banners.spec.ts",
+  },
 ];
 
 export function resolveEnabledFeatures() {
