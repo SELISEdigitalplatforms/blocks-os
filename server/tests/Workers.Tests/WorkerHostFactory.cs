@@ -20,10 +20,12 @@ public sealed class BuiltWorkerHost(IHost host, IServiceCollection services, Blo
     public MessageConfiguration MessageConfiguration { get; } = messageConfiguration;
     /// <summary>
     /// Implementation types registered as <see cref="IHostedService"/> by the host's own code. Genesis's
-    /// <c>ConfigureWorker</c> (its message consumers) is replaced by the test seam and not listed.
+    /// <c>ConfigureWorker</c> (its message consumers) is replaced by the test seam and not listed. A service registered
+    /// by a factory is listed by the factory's return type (the gateway's after-write queue, #385).
     /// </summary>
     public IReadOnlyList<Type?> HostedServiceTypes =>
-        [.. Services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType)];
+        [.. Services.Where(d => d.ServiceType == typeof(IHostedService))
+            .Select(d => d.ImplementationType ?? d.ImplementationInstance?.GetType() ?? d.ImplementationFactory?.Method.ReturnType)];
 
     public IConfiguration Configuration => Host.Services.GetRequiredService<IConfiguration>();
 
@@ -101,6 +103,10 @@ public static class WorkerHostFactory
             builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?> { [WorkerModules.SectionKey] = modules }));
         }
+
+        // The secret resolver is chosen by the test's own areas, never by a Functions__SecretResolver variable the machine happens to set.
+        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Functions:SecretResolver"] = null }));
 
         var host = builder
             .ConfigureServices(services => captured = services)

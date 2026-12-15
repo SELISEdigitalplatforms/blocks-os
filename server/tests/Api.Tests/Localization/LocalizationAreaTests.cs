@@ -148,12 +148,22 @@ public sealed class LocalizationAreaTests(ApiFactory api)
                  {
                      api.Services.GetRequiredService<IAssistantService>(),
                      api.Services.GetRequiredService<INotificationService>(),
+                     api.Services.GetRequiredService<ITranslationModelResolver>(),
                  })
         {
             var field = service.GetType().GetField("_configuration", BindingFlags.Instance | BindingFlags.NonPublic);
             field.Should().NotBeNull(service.GetType().Name);
             field!.GetValue(service).Should().NotBeSameAs(root, $"{service.GetType().Name} reads through areas.For(\"localization\")");
         }
+    }
+
+    [Fact]
+    public void The_assistant_gets_the_registered_Blocks_Agents_model_resolver()
+    {
+        var assistant = api.Services.GetRequiredService<IAssistantService>();
+
+        var field = assistant.GetType().GetField("_modelResolver", BindingFlags.Instance | BindingFlags.NonPublic);
+        field!.GetValue(assistant).Should().BeSameAs(api.Services.GetRequiredService<ITranslationModelResolver>());
     }
 
     [Fact]

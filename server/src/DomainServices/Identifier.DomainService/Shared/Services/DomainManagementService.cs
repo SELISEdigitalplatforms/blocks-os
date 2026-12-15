@@ -22,6 +22,7 @@ namespace Identifier.DomainService.Shared
         private readonly ITenants _tenants;
         private readonly HttpClient _httpClient;
         private readonly IConfiguration _configuration;
+        private readonly ITenantDbConnectionProtector _connectionProtector;
 
         // Domain names are interpolated into sudo shell commands on the reverse
         // proxy, so anything outside a strict hostname grammar is rejected before
@@ -36,8 +37,10 @@ namespace Identifier.DomainService.Shared
                                        IProjectRepository projectRepository,
                                        HttpClient httpClient,
                                        ITenants tenants,
-                                       IConfiguration configuration)
+                                       IConfiguration configuration,
+                                       ITenantDbConnectionProtector connectionProtector)
         {
+            _connectionProtector = connectionProtector;
             _logger = logger;
             _blocksSecret = blocksSecret;
             _projectRepository = projectRepository;
@@ -149,7 +152,8 @@ namespace Identifier.DomainService.Shared
                 {
                     Action = "upsert",
                     TenantId = project.TenantId,
-                    Tenant = project
+                    // The cached tenant holds the plain connection string; broadcast the stored form.
+                    Tenant = _connectionProtector.ToStoredCopy(project)
                 });
             }
         }

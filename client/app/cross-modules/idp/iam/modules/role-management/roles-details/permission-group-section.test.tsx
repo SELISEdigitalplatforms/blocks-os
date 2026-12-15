@@ -112,4 +112,14 @@ describe("PermissionGroupSection", () => {
     renderSection();
     expect((screen.getByRole("checkbox") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("shows the function app group as Functions, marked as coming from the function app", () => {
+    render(
+      <Accordion type="single" collapsible>
+        <PermissionGroupSection group={{ name: "functions", permissions: [] } as never} onTrigger={vi.fn()} />
+      </Accordion>,
+    );
+    expect(screen.getByRole("heading", { name: "Functions" })).toBeTruthy();
+    expect(screen.getByText("from function app")).toBeTruthy();
+  });
 });

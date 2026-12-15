@@ -15,6 +15,42 @@ namespace Configuration.DomainService.Tests.Services
         private readonly Mock<IMailboxRepository> _repo = new();
         private MailboxService Service() => new(_repo.Object);
 
+        [Theory] // story #373 Phase 3 C2, §6.2: a page below 1 is refused before any read
+        [InlineData(0)]
+        [InlineData(-1)]
+        [InlineData(int.MinValue)]
+        public async Task GetMailBoxMailsAsync_PageBelowOne_ReturnsThePageError(int pageNumber)
+        {
+            var response = await Service().GetMailBoxMailsAsync(new GetMailBoxMailsRequest { PageNumber = pageNumber });
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().Equal(new Dictionary<string, string> { ["PageNumber"] = "PageNumber must be 1 or greater." });
+            _repo.Verify(r => r.GetMailBoxAggregatedMailsAsync(It.IsAny<GetMailBoxMailsRequest>()), Times.Never);
+        }
+
+        [Fact] // story #373 Phase 3 C3: page 0 and a bad status are reported together
+        public async Task GetMailBoxMailsAsync_PageZeroAndABadStatus_ReturnsBothErrors()
+        {
+            var response = await Service().GetMailBoxMailsAsync(new GetMailBoxMailsRequest { PageNumber = 0, Status = "NotAStatus" });
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().HaveCount(2);
+            response.Errors.Should().ContainKey("PageNumber").And.ContainKey("Status");
+            _repo.Verify(r => r.GetMailBoxAggregatedMailsAsync(It.IsAny<GetMailBoxMailsRequest>()), Times.Never);
+        }
+
+        [Fact] // story #373 Phase 3 H4: an omitted page is page 1 and is read
+        public async Task GetMailBoxMailsAsync_OmittedPage_IsPageOne()
+        {
+            _repo.Setup(r => r.GetMailBoxAggregatedMailsAsync(It.IsAny<GetMailBoxMailsRequest>()))
+                 .ReturnsAsync((new List<MailBoxEntityResponse>(), 0L));
+
+            var response = await Service().GetMailBoxMailsAsync(new GetMailBoxMailsRequest());
+
+            response.IsSuccess.Should().BeTrue();
+            _repo.Verify(r => r.GetMailBoxAggregatedMailsAsync(It.Is<GetMailBoxMailsRequest>(q => q.PageNumber == 1)), Times.Once);
+        }
+
         [Fact]
         public async Task GetMailBoxMailsAsync_InvalidStatus_ReturnsError()
         {
@@ -47,6 +83,34 @@ namespace Configuration.DomainService.Tests.Services
             response.IsSuccess.Should().BeTrue();
             response.TotalCount.Should().Be(5);
             response.Mails.Should().HaveCount(1);
+        }
+
+        [Theory]
+        [InlineData("Failed")]
+        [InlineData("failed")]
+        public async Task GetMailBoxMailsAsync_Failed_IsAllowed(string status)
+        {
+            // Story #373 Phase 2 H13.
+            _repo.Setup(r => r.GetMailBoxAggregatedMailsAsync(It.IsAny<GetMailBoxMailsRequest>()))
+                 .ReturnsAsync((new List<MailBoxEntityResponse>(), 0L));
+
+            var response = await Service().GetMailBoxMailsAsync(new GetMailBoxMailsRequest { Status = status });
+
+            response.IsSuccess.Should().BeTrue();
+            _repo.Verify(r => r.GetMailBoxAggregatedMailsAsync(It.Is<GetMailBoxMailsRequest>(q => q.Status == status)), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetMailBoxMailsAsync_AnUnknownStatus_ListsFailedAmongTheAllowedValues()
+        {
+            // Story #373 Phase 2 §6.7, Example 7.
+            var response = await Service().GetMailBoxMailsAsync(new GetMailBoxMailsRequest { Status = "Accepted" });
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().Equal(new Dictionary<string, string>
+            {
+                ["Status"] = "Invalid status: Accepted. Allowed values are: Sent, Delivered, Bounced, Complained, Rejected, Received, Failed"
+            });
         }
 
         [Fact]

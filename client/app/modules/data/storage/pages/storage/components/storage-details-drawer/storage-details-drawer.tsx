@@ -8,14 +8,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui-kits/sheet/sheet";
-import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/modules/data/lib/date-time";
-import {
-  IStorageConfiguration,
-  StorageStrategyType,
-} from "@/modules/data/storage/models/storage.model";
-import { PackageOpen, Pencil, X } from "lucide-react";
-import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
+import { StorageProviderLabel } from "@/modules/data/storage/components/storage-provider-label/storage-provider-label";
+import { IStorageConfiguration } from "@/modules/data/storage/models/storage.model";
+import { Pencil, X } from "lucide-react";
+import { useT } from "@seliseblocks/genesis-os/i18n";
 
 interface StorageDetailsDrawerProps {
   open: boolean;
@@ -45,32 +42,6 @@ const DetailRow = ({ label, children }: { label: string; children: React.ReactNo
   </div>
 );
 
-const providerColors: Record<StorageStrategyType, string> = {
-  Amazon:
-    "bg-orange-100 text-orange-600 dark:bg-orange-900/20 dark:text-orange-400",
-  Azure: "bg-blue-100 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400",
-  SftpStorage:
-    "bg-green-100 text-green-600 dark:bg-green-900/20 dark:text-green-400",
-  S3Compatible:
-    "bg-purple-100 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400",
-  AWS: "bg-orange-100 text-orange-600 dark:bg-orange-900/20 dark:text-orange-400",
-};
-
-const getProviderLabel = (provider: StorageStrategyType): string => {
-  switch (provider) {
-    case "Amazon":
-      return "AWS";
-    case "Azure":
-      return "Azure";
-    case "SftpStorage":
-      return "SFTP";
-    case "S3Compatible":
-      return tStatic("data.storage", "STORAGE_DETAILS_DRAWER.AWS_S3_COMPATIBLE");
-    default:
-      return provider;
-  }
-};
-
 export function StorageDetailsDrawer({
   open,
   onOpenChange,
@@ -80,8 +51,6 @@ export function StorageDetailsDrawer({
   const { t } = useT("data.storage");
   if (!storage) return null;
 
-  const providerLabel = getProviderLabel(storage.storageStrategy);
-  const providerColorClass = providerColors[storage.storageStrategy];
   const verificationRequiredFor = storage.uploadCompletionRequiredFor ?? [];
 
   return (
@@ -139,49 +108,12 @@ export function StorageDetailsDrawer({
                     <div className="mb-2 text-xs text-muted-foreground">
                       {t("STORAGE_DETAILS_DRAWER.STORAGE_PROVIDER")}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={cn(
-                          "flex h-8 w-8 items-center justify-center rounded",
-                          providerColorClass,
-                        )}
-                      >
-                        {(storage.storageStrategy === "Amazon" ||
-                          storage.storageStrategy === "AWS") && (
-                          <img
-                            src="/assets/images/amazon.png"
-                            alt="AWS"
-                            width={16}
-                            height={16}
-                            className="h-4 w-4 object-contain"
-                          />
-                        )}
-                        {storage.storageStrategy === "Azure" && (
-                          <img
-                            src="/assets/images/azure.png"
-                            alt={t("STORAGE_DETAILS_DRAWER.AZURE")}
-                            width={16}
-                            height={16}
-                            className="h-4 w-4 object-contain"
-                          />
-                        )}
-                        {storage.storageStrategy === "SftpStorage" && (
-                          <PackageOpen className="h-4 w-4" />
-                        )}
-                        {storage.storageStrategy === "S3Compatible" && (
-                          <img
-                            src="/assets/images/amazon.png"
-                            alt={t("STORAGE_DETAILS_DRAWER.AWS_S3_COMPATIBLE")}
-                            width={16}
-                            height={16}
-                            className="h-4 w-4 object-contain"
-                          />
-                        )}
-                      </div>
-                      <span className="text-sm font-medium">
-                        {providerLabel}
-                      </span>
-                    </div>
+                    <StorageProviderLabel
+                      value={storage.storageStrategy}
+                      size="md"
+                      className="gap-2"
+                      labelClassName="text-sm font-medium"
+                    />
                   </div>
 
                   {/* Owner */}

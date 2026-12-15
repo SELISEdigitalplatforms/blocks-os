@@ -1,5 +1,6 @@
 ﻿using Blocks.Genesis;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -55,7 +56,11 @@ namespace Mail.DomainService.Mails
             return new NetSmtpClientAdapter(client);
         }
 
-        public async Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
+        /// <remarks>
+        /// An address that cannot be parsed throws out of here (<see cref="FormatException"/>), as it
+        /// always has; the orchestrator reports it as <see cref="MailFailureCode.MessageInvalid"/>.
+        /// </remarks>
+        public async Task<MailSendResult> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
         {
             using (var client = CreateSmtpClient(mailToBeSent.MailServerConfiguration))
             {
@@ -68,7 +73,8 @@ namespace Mail.DomainService.Mails
                 {
                     bool added = AddMessageFrom(mailToBeSent, mail);
 
-                    if (!added) return false;
+                    // Nothing was handed to the server, so this is not an SMTP transport failure.
+                    if (!added) return MailSendResult.Failed(MailFailureCode.MessageInvalid);
 
                     foreach (var s in mailToBeSent.To)
                     {
@@ -124,10 +130,12 @@ namespace Mail.DomainService.Mails
                             // value over 32,768 characters, so large templates bounced.
                             mail.Headers.Add("X-SES-CONFIGURATION-SET", _configuration["SnsConfigurationName"]);
                             mail.Headers.Add("X-Tenant-Id", BlocksContext.GetContext()?.TenantId);
+                            // Links the SES status rows of this mail to its attempt row in the mailbox.
+                            mail.Headers.Add(MailAttemptRecorder.MailIdHeader, mailToBeSent.ItemId);
                         }
 
                         await client.SendMailAsync(mail);
-                        return true;
+                        return MailSendResult.Success();
                     }
                     catch (Exception e)
                     {
@@ -139,9 +147,9 @@ namespace Mail.DomainService.Mails
                             mailToBeSent.MailServerConfiguration.Port,
                             e.GetType().Name,
                             e.Message);
+                        return MailSendResult.Failed(SmtpFailureClassifier.ClassifySystemNet(e), smtpTransport: true);
                     }
                 }
-                return false;
             }
         }
 

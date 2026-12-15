@@ -147,6 +147,19 @@ public class StorageConfigMigrationJobTests
     }
 
     [Fact]
+    public async Task Plan_UndecryptableTenantConnection_IsAProblem_AndOtherTenantsStillRun()
+    {
+        await TenantWithDocsAsync("t1", false, Doc());
+        await TenantWithDocsAsync("root", true);
+        _dbs.AddUndecryptable("broken");
+
+        var s = await RunAsync("plan");
+
+        s.Results["broken"].Should().StartWith("problem:db-connection-undecryptable");
+        s.Results["t1"].Should().StartWith("docs=1");
+    }
+
+    [Fact]
     public async Task Plan_SeedWithoutRootTenant_IsAProblem()
     {
         await TenantWithDocsAsync("t1", false, Doc());
@@ -351,11 +364,17 @@ public class StorageConfigMigrationJobTests
         public void AddNoDb(string tenant) =>
             _tenants.GetOrAdd(tenant, _ => (new DscTenant(tenant, false, false, string.Empty, string.Empty), null));
 
+        // A stored connection string the key ring cannot decrypt (wrong key, changed value).
+        public void AddUndecryptable(string tenant) =>
+            _tenants.GetOrAdd(tenant, _ => (new DscTenant(tenant, false, false, "enc:v1:t1:broken", "db"), null));
+
         public Task<IReadOnlyList<DscTenant>> GetTenantsAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<DscTenant>>(_tenants.Values.Select(v => v.Tenant).OrderBy(t => t.TenantId, StringComparer.Ordinal).ToList());
 
         public IMongoDatabase TenantDb(DscTenant tenant) =>
-            _tenants[tenant.TenantId].Db ?? throw new InvalidOperationException("tenant has no DB");
+            TenantDbConnectionProtector.IsEncrypted(tenant.DbConnectionString)
+                ? throw new TenantDbConnectionProtectionException(tenant.TenantId, "malformed encrypted value.")
+                : _tenants[tenant.TenantId].Db ?? throw new InvalidOperationException("tenant has no DB");
 
         public Task<(bool Exists, List<StorageConfiguration> Docs)> ReadLegacyAsync(IMongoDatabase database, CancellationToken cancellationToken) =>
             StorageConfigLegacyCollection.ReadAsync(database, cancellationToken);

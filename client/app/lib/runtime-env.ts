@@ -8,7 +8,6 @@ export type RuntimeKey =
   | "BLOCKS_CONSTRUCT_URL"
   | "BLOCKS_GITHUB_SSO_CLIENT_ID"
   | "BLOCKS_OIDC_CLIENT_ID"
-  | "BLOCKS_BASE_DOMAIN"
   | "BLOCKS_DEV_HOST"
   | "BLOCKS_IAM_BASE_URL"
   | "BLOCKS_IAM_CALLBACK_URL"
@@ -41,11 +40,15 @@ export type RuntimeKey =
   | "BLOCKS_MONITOR_CLIENT_ID"
   | "BLOCKS_RELEASE_CLIENT_ID"
   | "BLOCKS_STUDIO_CLIENT_ID"
+  /** Host of the blocks-functions user API (`/api/fn`); empty = this origin. */
+  | "BLOCKS_FUNCTIONS_BASE_URL"
   | "BLOCKS_CNAME_BASE_URL"
   // data console (modules/data)
   | "BLOCKS_GRAPHQL_PUBLIC_URL"
   | "BLOCKS_GRAPHQL_DEPRECATED_SINCE"
-  | "BLOCKS_DATA_IMPORT_SAMPLE_FILE";
+  | "BLOCKS_DATA_IMPORT_SAMPLE_FILE"
+  // localization console (modules/localization): "true" shows the AI translation card
+  | "BLOCKS_LOCALIZATION_AI_MODEL_SELECTION";
 
 export const isPlaceholder = (value?: string) =>
   !!value && value.startsWith(PLACEHOLDER_PREFIX) && value.endsWith("__");
@@ -60,8 +63,7 @@ const SELF_ORIGIN_KEYS = new Set<RuntimeKey>(["BLOCKS_OS_BASE_URL"]);
 
 /** Empty unless we are in a browser on a real origin (jsdom/SSR/Node give `undefined` or "null"). */
 const selfOrigin = (): string => {
-  if (typeof window === "undefined") return "";
-  const origin = window.location?.origin;
+  const origin = globalThis.window?.location?.origin;
   return origin && origin !== "null" ? origin : "";
 };
 
@@ -87,24 +89,15 @@ export const getRuntimeEnv = (key: RuntimeKey, loadEnvMap?: Record<string, strin
     }
   }
 
-  const windowValue =
-    typeof window !== "undefined"
-      ? (
-          window as Window & {
-            __BLOCKS_ENV__?: Partial<Record<RuntimeKey, string>>;
-          }
-        ).__BLOCKS_ENV__?.[key]
-      : undefined;
+  const windowValue = (
+    globalThis.window as (Window & { __BLOCKS_ENV__?: Partial<Record<RuntimeKey, string>> }) | undefined
+  )?.__BLOCKS_ENV__?.[key];
   if (windowValue && !isPlaceholder(windowValue)) {
     return windowValue;
   }
 
-  const fromViteDefine =
-    typeof import.meta !== "undefined" &&
-    typeof import.meta.env !== "undefined" &&
-    import.meta.env !== null
-      ? (import.meta.env as Record<string, string | undefined>)[key]
-      : undefined;
+  const viteEnv = import.meta?.env as Record<string, string | undefined> | null | undefined;
+  const fromViteDefine = viteEnv?.[key];
 
   if (fromViteDefine && !isPlaceholder(fromViteDefine)) {
     return fromViteDefine;

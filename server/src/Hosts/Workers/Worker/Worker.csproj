@@ -25,6 +25,8 @@
     <ProjectReference Include="..\..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
     <ProjectReference Include="..\..\..\DomainServices\Workflow.DomainService\Workflow.DomainService.csproj" />
     <ProjectReference Include="..\..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+    <!-- The data import job (#385) reads records as the REST API does and writes through the gateway engine. -->
+    <ProjectReference Include="..\..\..\Shared\DataGateway.Rest\DataGateway.Rest.csproj" />
     <!-- The leader lease, the config-changed signal and the Azure OpenAI cap (design 8, 9.2). -->
     <ProjectReference Include="..\..\..\Shared\Blocks.Distributed\Blocks.Distributed.csproj" />
     <ProjectReference Include="..\..\..\Shared\Blocks.Hosting\Blocks.Hosting.csproj" />

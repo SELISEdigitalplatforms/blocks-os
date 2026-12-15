@@ -18,6 +18,8 @@ export const useMailStatusLabel = () => {
         return t("MAIL_STATUS.REJECTED");
       case MailStatus.Received:
         return t("MAIL_STATUS.RECEIVED");
+      case MailStatus.Failed:
+        return t("MAIL_STATUS.FAILED");
       default:
         return status;
     }

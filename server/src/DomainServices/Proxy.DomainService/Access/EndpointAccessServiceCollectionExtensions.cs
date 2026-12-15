@@ -15,6 +15,7 @@ namespace Proxy.DomainService.Access
         {
             services.TryAddSingleton<IPermissionRepository, PermissionRepository>();
             services.TryAddSingleton<IEndpointAccessAuthorizer, EndpointAccessAuthorizer>();
+            services.TryAddSingleton<ICallerRolePermissions, CallerRolePermissions>();
             return services;
         }
     }

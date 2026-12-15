@@ -69,6 +69,21 @@ const entryMessage = (
   return mapped.length ? mapped.join(", ") : null;
 };
 
+// The mail send routes answer a failure with its code twice: inside the `Send` sentence and on
+// its own `Code` key, which is there for callers that branch on it. A `Code` entry whose text
+// already appears in another entry's message would repeat the code in the toast, so it is left
+// out. A `Code` that appears in no other message is still shown.
+const CODE_KEY = "Code";
+
+const isRepeatedCode = (
+  key: string,
+  value: string | string[],
+  rendered: Array<[string, string]>,
+): boolean => {
+  if (key !== CODE_KEY || typeof value !== "string" || value.trim().length === 0) return false;
+  return rendered.some(([other, message]) => other !== key && message.includes(value));
+};
+
 export const getErrorMessage = (
   error: Record<string, string | string[]>,
   messageMap: Record<string, string> = {},
@@ -77,12 +92,15 @@ export const getErrorMessage = (
     return tStatic(I18N_MODULE, "ERROR.SOMETHING_WENT_WRONG");
   }
 
-  const messages: string[] = [];
-
+  const rendered: Array<[string, string]> = [];
   for (const key in error) {
     const message = entryMessage(key, error[key], messageMap);
-    if (message !== null) messages.push(message);
+    if (message !== null) rendered.push([key, message]);
   }
+
+  const messages = rendered
+    .filter(([key]) => !isRepeatedCode(key, error[key], rendered))
+    .map(([, message]) => message);
 
   return messages.length ? messages : tStatic(I18N_MODULE, "ERROR.SOMETHING_WENT_WRONG");
 };

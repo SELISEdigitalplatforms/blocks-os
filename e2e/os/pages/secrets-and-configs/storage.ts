@@ -360,19 +360,55 @@ export function storageDialogSaveButton(page: Page, heading: string) {
     .last();
 }
 
+/** The Data › Storage card whose heading is exactly this configuration name. */
+export function storageCardByName(page: Page, name: string) {
+  return page
+    .locator('[class*="cursor-pointer"]')
+    .filter({ has: page.getByRole("heading", { level: 3, name, exact: true }) });
+}
+
 /** Opens the ⋮ menu of the card with this name and picks Edit. */
 export async function openEditStorageConfigurationFlow(page: Page, name: string) {
-  // The Data > Storage card shows the provider, not the name: narrow the grid by name first.
+  // Search by name first so the card is in view even when the shared project has many
+  // configurations, then pick the card by its heading (the card shows the configuration name).
   await page.getByPlaceholder("Search...").first().fill(name);
-  const cards = page
-    .getByRole("main")
-    .locator('[class*="cursor-pointer"]')
-    .filter({ has: page.locator("h3") });
+  const cards = storageCardByName(page, name);
   await expect(cards).toHaveCount(1, { timeout: 15000 });
   const card = cards.first();
   await card.locator("button").last().click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(page.getByRole("heading", { name: "Edit Storage Configuration" })).toBeVisible();
+}
+
+/** Clears the search box and, when a filter is set, resets the filters of the Storage list. */
+export async function clearStorageFiltersFlow(page: Page) {
+  await page.getByPlaceholder("Search...").first().fill("");
+  const reset = page.getByRole("button", { name: "Reset" });
+  if (await reset.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await reset.click();
+    await expect(reset).toHaveCount(0);
+  }
+}
+
+/** Selects one option of the Storage list's Provider filter. */
+export async function selectStorageProviderFilterFlow(page: Page, providerLabel: string) {
+  await page.getByRole("button", { name: /Provider/ }).click();
+  await page.getByRole("option", { name: providerLabel, exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+/** Opens the details drawer of the card with this name from its ⋮ menu. */
+export async function openStorageDetailsDrawerByNameFlow(page: Page, name: string) {
+  await storageCardByName(page, name).first().locator("button").last().click();
+  await page.getByRole("menuitem", { name: "View Details" }).click();
+  const drawer = page.getByRole("dialog").filter({ hasText: "Storage provider" });
+  await expect(drawer).toBeVisible({ timeout: 10000 });
+  return drawer;
+}
+
+/** The breadcrumb of the storage detail page of the configuration with this name. */
+export function storageDetailBreadcrumb(page: Page, name: string) {
+  return page.getByRole("navigation", { name: "breadcrumb" }).filter({ hasText: name });
 }
 
 const STORAGE_GETS_URL = /\/Storage\/Gets(?:[?#]|$)/i;

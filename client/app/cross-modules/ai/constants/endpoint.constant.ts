@@ -1,5 +1,6 @@
 export const AI_ENDPOINTS = {
-  AGENT_QUERY_LMT_STREAM: "/ai-agent/query-lmt/stream",
+  AGENT_COMPLETION: "/collaboration/completion",
+  AGENT_CANCEL: "/collaboration/cancel",
   MODELS: "/models",
   MODEL_BY_ID: "/models/:id",
   MODEL_VALIDATE: "/models/:id/validate",

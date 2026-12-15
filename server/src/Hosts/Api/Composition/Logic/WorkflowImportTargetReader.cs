@@ -2,6 +2,7 @@ using Blocks.DataTransfer.Contracts;
 using Blocks.Genesis;
 using Configuration.DomainService.Organizations;
 using DataGateway.DomainService.Services;
+using Functions.DomainService.TenantApp.Catalog;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Template.Services;
 using MongoDB.Bson;
@@ -26,6 +27,7 @@ internal sealed class WorkflowImportTargetReader : IWorkflowImportTargetReader
     private const int _templatePageSize = 100;
     private const int _namePageSize = 200;
 
+    private readonly IDeployedFunctionCatalog _functions;
     private readonly IProxyRepository _proxies;
     private readonly IActionsRepository _actions;
     private readonly ISchemaDefinitionService _schemas;
@@ -38,6 +40,7 @@ internal sealed class WorkflowImportTargetReader : IWorkflowImportTargetReader
     private readonly IWorkflowRepository _workflows;
 
     public WorkflowImportTargetReader(
+        IDeployedFunctionCatalog functions,
         IProxyRepository proxies,
         IActionsRepository actions,
         ISchemaDefinitionService schemas,
@@ -49,6 +52,7 @@ internal sealed class WorkflowImportTargetReader : IWorkflowImportTargetReader
         IOrganizationReader organizations,
         IWorkflowRepository workflows)
     {
+        _functions = functions;
         _proxies = proxies;
         _actions = actions;
         _schemas = schemas;
@@ -63,10 +67,13 @@ internal sealed class WorkflowImportTargetReader : IWorkflowImportTargetReader
 
     private static string TenantId => BlocksContext.GetContext()?.TenantId ?? string.Empty;
 
-    // The Function App catalog (deployed functions and their routes) is not on this branch: no route is known,
-    // so the import cannot offer a function target here. Replace with the catalog lookup when Function Apps ship.
-    public Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FunctionRoutesAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>(new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FunctionRoutesAsync(CancellationToken ct)
+    {
+        var deployed = await _functions.ListAsync(TenantId, ct).ConfigureAwait(false);
+        return deployed.Functions
+            .GroupBy(f => f.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.SelectMany(f => f.Routes).Select(r => $"{r.Method.ToUpperInvariant()} {r.Path}")], StringComparer.Ordinal);
+    }
 
     public Task<IReadOnlySet<string>> ExistingProxiesAsync(IReadOnlyCollection<string> ids, CancellationToken ct) =>
         WhereAsync(ids, async id => await _proxies.GetAsync(TenantId, id).ConfigureAwait(false) is not null);

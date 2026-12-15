@@ -1,0 +1,10 @@
+{
+  "FileId": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+  "ProjectKey": "project-1",
+  "SchemaName": "Order",
+  "MessageCoRelationId": "correlation-1",
+  "CallerUserId": "user-1",
+  "CallerTenantId": "tenant-1",
+  "CallerOrganizationId": "org-1",
+  "CreatedAt": "2026-12-13T08:00:00Z"
+}

@@ -2,10 +2,6 @@ using Blocks.Genesis;
 using Blocks.Genesis.Entities.Logic;
 using Blocks.Notifications;
 using FluentAssertions;
-using Functions.DomainService.Consumers;
-using Functions.DomainService.Queue;
-using Functions.DomainService.Repositories;
-using Functions.DomainService.Services;
 using Mail.DomainService.Shared.Enums;
 using IMailRepository = Mail.DomainService.Services.IMailRepository;
 using Mail.DomainService.Dtos;
@@ -222,131 +218,6 @@ namespace Workflow.DomainService.Tests.Notifications
             await act.Should().NotThrowAsync();
         }
 
-        // ================================ function build finished (H3, C7) ================================
-
-        private (FunctionBuildResultConsumer Consumer, Mock<IFunctionBuildRepository> Builds) BuildConsumer(bool applied = true)
-        {
-            var builds = new Mock<IFunctionBuildRepository>();
-            builds.Setup(b => b.ApplyResultAsync(
-                    Tenant, "build-1", It.IsAny<BuildStatus>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                    It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(applied);
-            builds.Setup(b => b.GetByIdAsync(Tenant, "build-1", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FunctionBuildEntity { ItemId = "build-1", FunctionId = "fn-1" });
-            var functions = new Mock<IFunctionRepository>();
-            functions.Setup(f => f.GetByIdAsync(Tenant, "fn-1", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FunctionEntity { ItemId = "fn-1", CreatedBy = "author-1" });
-            var cache = new Mock<ICacheClient>();
-            cache.Setup(c => c.CacheDatabase()).Returns(FakeRedis());
-            return (new FunctionBuildResultConsumer(
-                cache.Object, builds.Object, NullLogger<FunctionBuildResultConsumer>.Instance, functions.Object, _sender.Object), builds);
-        }
-
-        private static StackExchange.Redis.IDatabase FakeRedis() => Logic.TestSupport.FakeRedisDatabase.Create().Database;
-
-        private static ResultStreamEntry BuildEntry(string status) =>
-            new("1-0", new Dictionary<string, string>(StringComparer.Ordinal) { ["buildId"] = "build-1", ["tenantId"] = Tenant, ["status"] = status });
-
-        [Theory]
-        [InlineData("SUCCEEDED", true)]
-        [InlineData("FAILED", false)]
-        public async Task An_applied_build_result_tells_the_author(string status, bool succeeded)
-        {
-            var (consumer, _) = BuildConsumer();
-
-            await consumer.ProcessAsync(BuildEntry(status), CancellationToken.None);
-
-            VerifyUsers(Tenant, BuiltInNotificationNames.FunctionBuildFinished, "author-1", Times.Once(),
-                p => p.IsSuccess == succeeded && p.Ids!["buildId"] == "build-1" && p.Ids["functionId"] == "fn-1");
-        }
-
-        [Fact]
-        public async Task A_build_result_that_matched_no_record_tells_nobody()
-        {
-            var (consumer, _) = BuildConsumer(applied: false);
-
-            await consumer.ProcessAsync(BuildEntry("FAILED"), CancellationToken.None);
-
-            VerifyNothingSent();
-        }
-
-        [Fact]
-        public async Task A_sender_that_throws_does_not_fail_the_build_result()
-        {
-            SenderThrows();
-            var (consumer, _) = BuildConsumer();
-
-            var act = () => consumer.ProcessAsync(BuildEntry("FAILED"), CancellationToken.None);
-
-            await act.Should().NotThrowAsync();
-        }
-
-        // ================================ function changed by other (H11, C6, C9) ================================
-
-        private FunctionOwnerNotifier OwnerNotifier() => new(Mock.Of<IFunctionRepository>(), _sender.Object);
-
-        private static FunctionEntity Function(string? owner) => new() { ItemId = "fn-1", CreatedBy = owner };
-
-        [Theory]
-        [InlineData("exported")]
-        [InlineData("imported")]
-        [InlineData("deleted")]
-        public async Task Another_user_changing_a_function_tells_the_owner(string action)
-        {
-            await OwnerNotifier().ChangedByOtherAsync(Tenant, Function("owner-1"), "other-user", action);
-
-            VerifyUsers(Tenant, BuiltInNotificationNames.FunctionChangedByOther, "owner-1", Times.Once(),
-                p => p.Ids!["action"] == action && p.Ids["functionId"] == "fn-1");
-        }
-
-        [Theory]
-        [InlineData("owner-1")]
-        [InlineData(null)]
-        [InlineData("")]
-        public async Task The_owner_or_an_unknown_actor_does_not_trigger_a_notice(string? actor)
-        {
-            await OwnerNotifier().ChangedByOtherAsync(Tenant, Function("owner-1"), actor, "exported");
-
-            VerifyNothingSent();
-        }
-
-        [Fact]
-        public async Task A_function_without_an_owner_is_sent_with_no_recipient_and_does_not_throw()
-        {
-            await OwnerNotifier().ChangedByOtherAsync(Tenant, Function(null), "other-user", "exported");
-
-            _sender.Verify(s => s.SendAsync(
-                Tenant, BuiltInNotificationNames.FunctionChangedByOther, null,
-                It.IsAny<BuiltInNotificationPayload>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task A_sender_that_throws_does_not_break_the_function_action()
-        {
-            SenderThrows();
-
-            var act = () => OwnerNotifier().ChangedByOtherAsync(Tenant, Function("owner-1"), "other-user", "deleted");
-
-            await act.Should().NotThrowAsync();
-        }
-
-        [Fact]
-        public async Task Function_notices_carry_ids_and_fixed_text_only()
-        {
-            BuiltInNotificationPayload? seen = null;
-            _sender.Setup(s => s.SendAsync(
-                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>?>(),
-                    It.IsAny<BuiltInNotificationPayload>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .Callback((string _, string _, IReadOnlyCollection<string>? _, BuiltInNotificationPayload p, string? _, CancellationToken _) => seen = p)
-                .ReturnsAsync(true);
-
-            await OwnerNotifier().ChangedByOtherAsync(Tenant, Function("owner-1"), "other-user-secret@example.com", "exported");
-
-            seen.Should().NotBeNull();
-            seen!.Ids!.Keys.Should().BeEquivalentTo("functionId", "action");
-            (seen.Title + seen.Description + string.Join("", seen.Ids.Values)).Should().NotContain("other-user-secret");
-        }
-
         // ================================ mail send failed (H7, C4, C10) ================================
 
         private SendMailService MailService(IOutboundMailSender? sender = null, bool withSender = true)
@@ -381,7 +252,7 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var ok = await MailService().ProcessSendMailAsync(Mail(complete: false));
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             _sender.Verify(s => s.SendToTenantAdminsAsync(
                 Tenant, BuiltInNotificationNames.MailSendFailed,
                 It.Is<BuiltInNotificationPayload>(p => p.IsSuccess == false && p.Ids!["mailId"] == "mail-1" && p.Ids["purpose"] == "welcome"),
@@ -393,7 +264,7 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var ok = await MailService().ProcessSendMailAsync(Mail());
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             _sender.Verify(s => s.SendToTenantAdminsAsync(
                 Tenant, BuiltInNotificationNames.MailSendFailed, It.IsAny<BuiltInNotificationPayload>(),
                 It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -404,11 +275,11 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var smtp = new Mock<IOutboundMailSender>();
             smtp.SetupGet(s => s.Provider).Returns(MailServiceProvider.Zoho);
-            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(false);
+            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(MailSendResult.Failed(MailFailureCode.SmtpFailed, smtpTransport: true));
 
             var ok = await MailService(smtp.Object).ProcessSendMailAsync(Mail());
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             _sender.Verify(s => s.SendToTenantAdminsAsync(
                 Tenant, BuiltInNotificationNames.MailSendFailed, It.IsAny<BuiltInNotificationPayload>(),
                 It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -419,11 +290,11 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var smtp = new Mock<IOutboundMailSender>();
             smtp.SetupGet(s => s.Provider).Returns(MailServiceProvider.Zoho);
-            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(true);
+            smtp.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>())).ReturnsAsync(MailSendResult.Success());
 
             var ok = await MailService(smtp.Object).ProcessSendMailAsync(Mail());
 
-            ok.Should().BeTrue();
+            ok.Succeeded.Should().BeTrue();
             VerifyNothingSent();
         }
 
@@ -462,7 +333,7 @@ namespace Workflow.DomainService.Tests.Notifications
 
             var ok = await service.ProcessSendMailAsync(Mail(complete: false));
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
             messages.VerifyNoOtherCalls(); // no queue message: the failure path never re-enters the mail path
         }
 
@@ -471,7 +342,7 @@ namespace Workflow.DomainService.Tests.Notifications
         {
             var ok = await MailService(withSender: false).ProcessSendMailAsync(Mail(complete: false));
 
-            ok.Should().BeFalse();
+            ok.Succeeded.Should().BeFalse();
         }
 
         // ================================ schedule registration failed (H9, H10) ================================

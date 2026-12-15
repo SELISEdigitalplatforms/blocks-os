@@ -1,0 +1,31 @@
+import { cn } from "@/lib/utils";
+
+/** Segmented choice (the OS settings pill style). */
+export const Segmented = <T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  label: string;
+}) => (
+  <fieldset className="m-0 inline-flex min-w-0 overflow-hidden rounded-md border p-0" aria-label={label}>
+    {options.map((option) => (
+      <button
+        key={option.value}
+        type="button"
+        aria-pressed={value === option.value}
+        className={cn(
+          "px-3 py-1.5 text-xs font-semibold",
+          value === option.value ? "bg-primary text-white" : "bg-background text-medium-emphasis hover:bg-muted",
+        )}
+        onClick={() => onChange(option.value)}
+      >
+        {option.label}
+      </button>
+    ))}
+  </fieldset>
+);

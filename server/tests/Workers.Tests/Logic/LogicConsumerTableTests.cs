@@ -66,14 +66,16 @@ public class LogicConsumerTableTests
         .. NodeQueues.Select(q => (q, (ushort)8, true)),
     ];
 
-    /// <summary>The old worker's Service Bus queues, in order. The scheduler registry queue is Scheduler.Worker's.</summary>
+    /// <summary>
+    /// The old worker's Service Bus queues, in order, less the function action queue (the blocks-functions service
+    /// consumes it). The scheduler registry queue is Scheduler.Worker's.
+    /// </summary>
     private static readonly string[] AzureQueues =
     [
         .. NodeQueues,
         "blocks_workflow_email_trigger_listener",
         "blocks_logic_workflow_data_trigger_listener",
         "blocks_logic_action_workflow_listener",
-        "blocks_logic_action_function_listener",
         "blocks_logic_workflow_scheduler_trigger_listener",
         "blocks_logic_workflow_error_trigger_listener",
         "blocks_logic_workflow_import_listener",
@@ -81,20 +83,6 @@ public class LogicConsumerTableTests
         "blocks_email_listener",
         "blocks_mail_status_listener",
         "blocks_notification_push_listener",
-    ];
-
-    /// <summary>The 9 Functions hosted services (AddFunctionsWorkerServices) the old worker ran.</summary>
-    public static readonly string[] FunctionsHostedServices =
-    [
-        "Functions.DomainService.Consumers.FunctionResultConsumer",
-        "Functions.DomainService.Consumers.FunctionOutputActionConsumer",
-        "Functions.DomainService.Consumers.FunctionBuildResultConsumer",
-        "Functions.DomainService.Consumers.FunctionStaleRunSweeper",
-        "Functions.DomainService.Consumers.FunctionDeletionWorker",
-        "Functions.DomainService.Consumers.FunctionRunStatsMigration",
-        "Functions.DomainService.Consumers.FunctionDeadLetterConsumer",
-        "Functions.DomainService.Consumers.FunctionRetryScheduler",
-        "Functions.DomainService.Consumers.FunctionStreamTrimmer",
     ];
 
     private const string Rabbit = "amqp://guest:guest@localhost:5672";
@@ -143,6 +131,9 @@ public class LogicConsumerTableTests
             .Where(q => q.StartsWith(NodeQueue, StringComparison.Ordinal)).Should().HaveCount(17);
         config.RabbitMqConfiguration.ConsumerSubscriptions.Select(s => s.QueueName)
             .Should().NotContain("blcoks_logic_scheduler_job_registry_listener", "Scheduler.Worker consumes the registry queue");
+        // Declared so a Genesis send is never dropped, consumed by the blocks-functions service only.
+        config.RabbitMqConfiguration.ConsumerSubscriptions.Where(s => s.IsDeclareOnly).Select(s => s.QueueName)
+            .Should().Equal("blocks_logic_action_function_listener");
     }
 
     [Fact]
@@ -153,33 +144,33 @@ public class LogicConsumerTableTests
 
         config.RabbitMqConfiguration.Should().BeNull();
         config.AzureServiceBusConfiguration!.Queues.Should().Equal(AzureQueues);
-        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(28);
+        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(27);
         config.AzureServiceBusConfiguration.Topics.Should().Equal(Topic);
         config.AzureServiceBusConfiguration.QueuePrefetchCount.Should().Be(40);
         config.AzureServiceBusConfiguration.MaxConcurrentCalls.Should().Be(40);
     }
 
     [Fact]
-    public void Hosted_services_are_exactly_the_old_workers_the_9_Functions_services_included()
+    public void Hosted_services_are_the_ping_the_proxy_stats_flush_the_notification_worker_and_the_function_service_work()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "logic");
 
-        // As the old host: the periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters,
-        // flushed with an atomic $inc), NotificationWorker (AddBlocksNotifications, Genesis) and AddFunctionsWorkerServices' 9.
+        // The periodic ping, ProxyStatsFlushService (AddProxyServices: the proxy node's traffic counters, flushed with an
+        // atomic $inc) and NotificationWorker (AddBlocksNotifications, Genesis). The old runner's 9 Functions services
+        // are gone with the runner (2026-12-02). The Function App has no hosted Worker work: OS and the Function BE have no
+        // link (no HTTP, no bus, no Redis keys between them).
         built.HostedServiceTypes.Select(t => t!.FullName).Should().BeEquivalentTo(
         [
             typeof(PeriodicPingBackgroundService).FullName,
             "Proxy.DomainService.Services.ProxyStatsFlushService",
             "Blocks.Genesis.Notifications.NotificationWorker",
-            .. FunctionsHostedServices,
-            // New (story #258): the heavy-job gate check, the daily data transfer cleanup and the startup handler check.
+            // New (story #258): the heavy-job gate check and the daily data transfer cleanup.
             typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
             "Blocks.DataTransfer.Jobs.DataTransferRetentionService",
+            // New (story #258, S3): the startup check that each area has at most one transfer handler per kind.
             "Blocks.DataTransfer.Jobs.TransferHandlerStartupCheck",
         ]);
-        built.HostedServiceTypes.Should().HaveCount(15, "each hosted service once");
-        built.HostedServiceTypes.Select(t => t!.FullName).Where(n => n!.StartsWith("Functions.", StringComparison.Ordinal))
-            .Should().HaveCount(9);
+        built.HostedServiceTypes.Should().HaveCount(6, "each hosted service once");
     }
 
     [Fact]

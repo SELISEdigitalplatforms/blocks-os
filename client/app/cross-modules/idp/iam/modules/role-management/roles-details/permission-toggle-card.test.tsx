@@ -17,6 +17,12 @@ vi.mock("./role-details-state", () => ({
   ) => selector({ isEditMode: h.isEditMode, grantableResources: h.grantable }),
 }));
 
+vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()),
+  useScopedPath: () => (path: string) => `/p/${path}`,
+}));
+
+import { MemoryRouter } from "react-router";
 import { PermissionToggleCard } from "./permission-toggle-card";
 
 const permission = (over: Record<string, unknown> = {}) =>
@@ -122,6 +128,22 @@ describe("PermissionToggleCard", () => {
       h.grantable = new Set();
       render(<PermissionToggleCard permission={permission()} checked id="p1" />);
       expect(screen.queryByText(GRANT_REASON)).toBeNull();
+    });
+  });
+
+  describe("a permission of the function app", () => {
+    it("links to the settings of the function that made it", () => {
+      render(
+        <MemoryRouter>
+          <PermissionToggleCard permission={permission({ tags: ["function-app", "function:orders"] })} checked={false} id="p1" />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Open function" }).getAttribute("href")).toBe("/p/functions/orders");
+    });
+
+    it("shows no link for a permission made in IAM, even with a look-alike tag", () => {
+      render(<PermissionToggleCard permission={permission({ tags: ["function:orders"] })} checked={false} id="p1" />);
+      expect(screen.queryByRole("link")).toBeNull();
     });
   });
 });

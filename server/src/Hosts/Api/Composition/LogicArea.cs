@@ -88,7 +88,7 @@ public static class LogicArea
         services.AddProxyServices();
         services.AddSchedulerServices();
         services.AddFunctionsServices(view);
-        // The function-invoke workflow step, registered by the host (Functions already depends on Workflow).
+        // The workflow "function" step: an HTTP call to the Function App Gateway (Functions depends on Workflow).
         services.AddSingleton<Workflow.DomainService.Nodes.INodeExecutor, Functions.DomainService.Nodes.ActionFunctionNode>();
         // The storage driver's facade over the storage services the data area registered (AddStorageDomainServices).
         services.TryAddSingleton<StorageDriver.IStorageDriverService, StorageDriver.StorageDriverService>();
@@ -126,10 +126,7 @@ public static class LogicArea
                 descriptor.ServiceType, sp => ActivatorUtilities.CreateInstance(sp, implementation, view), descriptor.Lifetime);
         }
 
-        services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp =>
-            string.Equals(view["Functions:SecretResolver"], "nuget", StringComparison.OrdinalIgnoreCase)
-                ? ActivatorUtilities.CreateInstance<NugetSecretResolver>(sp)
-                : ActivatorUtilities.CreateInstance<BlocksOsHttpSecretResolver>(sp, view)));
+        services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp => FunctionSecretResolverChoice.Create(sp, view)));
     }
 
     /// <summary>

@@ -1,5 +1,3 @@
-import { tStatic } from "@seliseblocks/genesis-os/i18n";
-// "Azure"
 export type StorageStrategyType =
   | "Amazon"
   | "Azure"
@@ -7,18 +5,6 @@ export type StorageStrategyType =
   | "S3Compatible"
   | "AWS";
 
-export interface StorageStrategyOption {
-  id: string;
-  label: string;
-  value: StorageStrategyType;
-}
-
-export const STORAGE_STRATEGIES: StorageStrategyOption[] = [
-  { id: "aws", label: "AWS", value: "Amazon" },
-  { id: "azure", get label() { return tStatic("data.storage", "STORAGE_MODEL.AZURE"); }, value: "Azure" },
-  { id: "sftp", label: "SFTP", value: "SftpStorage" },
-  { id: "s3compatible", get label() { return tStatic("data.storage", "STORAGE_MODEL.AWS_S3_COMPATIBLE"); }, value: "S3Compatible" },
-];
 /** State of one secret of a configuration ("none" = not set for this provider). The API never returns a secret value. */
 export type StorageSecretStatus = "none" | "active" | "locked" | "archived" | "missing" | "unavailable";
 

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis;
 using DataGateway.DomainService.DataSources;
@@ -154,6 +155,21 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
             }
         }
         return false;
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<IReadOnlyList<BsonDocument>> ReadBatchesAsync(string tenantId, string collectionName, BsonDocument filter,
+        BsonDocument sort, BsonDocument? projection, int batchSize, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        var database = await GetDatabaseAsync(tenantId);
+        var collection = database.GetCollection<BsonDocument>(collectionName);
+        var options = new FindOptions<BsonDocument> { BatchSize = batchSize, Sort = sort, Projection = projection };
+        using var cursor = await collection.FindAsync(filter, options, cancellationToken);
+        while (await cursor.MoveNextAsync(cancellationToken))
+            yield return cursor.Current as IReadOnlyList<BsonDocument> ?? [.. cursor.Current];
     }
 
     public async Task<long> CountAsync(string collectionName, FilterDefinition<BsonDocument> filter)
@@ -458,13 +474,20 @@ public class GqlDbRepository : IGqlDbRepository, IGatewayDatabaseResolver
     /// a missing root doc is created first (default doc + secret). Any failure fails closed.</item>
     /// </list>
     /// </summary>
-    private async Task<IMongoDatabase> GetDatabaseAsync()
+    private Task<IMongoDatabase> GetDatabaseAsync()
     {
         var tenantId = TenantContext.GetTenantId();
         if (string.IsNullOrWhiteSpace(tenantId))
         {
             tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
         }
+
+        return GetDatabaseAsync(tenantId);
+    }
+
+    /// <summary>The database of <paramref name="tenantId"/>, routed as <see cref="GetDatabaseAsync()"/> describes.</summary>
+    private async Task<IMongoDatabase> GetDatabaseAsync(string tenantId)
+    {
 
         if (string.IsNullOrWhiteSpace(tenantId))
             return _dbContextProvider.GetDatabase(tenantId)!;

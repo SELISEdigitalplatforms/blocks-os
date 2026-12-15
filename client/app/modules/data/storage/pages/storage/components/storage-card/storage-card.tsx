@@ -8,8 +8,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { StorageStrategyType } from "@/modules/data/storage/models/storage.model";
-import { Info, MoreVertical, PackageOpen, Pencil } from "lucide-react";
+import { StorageProviderLabel } from "@/modules/data/storage/components/storage-provider-label/storage-provider-label";
+import { Info, MoreVertical, Pencil } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 // TODO: Uncomment when status feature is implemented
@@ -17,12 +17,11 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 
 export interface StorageCardData {
   id: string;
-  provider: StorageStrategyType;
+  /** The stored `storageStrategy`; the card shows its label from the storage-provider helper. */
+  provider: string;
   // status: StorageCardStatus; // TODO: Uncomment when status feature is implemented
-  providerIcon: string;
-  providerColor: string;
+  /** The configuration name, or the provider label when the name is empty. */
   title: string;
-  subtitle: string;
   // folderCount: number; // TODO: Uncomment when folder/file count feature is implemented
   // fileCount: number; // TODO: Uncomment when folder/file count feature is implemented
 }
@@ -35,15 +34,6 @@ type StorageCardProps = {
   onEdit?: (id: string) => void;
   onRemove?: (id: string) => void;
   onDisconnect?: (id: string) => void;
-};
-
-// Provider color classes for the icon background
-const providerColors: Record<StorageStrategyType, string> = {
-  Amazon: "bg-orange-100 text-orange-600",
-  Azure: "bg-blue-100 text-blue-600",
-  SftpStorage: "bg-green-100 text-green-600",
-  S3Compatible: "bg-purple-100 text-purple-600",
-  AWS: "bg-orange-100 text-orange-600",
 };
 
 export const StorageCard = ({
@@ -90,7 +80,6 @@ export const StorageCard = ({
 
   // TODO: Uncomment when status feature is implemented
   // const statusVariant = data.status === "Connected" ? "success" : "secondary";
-  const providerColorClass = providerColors[data.provider];
 
   return (
     <Card
@@ -100,56 +89,24 @@ export const StorageCard = ({
         "relative flex h-full flex-col",
       )}
     >
-      <CardHeader className="flex-row items-start justify-between space-y-0">
-        <div className="flex flex-1 items-center gap-3">
-          <div
-            className={cn(
-              "flex h-10 w-10 shrink-0 items-center justify-center rounded-md",
-              providerColorClass,
-            )}
+      <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+        <div className="min-w-0 flex-1">
+          {/* TODO: Uncomment when status feature is implemented */}
+          {/* <div className="mb-2">
+            <Badge variant={statusVariant} className="h-5 w-fit text-xs font-medium">
+              {data.status}
+            </Badge>
+          </div> */}
+          <CardTitle
+            className="line-clamp-2 break-words text-base font-semibold leading-tight"
+            title={data.title}
           >
-            {(data.provider === "Amazon" || data.provider === "AWS") && (
-              <img
-                src="/assets/images/amazon.png"
-                alt="AWS"
-                width={20}
-                height={20}
-                className="h-5 w-5 object-contain"
-              />
-            )}
-            {data.provider === "Azure" && (
-              <img
-                src="/assets/images/azure.png"
-                alt={t("STORAGE_CARD.AZURE")}
-                width={20}
-                height={20}
-                className="h-5 w-5 object-contain"
-              />
-            )}
-            {data.provider === "SftpStorage" && (
-              <PackageOpen className="h-5 w-5" />
-            )}
-            {data.provider === "S3Compatible" && (
-              <img
-                src="/assets/images/amazon.png"
-                alt={t("STORAGE_CARD.AWS_S3_COMPATIBLE")}
-                width={20}
-                height={20}
-                className="h-5 w-5 object-contain"
-              />
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            {/* TODO: Uncomment when status feature is implemented */}
-            {/* <div className="mb-2">
-              <Badge variant={statusVariant} className="h-5 w-fit text-xs font-medium">
-                {data.status}
-              </Badge>
-            </div> */}
-            <CardTitle className="line-clamp-2 text-base font-semibold leading-tight">
-              {data.subtitle}
-            </CardTitle>
-          </div>
+            {data.title}
+          </CardTitle>
+          <StorageProviderLabel
+            value={data.provider}
+            className="mt-1 gap-1.5 text-sm text-muted-foreground"
+          />
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

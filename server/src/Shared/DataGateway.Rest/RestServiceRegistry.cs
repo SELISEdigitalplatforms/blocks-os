@@ -1,5 +1,6 @@
 using DataGateway.Rest.Batch;
 using DataGateway.Rest.Entities;
+using DataGateway.Rest.Import;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -41,6 +42,9 @@ public static class RestServiceRegistry
         services.AddScoped<IGatewayRestService, GatewayRestService>();
         services.AddScoped<GatewayOperationSteps>();
         services.AddScoped<IGatewayBatchService, GatewayBatchService>();
+        // The data import (#385): the endpoint's checks (Api) and the job (worker).
+        services.AddScoped<IDataImportRequestService, DataImportRequestService>();
+        services.AddSingleton<IDataImportJob, DataImportJob>();
         return services;
     }
 }
