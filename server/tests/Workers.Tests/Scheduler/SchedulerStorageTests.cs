@@ -1,3 +1,4 @@
+using Blocks.Genesis.Entities.Logic;
 using FluentAssertions;
 using Hangfire.Mongo;
 using MongoDB.Bson;
@@ -52,22 +53,23 @@ public sealed class SchedulerStorageTests
     [Fact]
     public void Hangfire_writes_only_its_own_prefixed_collections_in_its_own_database()
     {
+        // A mongod of its own: other test classes create databases on the shared one while this test runs, so there a
+        // new database says nothing about who created it.
+        using var server = EphemeralMongoServer.Start();
+        using var client = new MongoClient(server.ConnectionString);
         using var world = new SchedulerWorld();
-        var client = world.Mongo.Client;
-        world.Save(SchedulerWorld.Workflow(SchedulerWorld.NewScheduleId()));
-        var databasesBefore = client.ListDatabaseNames().ToList();
-        var tenantCollectionsBefore = world.Mongo.Database.ListCollectionNames().ToList();
+        var tenantDatabase = client.GetDatabase("tenant");
+        tenantDatabase.GetCollection<Schedule>("Schedules").InsertOne(SchedulerWorld.Workflow(SchedulerWorld.NewScheduleId()));
+        var tenantCollectionsBefore = tenantDatabase.ListCollectionNames().ToList();
 
-        var storage = world.NewStorage();
+        var storage = SchedulerHangfireStorage.Create(server.ConnectionString, world.HangfireDatabase);
         world.SeedJob(storage, SchedulerWorld.NewScheduleId());
 
-        // Other test classes run alongside and create their own throwaway databases (db_*, blocks_os_it_*, os_it_*,
-        // and MailBoxSyncTestSupport's mbs_*).
-        string[] otherTests = ["db_", "blocks_os_it_", "os_it_", "mbs_"];
-        client.ListDatabaseNames().ToList().Except(databasesBefore)
-            .Where(name => !otherTests.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
-            .Should().Equal(world.HangfireDatabase);
-        world.Mongo.Database.ListCollectionNames().ToList().Should().BeEquivalentTo(tenantCollectionsBefore);
+        // mongod's own databases; it may create config at any time.
+        string[] mongodDatabases = ["admin", "config", "local"];
+        client.ListDatabaseNames().ToList().Except(mongodDatabases)
+            .Should().BeEquivalentTo("tenant", world.HangfireDatabase);
+        tenantDatabase.ListCollectionNames().ToList().Should().BeEquivalentTo(tenantCollectionsBefore);
         client.GetDatabase(world.HangfireDatabase).ListCollectionNames().ToList()
             .Should().NotBeEmpty().And.OnlyContain(name => name.StartsWith("hangfire.", StringComparison.Ordinal));
     }
