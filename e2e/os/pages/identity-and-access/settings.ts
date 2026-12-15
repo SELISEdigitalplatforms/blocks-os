@@ -407,3 +407,140 @@ export async function consoleWithoutDisabledOrgMessageFlow(page: Page) {
     page.getByText("Your organization is disabled. Please contact your administrator or support."),
   ).toHaveCount(0);
 }
+
+// ---------------------------------------------------------------- #414: email-first switch (story #409 rule 9)
+
+export const EMAIL_FIRST_SWITCH_LABEL = "Ask for the email first on the IAM login page";
+export const EMAIL_DOMAIN_SSO_SECTION = "Email-domain SSO routing";
+
+/** The IAM settings this ticket's runs change and must put back (C20, T14). */
+export type IamSettingsTarget = {
+  emailFirstSignIn: boolean;
+  isOidcEnabled: boolean;
+  accountActionBaseUrl: string;
+  useAccountActionBaseUrlAsDefault: boolean;
+};
+
+const AUTH_CONFIG_URL = /\/auth\/config\/?(\?.*)?$/i;
+
+const readField = (raw: Record<string, unknown>, camel: string) =>
+  raw[camel] ?? raw[camel.charAt(0).toUpperCase() + camel.slice(1)];
+
+/** Reads the four values from an auth/config body, camel- or PascalCase (as normalize-auth-config.ts). */
+export function iamSettingsFromAuthConfig(body: unknown): IamSettingsTarget {
+  const root = (body ?? {}) as Record<string, unknown>;
+  const raw = ((readField(root, "data") as Record<string, unknown> | undefined) ?? root) as Record<
+    string,
+    unknown
+  >;
+  return {
+    emailFirstSignIn: readField(raw, "emailFirstSignIn") === true,
+    isOidcEnabled: readField(raw, "isOidcEnabled") === true,
+    accountActionBaseUrl: String(readField(raw, "accountActionBaseUrl") ?? ""),
+    useAccountActionBaseUrlAsDefault: readField(raw, "useAccountActionBaseUrlAsDefault") === true,
+  };
+}
+
+/** Reloads Settings and reads the console's own `GET …/auth/config` as the page loads it. */
+export async function readAuthConfigOnLoadFlow(page: Page): Promise<IamSettingsTarget> {
+  const body = page
+    .waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        AUTH_CONFIG_URL.test(response.url()) &&
+        response.status() === 200,
+      { timeout: 30_000 },
+    )
+    .then((response) => response.json());
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const settings = iamSettingsFromAuthConfig(await body);
+  await expect(page.getByRole("heading", { name: "Auth Configuration" })).toBeVisible({
+    timeout: 30_000,
+  });
+  return settings;
+}
+
+/** The next `POST …/auth/config` body the console sends. */
+export function nextAuthConfigSave(page: Page, timeout = 30_000) {
+  return page
+    .waitForRequest(
+      (request) => request.method() === "POST" && AUTH_CONFIG_URL.test(request.url()),
+      {
+        timeout,
+      },
+    )
+    .then((request) => request.postDataJSON() as Record<string, unknown>);
+}
+
+export const oidcSwitch = (page: Page) => page.getByLabel("OpenID Connect (OIDC)");
+export const emailFirstSwitch = (page: Page) =>
+  page.getByRole("switch", { name: EMAIL_FIRST_SWITCH_LABEL });
+export const emailDomainSsoSection = (page: Page) =>
+  page.getByText(EMAIL_DOMAIN_SSO_SECTION, { exact: true });
+
+async function isChecked(locator: ReturnType<Page["getByRole"]>) {
+  return (await locator.getAttribute("aria-checked")) === "true";
+}
+
+/** Sets a switch to the wanted value (clicks only when it differs). */
+export async function setSwitchFlow(locator: ReturnType<Page["getByRole"]>, on: boolean) {
+  await expect(locator).toBeVisible({ timeout: 10_000 });
+  if ((await isChecked(locator)) !== on) await locator.click();
+  await expect(locator).toHaveAttribute("aria-checked", String(on));
+}
+
+/** Saves the IAM tab when it has unsaved changes; returns the body sent, or null when pristine. */
+export async function saveIamTabIfDirtyFlow(page: Page) {
+  const save = tabHeaderSaveButton(page);
+  if (!(await save.isEnabled())) return null;
+  const sent = nextAuthConfigSave(page);
+  await save.click();
+  const body = await sent;
+  await expect(page.getByText("IAM configuration updated successfully").first()).toBeVisible({
+    timeout: 15_000,
+  });
+  return body;
+}
+
+/** Saves the IAM tab (must be dirty) and returns the body sent. */
+export async function saveIamTabFlow(page: Page) {
+  await expect(tabHeaderSaveButton(page)).toBeEnabled({ timeout: 10_000 });
+  const body = await saveIamTabIfDirtyFlow(page);
+  expect(body, "IAM tab save request").not.toBeNull();
+  return body as Record<string, unknown>;
+}
+
+/** Sets the Account Action Base URL and "Use as default" (OIDC off only: both are hidden or read-only while on). */
+export async function setAccountActionBaseUrlFlow(
+  page: Page,
+  { accountActionBaseUrl, useAccountActionBaseUrlAsDefault }: IamSettingsTarget,
+) {
+  const input = page.locator('input[name="accountActionBaseUrl"]');
+  await expect(input).toBeEditable({ timeout: 10_000 });
+  const typed = accountActionBaseUrl.replace(/^https?:\/\//i, "");
+  if ((await input.inputValue()) !== typed) await input.fill(typed);
+  await setSwitchFlow(
+    page.getByRole("switch", { name: "Use account action base URL as default" }),
+    useAccountActionBaseUrlAsDefault,
+  );
+}
+
+/**
+ * Puts the IAM settings back to `target` (#414 Part B cleanup, Part D pre-clean and cleanup).
+ * Navigates afresh (drops open dialogs and unsaved edits); the switch can only be written while
+ * OIDC is on, so: OIDC on (unsaved) if off, switch → target, Save if dirty; then, if the target
+ * has OIDC off: OIDC off, base URL and "Use as default" → target (IAM replaces the base URL while
+ * OIDC is on), Save if dirty.
+ */
+export async function restoreIamSettingsFlow(page: Page, target: IamSettingsTarget) {
+  await navigateToSettingsFlow(page);
+  await switchSettingsTabFlow(page, "IAM");
+  await setSwitchFlow(oidcSwitch(page), true);
+  await setSwitchFlow(emailFirstSwitch(page), target.emailFirstSignIn);
+  await saveIamTabIfDirtyFlow(page);
+  if (!target.isOidcEnabled) {
+    await setSwitchFlow(oidcSwitch(page), false);
+    await setAccountActionBaseUrlFlow(page, target);
+    await saveIamTabIfDirtyFlow(page);
+  }
+}
