@@ -136,7 +136,7 @@ const sendAndWait = async (user: ReturnType<typeof userEvent.setup>, text: strin
   const before = calls.length;
   await user.type(textarea(), text);
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(calls.length).toBe(before + 1));
+  await waitFor(() => expect(calls).toHaveLength(before + 1));
   return lastCall();
 };
 
