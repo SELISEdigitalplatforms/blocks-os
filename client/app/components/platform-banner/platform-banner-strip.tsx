@@ -68,13 +68,14 @@ export function PlatformBannerStrip({
         )}
       </p>
       {banner.isClosable && (
+        // A 44 × 44 px target on small screens and 36 × 36 px from `sm`; the negative margins keep the strip's height.
         <button
           type="button"
           onClick={onClose}
           aria-label={t("PLATFORM_BANNER.CLOSE_THIS_NOTICE")}
-          className="-my-0.5 shrink-0 rounded-sm p-0.5 opacity-80 hover:opacity-100 focus-visible:outline-2"
+          className="-my-3 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md opacity-80 hover:opacity-100 focus-visible:outline-2 sm:-my-2 sm:h-9 sm:w-9"
         >
-          <X className="h-4 w-4" aria-hidden />
+          <X className="h-[18px] w-[18px]" aria-hidden />
         </button>
       )}
     </div>
