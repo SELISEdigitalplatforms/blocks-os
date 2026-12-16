@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using Blocks.Secrets;
 using Configuration.DomainService.Shared.Secrets;
+using Identifier.DomainService.PlatformAdmin.Access;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -17,9 +18,14 @@ namespace Api.Controllers.Os;
 /// No action returns a <see cref="Secret"/> entity. Metadata goes out as
 /// <see cref="SecretResult"/>, which has no value and no vault coordinates.
 /// </para>
+/// <para>
+/// On the root tenant's own secrets a plain console token is refused (<see cref="RootTenantGuardAttribute"/>, at
+/// class level so every action is covered); requests on any other tenant are not touched by it.
+/// </para>
 /// </remarks>
 [ApiController]
 [Route("[controller]")]
+[RootTenantGuard]
 public class SecretsController : ControllerBase
 {
     /// <summary>
