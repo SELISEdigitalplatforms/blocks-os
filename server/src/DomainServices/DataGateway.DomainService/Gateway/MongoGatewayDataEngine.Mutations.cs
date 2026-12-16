@@ -958,6 +958,7 @@ public sealed partial class MongoGatewayDataEngine
 
         ValidateRequiredFieldsOrThrow(input, schema, operationLabel);
         var r = input.Validate(schema, storedDocument is null ? null : WriteRules.ToRecord(storedDocument), nowUtc);
+        MarkupGuard.AddErrors(input, r);
         if (!r.IsValid) { _logger.LogWarning("Validation failed for {Op} on schema {SchemaName}: {Errors}", operationLabel, schema.SchemaName, r.ErrorMessage); GatewayValidationError.Throw(r); }
     }
 
@@ -970,6 +971,7 @@ public sealed partial class MongoGatewayDataEngine
         ValidateRequiredFieldsOrThrow(input, schema, OperationLabelUpdate);
         var now = DateTime.UtcNow;
         var r = input.ValidateWithoutConditions(schema, now);
+        MarkupGuard.AddErrors(input, r);
         if (HasConditionalRules(schema.Fields))
         {
             // At most 50 record errors, as for references: a bulk update over many records stops there.
