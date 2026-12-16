@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ObservabilityDriver;
 using Proxy.DomainService;
+using Scheduler.DomainService.Transfer;
 using Scheduler.DomainService.Utils;
 using Workflow.DomainService;
 using Workflow.DomainService.Logging;
@@ -101,6 +102,8 @@ public static class LogicArea
         // Workflow export and import (story #258): the request services and the target lookups the preview uses.
         services.AddWorkflowTransfer();
         services.TryAddScoped<IWorkflowImportTargetReader, WorkflowImportTargetReader>();
+        // Schedule export and import (story #258): the area and its preview; the request service is the scheduler's.
+        services.AddScheduleTransfer();
 
         UseLogicView(services, view);
         services.Configure<ExecutionLogOptions>(view.GetSection(ExecutionLogOptions.SectionName));

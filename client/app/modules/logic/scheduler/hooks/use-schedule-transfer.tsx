@@ -3,13 +3,10 @@ import { useMutation } from "@tanstack/react-query";
 import { tStatic } from "@seliseblocks/genesis-os";
 import { toast } from "@/hooks/use-toast";
 import { transferErrorBody } from "@/components/data-transfer/data-transfer.service";
-import type { UnwrappedEnvelope } from "@/components/import-review";
+import { useTransferImport } from "@/components/data-transfer/use-transfer-import";
 import { scheduleService } from "@/modules/logic/scheduler/services/schedule.service";
 import { scheduleTransferErrorText } from "@/modules/logic/scheduler/utils/schedule-transfer";
-import type {
-  ScheduleExportSelection,
-  ScheduleTransferItem,
-} from "@/modules/logic/scheduler/types/schedule.service.type";
+import type { ScheduleExportSelection } from "@/modules/logic/scheduler/types/schedule.service.type";
 
 /*
  * Schedule export and import (story #258 S4). The jobs and "finished" notifications are S2's; this hook
@@ -45,22 +42,7 @@ export const useScheduleExport = () => {
 };
 
 /** Read, preview and apply of an import file. Apply success shows "Import started". */
-export const useScheduleImport = () => {
-  const read = useMutation({ mutationFn: scheduleService.readImportFile });
-
-  const preview = useMutation({
-    mutationFn: (envelope: UnwrappedEnvelope<ScheduleTransferItem>) =>
-      scheduleService.previewImport({
-        items: envelope.items,
-        maskedValues: envelope.maskedValues,
-        sourceVersion: envelope.schemaVersion,
-      }),
-  });
-
-  const apply = useMutation({
-    mutationFn: scheduleService.applyImport,
-    onSuccess: () => toast({ variant: "success", title: text("IMPORT_STARTED") }),
-  });
-
-  return { read, preview, apply };
-};
+export const useScheduleImport = () =>
+  useTransferImport(scheduleService.imports, () =>
+    toast({ variant: "success", title: text("IMPORT_STARTED") }),
+  );

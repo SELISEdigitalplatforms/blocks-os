@@ -32,8 +32,8 @@ public sealed class ScheduleImportUpdateTests : IDisposable
     public ScheduleImportUpdateTests()
     {
         TestBlocksContext.Set("t1", "u1");
-        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<int>()))
-            .ReturnsAsync((IReadOnlyCollection<string>? ids, int _) =>
+        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>()))
+            .ReturnsAsync((IReadOnlyCollection<string>? ids) =>
             {
                 var found = (ids ?? []).Contains(_existing.ItemId) ? new List<Schedule> { _existing } : [];
                 return new ScheduleExportRead(found, found);
@@ -65,10 +65,10 @@ public sealed class ScheduleImportUpdateTests : IDisposable
         return item.ToJson();
     }
 
-    private async Task<PreviewRow> PreviewOne(JsonObject item)
+    private async Task<PreviewRow> PreviewOne(JsonObject item, bool samePlace = true)
     {
         var service = new ScheduleTransferService(_repo.Object, ScheduleTransferTestKit.Helper(), Mock.Of<IDataTransferJobService>(), _organizations.Object);
-        var preview = await service.PreviewAsync([item], [], CancellationToken.None);
+        var preview = await service.PreviewAsync([item], [], samePlace, CancellationToken.None);
         preview.Mode.Should().Be(ImportModes.CreateOrUpdate);
         return preview.Rows.Single();
     }
@@ -76,7 +76,16 @@ public sealed class ScheduleImportUpdateTests : IDisposable
     private Task<ImportResult> Apply(JsonObject item, string action, string? hash) =>
         new ScheduleImportApplyHandler(_schedules.Object, ScheduleTransferTestKit.Helper(), _organizations.Object, NullLogger<ScheduleImportApplyHandler>.Instance, _repo.Object)
             .ApplyAsync(new TransferImportContext("job-1", TransferAreas.Scheduler, ScheduleTransferRules.Format, [item], [], 1,
-                [new ImportRowChoice { Key = "0", Action = action, CurrentHash = hash }]), CancellationToken.None);
+                [new ImportRowChoice { Key = "0", Action = action, CurrentHash = hash }], SamePlace: true), CancellationToken.None);
+
+    [Fact]
+    public async Task OwnScheduleIdFromAnotherPlaceIsNewAsync()
+    {
+        var row = await PreviewOne(OwnExport(), samePlace: false);
+
+        row.Status.Should().Be(PreviewRow.StatusNew);
+        row.TargetId.Should().BeNull();
+    }
 
     [Fact]
     public async Task OwnExportUnchangedIsSameAsync()

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import React from "react";
 import { FilterChangeHandler, FilterToolbar } from "@/components/filter-toolbar";
 import { Plus, ChevronDown } from "lucide-react";
@@ -26,6 +27,8 @@ type StorageFiltersToolbarProps = {
   onReset: () => void;
   onAddConfiguration: () => void;
   onConnectStorage: () => void;
+  /** Shown before the Add menu (Import and Export). */
+  actions?: ReactNode;
 };
 
 export function StorageFiltersToolbar({
@@ -33,6 +36,7 @@ export function StorageFiltersToolbar({
   onChange,
   onReset,
   onAddConfiguration,
+  actions,
   // onConnectStorage,
 }: StorageFiltersToolbarProps) {
   const { t } = useT("data.storage");
@@ -72,24 +76,27 @@ export function StorageFiltersToolbar({
           onReset={onReset}
         />
       </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-2">
-            {t("common:ADD")}
-            <ChevronDown className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={onAddConfiguration}>
-            <Plus className="mr-2 h-4 w-4" />
-            {t("STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION")}
-          </DropdownMenuItem>
-          {/* <DropdownMenuItem onClick={onConnectStorage}>
+      <div className="flex items-center gap-2">
+        {actions}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="gap-2">
+              {t("common:ADD")}
+              <ChevronDown className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={onAddConfiguration}>
+              <Plus className="mr-2 h-4 w-4" />
+              {t("STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION")}
+            </DropdownMenuItem>
+            {/* <DropdownMenuItem onClick={onConnectStorage}>
             <Plus className="mr-2 h-4 w-4" />
             Connect to your storage
           </DropdownMenuItem> */}
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   );
 }

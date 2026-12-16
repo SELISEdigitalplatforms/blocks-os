@@ -114,7 +114,7 @@ public class EnvelopeTests
     }
 
     [Fact]
-    public void Legacy_TooManyItems_IsRefused()
+    public void Legacy_ManyItems_AreRead()
     {
         var options = new EnvelopeReadOptions
         {
@@ -123,10 +123,7 @@ public class EnvelopeTests
             ReadLegacy = _ => Enumerable.Range(0, 201).Select(_ => new JsonObject()).ToList(),
         };
 
-        var error = Refused(() => Helper().Unwrap(Bytes("""{"name":"wf"}"""), options));
-
-        error.Code.Should().Be("TOO_MANY_ITEMS");
-        error.Values!["count"].Should().Be(201);
+        Helper().Unwrap(Bytes("""{"name":"wf"}"""), options).Items.Should().HaveCount(201);
     }
 
     [Fact]
@@ -146,15 +143,22 @@ public class EnvelopeTests
     }
 
     [Fact]
-    public void Example5_TooManyItems_InTheFile()
+    public void Example5_ManyItems_HaveNoLimit()
     {
-        var file = $$"""{"format":"{{_schedule}}","schemaVersion":1,"items":{{Items(201)}}}""";
+        var file = $$"""{"format":"{{_schedule}}","schemaVersion":1,"items":{{Items(500)}}}""";
 
-        var error = Refused(() => Helper().Unwrap(Bytes(file), _scheduleV1));
+        Helper().Unwrap(Bytes(file), _scheduleV1).Items.Should().HaveCount(500);
+    }
 
-        error.Code.Should().Be("TOO_MANY_ITEMS");
-        error.Status.Should().Be(400);
-        error.Values.Should().BeEquivalentTo(new Dictionary<string, object?> { ["count"] = 201, ["max"] = 200 });
+    [Fact]
+    public void A_file_over_the_area_limit_is_too_large()
+    {
+        var options = new EnvelopeReadOptions { ExpectedFormat = _schedule, CurrentVersion = 1, MaxFileBytes = 10 };
+
+        var error = Refused(() => Helper().Unwrap(Bytes($$"""{"format":"{{_schedule}}","schemaVersion":1,"items":[{}]}"""), options));
+
+        error.Code.Should().Be("FILE_TOO_LARGE");
+        error.Values!["maxBytes"].Should().Be(10L);
     }
 
     [Fact]
@@ -288,15 +292,19 @@ public class EnvelopeTests
     }
 
     [Fact]
-    public void Example5_Wrap201_IsExportTooManyItems()
+    public void Example5_Wrap201_HasNoLimit()
     {
         var items = Enumerable.Range(0, 201).Select(i => new Item { Name = $"n{i}" }).ToList();
 
-        var error = Refused(() => Helper().Wrap(_workflow, 1, items, [], [], _source));
+        Helper().Wrap(_workflow, 1, items, [], [], _source).Items.Should().HaveCount(201);
+    }
 
-        error.Code.Should().Be("EXPORT_TOO_MANY_ITEMS");
-        error.Values!["count"].Should().Be(201);
-        error.Values["max"].Should().Be(200);
+    [Fact]
+    public void Serialize_UsesTheGivenLimit()
+    {
+        var envelope = Helper().Wrap(_workflow, 1, [new Item { Name = "n" }], [], [], _source);
+
+        Refused(() => Helper().Serialize(envelope, 10)).Values!["maxBytes"].Should().Be(10L);
     }
 
     [Fact]
@@ -357,26 +365,6 @@ public class EnvelopeTests
         result.SchemaVersion.Should().Be(1);
     }
 
-    // ---- EnsureItemCount ----
-
-    [Theory]
-    [InlineData(0, "NO_ITEMS")]
-    [InlineData(-1, "NO_ITEMS")]
-    [InlineData(201, "TOO_MANY_ITEMS")]
-    public void EnsureItemCount_Refuses(int count, string code)
-    {
-        Refused(() => Helper().EnsureItemCount(count)).Code.Should().Be(code);
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(200)]
-    public void EnsureItemCount_Accepts(int count)
-    {
-        var act = () => Helper().EnsureItemCount(count);
-        act.Should().NotThrow();
-    }
-
     // ---- GetSourceAsync ----
 
     [Fact]
@@ -395,6 +383,8 @@ public class EnvelopeTests
 
             source.Environment.Should().Be("stg");
             source.ProjectName.Should().Be("Project One");
+            source.TenantId.Should().Be("tenant-1");
+            source.OrganizationId.Should().Be("org-1");
         }
         finally
         {
@@ -411,6 +401,30 @@ public class EnvelopeTests
 
         source.Environment.Should().BeEmpty();
         source.ProjectName.Should().BeEmpty();
+        source.TenantId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("tenant-1", "org-1", true)]
+    [InlineData("tenant-1", null, false)]
+    [InlineData("tenant-2", "org-1", false)]
+    [InlineData(null, null, false)]
+    public void IsSamePlace_NeedsTheCallersTenantAndOrganization(string? tenantId, string? organizationId, bool same)
+    {
+        BlocksContext.SetContext(BlocksContext.Create(
+            tenantId: "tenant-1", roles: [], userId: "user-1", isAuthenticated: true, requestUri: "/",
+            organizationId: "org-1", expireOn: DateTime.UtcNow.AddHours(1), email: string.Empty, permissions: [],
+            userName: string.Empty, phoneNumber: string.Empty, displayName: string.Empty, oauthToken: string.Empty,
+            originalTenantId: "tenant-1"));
+        try
+        {
+            Helper().IsSamePlace(new EnvelopeSource { TenantId = tenantId, OrganizationId = organizationId }).Should().Be(same);
+            Helper().IsSamePlace(null).Should().BeFalse();
+        }
+        finally
+        {
+            BlocksContext.SetContext(null);
+        }
     }
 
     [Fact]

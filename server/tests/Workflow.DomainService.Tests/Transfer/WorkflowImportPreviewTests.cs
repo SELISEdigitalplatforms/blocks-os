@@ -1,7 +1,8 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
+using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Contracts;
-using Blocks.DataTransfer.Jobs;
+using Workflow.DomainService.Repositories;
 using FluentAssertions;
 using Moq;
 using Workflow.DomainService.Transfer;
@@ -13,13 +14,17 @@ namespace Workflow.DomainService.Tests.Transfer;
 public sealed class WorkflowImportPreviewTests
 {
     private readonly FakeTargetReader _reader = new();
-    private readonly Mock<IDataTransferJobService> _jobs = new(MockBehavior.Strict);
+    private readonly Mock<IWorkflowRepository> _workflows = new(MockBehavior.Strict);
 
-    private WorkflowImportPreviewService Service(int maxItems = 200) =>
-        new(Helper(maxItems), new WorkflowImportFieldRules(_reader, Helper(maxItems)), _jobs.Object);
+    private WorkflowImportPreviewService Service() =>
+        new(new WorkflowImportFieldRules(_reader, Helper()), new WorkflowImportMatcher(_workflows.Object, Helper(), new FixedTime(Now)));
+
+    /// <summary>A file from another place: no row is matched, so the workflow repository is never read.</summary>
+    private Task<ImportPreview> PreviewAsync(IReadOnlyList<JsonObject> items, params MaskedValue[] masked) =>
+        Service().PreviewAsync(new TransferImportInput(new UnwrappedEnvelope { Items = items, MaskedValues = masked }, SamePlace: false), CancellationToken.None);
 
     private async Task<PreviewRow> RowOfAsync(JsonObject item, params MaskedValue[] masked) =>
-        (await Service().PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = [item], MaskedValues = masked }, CancellationToken.None).ConfigureAwait(false)).Rows.Single();
+        (await PreviewAsync([item], masked).ConfigureAwait(false)).Rows.Single();
 
     private static JsonObject One(string type, JsonObject parameters, string category = "action") => Item("A", [Node("n1", type, parameters, category)]);
 
@@ -32,7 +37,7 @@ public sealed class WorkflowImportPreviewTests
         row.Name.Should().Be("A");
         row.Status.Should().Be(PreviewRow.StatusNew);
         row.Warnings.Should().BeEmpty();
-        _jobs.VerifyNoOtherCalls();
+        _workflows.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -43,7 +48,7 @@ public sealed class WorkflowImportPreviewTests
         var noSettings = Item("D", [Node("n1", "manual", category: "trigger")]);
         noSettings["settings"] = "x";
 
-        var preview = await Service().PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = [noName, badNode, noSettings] }, CancellationToken.None);
+        var preview = await PreviewAsync([noName, badNode, noSettings]);
 
         preview.Rows.Should().OnlyContain(r => r.Status == PreviewRow.StatusBlocked && r.ReasonCode == WorkflowTransferCodes.InvalidItem);
     }
@@ -127,7 +132,7 @@ public sealed class WorkflowImportPreviewTests
         var toVisible = Item("B", [Node("n1", "manual", category: "trigger")], settings: Alert("visible-target"));
         var toNothing = Item("C", [Node("n1", "manual", category: "trigger")], settings: Alert("gone"));
 
-        var rows = (await Service().PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = [errorFlow, toFile, toVisible, toNothing] }, CancellationToken.None)).Rows;
+        var rows = (await PreviewAsync([errorFlow, toFile, toVisible, toNothing])).Rows;
 
         rows[1].Warning(WorkflowTransferCodes.AlertTargetCleared).Should().BeNull();
         rows[2].Warning(WorkflowTransferCodes.AlertTargetCleared).Should().BeNull();
@@ -205,56 +210,9 @@ public sealed class WorkflowImportPreviewTests
     {
         var items = Enumerable.Range(0, 5).Select(i => Item($"W{i}", [Node("n1", "proxy", new JsonObject { ["proxyId"] = $"p{i}" })])).ToList();
 
-        await Service().PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = items }, CancellationToken.None);
+        await PreviewAsync(items);
 
         _reader.Calls.Count(c => c == nameof(FakeTargetReader.ExistingProxiesAsync)).Should().Be(1);
         _reader.Calls.Count(c => c == nameof(FakeTargetReader.WorkflowNamesCountAsync)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task NoItemsAndTooManyItemsAreRejectedAsync()
-    {
-        var none = () => Service().PreviewAsync(new ImportPreviewRequest<JsonObject>(), CancellationToken.None);
-        var many = () => Service(maxItems: 1).PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = [One("manual", [], "trigger"), One("manual", [], "trigger")] }, CancellationToken.None);
-
-        (await none.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.NoItems);
-        (await many.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.TooManyItems);
-    }
-
-    [Fact]
-    public async Task StartApplyUnknownOrRepeatedKeyIsInvalidChoicesAndQueuesNothingAsync()
-    {
-        var item = One("manual", [], "trigger");
-        foreach (var rows in new[]
-        {
-            new[] { new ImportRowChoice { Key = "5", Action = ImportRowChoice.ActionCreate } },
-            [new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate }, new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionSkip }],
-        })
-        {
-            var act = () => Service().StartApplyAsync(new ImportApplyRequest<JsonObject> { Items = [item], Rows = rows }, CancellationToken.None);
-            (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.InvalidChoices);
-        }
-
-        _jobs.VerifyNoOtherCalls();
-        _reader.Calls.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task StartApplyValidChoicesQueuesTheImportJobAsync()
-    {
-        StartImportJob? queued = null;
-        _jobs.Setup(j => j.StartImportAsync(It.IsAny<StartImportJob>(), It.IsAny<CancellationToken>()))
-            .Callback((StartImportJob job, CancellationToken _) => queued = job)
-            .ReturnsAsync(new DataTransferJobStarted("job-2", "queued"));
-        var request = new ImportApplyRequest<JsonObject> { Items = [One("manual", [], "trigger")], SourceVersion = 1, Rows = [new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate }] };
-
-        var started = await Service().StartApplyAsync(request, CancellationToken.None);
-
-        started.Should().Be(new WorkflowImportStarted("job-2", "queued", 1));
-        queued!.Area.Should().Be(TransferAreas.Workflow);
-        queued.Format.Should().Be(WorkflowTransferFormat.Name);
-        queued.Items.Should().HaveCount(1);
-        queued.Rows.Should().ContainSingle(r => r.Key == "0");
-        _reader.Calls.Should().BeEmpty();
     }
 }

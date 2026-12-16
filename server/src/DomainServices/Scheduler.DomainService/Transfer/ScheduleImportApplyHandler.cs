@@ -49,7 +49,7 @@ namespace Scheduler.DomainService.Transfer
             var items = context.Items.Select(i => i?.DeepClone() as JsonObject).ToList();
             var rows = ScheduleTransferRules.Rows(items);
             // Revision 6.9: the matches as they are now, so an update of a schedule changed since the preview is TARGET_CHANGED.
-            var matched = _matcher is null ? new Dictionary<int, Schedule>() : await _matcher.MatchAsync(items, rows).ConfigureAwait(false);
+            var matched = _matcher is null || !context.SamePlace ? new Dictionary<int, Schedule>() : await _matcher.MatchAsync(items, rows).ConfigureAwait(false);
             var choices = _helper.ValidateChoices(
                 new ImportApplyRequest<JsonObject?> { Items = items, MaskedValues = context.MaskedValues, SourceVersion = context.SourceVersion, Rows = context.Rows },
                 rows);

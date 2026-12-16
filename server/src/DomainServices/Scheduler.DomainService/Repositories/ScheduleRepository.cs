@@ -133,7 +133,7 @@ namespace Scheduler.DomainService.Repositories
             return new BsonDocumentProjectionDefinition<Schedule>(document);
         }
 
-        public async Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds, int limit)
+        public async Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds)
         {
             var filter = Builders<Schedule>.Filter.Eq(x => x.Kind, ScheduleKind.Application);
             if (itemIds is not null)
@@ -148,7 +148,6 @@ namespace Scheduler.DomainService.Repositories
             var projection = WithTransferFields(scope.Projection);
             var stored = await (projection is null ? find : find.Project<Schedule>(projection))
                 .SortBy(x => x.ItemId)
-                .Limit(limit + 1)
                 .ToListAsync().ConfigureAwait(false);
             return new ScheduleExportRead(stored, scope.ForView(stored));
         }

@@ -4,6 +4,9 @@ namespace Scheduler.DomainService.Transfer
     public static class ScheduleTransferCodes
     {
         // Export request and job.
+        /// <summary>The retired file read: import files go to Storage first.</summary>
+        public const string PreviewRequired = "PREVIEW_REQUIRED";
+
         public const string ExportSelectionInvalid = "EXPORT_SELECTION_INVALID";
         public const string ScheduleNotFound = "SCHEDULE_NOT_FOUND";
 

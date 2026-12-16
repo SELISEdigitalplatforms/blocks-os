@@ -157,8 +157,8 @@ public sealed class SchedulerGuardTests(SchedulerRedisFixture redis)
         public Task<(List<Schedule>? Items, long TotalCount)> GetAllAsync(string searchKey, int pageNumber, int pageSize, ScheduleKind? scheduleKind = null) =>
             inner.GetAllAsync(searchKey, pageNumber, pageSize, scheduleKind);
 
-        public Task<Scheduler.DomainService.Repositories.ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds, int limit) =>
-            inner.GetApplicationForExportAsync(itemIds, limit);
+        public Task<Scheduler.DomainService.Repositories.ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds) =>
+            inner.GetApplicationForExportAsync(itemIds);
 
         public Task<IReadOnlySet<string>> GetApplicationNamesAsync(IReadOnlyCollection<string> names) => inner.GetApplicationNamesAsync(names);
     }

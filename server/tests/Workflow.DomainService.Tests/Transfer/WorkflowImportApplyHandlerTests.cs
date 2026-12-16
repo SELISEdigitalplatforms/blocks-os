@@ -37,7 +37,7 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
         new(new WorkflowImportFieldRules(_reader, Helper()), Helper(), _repo.Object, new FixedTime(Now), _logger.Object);
 
     private Task<ImportResult> Apply(IReadOnlyList<JsonObject> items, params ImportRowChoice[] rows) =>
-        Handler().ApplyAsync(new TransferImportContext("job-1", TransferAreas.Workflow, WorkflowTransferFormat.Name, items, [], 1, rows), CancellationToken.None);
+        Handler().ApplyAsync(new TransferImportContext("job-1", TransferAreas.Workflow, WorkflowTransferFormat.Name, items, [], 1, rows, SamePlace: true), CancellationToken.None);
 
     private static ImportRowChoice Create(string key, Dictionary<string, JsonNode?>? fields = null) =>
         new() { Key = key, Action = ImportRowChoice.ActionCreate, Fields = fields };

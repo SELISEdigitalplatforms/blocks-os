@@ -22,6 +22,9 @@ public sealed class PreviewRow
     /// <summary>Required when blocked, null when new.</summary>
     public string? ReasonCode { get; set; }
 
+    /// <summary>Values for the reason text, e.g. <c>{ kind, name }</c> of a missing reference.</summary>
+    public IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?>? ReasonValues { get; set; }
+
     public IReadOnlyList<PreviewWarning> Warnings { get; set; } = [];
 
     public IReadOnlyList<PreviewRequirement> Requires { get; set; } = [];

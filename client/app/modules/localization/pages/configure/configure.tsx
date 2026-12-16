@@ -29,6 +29,7 @@ import {
 } from "@/components/ui-kits/table/table";
 import { AiTranslationCard } from "@/modules/localization/components/configure/ai-translation-card";
 import NewLanguage from "@/modules/localization/components/modals/new-language/new-language";
+import { LocalizationTransferActions } from "@/modules/localization/components/localization-transfer/localization-transfer-actions";
 import {
   useDeleteLanguage,
   useGetLanguages,
@@ -489,24 +490,27 @@ function Configure() {
     <div>
       <div className="flex items-end justify-between">
         <h1 className="mt-5 text-2xl font-semibold">{t("CONFIGURE.PAGE_TITLE")}</h1>
-        <Dialog open={isNewLanguageDialogOpen} onOpenChange={setIsNewLanguageDialogOpen}>
-          <DialogTrigger asChild>
-            <Button
-              size="sm"
-              variant="default"
-              className="h-10 bg-primary text-sm text-primary-foreground"
-            >
-              <Plus className="mr-2 h-5 w-5" />
-              <span className="sr-only sm:not-sr-only">{t("CONFIGURE.NEW_LANGUAGE")}</span>
-            </Button>
-          </DialogTrigger>
-          {isNewLanguageDialogOpen && (
-            <NewLanguage
-              onClose={(val) => setIsNewLanguageDialogOpen(val ?? false)}
-              existingLanguages={languageListData || []}
-            />
-          )}
-        </Dialog>
+        <div className="flex items-center gap-2">
+          <LocalizationTransferActions />
+          <Dialog open={isNewLanguageDialogOpen} onOpenChange={setIsNewLanguageDialogOpen}>
+            <DialogTrigger asChild>
+              <Button
+                size="sm"
+                variant="default"
+                className="h-10 bg-primary text-sm text-primary-foreground"
+              >
+                <Plus className="mr-2 h-5 w-5" />
+                <span className="sr-only sm:not-sr-only">{t("CONFIGURE.NEW_LANGUAGE")}</span>
+              </Button>
+            </DialogTrigger>
+            {isNewLanguageDialogOpen && (
+              <NewLanguage
+                onClose={(val) => setIsNewLanguageDialogOpen(val ?? false)}
+                existingLanguages={languageListData || []}
+              />
+            )}
+          </Dialog>
+        </div>
       </div>
       <Card className="mt-6 rounded-sm border border-border shadow-none">
         <CardHeader>

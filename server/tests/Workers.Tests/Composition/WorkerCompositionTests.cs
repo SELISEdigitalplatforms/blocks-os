@@ -378,6 +378,11 @@ public class WorkerCompositionTests
     private static bool IsIntendedEnumerable(Type serviceType) =>
         serviceType == typeof(IHostedService)
         || serviceType == typeof(Mail.DomainService.Mails.Strategies.IInboundMailPoller)
+        // Story #258: every part adds its transfer areas, previews and job handlers to these lists.
+        || serviceType == typeof(Blocks.DataTransfer.Areas.TransferArea)
+        || serviceType == typeof(Blocks.DataTransfer.Areas.ITransferImportPreviewer)
+        || serviceType == typeof(Blocks.DataTransfer.Jobs.ITransferExportHandler)
+        || serviceType == typeof(Blocks.DataTransfer.Jobs.ITransferImportHandler)
         || (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IConsumer<>));
 
     /// <summary>Every part composed into a fresh collection (registrations only; nothing is resolved).</summary>

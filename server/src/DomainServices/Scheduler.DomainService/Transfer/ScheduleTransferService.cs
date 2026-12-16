@@ -14,12 +14,6 @@ namespace Scheduler.DomainService.Transfer
     {
         private const int _organizationOptionsPage = 100;
 
-        private static readonly EnvelopeReadOptions _readOptions = new()
-        {
-            ExpectedFormat = ScheduleTransferRules.Format,
-            CurrentVersion = ScheduleTransferRules.CurrentVersion,
-        };
-
         private readonly IScheduleRepository _schedules;
         private readonly IDataTransferHelper _helper;
         private readonly IDataTransferJobService _jobs;
@@ -35,7 +29,6 @@ namespace Scheduler.DomainService.Transfer
 
         public async Task<DataTransferJobStarted> StartExportAsync(StartScheduleExportRequestDto? request, CancellationToken ct)
         {
-            var max = _helper.Limits.MaxImportItems;
             var all = request?.All == true;
             var ids = request?.ItemIds;
             if (all == (ids is not null)
@@ -44,15 +37,13 @@ namespace Scheduler.DomainService.Transfer
                 throw new DataTransferException(ScheduleTransferCodes.ExportSelectionInvalid, StatusCodes.Status400BadRequest);
             }
 
-            if (ids is not null && ids.Count > max) throw TooMany(ids.Count, max);
 
-            var read = await _schedules.GetApplicationForExportAsync(all ? null : ids, max).ConfigureAwait(false);
+            var read = await _schedules.GetApplicationForExportAsync(all ? null : ids).ConfigureAwait(false);
             int count;
             if (all)
             {
                 count = read.Stored.Count;
                 if (count == 0) throw new DataTransferException(DataTransferCodes.ExportNoItems, StatusCodes.Status400BadRequest);
-                if (count > max) throw TooMany(count, max);
             }
             else
             {
@@ -65,17 +56,10 @@ namespace Scheduler.DomainService.Transfer
             return await _jobs.StartExportAsync(new StartExportJob(TransferAreas.Scheduler, parameters.ToJson(), count), ct).ConfigureAwait(false);
         }
 
-        public async Task<UnwrappedEnvelope> ReadAsync(IFormFile? file, CancellationToken ct)
-        {
-            var bytes = await _helper.ReadUploadAsync(file, ct).ConfigureAwait(false);
-            return _helper.Unwrap(bytes, _readOptions);
-        }
-
-        public async Task<ImportPreview> PreviewAsync(IReadOnlyList<JsonObject> items, IReadOnlyList<MaskedValue> maskedValues, CancellationToken ct)
+        public async Task<ImportPreview> PreviewAsync(IReadOnlyList<JsonObject> items, IReadOnlyList<MaskedValue> maskedValues, bool samePlace, CancellationToken ct)
         {
             items ??= [];
             maskedValues ??= [];
-            _helper.EnsureItemCount(items.Count);
             var rows = ScheduleTransferRules.Rows(items);
 
             // One read of each kind, for all items together.
@@ -120,21 +104,9 @@ namespace Scheduler.DomainService.Transfer
                 }
             }
 
-            // Revision 6.9: rows that match a schedule of this project become changed or same.
-            await new ScheduleImportMatcher(_schedules, _helper).MatchAsync(items, rows).ConfigureAwait(false);
+            // Revision 6.9: rows that match a schedule here become changed or same (a file from this project and organization only).
+            if (samePlace) await new ScheduleImportMatcher(_schedules, _helper).MatchAsync(items, rows).ConfigureAwait(false);
             return new ImportPreview { Rows = rows, Secrets = secrets, Mode = ScheduleImportMatcher.Mode };
-        }
-
-        public async Task<DataTransferJobStarted> StartApplyAsync(ImportApplyRequest<JsonObject>? request, CancellationToken ct)
-        {
-            request ??= new ImportApplyRequest<JsonObject>();
-            var items = request.Items ?? [];
-            _helper.EnsureItemCount(items.Count);
-            // Only an unknown or repeated row key is a request error; any other refusal fails its row in the job.
-            _helper.ValidateChoices(request, ScheduleTransferRules.Rows(items));
-            return await _jobs.StartImportAsync(
-                new StartImportJob(TransferAreas.Scheduler, ScheduleTransferRules.Format, items, request.MaskedValues ?? [], request.SourceVersion, request.Rows ?? []),
-                ct).ConfigureAwait(false);
         }
 
         private List<PreviewWarning> Warnings(JsonObject item, string key, IReadOnlyList<MaskedValue> maskedValues, IReadOnlySet<string> sameNames,
@@ -212,11 +184,6 @@ namespace Scheduler.DomainService.Transfer
             var found = read.Stored.Select(s => s.ItemId).ToHashSet(StringComparer.Ordinal);
             return ids.Where(id => !found.Contains(id)).ToList();
         }
-
-        internal static DataTransferException TooMany(int count, int max) => new(
-            DataTransferCodes.ExportTooManyItems,
-            StatusCodes.Status400BadRequest,
-            new Dictionary<string, object?>(StringComparer.Ordinal) { ["count"] = count, ["max"] = max });
 
         internal static DataTransferException NotFound(IReadOnlyList<string> ids) => new(
             ScheduleTransferCodes.ScheduleNotFound,

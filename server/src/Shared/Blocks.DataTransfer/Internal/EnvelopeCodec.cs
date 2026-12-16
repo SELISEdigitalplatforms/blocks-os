@@ -1,51 +1,17 @@
-using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer.Contracts;
-using Microsoft.AspNetCore.Http;
 
 namespace Blocks.DataTransfer.Internal;
 
 /// <summary>
-/// The envelope group: upload read, wrap, serialise, unwrap, the item count and the apply choices. Adapted from
+/// The envelope group: wrap, serialise, unwrap, the item count and the apply choices. Adapted from
 /// ProxyTransferCodec, ProxyTransferService and SchemaExchangeCodec (copied, never called).
 /// </summary>
 internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider time)
 {
-    private const int _readChunkBytes = 81920;
     private const int _maxActualFormatLength = 100;
     private static readonly byte[] _utf8Bom = [0xEF, 0xBB, 0xBF];
-
-    public async Task<byte[]> ReadUploadAsync(IFormFile? file, CancellationToken ct)
-    {
-        if (file is null || file.Length == 0) throw Errors.FileRequired();
-        if (file.Length > limits.MaxImportFileBytes) throw Errors.FileTooLarge(limits.MaxImportFileBytes, file.Length);
-
-        // The declared length is not trusted: never read more than one byte past the limit.
-        var bound = limits.MaxImportFileBytes + 1;
-        using var buffer = new MemoryStream();
-        var chunk = ArrayPool<byte>.Shared.Rent(_readChunkBytes);
-        try
-        {
-            var stream = file.OpenReadStream();
-            await using var streamScope = stream.ConfigureAwait(false);
-            while (buffer.Length < bound)
-            {
-                var want = (int)Math.Min(chunk.Length, bound - buffer.Length);
-                var read = await stream.ReadAsync(chunk.AsMemory(0, want), ct).ConfigureAwait(false);
-                if (read == 0) break;
-                await buffer.WriteAsync(chunk.AsMemory(0, read), ct).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(chunk);
-        }
-
-        if (buffer.Length > limits.MaxImportFileBytes) throw Errors.FileTooLarge(limits.MaxImportFileBytes);
-        if (buffer.Length == 0) throw Errors.FileRequired();
-        return buffer.ToArray();
-    }
 
     public DataTransferEnvelope<TItem> Wrap<TItem>(string format, int schemaVersion, IReadOnlyList<TItem> items,
         IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source, IEnumerable<string>? hashIgnore = null)
@@ -54,7 +20,6 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
         ArgumentOutOfRangeException.ThrowIfLessThan(schemaVersion, 1);
         var count = items?.Count ?? 0;
         if (count == 0) throw Errors.ExportNoItems();
-        if (count > limits.MaxImportItems) throw Errors.ExportTooManyItems(count, limits.MaxImportItems);
         var ignore = hashIgnore?.ToList();
 
         return new DataTransferEnvelope<TItem>
@@ -70,11 +35,12 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
         };
     }
 
-    public byte[] Serialize<TItem>(DataTransferEnvelope<TItem> envelope)
+    public byte[] Serialize<TItem>(DataTransferEnvelope<TItem> envelope, long? maxBytes = null)
     {
         ArgumentNullException.ThrowIfNull(envelope);
+        var max = maxBytes ?? limits.MaxImportFileBytes;
         var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, DataTransferJson.Indented);
-        if (bytes.LongLength > limits.MaxImportFileBytes) throw Errors.ExportTooLarge(limits.MaxImportFileBytes);
+        if (bytes.LongLength > max) throw Errors.ExportTooLarge(max);
         return bytes;
     }
 
@@ -83,7 +49,8 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
         ArgumentNullException.ThrowIfNull(options);
 
         // 1. Size, before anything is parsed.
-        if (file.Length > limits.MaxImportFileBytes) throw Errors.FileTooLarge(limits.MaxImportFileBytes, file.Length);
+        var max = options.MaxFileBytes ?? limits.MaxImportFileBytes;
+        if (file.Length > max) throw Errors.FileTooLarge(max, file.Length);
 
         // 2. JSON.
         var root = Parse(file);
@@ -143,10 +110,9 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
         };
     }
 
-    public void EnsureItemCount(int count)
+    public static void EnsureItemCount(int count)
     {
         if (count <= 0) throw Errors.NoItems();
-        if (count > limits.MaxImportItems) throw Errors.TooManyItems(count, limits.MaxImportItems);
     }
 
     public static IReadOnlyList<ImportRowChoiceCheck> ValidateChoices<TItem>(ImportApplyRequest<TItem> request, IReadOnlyList<PreviewRow> recomputed)
@@ -249,7 +215,7 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
         }
     }
 
-    private List<JsonObject> CheckItems(List<JsonNode?> nodes)
+    private static List<JsonObject> CheckItems(List<JsonNode?> nodes)
     {
         var items = new List<JsonObject>(nodes.Count);
         for (var i = 0; i < nodes.Count; i++)
@@ -272,7 +238,13 @@ internal sealed class EnvelopeCodec(DataTransferOptions limits, TimeProvider tim
 
     private static EnvelopeSource? Source(JsonNode? node) =>
         node is JsonObject obj
-            ? new EnvelopeSource { Environment = Text(obj["environment"]) ?? string.Empty, ProjectName = Text(obj["projectName"]) ?? string.Empty }
+            ? new EnvelopeSource
+            {
+                Environment = Text(obj["environment"]) ?? string.Empty,
+                ProjectName = Text(obj["projectName"]) ?? string.Empty,
+                TenantId = Text(obj["tenantId"]),
+                OrganizationId = Text(obj["organizationId"]),
+            }
             : null;
 
     private static List<string> SecretNames(JsonNode? node) =>
