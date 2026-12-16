@@ -5,6 +5,7 @@ using Identifier.DomainService.Shared;
 using FluentValidation;
 using Identifier.DomainService.Shared.Dtos;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -33,7 +34,7 @@ namespace Identifier.DomainService.Migration
         private readonly ICryptoService _cryptoService;
         private readonly IHttpService _httpService;
         private readonly ILogger<MigrationService> _logger;
-        private readonly ITransferMigrationService? _transferMigration;
+        private readonly IServiceScopeFactory? _scopes;
 
         [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public MigrationService(
@@ -48,9 +49,9 @@ namespace Identifier.DomainService.Migration
             IHttpService httpService,
             ILogger<MigrationService> logger,
             IBlocksDataAccess dataAccess,
-            ITransferMigrationService? transferMigration = null)
+            IServiceScopeFactory? scopes = null)
         {
-            _transferMigration = transferMigration;
+            _scopes = scopes;
             _dataAccess = dataAccess;
             _cacheClient = cacheClient;
             _messageClient = messageClient;
@@ -135,15 +136,21 @@ namespace Identifier.DomainService.Migration
                 return new MigrationReviewResponse { IsSuccess = false, Errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage) };
             }
 
-            var reviews = await TransferMigration.ReviewAsync(request.ProjectKey, request.TargetedProjectKey, request.Areas, ct);
+            await using var scope = TransferScope();
+            var reviews = await scope.ServiceProvider.GetRequiredService<ITransferMigrationService>()
+                .ReviewAsync(request.ProjectKey, request.TargetedProjectKey, request.Areas, ct);
             return new MigrationReviewResponse { IsSuccess = true, Areas = reviews };
         }
 
-        public Task<IReadOnlyList<TransferMigrationRecord>> GetMigrationsAsync(string tenantGroupId, CancellationToken ct) =>
-            TransferMigration.ListAsync(tenantGroupId, ct);
+        public async Task<IReadOnlyList<TransferMigrationRecord>> GetMigrationsAsync(string tenantGroupId, CancellationToken ct)
+        {
+            await using var scope = TransferScope();
+            return await scope.ServiceProvider.GetRequiredService<ITransferMigrationService>().ListAsync(tenantGroupId, ct);
+        }
 
-        private ITransferMigrationService TransferMigration =>
-            _transferMigration ?? throw new InvalidOperationException("Environment migration by feature is not registered in this host.");
+        // This service is a singleton and the migration service is scoped: each call gets its own scope.
+        private AsyncServiceScope TransferScope() =>
+            (_scopes ?? throw new InvalidOperationException("Environment migration by feature is not registered in this host.")).CreateAsyncScope();
 
         public static string GenerateSecureRandomNumber()
         {
@@ -234,7 +241,8 @@ namespace Identifier.DomainService.Migration
             {
                 await _cacheClient.RemoveKeyAsync(request.VerificationId);
                 // Each chosen feature runs as its own import/export, step by step, as this user.
-                var migrationId = await TransferMigration.StartAsync(
+                await using var scope = TransferScope();
+                var migrationId = await scope.ServiceProvider.GetRequiredService<ITransferMigrationService>().StartAsync(
                     data.Request.TenantGroupId, data.Request.ProjectKey, data.Request.TargetedProjectKey, data.Request.Areas, CancellationToken.None);
                 await NotifyMigrationStarted(data.Request.ProjectKey, data.Request.TargetedProjectKey);
                 return new MigrationOtpVerificationResponse { IsSuccess = true, IsValid = true, MigrationId = migrationId };

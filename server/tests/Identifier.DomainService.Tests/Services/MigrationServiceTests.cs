@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Blocks.DataTransfer.Migration;
 using Blocks.Genesis;
 using Identifier.DomainService.Dtos;
@@ -55,7 +56,8 @@ namespace Identifier.DomainService.Tests.Services
             _tenants.Object,
             _cryptoService.Object,
             _httpService.Object,
-            _logger.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess(), _transferMigration.Object);
+            _logger.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess(),
+            new ServiceCollection().AddSingleton(_transferMigration.Object).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
 
         private static MigrationRequest Request() => new()
         {
