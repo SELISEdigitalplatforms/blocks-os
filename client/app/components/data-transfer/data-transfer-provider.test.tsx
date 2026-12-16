@@ -109,7 +109,10 @@ describe("DataTransferProvider", () => {
   it("no list reload for a failed import, another project's import, or an export", () => {
     render(<DataTransferProvider />);
     notify("import-finished", payload({ area: "workflow", kind: "import", status: "Failed" }));
-    notify("import-finished", payload({ area: "workflow", kind: "import", status: "Done", projectKey: "p2" }));
+    notify(
+      "import-finished",
+      payload({ area: "workflow", kind: "import", status: "Done", projectKey: "p2" }),
+    );
     mockDownloadUrl.mockResolvedValue(null as unknown as IGetFileByFileIDResponse);
     notify("export-finished", payload({ area: "workflow" }));
     expect(mockInvalidate).not.toHaveBeenCalled();

@@ -1,11 +1,6 @@
 import { api } from "@/lib/http-client";
 import { SCHEDULER_ENDPOINTS } from "@/modules/logic/scheduler/constants/endpoint.constant";
-import type {
-  ImportApplyRequest,
-  ImportPreview,
-  ImportPreviewRequest,
-  UnwrappedEnvelope,
-} from "@/components/import-review";
+import { createTransferImportApi } from "@/components/data-transfer";
 import {
   IBaseMutationResponse,
   IBaseResponse,
@@ -67,24 +62,18 @@ export class ScheduleService {
     return this.logicHttpClient.post(SCHEDULER_ENDPOINTS.START_EXPORT, selection);
   };
 
-  /** Reads an export file once; a refused file throws with `{ code, values }`. */
-  readImportFile = (file: File): Promise<UnwrappedEnvelope<ScheduleTransferItem>> => {
-    const form = new FormData();
-    form.append("file", file, file.name);
-    return this.logicHttpClient.post(SCHEDULER_ENDPOINTS.READ_IMPORT_FILE, form);
-  };
-
-  /** The read-only preview: one row per item. */
-  previewImport = (request: ImportPreviewRequest<ScheduleTransferItem>): Promise<ImportPreview> => {
-    return this.logicHttpClient.post(SCHEDULER_ENDPOINTS.PREVIEW_IMPORT, request);
-  };
-
-  /** Queues the import job with the user's row choices. */
-  applyImport = (
-    request: ImportApplyRequest<ScheduleTransferItem>,
-  ): Promise<ScheduleTransferStarted> => {
-    return this.logicHttpClient.post(SCHEDULER_ENDPOINTS.APPLY_IMPORT, request);
-  };
+  /**
+   * Import: upload the file to project storage, preview the stored file, then queue the job with the user's row
+   * choices. A refused request throws with `{ code, values }`.
+   */
+  readonly imports = createTransferImportApi<ScheduleTransferItem, ScheduleTransferStarted>(
+    this.logicHttpClient,
+    {
+      uploadUrl: SCHEDULER_ENDPOINTS.IMPORT_UPLOAD_URL,
+      preview: SCHEDULER_ENDPOINTS.PREVIEW_IMPORT,
+      apply: SCHEDULER_ENDPOINTS.APPLY_IMPORT,
+    },
+  );
 }
 
 export const scheduleService = new ScheduleService();

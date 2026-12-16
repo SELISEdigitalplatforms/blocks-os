@@ -37,9 +37,7 @@ namespace Workflow.DomainService.Transfer
         {
             ArgumentNullException.ThrowIfNull(context);
             var tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
-            var max = _helper.Limits.MaxImportItems;
             var ids = await ResolveIdsAsync(tenantId, context.Parameters).ConfigureAwait(false);
-            if (ids.Count > max) throw WorkflowExportService.TooMany(ids.Count, max);
 
             var items = new List<JsonObject>(ids.Count);
             var masked = new List<MaskedValue>();

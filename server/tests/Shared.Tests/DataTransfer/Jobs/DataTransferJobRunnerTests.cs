@@ -1,3 +1,4 @@
+using Blocks.DataTransfer.Areas;
 using System.Text.Json;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Contracts;
@@ -21,20 +22,21 @@ public sealed class DataTransferJobRunnerTests : IDisposable
     private readonly List<BuiltInPayloadNotification> _sent = [];
     private readonly FakeExportHandler _export = new(TransferAreas.Scheduler);
     private readonly FakeImportHandler _import = new(TransferAreas.Workflow);
-    private readonly List<(long Length, byte[] Bytes, string Name, string Area)> _uploads = [];
+    private readonly List<(long Length, byte[] Bytes, string Name, string? Folder)> _uploads = [];
     private readonly ServiceProvider _provider;
 
     public DataTransferJobRunnerTests()
     {
         SetContext();
-        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Stream s, long length, string name, string area, CancellationToken _) =>
+        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Stream s, long length, string name, string? folder, CancellationToken _) =>
             {
                 using var copy = new MemoryStream();
                 await s.CopyToAsync(copy);
-                _uploads.Add((length, copy.ToArray(), name, area));
+                _uploads.Add((length, copy.ToArray(), name, folder));
                 return "file-9";
             });
+        _files.Setup(f => f.ReadAsync("import-file", null, It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(ImportFile);
         _notify.Setup(n => n.SendAsync(It.IsAny<BuiltInPayloadNotification>()))
             .Callback<BuiltInPayloadNotification>(_sent.Add).ReturnsAsync(true);
         _provider = new ServiceCollection()
@@ -49,8 +51,8 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         BlocksContext.ClearContext();
     }
 
-    private DataTransferJobRunner Sut(IServiceProvider? scope = null) => new(
-        _store, _files.Object, _notify.Object, new TransferHandlerRegistry(), scope ?? _provider, Time(),
+    private DataTransferJobRunner Sut(IServiceProvider? scope = null, TransferAreaRegistry? areas = null) => new(
+        _store, _files.Object, _notify.Object, new TransferHandlerRegistry(), areas ?? TestAreas(), DataTransferTestSupport.Helper(), scope ?? _provider, Time(),
         NullLogger<DataTransferJobRunner>.Instance);
 
     private static IReadOnlyDictionary<string, object?> P(BuiltInPayloadNotification n) => (IReadOnlyDictionary<string, object?>)n.Payload;
@@ -84,11 +86,10 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         row.ItemCount.Should().Be(2);
         row.StartedAt.Should().Be(Now);
         row.FinishedAt.Should().Be(Now);
-        row.ExpiresAt.Should().Be(Now.AddDays(7));
         _store.Saves.Should().Equal(TransferStatuses.Running, TransferStatuses.Ready);
 
         _uploads.Should().ContainSingle().Which.Bytes.Should().Equal("[1,2]"u8.ToArray());
-        _uploads.Single().Area.Should().Be(Export("x").Area);
+        _uploads.Single().Folder.Should().Be("Schedule", "the file goes in the area's folder");
         _export.Seen!.Parameters.ToJsonString().Should().Be("""{"itemIds":["a","b"]}""");
         _export.Seen.RequestedCount.Should().Be(2);
         _export.SeenContext.Should().BeSameAs(context, "the job runs in the context Genesis restored, unchanged");
@@ -170,7 +171,7 @@ public sealed class DataTransferJobRunnerTests : IDisposable
     public async Task A_failed_storage_save_is_storage_failed()
     {
         Queued(Export("j2"));
-        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        _files.Setup(f => f.SaveAsync(It.IsAny<Stream>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string?)null);
 
         await Sut().RunAsync("j2", default);
@@ -183,7 +184,7 @@ public sealed class DataTransferJobRunnerTests : IDisposable
     [Fact]
     public async Task No_handler_for_the_area_is_handler_missing()
     {
-        Queued(Export("j3", area: TransferAreas.Traces));
+        Queued(Export("j3", area: OtherArea));
 
         await Sut().RunAsync("j3", default);
 
@@ -207,15 +208,16 @@ public sealed class DataTransferJobRunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task An_import_applies_the_stored_items_and_choices_and_becomes_done()
+    public async Task An_import_applies_the_stored_file_and_choices_and_becomes_done()
     {
         _store.Rows["j3"] = Import("j3");
 
         await Sut().RunAsync("j3", default);
 
-        _import.Seen!.Format.Should().Be("blocks.workflow");
+        _import.Seen!.Format.Should().Be(TestArea.TestFormat);
         _import.Seen.Items.Select(i => i["name"]!.GetValue<string>()).Should().Equal("a", "b");
-        _import.Seen.SourceVersion.Should().Be(3);
+        _import.Seen.SourceVersion.Should().Be(1);
+        _import.Seen.SamePlace.Should().BeTrue("the file comes from tenant-1 and org-1");
         _import.Seen.Rows.Select(r => r.Action).Should().Equal("create", "skip");
         var row = _store.Rows["j3"];
         row.Status.Should().Be(TransferStatuses.Done);
@@ -225,6 +227,29 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         _sent.Single().ConfigurationName.Should().Be("import-finished");
         P(_sent.Single())["status"].Should().Be(TransferStatuses.Done);
         _store.Audits.Single()["Created"].AsInt32.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_import_of_an_area_with_secrets_drops_the_choices_when_it_ends()
+    {
+        _store.Rows["j3"] = Import("j3");
+        var areas = new TransferAreaRegistry([new TestArea(TransferAreas.Workflow, "Workflow", secrets: ["secret"])]);
+
+        await Sut(areas: areas).RunAsync("j3", default);
+
+        _import.Seen!.Rows.Should().HaveCount(2, "the job still read them");
+        _store.Rows["j3"].Status.Should().Be(TransferStatuses.Done);
+        _store.Rows["j3"].ImportChoicesJson.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_import_of_an_area_without_secrets_keeps_its_choices()
+    {
+        _store.Rows["j3"] = Import("j3");
+
+        await Sut().RunAsync("j3", default);
+
+        _store.Rows["j3"].ImportChoicesJson.Should().NotBeNull();
     }
 
     [Fact]
@@ -262,5 +287,43 @@ public sealed class DataTransferJobRunnerTests : IDisposable
 
         _uploads.Should().HaveCount(2);
         _sent.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_file_replaced_after_the_apply_fails_the_import_file_changed()
+    {
+        _store.Rows["j3"] = Import("j3");
+        _files.Setup(f => f.ReadAsync("import-file", null, It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("{}"u8.ToArray());
+
+        await Sut().RunAsync("j3", default);
+
+        _store.Rows["j3"].Status.Should().Be(TransferStatuses.Failed);
+        _store.Rows["j3"].ReasonCode.Should().Be(DataTransferCodes.FileChanged);
+        _import.Seen.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_deleted_import_file_fails_the_import_with_its_code()
+    {
+        _store.Rows["j3"] = Import("j3");
+        _files.Setup(f => f.ReadAsync("import-file", null, It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DataTransferException(DataTransferCodes.FileNotFound, StatusCodes.Status404NotFound));
+
+        await Sut().RunAsync("j3", default);
+
+        _store.Rows["j3"].ReasonCode.Should().Be(DataTransferCodes.FileNotFound);
+        P(_sent.Single())["status"].Should().Be(TransferStatuses.Failed);
+    }
+
+    [Fact]
+    public async Task An_import_of_an_area_this_worker_lacks_is_handler_missing()
+    {
+        var job = Import("j3");
+        job.Area = "unknown";
+        _store.Rows["j3"] = job;
+
+        await Sut().RunAsync("j3", default);
+
+        _store.Rows["j3"].ReasonCode.Should().Be(DataTransferCodes.HandlerMissing);
     }
 }

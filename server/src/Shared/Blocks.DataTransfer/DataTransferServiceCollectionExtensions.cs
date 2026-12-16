@@ -21,7 +21,6 @@ public static class DataTransferServiceCollectionExtensions
         services.AddOptions<DataTransferOptions>()
             .Bind(configuration.GetSection(DataTransferOptions.SectionName))
             .Validate(o => o.MaxImportFileBytes > 0, $"{DataTransferOptions.SectionName}:{nameof(DataTransferOptions.MaxImportFileBytes)} must be positive.")
-            .Validate(o => o.MaxImportItems > 0, $"{DataTransferOptions.SectionName}:{nameof(DataTransferOptions.MaxImportItems)} must be positive.")
             .ValidateOnStart();
 
         services.TryAddSingleton(TimeProvider.System);

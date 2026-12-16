@@ -1,9 +1,8 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Api.Controllers.Logic;
 using Blocks.DataTransfer;
-using Blocks.DataTransfer.Contracts;
+using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Jobs;
 using Blocks.DataTransfer.Mvc;
 using Blocks.Genesis;
@@ -48,8 +47,6 @@ public sealed class WorkflowTransferControllerTests : IDisposable
 
     public void Dispose() => TestBlocksContext.Clear();
 
-    private WorkflowImportPreviewService ImportService() => new(_helper, new WorkflowImportFieldRules(_reader.Object, _helper), _jobs.Object);
-
     private static JsonObject Item() => new()
     {
         ["name"] = "A",
@@ -88,79 +85,35 @@ public sealed class WorkflowTransferControllerTests : IDisposable
         _jobs.Setup(j => j.StartExportAsync(It.Is<StartExportJob>(s => s.Area == TransferAreas.Workflow), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DataTransferJobStarted("job-1", "queued"));
 
-        var result = await _controller.Export(new WorkflowExportRequest { WorkflowIds = ["w1"] }, new WorkflowExportService(_repo.Object, _jobs.Object, _helper), CancellationToken.None);
+        var result = await _controller.Export(new WorkflowExportRequest { WorkflowIds = ["w1"] }, new WorkflowExportService(_repo.Object, _jobs.Object), CancellationToken.None);
 
         Json(result).Should().Be("{\"exportId\":\"job-1\",\"status\":\"queued\",\"itemCount\":1}");
     }
 
     [Fact]
-    public async Task ImportApplyUnknownOrRepeatedKeyIsInvalidChoicesAndStartsNoJobAsync()
+    public async Task TheImportActionsCallTheSharedServiceWithTheWorkflowAreaAsync()
     {
-        foreach (var rows in new List<ImportRowChoice[]>
-        {
-            new[] { new ImportRowChoice { Key = "7", Action = ImportRowChoice.ActionCreate } },
-            new[] { new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate }, new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate } },
-        })
-        {
-            var act = () => _controller.ImportApply(new ImportApplyRequest<JsonObject> { Items = [Item()], Rows = rows }, ImportService(), CancellationToken.None);
+        var imports = new Mock<ITransferImportService>(MockBehavior.Strict);
+        imports.Setup(i => i.CreateUploadAsync(TransferAreas.Workflow, It.IsAny<TransferUploadRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TransferUpload { FileId = "f1", UploadUrl = "https://u" });
+        imports.Setup(i => i.PreviewAsync(TransferAreas.Workflow, It.Is<TransferPreviewRequest>(r => r.FileId == "f1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TransferImportPreview { FileId = "f1", ContentHash = "h" });
+        imports.Setup(i => i.StartApplyAsync(TransferAreas.Workflow, It.Is<TransferApplyRequest>(r => r.ContentHash == "h"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DataTransferJobStarted("job-2", "Queued"));
 
-            var ex = (await act.Should().ThrowAsync<DataTransferException>()).Which;
-            Filter(ex).Should().Be((400, DataTransferCodes.InvalidChoices));
-        }
-
-        _jobs.VerifyNoOtherCalls();
-        _reader.VerifyNoOtherCalls();
+        Json(await _controller.ImportUploadUrl(new TransferUploadRequest { FileName = "w.json", Size = 10 }, imports.Object, CancellationToken.None))
+            .Should().Contain("\"uploadUrl\":\"https://u\"");
+        Json(await _controller.ImportPreview(new TransferPreviewRequest { FileId = "f1" }, imports.Object, CancellationToken.None))
+            .Should().Contain("\"fileId\":\"f1\"");
+        Json(await _controller.ImportApply(new TransferApplyRequest { FileId = "f1", ContentHash = "h" }, imports.Object, CancellationToken.None))
+            .Should().Be("{\"jobId\":\"job-2\",\"status\":\"Queued\"}");
     }
 
     [Fact]
-    public async Task ImportApplyValidChoicesStartTheImportJobAsync()
+    public void TheRetiredFileReadIsPreviewRequired()
     {
-        _jobs.Setup(j => j.StartImportAsync(It.Is<StartImportJob>(s => s.Area == TransferAreas.Workflow && s.Items.Count == 1), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DataTransferJobStarted("job-2", "queued"));
+        var act = () => _controller.ImportRead();
 
-        var result = await _controller.ImportApply(
-            new ImportApplyRequest<JsonObject> { Items = [Item()], Rows = [new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate }] },
-            ImportService(),
-            CancellationToken.None);
-
-        Json(result).Should().Be("{\"importId\":\"job-2\",\"status\":\"queued\",\"itemCount\":1}");
-        _reader.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ImportReadTooLargeFileIs413Async()
-    {
-        var bytes = Encoding.UTF8.GetBytes(new string(' ', 2048));
-        var file = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", "w.json");
-
-        var act = () => _controller.ImportRead(file, ImportService(), CancellationToken.None);
-
-        Filter((await act.Should().ThrowAsync<DataTransferException>()).Which).Should().Be((413, DataTransferCodes.FileTooLarge));
-    }
-
-    [Fact]
-    public async Task ImportPreviewWithoutItemsIsNoItemsAsync()
-    {
-        var act = () => _controller.ImportPreview(new ImportPreviewRequest<JsonObject>(), ImportService(), CancellationToken.None);
-
-        Filter((await act.Should().ThrowAsync<DataTransferException>()).Which).Should().Be((400, DataTransferCodes.NoItems));
-        _reader.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ImportReadAnswersTheItemsAsync()
-    {
-        var file = new JsonObject
-        {
-            ["format"] = WorkflowTransferFormat.Name, ["schemaVersion"] = 1, ["exportedAt"] = "2026-12-01T00:00:00Z",
-            ["items"] = new JsonArray(Item()), ["secretNames"] = new JsonArray(), ["maskedValues"] = new JsonArray(),
-        };
-        var bytes = Encoding.UTF8.GetBytes(file.ToJsonString());
-
-        var result = await _controller.ImportRead(new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", "w.json"), ImportService(), CancellationToken.None);
-
-        using var body = JsonDocument.Parse(Json(result));
-        body.RootElement.GetProperty("items").GetArrayLength().Should().Be(1);
-        body.RootElement.GetProperty("format").GetString().Should().Be(WorkflowTransferFormat.Name);
+        Filter(act.Should().Throw<DataTransferException>().Which).Should().Be((400, WorkflowTransferCodes.PreviewRequired));
     }
 }

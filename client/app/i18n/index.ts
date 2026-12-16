@@ -14,7 +14,7 @@
  * - `os.data-gateway` (40 keys): cross-modules/data-gateway
  * - `os.data-transfer` (29 keys): components/data-transfer (the shared transfer jobs: toasts)
  * - `os.devops` (2 keys): cross-modules/devops
- * - `os.environments` (95 keys): pages/environments, components/environment-card, components/environment-migration
+ * - `os.environments` (103 keys): pages/environments, components/environment-card, components/environment-migration
  * - `os.identifier` (70 keys): cross-modules/identifier
  * - `os.idp.api-settings` (21 keys): idp/api-settings
  * - `os.idp.auth` (295 keys): idp/authentication (rest)

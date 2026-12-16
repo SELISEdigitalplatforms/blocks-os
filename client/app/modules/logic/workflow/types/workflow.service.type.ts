@@ -351,9 +351,8 @@ export interface WorkflowExportStarted {
 }
 
 export interface WorkflowImportStarted {
-  importId: string;
+  jobId: string;
   status: "Queued";
-  itemCount: number;
 }
 
 /** One workflow of an export file (`blocks.logic.workflow-export` v1). The client passes items through unread. */

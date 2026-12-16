@@ -255,6 +255,8 @@ namespace Api.Tests.Os.Controllers
         [InlineData(typeof(MigrationController), nameof(MigrationController.Migrate), "blocks-os::migration::migrate")]
         [InlineData(typeof(MigrationController), nameof(MigrationController.Verify), "blocks-os::migration::migrate")]
         [InlineData(typeof(MigrationController), nameof(MigrationController.GetMigrationStatus), "blocks-os::migration::gets")]
+        [InlineData(typeof(MigrationController), nameof(MigrationController.Review), "blocks-os::migration::migrate")]
+        [InlineData(typeof(MigrationController), nameof(MigrationController.GetMigrations), "blocks-os::migration::gets")]
         [InlineData(typeof(MigrationController), nameof(MigrationController.DataCleanup), "blocks-os::migration::data-cleanup")]
         [InlineData(typeof(PeopleController), nameof(PeopleController.SaveAccessPolicy), "blocks-os::people::save-access-policy")]
         [InlineData(typeof(ProjectController), nameof(ProjectController.GetProjectStatus), "blocks-os::project::projects")]

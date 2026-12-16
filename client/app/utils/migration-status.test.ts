@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/hooks/use-project", () => ({ MIGRATION_ONGOING_WINDOW_MS: 10 * 60 * 1000 }));
+vi.mock("@/hooks/use-project", () => ({
+  MIGRATION_ONGOING_WINDOW_MS: 10 * 60 * 1000,
+  isActiveMigrationRun: (status: string | undefined) => status === "Queued" || status === "Running",
+}));
 
+import type { IMigrationRun, MigrationRunStatus } from "@blocks-identifier/models/project.model";
 import {
+  getEnvironmentMigrationState,
   getMigrationNotificationOutcome,
+  getRunStateForTarget,
   getMigrationState,
   getMigrationStateForTarget,
 } from "./migration-status";
@@ -80,6 +86,50 @@ describe("getMigrationStateForTarget", () => {
   it("prefers running over failed, and failed over done", () => {
     expect(getMigrationStateForTarget([failed, running], TARGET, NOW)).toBe(RUNNING);
     expect(getMigrationStateForTarget([failed], TARGET, NOW)).toBe("failed");
+  });
+});
+
+const run = (status: MigrationRunStatus, target = TARGET): IMigrationRun => ({
+  id: `${target}-${status}`,
+  tenantGroupId: "g",
+  projectKey: "src",
+  targetedProjectKey: target,
+  createdDate: minutesAgo(1),
+  status,
+  steps: [],
+});
+
+describe("getRunStateForTarget", () => {
+  it("is done without a list or without a run for that environment", () => {
+    expect(getRunStateForTarget(undefined, TARGET)).toBe("done");
+    expect(getRunStateForTarget([run("Running", "other")], TARGET)).toBe("done");
+  });
+
+  it("is in progress while the newest run is queued or running", () => {
+    expect(getRunStateForTarget([run("Queued")], TARGET)).toBe(RUNNING);
+    expect(getRunStateForTarget([run("Running"), run("Failed")], TARGET)).toBe(RUNNING);
+  });
+
+  it("is failed when the newest run failed, and done when it finished", () => {
+    expect(getRunStateForTarget([run("Failed"), run("Done")], TARGET)).toBe("failed");
+    expect(getRunStateForTarget([run("Done"), run("Failed")], TARGET)).toBe("done");
+  });
+});
+
+describe("getEnvironmentMigrationState", () => {
+  const oldRunning = tracker({ iam: { isCompleted: false } });
+  const oldFailed = tracker({ iam: { isCompleted: false, errorMessage: "x" } });
+
+  it("keeps reading old trackers", () => {
+    expect(getEnvironmentMigrationState([oldRunning], [], TARGET, NOW)).toBe(RUNNING);
+    expect(getEnvironmentMigrationState([oldFailed], undefined, TARGET, NOW)).toBe("failed");
+  });
+
+  it("prefers running over failed across both sources", () => {
+    expect(getEnvironmentMigrationState([oldFailed], [run("Running")], TARGET, NOW)).toBe(RUNNING);
+    expect(getEnvironmentMigrationState([oldRunning], [run("Failed")], TARGET, NOW)).toBe(RUNNING);
+    expect(getEnvironmentMigrationState([], [run("Failed")], TARGET, NOW)).toBe("failed");
+    expect(getEnvironmentMigrationState([], [run("Done")], TARGET, NOW)).toBe("done");
   });
 });
 

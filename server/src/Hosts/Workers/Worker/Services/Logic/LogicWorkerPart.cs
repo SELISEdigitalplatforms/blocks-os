@@ -1,3 +1,5 @@
+using Functions.DomainService.TenantApp.Transfer;
+using Proxy.DomainService.Transfer;
 using Blocks.DataAccess;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Jobs;
@@ -96,10 +98,9 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.AddBlocksSecrets();
         // The shared import and export helper (story #258): the transfer jobs run in this part.
         services.AddDataTransfer(areaConfiguration);
-        // The transfer jobs: one gated consumer (Worker:HeavyJobs:DataTransfer:Max, default 2) and the daily cleanup.
+        // The transfer jobs of the logic areas: one gated consumer (Worker:HeavyJobs:DataTransfer:Max, default 2).
         services.AddDataTransferJobs();
         services.AddGatedConsumer<DataTransferJobMessage, DataTransferJobConsumer>(DataTransferQueues.GateKind);
-        services.AddHostedService<DataTransferRetentionService>();
         // Workflow export and import jobs (story #258): the two handlers, the field rules and the target lookups. The
         // organization reader is os's (AddEmailTemplateCopyJob); added here too when the logic part runs alone.
         services.AddWorkflowTransfer();
@@ -108,12 +109,14 @@ public sealed class LogicWorkerPart : IWorkerPart
         services.TryAddScoped<IWorkflowImportTargetReader, Api.Composition.Logic.WorkflowImportTargetReader>();
         services.TryAddSingleton<IOrganizationReader, OrganizationReader>();
         // Schedule export and import jobs (story #258); the services they use come from AddSchedulerServices.
+        services.AddScheduleTransfer();
         services.AddTransferExportHandler<ScheduleExportHandler>();
         services.AddTransferImportHandler<ScheduleImportApplyHandler>();
         // Was AddLogicDataAccess: the Genesis resolver behind the one data-access wrapper, and the built-in
         // notification sender (it publishes through Genesis, so AddBlocksNotifications below is needed too).
         services.AddBlocksDataAccessOnce();
         services.AddProxyServices();
+        services.AddProxyMigrationStep();
         services.AddSingleton(_ => new NodeQueueLanes());
         services.AddSingleton<IConsumer<AddExcuationNodeEvent>, AddExcuationNodeConsumer>();
         services.AddSingleton<IConsumer<WorkflowImportEvent>, WorkflowImportConsumer>();
@@ -134,6 +137,7 @@ public sealed class LogicWorkerPart : IWorkerPart
         // IScheduleService only (WorkflowService needs it). Hangfire and the schedule registry run in Scheduler.Worker.
         services.AddSchedulerServices();
         services.AddFunctionsServices(areaConfiguration);
+        services.AddFunctionMigration();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
         services.AddStorageDomainServices();
         services.RegisterBlocksStorageServices();

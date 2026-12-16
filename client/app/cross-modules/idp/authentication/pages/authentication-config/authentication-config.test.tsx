@@ -1,24 +1,36 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ pathname: "/app/auth/config", setConfigureOpen: vi.fn(), open: false }));
+const h = vi.hoisted(() => ({
+  pathname: "/app/auth/config",
+  setConfigureOpen: vi.fn(),
+  open: false,
+}));
 
 vi.mock("react-router", () => ({
   useLocation: () => ({ pathname: h.pathname }),
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
   Outlet: () => <div data-testid="outlet" />,
 }));
-vi.mock("@seliseblocks/genesis-os/hooks", () => ({ useScopedPath: () => (p: string) => `/scoped/${p}` }));
+vi.mock("@seliseblocks/genesis-os/hooks", () => ({
+  useScopedPath: () => (p: string) => `/scoped/${p}`,
+}));
 vi.mock("@blocks-communication/mail/email/email-configure/email-configure", () => ({
   EmailConfiguration: () => <div data-testid="email-config" />,
 }));
 vi.mock("@blocks-idp/iam/modules/role-management", () => ({
   AddRole: () => <div data-testid="add-role" />,
 }));
+vi.mock("@blocks-idp/iam/components/iam-transfer-actions", () => ({
+  IamTransferActions: () => <div data-testid="iam-transfer" />,
+}));
 vi.mock("@blocks-idp/iam/modules/organization-management", () => ({
   AddOrganization: () => <div data-testid="add-organization" />,
   OrganizationConfig: () => (
-    <button data-testid="organization-config" className="border border-input bg-background hover:bg-accent hover:text-accent-foreground">
+    <button
+      data-testid="organization-config"
+      className="border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+    >
       Configure Organization
     </button>
   ),
@@ -56,6 +68,7 @@ describe("AuthenticationConfigLayout", () => {
     h.pathname = "/app/auth/roles";
     render(<AuthenticationConfigLayout />);
     expect(screen.getByTestId("add-role")).toBeTruthy();
+    expect(screen.getByTestId("iam-transfer")).toBeTruthy();
   });
 
   it("shows the Add Configuration action on the signup-link-configurations path", () => {
@@ -84,7 +97,7 @@ describe("AuthenticationConfigLayout", () => {
     expect(screen.getByTestId("invite-user")).toBeTruthy();
   });
 
-it("shows the organization config and add actions on the organizations path", () => {
+  it("shows the organization config and add actions on the organizations path", () => {
     h.pathname = "/app/auth/organizations";
     render(<AuthenticationConfigLayout />);
     expect(screen.getByTestId("add-organization")).toBeTruthy();
@@ -136,7 +149,17 @@ it("shows the organization config and add actions on the organizations path", ()
       const result = original.call(this);
       // The outer flex container is the one whose height pins to the viewport.
       if (this.classList?.contains("flex") && this.classList?.contains("overflow-hidden")) {
-        return { ...result, top: reportedTop, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: reportedTop } as DOMRect;
+        return {
+          ...result,
+          top: reportedTop,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: reportedTop,
+        } as DOMRect;
       }
       return result;
     };

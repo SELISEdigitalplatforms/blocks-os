@@ -26,8 +26,13 @@ import {
   type ImportRowChoice,
   type PreviewRow,
   type PreviewWarning,
-  type UnwrappedEnvelope,
 } from "@/components/import-review";
+import { transferErrorBody } from "@/components/data-transfer/data-transfer.service";
+import {
+  TRANSFER_REVIEW_AGAIN_CODES,
+  type TransferImportPreview,
+  type TransferStoredFile,
+} from "@/components/data-transfer/transfer-import";
 import { formatDate } from "@/lib/utils";
 import { useScheduleImport } from "@/modules/logic/scheduler/hooks/use-schedule-transfer";
 import { organizationNotFound } from "@/modules/logic/scheduler/utils/schedule-diff";
@@ -45,7 +50,7 @@ import { ScheduleFileDiff, type DiffView } from "./schedule-file-diff";
 
 const LOGIC_SCHEDULER_MODULE = "logic.scheduler";
 
-type Envelope = UnwrappedEnvelope<ScheduleTransferItem>;
+type Envelope = TransferImportPreview<ScheduleTransferItem>;
 
 const ErrorAlert = ({ children }: Readonly<{ children: ReactNode }>) => (
   <Alert variant="destructive" role="alert">
@@ -244,6 +249,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
   // Bumped on every pick and every reset: an answer for an older file is dropped.
   const ticket = useRef(0);
   const [picked, setPicked] = useState<{ name: string; size: number } | null>(null);
+  const [stored, setStored] = useState<TransferStoredFile | null>(null);
   const [envelope, setEnvelope] = useState<Envelope | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [actions, setActions] = useState<Record<string, ImportAction>>({});
@@ -257,6 +263,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
   const reset = () => {
     ticket.current += 1;
     setPicked(null);
+    setStored(null);
     setEnvelope(null);
     setPreview(null);
     setActions({});
@@ -272,14 +279,20 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
     onOpenChange(false);
   };
 
-  const runPreview = async (next: Envelope, mine = ticket.current) => {
+  const show = (answer: Envelope) => {
+    setEnvelope(answer);
+    setPreview(answer);
+    setActions(Object.fromEntries(answer.rows.map((row) => [row.key, defaultImportAction(row)])));
+    setSelectedKey(answer.rows[0]?.key ?? null);
+    setDrafts({});
+  };
+
+  /** Previews the stored file again: after a retry, or when apply answered that something changed since. */
+  const runPreview = async (file: TransferStoredFile, mine = ticket.current) => {
     setPreviewError(null);
     try {
-      const answer = await previewMutation.mutateAsync(next);
-      if (mine !== ticket.current) return;
-      setPreview(answer);
-      setActions(Object.fromEntries(answer.rows.map((row) => [row.key, defaultImportAction(row)])));
-      setSelectedKey(answer.rows[0]?.key ?? null);
+      const answer = await previewMutation.mutateAsync(file);
+      if (mine === ticket.current) show(answer);
     } catch (error) {
       if (mine === ticket.current) setPreviewError(scheduleTransferErrorText(error));
     }
@@ -295,7 +308,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
       return;
     }
     setPicked({ name: chosen.name, size: chosen.size });
-    let next: Envelope;
+    let next: TransferStoredFile;
     try {
       next = await read.mutateAsync(chosen);
     } catch (error) {
@@ -305,7 +318,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
       return;
     }
     if (mine !== ticket.current) return;
-    setEnvelope(next);
+    setStored(next);
     await runPreview(next, mine);
   };
 
@@ -340,14 +353,16 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
     });
     try {
       await apply.mutateAsync({
-        items: envelope.items,
-        maskedValues: envelope.maskedValues,
-        sourceVersion: envelope.schemaVersion,
+        fileId: envelope.fileId,
+        contentHash: envelope.contentHash,
         rows: choices,
       });
       close();
     } catch (error) {
       setApplyError(scheduleTransferErrorText(error));
+      const code = transferErrorBody(error)?.code;
+      if (code && TRANSFER_REVIEW_AGAIN_CODES.has(code))
+        await runPreview({ fileId: envelope.fileId });
     }
   };
 
@@ -482,7 +497,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
               />
             )}
             {readError ? <ErrorAlert>{readError}</ErrorAlert> : null}
-            {previewError && envelope ? (
+            {previewError && stored ? (
               <ErrorAlert>
                 {previewError}{" "}
                 <Button
@@ -490,7 +505,7 @@ export const ScheduleImportDialog = ({ open, onOpenChange }: Props) => {
                   size="xs"
                   variant="outline"
                   className="ms-2"
-                  onClick={() => void runPreview(envelope)}
+                  onClick={() => void runPreview(stored)}
                 >
                   {t("common:RETRY")}
                 </Button>

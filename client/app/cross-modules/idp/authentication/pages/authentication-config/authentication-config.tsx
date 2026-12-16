@@ -15,6 +15,7 @@ import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { useT } from "@seliseblocks/genesis-os";
 import { PrimaryButton } from "@/components/action-buttons/primary-button";
 import { AddRole } from "@blocks-idp/iam/modules/role-management";
+import { IamTransferActions } from "@blocks-idp/iam/components/iam-transfer-actions";
 import {
   ActivityRefreshHeader,
   AddConfigurationHeader,
@@ -74,13 +75,21 @@ export const AuthenticationConfigLayout = () => {
           <AddOrganization />
         </>
       )}
-      {currentPath === "roles" && <AddRole />}
+      {currentPath === "roles" && (
+        <>
+          <IamTransferActions />
+          <AddRole />
+        </>
+      )}
       {currentPath === "signup-link-configurations" && <AddConfigurationHeader />}
       {currentPath === "signup-link-activity" && <ActivityRefreshHeader />}
       {currentPath === "permissions" && (
-        <Link to={scoped("iam/permission-detail/new")}>
-          <PrimaryButton label={t("AUTHENTICATION_CONFIG.ADD_PERMISSION")} />
-        </Link>
+        <>
+          <IamTransferActions />
+          <Link to={scoped("iam/permission-detail/new")}>
+            <PrimaryButton label={t("AUTHENTICATION_CONFIG.ADD_PERMISSION")} />
+          </Link>
+        </>
       )}
       {currentPath === "email-template" && (
         <Button

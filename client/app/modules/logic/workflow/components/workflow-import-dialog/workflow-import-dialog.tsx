@@ -36,8 +36,13 @@ import {
   type PreviewField,
   type PreviewRow,
   type PreviewWarning,
-  type UnwrappedEnvelope,
 } from "@/components/import-review";
+import { transferErrorBody } from "@/components/data-transfer/data-transfer.service";
+import {
+  TRANSFER_REVIEW_AGAIN_CODES,
+  type TransferImportPreview,
+  type TransferStoredFile,
+} from "@/components/data-transfer/transfer-import";
 import { cn, formatDate } from "@/lib/utils";
 import {
   useWorkflowImport,
@@ -60,7 +65,7 @@ const LOGIC_WORKFLOW_MODULE = "logic.workflow";
 /** The Select value that keeps the file's value (nothing is sent for the field). */
 const KEEP_FILE_VALUE = "__file__";
 
-type Envelope = UnwrappedEnvelope<WorkflowTransferItem>;
+type Envelope = TransferImportPreview<WorkflowTransferItem>;
 type FieldValues = Record<string, Record<string, JsonValue>>;
 
 const display = (value: JsonValue): string | null => {
@@ -465,6 +470,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
   // Bumped on every pick and every reset: an answer for an older file is dropped.
   const ticket = useRef(0);
   const [picked, setPicked] = useState<{ name: string; size: number } | null>(null);
+  const [stored, setStored] = useState<TransferStoredFile | null>(null);
   const [envelope, setEnvelope] = useState<Envelope | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [actions, setActions] = useState<Record<string, ImportAction>>({});
@@ -478,6 +484,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
   const reset = () => {
     ticket.current += 1;
     setPicked(null);
+    setStored(null);
     setEnvelope(null);
     setPreview(null);
     setActions({});
@@ -493,14 +500,20 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
     onOpenChange(false);
   };
 
-  const runPreview = async (next: Envelope, mine = ticket.current) => {
+  const show = (answer: Envelope) => {
+    setEnvelope(answer);
+    setPreview(answer);
+    setActions(Object.fromEntries(answer.rows.map((row) => [row.key, defaultImportAction(row)])));
+    setSelectedKey(answer.rows[0]?.key ?? null);
+    setFieldValues({});
+  };
+
+  /** Previews the stored file again: after a retry, or when apply answered that something changed since. */
+  const runPreview = async (file: TransferStoredFile, mine = ticket.current) => {
     setPreviewError(null);
     try {
-      const answer = await previewMutation.mutateAsync(next);
-      if (mine !== ticket.current) return;
-      setPreview(answer);
-      setActions(Object.fromEntries(answer.rows.map((row) => [row.key, defaultImportAction(row)])));
-      setSelectedKey(answer.rows[0]?.key ?? null);
+      const answer = await previewMutation.mutateAsync(file);
+      if (mine === ticket.current) show(answer);
     } catch (error) {
       if (mine === ticket.current) setPreviewError(workflowTransferErrorText(error));
     }
@@ -516,7 +529,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
       return;
     }
     setPicked({ name: chosen.name, size: chosen.size });
-    let next: Envelope;
+    let next: TransferStoredFile;
     try {
       next = await read.mutateAsync(chosen);
     } catch (error) {
@@ -526,7 +539,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
       return;
     }
     if (mine !== ticket.current) return;
-    setEnvelope(next);
+    setStored(next);
     await runPreview(next, mine);
   };
 
@@ -538,14 +551,16 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
     setApplyError(null);
     try {
       await apply.mutateAsync({
-        items: envelope.items,
-        maskedValues: envelope.maskedValues,
-        sourceVersion: envelope.schemaVersion,
+        fileId: envelope.fileId,
+        contentHash: envelope.contentHash,
         rows: toRowChoices(preview.rows, actions, fieldValues),
       });
       close();
     } catch (error) {
       setApplyError(workflowTransferErrorText(error));
+      const code = transferErrorBody(error)?.code;
+      if (code && TRANSFER_REVIEW_AGAIN_CODES.has(code))
+        await runPreview({ fileId: envelope.fileId });
     }
   };
 
@@ -669,7 +684,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
               />
             )}
             {readError ? <Banner variant="destructive">{readError}</Banner> : null}
-            {previewError && envelope ? (
+            {previewError && stored ? (
               <Banner variant="destructive">
                 {previewError}{" "}
                 <Button
@@ -677,7 +692,7 @@ export const WorkflowImportDialog = ({ open, onOpenChange }: Props) => {
                   size="xs"
                   variant="outline"
                   className="ms-2"
-                  onClick={() => void runPreview(envelope)}
+                  onClick={() => void runPreview(stored)}
                 >
                   {t("common:RETRY")}
                 </Button>

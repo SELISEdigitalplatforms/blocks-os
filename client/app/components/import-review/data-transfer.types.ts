@@ -15,6 +15,9 @@ export type MaskedValue = {
 export type EnvelopeSource = {
   environment: string;
   projectName: string;
+  /** Where the file was exported: an id in the file matches an item here only from the same place. */
+  tenantId?: string | null;
+  organizationId?: string | null;
 };
 
 export type UnwrappedEnvelope<TItem = Record<string, JsonValue>> = {
@@ -67,6 +70,8 @@ export type PreviewRow = {
   status: "new" | "changed" | "same" | "blocked";
   /** Set when blocked. */
   reasonCode?: string | null;
+  /** Values for the reason text, e.g. the kind and name of a missing reference. */
+  reasonValues?: Record<string, JsonValue> | null;
   warnings: PreviewWarning[];
   requires: PreviewRequirement[];
   /** The Keep + Check fields. */
@@ -106,13 +111,6 @@ export type ImportPreview = {
   mode?: "createOnly" | "createOrUpdate";
 };
 
-export type ImportPreviewRequest<TItem = Record<string, JsonValue>> = {
-  items: TItem[];
-  maskedValues: MaskedValue[];
-  /** 0 for a legacy file, else the file's schemaVersion. */
-  sourceVersion: number;
-};
-
 export type ImportRowChoice = {
   key: string;
   /** "update" and "copy" only for a "changed" or "same" row; "create" only for a "new" row. */
@@ -121,11 +119,6 @@ export type ImportRowChoice = {
   currentHash?: string | null;
   /** Keep + Check: the user's value per field; a field not listed keeps the file value. */
   fields?: Record<string, JsonValue> | null;
-};
-
-export type ImportApplyRequest<TItem = Record<string, JsonValue>> = ImportPreviewRequest<TItem> & {
-  /** One per item key. */
-  rows: ImportRowChoice[];
 };
 
 export type ImportWebhookUrl = {

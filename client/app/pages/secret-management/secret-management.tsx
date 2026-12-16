@@ -18,11 +18,14 @@ import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { Plus, Loader2, Notebook, LayoutTemplate, Smartphone } from "lucide-react";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
 import { useNotificationNavigation } from "@/cross-modules/communication/notification/hooks/use-notification-navigation";
+import { NotificationConfigTransferActions } from "@/cross-modules/communication/notification/components/notification-config-transfer-actions";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { EmailOrganizationPicker } from "@blocks-communication/mail/components/email-service/email-organization-picker/email-organization-picker";
 import { ADD_WEBHOOK_QUERY_KEY } from "@/cross-modules/webhooks/constants/webhooks.constant";
 import { useGetWebhooks } from "@/cross-modules/webhooks/hooks/use-webhooks";
+import { WebhookTransferActions } from "@/cross-modules/webhooks/components/webhook-transfer-actions";
+import { ActionTransferActions } from "@/cross-modules/actions/components/action-transfer-actions";
 
 const KEY_ADD_CONFIGURATION = "SECRET_MANAGEMENT.ADD_CONFIGURATION";
 
@@ -160,6 +163,7 @@ function SecretManagementHeaderActions({
       )}
       {currentPath === "notification" && (
         <>
+          <NotificationConfigTransferActions />
           <Button variant="outline" size="sm" onClick={openNotificationPush}>
             <Smartphone className="h-4 w-4" />
             <span className="sr-only sm:not-sr-only sm:ml-2 sm:text-sm sm:whitespace-nowrap">
@@ -174,7 +178,13 @@ function SecretManagementHeaderActions({
           </Button>
         </>
       )}
-      {currentPath === "webhooks" && <AddWebhookHeaderButton onOpen={setIsAddWebhookOpen} />}
+      {currentPath === "actions" && <ActionTransferActions />}
+      {currentPath === "webhooks" && (
+        <>
+          <WebhookTransferActions />
+          <AddWebhookHeaderButton onOpen={setIsAddWebhookOpen} />
+        </>
+      )}
       {currentPath === "secret" && <CreateSecretButton />}
     </>
   );

@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   useGetProjects: vi.fn(),
   useGetPeople: vi.fn(),
   useGetMigrationStatus: vi.fn(),
+  useGetMigrations: vi.fn(),
   useProjectPermissions: vi.fn(),
   notificationListener: vi.fn(),
   showErrorToast: vi.fn(),
@@ -28,6 +29,8 @@ vi.mock("@/hooks/use-project", () => ({
   MIGRATION_ONGOING_WINDOW_MS: 10 * 60 * 1000,
   useGetProjects: (args: unknown) => h.useGetProjects(args),
   useGetMigrationStatus: (id: string) => h.useGetMigrationStatus(id),
+  useGetMigrations: (id: string) => h.useGetMigrations(id),
+  isActiveMigrationRun: (status: string | undefined) => status === "Queued" || status === "Running",
 }));
 vi.mock("@/hooks/use-people", () => ({
   useGetPeople: (args: unknown) => h.useGetPeople(args),
@@ -100,6 +103,7 @@ describe("EnvironmentsPage", () => {
     h.useGetPeople.mockReturnValue({ data: { isOwner: true } });
     h.useProjectPermissions.mockReturnValue({ isOwner: true, can: () => true });
     h.useGetMigrationStatus.mockReturnValue({ data: [], refetch: vi.fn() });
+    h.useGetMigrations.mockReturnValue({ data: [], refetch: vi.fn() });
   });
 
   it("renders the loading skeleton while projects load", () => {
@@ -211,15 +215,50 @@ describe("EnvironmentsPage", () => {
       expect(cardFor("Project 1").dataset.failed).toBe("true");
     });
 
+    const run = (targetedProjectKey: string, status: string) => ({
+      id: `${targetedProjectKey}-${status}`,
+      targetedProjectKey,
+      status,
+      steps: [],
+    });
+
+    it("reads the newest migration run of each target", () => {
+      h.useGetMigrations.mockReturnValue({
+        // Newest first: an older failed run of tenant-1 no longer counts.
+        data: [run("tenant-1", "Running"), run("tenant-0", "Failed"), run("tenant-1", "Failed")],
+        refetch: vi.fn(),
+      });
+      renderPage();
+      expect(h.useGetMigrations).toHaveBeenCalledWith("tg-1");
+      expect(cardFor("Project 1").dataset.ongoing).toBe("true");
+      expect(cardFor("Project 1").dataset.failed).toBe("false");
+      expect(cardFor("Project 0").dataset.ongoing).toBe("false");
+      expect(cardFor("Project 0").dataset.failed).toBe("true");
+    });
+
+    it("treats a queued run as in progress and a done run as idle", () => {
+      h.useGetMigrations.mockReturnValue({
+        data: [run("tenant-1", "Queued"), run("tenant-0", "Done")],
+        refetch: vi.fn(),
+      });
+      renderPage();
+      expect(cardFor("Project 1").dataset.ongoing).toBe("true");
+      expect(cardFor("Project 0").dataset.ongoing).toBe("false");
+      expect(cardFor("Project 0").dataset.failed).toBe("false");
+    });
+
     it("refetches on a push and shows a toast when the push reports failure", () => {
       const refetch = vi.fn();
+      const refetchRuns = vi.fn();
       h.useGetMigrationStatus.mockReturnValue({ data: [], refetch });
+      h.useGetMigrations.mockReturnValue({ data: [], refetch: refetchRuns });
       renderPage();
       const [name, listener] = h.notificationListener.mock.calls.at(-1)!;
       expect(name).toBe("EnvironmentDataMigration");
 
       listener({ message: { IsSuccess: true } });
       expect(refetch).toHaveBeenCalledTimes(1);
+      expect(refetchRuns).toHaveBeenCalledTimes(1);
       expect(h.showErrorToast).not.toHaveBeenCalled();
 
       listener({ message: { IsSuccess: false, description: "Migration failed" } });

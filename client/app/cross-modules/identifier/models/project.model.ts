@@ -158,21 +158,43 @@ export type LoginOption = {
 export type IGetProjectLoginOptionResponse = LoginOption;
 
 // Data Migration interfaces
-export interface IMigrationServiceDetails {
-  shouldOverWriteExistingData: boolean;
-  serviceName: number;
+/** One feature (area) picked in the wizard, with that feature group's switches. */
+export interface IMigrationAreaSelection {
+  area: string;
+  updateExisting: boolean;
+  copySecrets: boolean;
 }
 
 export interface IMigrationRequest {
   projectKey: string;
   targetedProjectKey: string;
   tenantGroupId: string;
-  services: IMigrationServiceDetails[];
+  areas: IMigrationAreaSelection[];
 }
+
+export interface IMigrationReviewIssue {
+  name: string;
+  code: string;
+  values?: Record<string, unknown> | null;
+}
+
+/** What Migration/Review would do to one feature. `reasonCode` is set when it could not be reviewed. */
+export interface IMigrationAreaReview {
+  area: string;
+  new: number;
+  update: number;
+  unchanged: number;
+  blocked: number;
+  issues: IMigrationReviewIssue[];
+  reasonCode?: string | null;
+}
+
+export type IMigrationReviewResponse = IMigrationAreaReview[];
 
 export interface IMigrationInitiateResponse {
   verificationId: string;
   isSuccess: boolean;
+  errors?: unknown;
 }
 
 export interface IVerifyMigrationRequest {
@@ -201,6 +223,42 @@ export type IMigrationStatusResponse = Array<{
   targetedProjectKey: string;
   createdDate?: string;
 }>;
+
+export type MigrationRunStatus = "Queued" | "Running" | "Done" | "Failed";
+
+export interface IMigrationStepProblem {
+  name: string;
+  outcome: string;
+  reasonCode?: string | null;
+  values?: Record<string, unknown> | null;
+}
+
+export interface IMigrationStep {
+  area: string;
+  status: string;
+  jobId?: string | null;
+  reasonCode?: string | null;
+  created: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  problems: IMigrationStepProblem[];
+  finishedAt?: string | null;
+}
+
+/** One migration run from Migration/GetMigrations (newest first). */
+export interface IMigrationRun {
+  id: string;
+  tenantGroupId: string;
+  projectKey: string;
+  targetedProjectKey: string;
+  createdBy?: string | null;
+  createdDate: string;
+  status: MigrationRunStatus;
+  steps: IMigrationStep[];
+}
+
+export type IGetMigrationsResponse = IMigrationRun[];
 
 export interface IGetPublicCertificateResponse {
   issuer: string;

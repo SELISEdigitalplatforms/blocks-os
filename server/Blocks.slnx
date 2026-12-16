@@ -5,6 +5,7 @@
     <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
     <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
     <Project Path="src/DomainServices/Localization.DomainService/Localization.DomainService.csproj" />
+    <Project Path="src/DomainServices/Localization.Transfer/Localization.Transfer.csproj" />
     <Project Path="src/DomainServices/Monitor.DomainService/Monitor.DomainService.csproj" />
     <Project Path="src/DomainServices/Storage.DomainService/Storage.DomainService.csproj" />
   </Folder>

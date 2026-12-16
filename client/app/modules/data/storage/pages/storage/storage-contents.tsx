@@ -20,6 +20,7 @@ import {
 } from "@/modules/data/storage/pages/storage/components/storage-card/storage-card";
 import { StorageDetailsDrawer } from "@/modules/data/storage/pages/storage/components/storage-details-drawer/storage-details-drawer";
 import { StorageFiltersToolbar } from "@/modules/data/storage/pages/storage/components/storage-filters-toolbar/storage-filters-toolbar";
+import { StorageConfigTransferActions } from "@/modules/data/storage/components/storage-config-transfer/storage-config-transfer-actions";
 import { getStorageDisplayName } from "@/modules/data/storage/utils/storage-provider";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
@@ -27,9 +28,7 @@ const DATA_STORAGE_MODULE = "data.storage";
 
 type FilterValues = StorageFilterValues;
 
-const mapConfigurationToCardData = (
-  config: IStorageConfiguration,
-): StorageCardData => ({
+const mapConfigurationToCardData = (config: IStorageConfiguration): StorageCardData => ({
   id: config.itemId,
   provider: config.storageStrategy,
   title: getStorageDisplayName(config),
@@ -67,11 +66,9 @@ export function StorageContents() {
   const storagePath = useStoragePath();
   // Add (no configuration) and Edit (one configuration) share the dialog, as on the OS storage page.
   const [saveDialogOpen, setSaveDialogOpen] = useState<boolean>(false);
-  const [editingStorage, setEditingStorage] =
-    useState<IStorageConfiguration | null>(null);
+  const [editingStorage, setEditingStorage] = useState<IStorageConfiguration | null>(null);
   const [detailsOpen, setDetailsOpen] = useState<boolean>(false);
-  const [selectedStorage, setSelectedStorage] =
-    useState<IStorageConfiguration | null>(null);
+  const [selectedStorage, setSelectedStorage] = useState<IStorageConfiguration | null>(null);
   const [filters, setFilters] = useState<FilterValues>({
     search: "",
     providers: [],
@@ -111,10 +108,7 @@ export function StorageContents() {
   };
 
   const filteredData = useMemo(() => {
-    const filteredConfigurations = filterStorageConfigurations(
-      configurations,
-      filters,
-    );
+    const filteredConfigurations = filterStorageConfigurations(configurations, filters);
 
     return filteredConfigurations.map(mapConfigurationToCardData);
   }, [configurations, filters]);
@@ -149,6 +143,11 @@ export function StorageContents() {
           onReset={onReset}
           onAddConfiguration={handleAddConfiguration}
           onConnectStorage={() => console.error("Connect to storage")}
+          actions={
+            <StorageConfigTransferActions
+              canExport={!loading && configurations.some((c) => c.name !== "Default")}
+            />
+          }
         />
 
         {loading && (

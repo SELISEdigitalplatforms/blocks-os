@@ -1251,5 +1251,19 @@
     "template": "api/functionapp/transfer/import/{previewId}/apply",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/FunctionAppTransferController.cs (FunctionAppImportReviewController) - Functions project export and import (2026-12-10)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Workflow/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/WorkflowController.cs (WorkflowController, shared transfer #258)"
+  },
+  {
+    "area": "logic",
+    "method": "POST",
+    "template": "api/Scheduler/ScheduleImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/SchedulerController.cs (SchedulerController, shared transfer #258)"
   }
 ]

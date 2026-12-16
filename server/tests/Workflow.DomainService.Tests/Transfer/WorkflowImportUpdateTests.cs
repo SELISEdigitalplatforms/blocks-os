@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
+using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Contracts;
 using Blocks.DataTransfer.Jobs;
 using Blocks.Genesis;
@@ -59,21 +60,41 @@ public sealed class WorkflowImportUpdateTests : IDisposable
         MongoDB.Bson.Serialization.BsonSerializer.Deserialize<WorkflowEntity>(MongoDB.Bson.BsonExtensionMethods.ToBson(w));
 
     private WorkflowImportPreviewService Preview() =>
-        new(Helper(), new WorkflowImportFieldRules(_reader, Helper()), Mock.Of<IDataTransferJobService>(), new WorkflowImportMatcher(_repo.Object, Helper(), new FixedTime(Now)));
+        new(new WorkflowImportFieldRules(_reader, Helper()), new WorkflowImportMatcher(_repo.Object, Helper(), new FixedTime(Now)));
 
     private WorkflowImportApplyHandler Handler() =>
         new(new WorkflowImportFieldRules(_reader, Helper()), Helper(), _repo.Object, new FixedTime(Now), Mock.Of<ILogger<WorkflowImportApplyHandler>>(), _publisher.Object);
 
-    private async Task<PreviewRow> PreviewOne(JsonObject item)
+    private async Task<PreviewRow> PreviewOne(JsonObject item, bool samePlace = true)
     {
-        var preview = await Preview().PreviewAsync(new ImportPreviewRequest<JsonObject> { Items = [item] }, CancellationToken.None);
+        var preview = await Preview().PreviewAsync(new TransferImportInput(new UnwrappedEnvelope { Items = [item] }, samePlace), CancellationToken.None);
         preview.Mode.Should().Be(ImportModes.CreateOrUpdate);
         return preview.Rows.Single();
     }
 
-    private Task<ImportResult> Apply(JsonObject item, string action, string? hash) =>
+    private Task<ImportResult> Apply(JsonObject item, string action, string? hash, bool samePlace = true) =>
         Handler().ApplyAsync(new TransferImportContext("job-1", TransferAreas.Workflow, WorkflowTransferFormat.Name, [item], [], 1,
-            [new ImportRowChoice { Key = "0", Action = action, CurrentHash = hash }]), CancellationToken.None);
+            [new ImportRowChoice { Key = "0", Action = action, CurrentHash = hash }], samePlace), CancellationToken.None);
+
+    [Fact]
+    public async Task OwnWorkflowIdFromAnotherPlaceIsNewAsync()
+    {
+        var row = await PreviewOne(Original(), samePlace: false);
+
+        row.Status.Should().Be(PreviewRow.StatusNew);
+        row.TargetId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnUpdateOfAFileFromAnotherPlaceIsRefusedInTheJobAsync()
+    {
+        var hash = (await PreviewOne(Original())).CurrentHash;
+
+        var result = await Apply(Original(), ImportRowChoice.ActionUpdate, hash, samePlace: false);
+
+        result.Rows.Single().ReasonCode.Should().Be(DataTransferCodes.ChoiceNotAllowed);
+        _updated.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task OwnExportUnchangedIsSameWithNoChangesAsync()
