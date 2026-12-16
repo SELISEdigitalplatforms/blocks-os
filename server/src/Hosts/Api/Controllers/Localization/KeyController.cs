@@ -318,6 +318,7 @@ namespace Api.Controllers.Localization
         /// <param name="request">The module and language.</param>
         /// <param name="uilmFileReader">Resolves the published file (spec 6.7).</param>
         [HttpGet]
+        [RootConsoleApi]
         public async Task GetUilmFile([FromQuery] GetUilmFileRequest request, [FromServices] IUilmFileReader uilmFileReader)
         {
             await WriteUilmFileAsync(request, uilmFileReader);

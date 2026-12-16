@@ -1,6 +1,7 @@
 using Identifier.DomainService.PlatformAdmin.Banners;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Blocks.Genesis;
 
 namespace Api.Controllers.Os;
 
@@ -15,6 +16,7 @@ namespace Api.Controllers.Os;
 public sealed class PlatformBannersController(IActivePlatformBannerService activeBanners) : ControllerBase
 {
     [HttpGet]
+    [RootConsoleApi]
     public async Task<ActionResult<GetActivePlatformBannersResponse>> GetActive([FromQuery] string? service, CancellationToken cancellationToken)
     {
         var response = await activeBanners.GetActiveAsync(service, cancellationToken).ConfigureAwait(false);

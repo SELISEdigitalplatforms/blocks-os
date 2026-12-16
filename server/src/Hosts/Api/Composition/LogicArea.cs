@@ -162,8 +162,11 @@ public static class LogicArea
     /// <summary>
     /// The Genesis notification hub at <see cref="NotificationHubPath"/>. Its display name contains "Controller", so
     /// Genesis's tenant validation covers it (design §7.1). A connection is closed when its token expires.
+    /// <see cref="RootConsoleApiAttribute"/>: the console's notification bell connects with the plain root token on the
+    /// console pages; a connection only ever subscribes for the caller's own user (NotificationHubHandler).
     /// </summary>
     public static IEndpointConventionBuilder MapLogicNotificationHub(this WebApplication app) =>
         app.MapHub<NotificationHub>(NotificationHubPath, options => options.CloseOnAuthenticationExpiration = true)
-            .WithDisplayName("Controller/notificationHub");
+            .WithDisplayName("Controller/notificationHub")
+            .WithMetadata(new RootConsoleApiAttribute());
 }
