@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics.CodeAnalysis;
+using Blocks.Genesis;
 
 namespace Api.Controllers.Os
  {
@@ -39,6 +40,7 @@ namespace Api.Controllers.Os
   [HttpPost]
   [ProtectedEndPoint("blocks-os::migration::migrate")]
   [ProjectPolicy("environments::migrate")]
+  [RootConsoleApi]
   public async Task<MigrationOtpGenerationResponse> Migrate ( [FromBody] MigrationRequest command )
    {
    return await _migrationService.Migrate(command);
@@ -55,6 +57,7 @@ namespace Api.Controllers.Os
   // wizard is guarded by the same grant as the first. VerifyAsync additionally checks
   // the OTP was issued to this caller, so only whoever started a migration can finish it.
   [ProjectPolicy("environments::migrate")]
+  [RootConsoleApi]
   public async Task<MigrationOtpVerificationResponse> Verify ( [FromBody] MigrationVerifyOtpRequest request )
    {
    return await _migrationService.VerifyAsync(request);
@@ -68,6 +71,7 @@ namespace Api.Controllers.Os
   [HttpGet]
   [ProtectedEndPoint("blocks-os::migration::gets")]
   [ProjectPolicy("environments::view")]
+  [RootConsoleApi]
   public async Task<IActionResult> GetMigrationStatus ( [FromQuery] string tenantGroupId )
    {
    if (string.IsNullOrEmpty(tenantGroupId))

@@ -35,6 +35,7 @@ namespace Api.Controllers.Os
         // yet. When a group IS supplied this appends an environment to it, and only the
         // owner may do that.
         [ProjectPolicy(OwnerOnly = true)]
+        [RootConsoleApi]
         public async Task<CreateProjectResponse> Create([FromBody] CreateProjectRequest request)
         {
             var validationResult = await _createProjectValidator.ValidateAsync(request);
@@ -50,6 +51,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-os::project::projects")]
+        [RootConsoleApi]
         public async Task<List<GroupedProjectsDto>> Gets([FromQuery] GetProjectsRequest request)
         {
             return await _projectManagementService.GetAllAsync(request);
@@ -58,6 +60,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::project::restore-project")]
         [ProjectPolicy(OwnerOnly = true)]
+        [RootConsoleApi]
         public async Task<RestoreProjectResponse> Restore([FromBody] RestoreProjectRequest restoreProjectRequest)
         {
             return await _projectManagementService.RestoreProjectAsync(restoreProjectRequest);
@@ -65,6 +68,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-os::project::projects")]
+        [RootConsoleApi]
         public async Task<bool> GetProjectStatus([FromQuery] GetProjectStatusRequest request)
         {
             return await _projectManagementService.GetProjectStatusAsync(request.ItemId);
@@ -97,6 +101,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::project::mutate-project")]
         [ProjectPolicy("settings::rename")]
+        [RootConsoleApi]
         public async Task<BaseResponse> UpdateProjectGroup([FromBody] UpdateProjectGroupRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.ProjectGroupId))
@@ -134,6 +139,7 @@ namespace Api.Controllers.Os
         [HttpGet]
         [ProtectedEndPoint("blocks-os::project::asset")]
         [ProjectPolicy("repositories::view")]
+        [RootConsoleApi]
         public async Task<GetAssetResponse> GetAsset([FromQuery] GetAssetRequest request)
         {
             return await _projectManagementService.GetAssetAsync(request);   
@@ -142,6 +148,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::project::add-asset")]
         [ProjectPolicy("repositories::add")]
+        [RootConsoleApi]
         public async Task<AddAssetResponse> AddAsset([FromBody] AddAssetRequest asset)
         {
             if (string.IsNullOrWhiteSpace(asset.TenantGroupId) || asset.Resource == null)
@@ -155,6 +162,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::project::delete-asset")]
         [ProjectPolicy("repositories::delete")]
+        [RootConsoleApi]
         public async Task<BaseResponse> DeleteAsset([FromBody] DeleteAssetRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.TenantGroupId) || string.IsNullOrWhiteSpace(request.ResourceId))
