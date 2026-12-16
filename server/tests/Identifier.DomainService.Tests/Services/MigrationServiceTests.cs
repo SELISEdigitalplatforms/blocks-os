@@ -1,3 +1,4 @@
+using Blocks.DataTransfer.Migration;
 using Blocks.Genesis;
 using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Migration;
@@ -30,6 +31,7 @@ namespace Identifier.DomainService.Tests.Services
         private readonly Mock<ICryptoService> _cryptoService = new();
         private readonly Mock<IHttpService> _httpService = new();
         private readonly Mock<ILogger<MigrationService>> _logger = new();
+        private readonly Mock<ITransferMigrationService> _transferMigration = new();
 
         public MigrationServiceTests()
         {
@@ -53,14 +55,14 @@ namespace Identifier.DomainService.Tests.Services
             _tenants.Object,
             _cryptoService.Object,
             _httpService.Object,
-            _logger.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess());
+            _logger.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess(), _transferMigration.Object);
 
-        private static MigrationRequest Request(params MigrationServiceNames[] services) => new()
+        private static MigrationRequest Request() => new()
         {
             ProjectKey = "SOURCE-1",
             TargetedProjectKey = "TARGET-1",
             TenantGroupId = "group-1",
-            Services = [.. services.Select(s => new ServiceDetails { ServiceName = s, ShouldOverWriteExistingData = true })]
+            Areas = [new TransferMigrationChoice { Area = "webhooks" }]
         };
 
         private static MigrationTracker Tracker() => new()
@@ -87,7 +89,7 @@ namespace Identifier.DomainService.Tests.Services
             _validator.Setup(v => v.ValidateAsync(It.IsAny<MigrationRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ValidationResult([new ValidationFailure("ProjectKey", "required")]));
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             result.Errors.Should().ContainKey("ProjectKey");
@@ -99,7 +101,7 @@ namespace Identifier.DomainService.Tests.Services
         {
            _migrationRepository.Setup(r => r.GetUserByIdAsync("user-123")).ReturnsAsync((User)null!);
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             result.Errors!["message"].Should().Be("user_details_not_found");
@@ -110,7 +112,7 @@ namespace Identifier.DomainService.Tests.Services
         {
          _migrationRepository.Setup(r => r.GetUserByIdAsync("user-123")).ReturnsAsync(new User { ItemId = "user-123", Email = "" });
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.Errors!["message"].Should().Be("user_details_not_found");
         }
@@ -126,7 +128,7 @@ namespace Identifier.DomainService.Tests.Services
                 .Callback<string, string, long>((_, value, _) => cachedPayload = value)
                 .ReturnsAsync(true);
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeTrue();
             result.VerificationId.Should().NotBeNullOrWhiteSpace();
@@ -154,7 +156,7 @@ namespace Identifier.DomainService.Tests.Services
             _messageClient.Setup(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<SendMail>>()))
                 .ThrowsAsync(new InvalidOperationException("queue down"));
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             result.VerificationId.Should().NotBeNullOrWhiteSpace();
@@ -166,7 +168,7 @@ namespace Identifier.DomainService.Tests.Services
             UserWithEmail();
             _mailDb.TemplateExists = false;
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             result.VerificationId.Should().NotBeNullOrWhiteSpace();
@@ -179,7 +181,7 @@ namespace Identifier.DomainService.Tests.Services
             UserWithEmail();
             _mailDb.ConfigExists = false;
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             AssertNothingQueued();
@@ -191,7 +193,7 @@ namespace Identifier.DomainService.Tests.Services
             UserWithEmail();
             _mailDb.UserExists = false;
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             AssertNothingQueued();
@@ -203,7 +205,7 @@ namespace Identifier.DomainService.Tests.Services
             UserWithEmail();
             _mailDb.TemplateBody = "{{TwoFactorCode}} {{ExtraKey}}";
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             AssertNothingQueued();
@@ -215,7 +217,7 @@ namespace Identifier.DomainService.Tests.Services
             UserWithEmail();
             TestBlocksContext.Set(tenantId: "");
 
-            var result = await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var result = await CreateService().Migrate(Request());
 
             result.IsSuccess.Should().BeFalse();
             AssertNothingQueued();
@@ -226,7 +228,7 @@ namespace Identifier.DomainService.Tests.Services
         {
             _migrationRepository.Setup(r => r.GetUserByIdAsync("user-123")).ThrowsAsync(new InvalidOperationException("boom"));
 
-            var act = async () => await CreateService().Migrate(Request(MigrationServiceNames.IAM));
+            var act = async () => await CreateService().Migrate(Request());
 
             await act.Should().ThrowAsync<InvalidOperationException>();
         }
@@ -287,7 +289,7 @@ namespace Identifier.DomainService.Tests.Services
                 .ReturnsAsync(JsonSerializer.Serialize(new MigrationOtpData
                 {
                     Code = "11111",
-                    Request = Request(MigrationServiceNames.IAM)
+                    Request = Request()
                 }));
 
             var result = await CreateService().VerifyAsync(new MigrationVerifyOtpRequest
@@ -300,80 +302,54 @@ namespace Identifier.DomainService.Tests.Services
             result.Errors!["message"].Should().Be("invalid_two_factor_code");
             _migrationRepository.Verify(r => r.CreateMigrationTrackerAsync(It.IsAny<MigrationTracker>()), Times.Never);
         }
-
         [Fact]
-        public async Task VerifyAsync_CorrectCode_CreatesTrackerAndDispatchesQueuedServices()
+        public async Task VerifyAsync_CorrectCode_WithFeatures_StartsTheFeatureMigrationInsteadOfServiceQueues()
         {
+            var request = Request();
+            request.Areas = [new TransferMigrationChoice { Area = "webhooks", UpdateExisting = true, CopySecrets = true }];
             _cacheClient.Setup(c => c.KeyExistsAsync("vid")).ReturnsAsync(true);
             _cacheClient.Setup(c => c.GetStringValueAsync("vid"))
-                .ReturnsAsync(JsonSerializer.Serialize(new MigrationOtpData
-                {
-                    Code = "11111",
-                    Request = Request(MigrationServiceNames.IAM, MigrationServiceNames.Language,
-                        MigrationServiceNames.Email, MigrationServiceNames.DataGateway, MigrationServiceNames.MFA)
-                }));
+                .ReturnsAsync(JsonSerializer.Serialize(new MigrationOtpData { Code = "11111", Request = request }));
+            _transferMigration.Setup(t => t.StartAsync("group-1", "SOURCE-1", "TARGET-1",
+                    It.Is<IReadOnlyList<TransferMigrationChoice>>(a => a.Count == 1 && a[0].Area == "webhooks" && a[0].UpdateExisting && a[0].CopySecrets),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync("migration-1");
 
-            MigrationTracker? tracker = null;
-            _migrationRepository.Setup(r => r.CreateMigrationTrackerAsync(It.IsAny<MigrationTracker>()))
-                .Callback<MigrationTracker>(t => tracker = t)
-                .ReturnsAsync("tracker-1");
-            SetupNotificationPost(new NotificationResponse { isSuccess = true });
-
-            var result = await CreateService().VerifyAsync(new MigrationVerifyOtpRequest
-            {
-                VerificationId = "vid",
-                VerificationCode = "11111"
-            });
+            var result = await CreateService().VerifyAsync(new MigrationVerifyOtpRequest { VerificationId = "vid", VerificationCode = "11111" });
 
             result.IsSuccess.Should().BeTrue();
-            result.IsValid.Should().BeTrue();
-            _cacheClient.Verify(c => c.RemoveKeyAsync("vid"), Times.Once);
-
-            tracker.Should().NotBeNull();
-            tracker!.IAM!.QueueName.Should().Be(IdentifierConstants.IamQueue);
-            tracker.LanguageService!.QueueName.Should().Be(IdentifierConstants.LanguageDataMigrationQueue);
-            tracker.Email!.QueueName.Should().Be(IdentifierConstants.GenericMigrationQueue);
-            tracker.DataGateway!.QueueName.Should().Be(IdentifierConstants.GenericMigrationQueue);
-            tracker.MFA!.QueueName.Should().BeEmpty();
-
-            // MFA has no queue, so only the four routable services get an event.
-            _messageClient.Verify(m => m.SendToConsumerAsync(
-                It.IsAny<ConsumerMessage<EnvironmentDataMigrationEvent>>()), Times.Exactly(4));
+            result.MigrationId.Should().Be("migration-1");
+            _migrationRepository.Verify(r => r.CreateMigrationTrackerAsync(It.IsAny<MigrationTracker>()), Times.Never);
+            _messageClient.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<EnvironmentDataMigrationEvent>>()), Times.Never);
         }
 
         [Fact]
-        public async Task VerifyAsync_CorrectCode_MapsEveryTrackedService()
+        public async Task ReviewAsync_InvalidRequest_ReturnsErrorsAndReviewsNothing()
         {
-            _cacheClient.Setup(c => c.KeyExistsAsync("vid")).ReturnsAsync(true);
-            _cacheClient.Setup(c => c.GetStringValueAsync("vid"))
-                .ReturnsAsync(JsonSerializer.Serialize(new MigrationOtpData
-                {
-                    Code = "11111",
-                    Request = Request(MigrationServiceNames.Authentication, MigrationServiceNames.CAPTCHA,
-                        MigrationServiceNames.Notifications, MigrationServiceNames.Storage)
-                }));
+            _validator.Setup(v => v.ValidateAsync(It.IsAny<MigrationRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ValidationResult([new ValidationFailure("ProjectKey", "ProjectKey is required.")]));
 
-            MigrationTracker? tracker = null;
-            _migrationRepository.Setup(r => r.CreateMigrationTrackerAsync(It.IsAny<MigrationTracker>()))
-                .Callback<MigrationTracker>(t => tracker = t)
-                .ReturnsAsync("tracker-1");
-            SetupNotificationPost(new NotificationResponse { isSuccess = true });
+            var result = await CreateService().ReviewAsync(Request(), CancellationToken.None);
 
-            await CreateService().VerifyAsync(new MigrationVerifyOtpRequest
-            {
-                VerificationId = "vid",
-                VerificationCode = "11111"
-            });
-
-            tracker!.Authentication.Should().NotBeNull();
-            tracker.CAPTCHA.Should().NotBeNull();
-            tracker.Notifications.Should().NotBeNull();
-            tracker.Storage.Should().NotBeNull();
-            tracker.CreatedBy.Should().Be("user-123");
-            _messageClient.Verify(m => m.SendToConsumerAsync(
-                It.IsAny<ConsumerMessage<EnvironmentDataMigrationEvent>>()), Times.Never);
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().ContainKey("ProjectKey");
+            _transferMigration.Verify(t => t.ReviewAsync(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyList<TransferMigrationChoice>>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        [Fact]
+        public async Task ReviewAsync_ValidRequest_ReturnsTheCountsOfEachFeature()
+        {
+            var request = Request();
+            request.Areas = [new TransferMigrationChoice { Area = "webhooks" }];
+            _transferMigration.Setup(t => t.ReviewAsync("SOURCE-1", "TARGET-1", request.Areas, It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new TransferMigrationReview { Area = "webhooks", New = 2 }]);
+
+            var result = await CreateService().ReviewAsync(request, CancellationToken.None);
+
+            result.IsSuccess.Should().BeTrue();
+            result.Areas.Should().ContainSingle(a => a.Area == "webhooks" && a.New == 2);
+        }
         #endregion
 
         #region Notifications
@@ -495,73 +471,6 @@ namespace Identifier.DomainService.Tests.Services
             tracker.LanguageService = new ServiceMigrationStatus { IsCompleted = true };
 
             CreateService().AreAllServicesCompleted(tracker).Should().BeTrue();
-        }
-
-        #endregion
-
-        #region MigrateEnvironmentDataAsync
-
-        [Fact]
-        public async Task MigrateEnvironmentDataAsync_TrackerNotFound_DoesNothing()
-        {
-            _migrationRepository.Setup(r => r.GetMigrationTrackerAsync("tracker-1")).ReturnsAsync((MigrationTracker)null!);
-
-            await CreateService().MigrateEnvironmentDataAsync("SOURCE-1", "TARGET-1", true, "tracker-1");
-
-            _migrationRepository.Verify(r => r.MigrateCollectionAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task MigrateEnvironmentDataAsync_NoGenericQueueServices_DoesNothing()
-        {
-            var tracker = Tracker();
-            tracker.IAM = new ServiceMigrationStatus { IsCompleted = false };
-            tracker.DataGateway = new ServiceMigrationStatus { IsCompleted = true };
-            _migrationRepository.Setup(r => r.GetMigrationTrackerAsync("tracker-1")).ReturnsAsync(tracker);
-
-            await CreateService().MigrateEnvironmentDataAsync("SOURCE-1", "TARGET-1", true, "tracker-1");
-
-            _migrationRepository.Verify(r => r.MigrateCollectionAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task MigrateEnvironmentDataAsync_IncompleteGenericServices_MigratesEachCollection()
-        {
-            var tracker = Tracker();
-            tracker.DataGateway = new ServiceMigrationStatus { IsCompleted = false };
-            tracker.Email = new ServiceMigrationStatus { IsCompleted = false };
-            _migrationRepository.Setup(r => r.GetMigrationTrackerAsync("tracker-1")).ReturnsAsync(tracker);
-            _migrationRepository.Setup(r => r.MigrateCollectionAsync(
-                    "SOURCE-1", "TARGET-1", It.IsAny<string>(), true))
-                .ReturnsAsync((10, 10));
-
-            await CreateService().MigrateEnvironmentDataAsync("SOURCE-1", "TARGET-1", true, "tracker-1");
-
-            // DataGateway needs three collections, Email one.
-            _migrationRepository.Verify(r => r.MigrateCollectionAsync(
-                "SOURCE-1", "TARGET-1", It.IsAny<string>(), true), Times.Exactly(4));
-            _messageClient.Verify(m => m.SendToConsumerAsync(
-                It.Is<ConsumerMessage<MigrationCompletionEvent>>(c => c.Payload.IsSuccess)), Times.Exactly(2));
-        }
-
-        [Fact]
-        public async Task MigrateEnvironmentDataAsync_CollectionMigrationFails_SendsFailureCompletionEvent()
-        {
-            var tracker = Tracker();
-            tracker.Email = new ServiceMigrationStatus { IsCompleted = false };
-            _migrationRepository.Setup(r => r.GetMigrationTrackerAsync("tracker-1")).ReturnsAsync(tracker);
-            _migrationRepository.Setup(r => r.MigrateCollectionAsync(
-                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
-                .ThrowsAsync(new InvalidOperationException("copy failed"));
-
-            await CreateService().MigrateEnvironmentDataAsync("SOURCE-1", "TARGET-1", false, "tracker-1");
-
-            // One failure event from the inner handler, one from the outer catch.
-            _messageClient.Verify(m => m.SendToConsumerAsync(
-                It.Is<ConsumerMessage<MigrationCompletionEvent>>(
-                    c => !c.Payload.IsSuccess && c.Payload.ErrorMessage == "copy failed")), Times.Exactly(2));
         }
 
         #endregion

@@ -1,4 +1,6 @@
-﻿using Blocks.Genesis;
+﻿using Blocks.DataTransfer.Migration;
+using Blocks.DataTransfer.Mvc;
+using Blocks.Genesis;
 using Identifier.DomainService.Access;
 using Identifier.DomainService.Migration;
 using Identifier.DomainService.Migration.Services;
@@ -49,8 +51,22 @@ namespace Api.Controllers.Os
   /// </summary>
   /// <param name="command">The OTP verification request containing the verification ID and code.</param>
   /// <returns>An <see cref="MigrationOtpVerificationResponse"/> indicating whether the OTP is valid.</returns>
+  /// <summary>
+  /// Counts what migrating the chosen features would do in the target: new, updated, unchanged and can't move.
+  /// Nothing is written.
+  /// </summary>
   [HttpPost]
   [ProtectedEndPoint("blocks-os::migration::migrate")]
+  [ProjectPolicy("environments::migrate")]
+  [DataTransferErrorFilter]
+  public async Task<MigrationReviewResponse> Review ( [FromBody] MigrationRequest command )
+   {
+   return await _migrationService.ReviewAsync(command, HttpContext.RequestAborted);
+   }
+
+  [HttpPost]
+  [ProtectedEndPoint("blocks-os::migration::migrate")]
+  [DataTransferErrorFilter]
   // Scope comes from TenantGroupId on the request, added so the second step of the
   // wizard is guarded by the same grant as the first. VerifyAsync additionally checks
   // the OTP was issued to this caller, so only whoever started a migration can finish it.
@@ -77,6 +93,20 @@ namespace Api.Controllers.Os
 
    var trackers = await _migrationRepository.GetMigrationsByTenantGroupIdAsync(tenantGroupId);
    return Ok(trackers);
+   }
+
+  /// <summary>The newest migrations by feature of a project group, with each step's result.</summary>
+  [HttpGet]
+  [ProtectedEndPoint("blocks-os::migration::gets")]
+  [ProjectPolicy("environments::view")]
+  public async Task<ActionResult<IReadOnlyList<TransferMigrationRecord>>> GetMigrations ( [FromQuery] string tenantGroupId )
+   {
+   if (string.IsNullOrEmpty(tenantGroupId))
+    {
+    return BadRequest("Tenant group ID cannot be empty.");
+    }
+
+   return Ok(await _migrationService.GetMigrationsAsync(tenantGroupId, HttpContext.RequestAborted));
    }
 
   [HttpPost]

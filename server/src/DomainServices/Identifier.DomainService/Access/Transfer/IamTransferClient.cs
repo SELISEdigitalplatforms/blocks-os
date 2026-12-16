@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Blocks.Genesis;
 using Blocks.Secrets;
@@ -21,7 +22,8 @@ public sealed record IamTransferResult(bool IsSuccess, string? ItemId = null, IR
 /// <summary>
 /// IAM's own role and permission endpoints, as the console calls them, so IAM's rules apply to every write. Each call is
 /// made as the signed-in user: with their request's token in the Api, and in the worker with the token of the user who
-/// started the job (the job's <see cref="BlocksContext"/>).
+/// started the job (the job's <see cref="BlocksContext"/>). When a delegation grant is set (a migration step, a worker
+/// job), the call carries the grant's token and the context's tenant instead.
 /// </summary>
 public interface IIamTransferClient
 {
@@ -40,7 +42,31 @@ public interface IIamTransferClient
     Task<IamTransferResult> AddPermissionsAsync(string slug, IReadOnlyCollection<string> permissionIds, string? organizationId, CancellationToken ct);
 }
 
-public sealed class IamTransferClient(IHttpClientFactory clients, IConfiguration configuration, IHttpContextAccessor? context = null) : IIamTransferClient
+/// <summary>IAM's MFA, sign-in page template and authentication settings, as the console reads and saves them.</summary>
+public interface IIamSettingsTransferClient
+{
+    /// <summary>GET <c>mfa/config</c>.</summary>
+    Task<JsonObject?> GetMfaConfigAsync(CancellationToken ct);
+
+    /// <summary>POST <c>mfa/config</c>: a field left out keeps its value.</summary>
+    Task<IamTransferResult> SaveMfaConfigAsync(JsonObject config, CancellationToken ct);
+
+    /// <summary>GET <c>oidc-template</c>'s <c>template</c>; null when the project has none.</summary>
+    Task<JsonObject?> GetOidcTemplateAsync(CancellationToken ct);
+
+    /// <summary>PUT <c>oidc-template</c>: replaces the whole template.</summary>
+    Task<IamTransferResult> SaveOidcTemplateAsync(JsonObject oidcTemplate, CancellationToken ct);
+
+    /// <summary>GET <c>auth/config</c>.</summary>
+    Task<JsonObject?> GetAuthConfigAsync(CancellationToken ct);
+
+    /// <summary>POST <c>auth/config</c>: a field left out (or zero) keeps its value.</summary>
+    Task<IamTransferResult> SaveAuthConfigAsync(JsonObject config, CancellationToken ct);
+}
+
+public sealed class IamTransferClient(
+    IHttpClientFactory clients, IConfiguration configuration, IHttpContextAccessor? context = null, IDelegatedTokenProvider? tokens = null)
+    : IIamTransferClient, IIamSettingsTransferClient
 {
     public const string HttpClientName = nameof(IamTransferClient);
 
@@ -102,9 +128,37 @@ public sealed class IamTransferClient(IHttpClientFactory clients, IConfiguration
     private async Task<IamTransferResult> WriteAsync(string path, object body, CancellationToken ct) =>
         (await PostAsync(path, body, ct).ConfigureAwait(false)).Result;
 
-    private async Task<(IamTransferResult Result, MutationDto? Body)> PostAsync(string path, object body, CancellationToken ct)
+    public Task<JsonObject?> GetMfaConfigAsync(CancellationToken ct) => GetAsync("mfa/config", ct);
+
+    /// <summary>IAM answers the saved config, not <c>isSuccess</c>: its status says.</summary>
+    public async Task<IamTransferResult> SaveMfaConfigAsync(JsonObject config, CancellationToken ct) =>
+        (await SendAsync(HttpMethod.Post, "mfa/config", config, answersSuccess: false, ct).ConfigureAwait(false)).Result;
+
+    public async Task<JsonObject?> GetOidcTemplateAsync(CancellationToken ct) =>
+        (await GetAsync("oidc-template", ct).ConfigureAwait(false))?["template"] as JsonObject;
+
+    public async Task<IamTransferResult> SaveOidcTemplateAsync(JsonObject oidcTemplate, CancellationToken ct) =>
+        (await SendAsync(HttpMethod.Put, "oidc-template", oidcTemplate, answersSuccess: true, ct).ConfigureAwait(false)).Result;
+
+    public Task<JsonObject?> GetAuthConfigAsync(CancellationToken ct) => GetAsync("auth/config", ct);
+
+    public Task<IamTransferResult> SaveAuthConfigAsync(JsonObject config, CancellationToken ct) => WriteAsync("auth/config", config, ct);
+
+    /// <summary>Throws when IAM does not answer, so a review never mistakes "unreachable" for "none".</summary>
+    private async Task<JsonObject?> GetAsync(string path, CancellationToken ct)
     {
-        using var request = Request(HttpMethod.Post, path);
+        using var request = await RequestAsync(HttpMethod.Get, path, ct).ConfigureAwait(false);
+        using var response = await clients.CreateClient(HttpClientName).SendAsync(request, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonObject>(_json, ct).ConfigureAwait(false);
+    }
+
+    private Task<(IamTransferResult Result, MutationDto? Body)> PostAsync(string path, object body, CancellationToken ct) =>
+        SendAsync(HttpMethod.Post, path, body, answersSuccess: true, ct);
+
+    private async Task<(IamTransferResult Result, MutationDto? Body)> SendAsync(HttpMethod method, string path, object body, bool answersSuccess, CancellationToken ct)
+    {
+        using var request = await RequestAsync(method, path, ct).ConfigureAwait(false);
         request.Content = JsonContent.Create(body, options: _json);
         using var response = await clients.CreateClient(HttpClientName).SendAsync(request, ct).ConfigureAwait(false);
         MutationDto? answer = null;
@@ -117,7 +171,7 @@ public sealed class IamTransferClient(IHttpClientFactory clients, IConfiguration
             // Not IAM's answer shape (e.g. an error page): refused without a reason.
         }
 
-        var ok = response.IsSuccessStatusCode && answer?.IsSuccess == true;
+        var ok = response.IsSuccessStatusCode && (!answersSuccess || answer?.IsSuccess == true);
         return (new IamTransferResult(ok, answer?.ItemId, answer?.Errors), answer);
     }
 
@@ -127,7 +181,7 @@ public sealed class IamTransferClient(IHttpClientFactory clients, IConfiguration
         var all = new List<T>();
         for (var page = 0; ; page++)
         {
-            using var request = Request(HttpMethod.Post, path);
+            using var request = await RequestAsync(HttpMethod.Post, path, ct).ConfigureAwait(false);
             request.Content = JsonContent.Create(body(page), options: _json);
             using var response = await clients.CreateClient(HttpClientName).SendAsync(request, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
@@ -138,16 +192,28 @@ public sealed class IamTransferClient(IHttpClientFactory clients, IConfiguration
         }
     }
 
-    private HttpRequestMessage Request(HttpMethod method, string path)
+    /// <summary>
+    /// With a delegation grant (a migration step, a worker job): the grant's token and the context's tenant, so the call
+    /// reaches the environment the context is in. Otherwise the incoming request's token and key, else the context's.
+    /// </summary>
+    private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {
-        var baseUrl = FrontendRuntimeUrl.ResolveIamBaseUrl(configuration, "FrontendRuntime:BLOCKS_IAM_BASE_URL is not configured; IAM roles cannot be transferred.");
+        var baseUrl = FrontendRuntimeUrl.ResolveIamBaseUrl(configuration, "FrontendRuntime:BLOCKS_IAM_BASE_URL is not configured; IAM settings cannot be transferred.");
         var request = new HttpRequestMessage(method, $"{baseUrl.TrimEnd('/')}/api/{path}");
-        var incoming = context?.HttpContext?.Request;
         var blocks = BlocksContext.GetContext();
+        if (DelegatedTokenContext.HasGrant && tokens is not null)
+        {
+            var token = await tokens.GetTokenAsync(ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(token)) request.Headers.TryAddWithoutValidation("Authorization", Bearer(token));
+            if (!string.IsNullOrWhiteSpace(blocks?.TenantId)) request.Headers.TryAddWithoutValidation("X-Blocks-Key", blocks.TenantId);
+            return request;
+        }
+
+        var incoming = context?.HttpContext?.Request;
         var authorization = incoming?.Headers.Authorization.ToString();
         if (string.IsNullOrWhiteSpace(authorization) && !string.IsNullOrWhiteSpace(blocks?.OAuthToken))
         {
-            authorization = blocks.OAuthToken.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? blocks.OAuthToken : $"Bearer {blocks.OAuthToken}";
+            authorization = Bearer(blocks.OAuthToken);
         }
 
         if (!string.IsNullOrWhiteSpace(authorization)) request.Headers.TryAddWithoutValidation("Authorization", authorization);
@@ -156,6 +222,8 @@ public sealed class IamTransferClient(IHttpClientFactory clients, IConfiguration
         if (!string.IsNullOrWhiteSpace(key)) request.Headers.TryAddWithoutValidation("X-Blocks-Key", key);
         return request;
     }
+
+    private static string Bearer(string token) => token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? token : $"Bearer {token}";
 
     private sealed class ListDto<T>
     {

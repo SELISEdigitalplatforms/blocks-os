@@ -192,9 +192,14 @@ describe("ProjectService", () => {
       };
       const result = await service.repoUpdate(payload);
 
-      expect(http.post).toHaveBeenCalledWith(CLOUD_BUILD_ENDPOINTS.REPO_UPDATE, payload, undefined, {
-        absoluteUrl: true,
-      });
+      expect(http.post).toHaveBeenCalledWith(
+        CLOUD_BUILD_ENDPOINTS.REPO_UPDATE,
+        payload,
+        undefined,
+        {
+          absoluteUrl: true,
+        },
+      );
       expect(result).toEqual(mockSuccessResponse);
     });
 
@@ -214,9 +219,14 @@ describe("ProjectService", () => {
 
       await service.repoUpdate(payload);
 
-      expect(http.post).toHaveBeenCalledWith(CLOUD_BUILD_ENDPOINTS.REPO_UPDATE, payload, undefined, {
-        absoluteUrl: true,
-      });
+      expect(http.post).toHaveBeenCalledWith(
+        CLOUD_BUILD_ENDPOINTS.REPO_UPDATE,
+        payload,
+        undefined,
+        {
+          absoluteUrl: true,
+        },
+      );
       expect(vi.mocked(http.post).mock.calls[0][1]).not.toHaveProperty(
         "repoWithDomains.0.customDeploymentDomain",
       );
@@ -375,7 +385,7 @@ describe("ProjectService", () => {
         projectKey: "proj-key",
         targetedProjectKey: "target-key",
         tenantGroupId: "group-1",
-        services: [{ shouldOverWriteExistingData: true, serviceName: 1 }],
+        areas: [{ area: "webhooks", updateExisting: true, copySecrets: false }],
       };
       const result = await service.initiateMigration(payload);
 
@@ -393,7 +403,7 @@ describe("ProjectService", () => {
           projectKey: "key",
           targetedProjectKey: "target",
           tenantGroupId: "group",
-          services: [],
+          areas: [],
         }),
       ).rejects.toThrow("Migration failed");
     });
@@ -449,6 +459,46 @@ describe("ProjectService", () => {
       vi.mocked(http.get).mockRejectedValue(new Error("Migration status failed"));
 
       await expect(service.getMigrationStatus("group")).rejects.toThrow("Migration status failed");
+    });
+  });
+
+  // ─── reviewMigration / getMigrations ─────────────────────────────────────────
+
+  describe("reviewMigration", () => {
+    it("posts the selections to Review", async () => {
+      const review = [
+        { area: "webhooks", new: 1, update: 0, unchanged: 2, blocked: 0, issues: [] },
+      ];
+      vi.mocked(http.post).mockResolvedValue(review);
+      const payload = {
+        projectKey: "src",
+        targetedProjectKey: "dst",
+        tenantGroupId: "group-1",
+        areas: [{ area: "webhooks", updateExisting: false, copySecrets: true }],
+      };
+
+      const result = await service.reviewMigration(payload);
+
+      expect(MIGRATION_ENDPOINTS.REVIEW).toMatch(/\/Migration\/Review$/);
+      expect(http.post).toHaveBeenCalledWith(MIGRATION_ENDPOINTS.REVIEW, payload, undefined, {
+        absoluteUrl: true,
+      });
+      expect(result).toEqual(review);
+    });
+  });
+
+  describe("getMigrations", () => {
+    it("reads the runs of the tenant group", async () => {
+      vi.mocked(http.get).mockResolvedValue([]);
+
+      await service.getMigrations("group-1");
+
+      expect(MIGRATION_ENDPOINTS.GET_MIGRATIONS).toMatch(/\/Migration\/GetMigrations$/);
+      expect(http.get).toHaveBeenCalledWith(
+        `${MIGRATION_ENDPOINTS.GET_MIGRATIONS}?tenantGroupId=group-1`,
+        undefined,
+        { absoluteUrl: true },
+      );
     });
   });
 

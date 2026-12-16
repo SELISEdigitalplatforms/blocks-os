@@ -67,9 +67,11 @@ export const DOMAIN_ENDPOINTS = {
 const MIGRATION_SUBPATH = "/Migration";
 
 export const MIGRATION_ENDPOINTS = {
+  REVIEW: `${API_BASES.OS}${MIGRATION_SUBPATH}/Review`,
   MIGRATE: `${API_BASES.OS}${MIGRATION_SUBPATH}/Migrate`,
   VERIFY: `${API_BASES.OS}${MIGRATION_SUBPATH}/Verify`,
   GET_STATUS: `${API_BASES.OS}${MIGRATION_SUBPATH}/GetMigrationStatus`,
+  GET_MIGRATIONS: `${API_BASES.OS}${MIGRATION_SUBPATH}/GetMigrations`,
 } as const;
 
 // ─── Subscription endpoints ───────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+using DataGateway.DomainService.Migration;
 using Blocks.Genesis;
 using Blocks.Hosting.Background;
 using Blocks.Hosting.Configuration;
@@ -13,6 +14,7 @@ using DataGateway.DomainService.Services;
 using DataGateway.Rest;
 using Storage.DomainService.Storage;
 using Storage.DomainService.Utilities;
+using Worker.Services;
 
 namespace Data.Worker;
 
@@ -76,5 +78,8 @@ public sealed class DataWorkerPart : IWorkerPart
         // entity models and the REST limits. The published-schema stores are added once (TryAdd in both registrations).
         services.RegisterGatewayServices();
         services.AddDataGatewayRest(areaConfiguration);
+        // Environment migration: the schemas step runs as a transfer job on this part's import/export queue.
+        services.AddTransferJobs<DataWorkerPart>(areaConfiguration);
+        services.AddSchemaMigrationStep();
     }
 }

@@ -62,6 +62,7 @@
   "REASON.PUBLISH_FAILED": "It was updated but could not be published. Publish it from the editor.",
   "REASON.QUEUE_FAILED": "The job could not be started. Try again.",
   "REASON.SCHEDULE_NOT_FOUND": "A selected schedule no longer exists or is hidden from you.",
+  "REASON.SECRET_REQUIRED": "Needs a secret",
   "REASON.STORAGE_FAILED": "The file could not be saved or opened in storage. Try again.",
   "REASON.TARGET_CHANGED": "It was changed here after you reviewed the file. Import the file again to see the latest changes.",
   "REASON.TIME_ZONE_INVALID": "The time zone is not valid.",
