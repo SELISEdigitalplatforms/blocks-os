@@ -5,6 +5,7 @@ using DomainService.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Blocks.Genesis.Entities.Logic;
+using Blocks.Genesis;
 
 namespace Api.Controllers.Logic
 {
@@ -39,6 +40,7 @@ namespace Api.Controllers.Logic
         /// <summary><c>POST</c> — marks every one of the caller's notifications read.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::notifier::manage")]
+        [RootConsoleApi]
         public async Task<BaseResponse> MarkAllNotificationAsRead()
         {
             return await _notificationService.MarkAllNotificationAsRead();
@@ -47,6 +49,7 @@ namespace Api.Controllers.Logic
         /// <summary><c>POST</c> — marks one notification read.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::notifier::manage")]
+        [RootConsoleApi]
         public async Task<BaseResponse> MarkNotificationAsRead([FromBody] MarkNotificationAsReadRequest request)
         {
             return await _notificationService.MarkNotificationAsRead(request);
@@ -58,6 +61,7 @@ namespace Api.Controllers.Logic
         /// </summary>
         [HttpGet]
         [ProtectedEndPoint("blocks-logic::notifier::read")]
+        [RootConsoleApi]
         public async Task<ActionResult<GetNotificationsResponse>> GetNotifications([FromQuery] GetNotificationsRequest request)
         {
             var pagingErrors = NotificationPaging.Validate(request);

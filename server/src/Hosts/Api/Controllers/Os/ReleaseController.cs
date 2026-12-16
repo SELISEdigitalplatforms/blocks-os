@@ -17,6 +17,7 @@ namespace Api.Controllers.Os
     {
         [HttpGet]
         [ProtectedEndPoint("blocks-release::auth::authorization-status")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> IsAuthorized()
         {
             return await releaseDriverService.IsAuthorizeAsync();
@@ -24,6 +25,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-release::auth::access-token")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> AccessToken([FromQuery] string code)
         {
             return await releaseDriverService.GetAccessTokenAsync(code);
@@ -31,6 +33,7 @@ namespace Api.Controllers.Os
 
         [HttpPost]
         [ProtectedEndPoint("blocks-release::auth::remove-authorization")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> RemoveAuthorization()
         {
             return await releaseDriverService.RemoveAuthorizationAsync();
@@ -52,6 +55,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-release::github::user")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> GetUser()
         {
             return await releaseDriverService.GetUserAsync();
@@ -59,6 +63,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-release::github::repos")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> GetRepos([FromQuery] string? Search, [FromQuery] int PageNumber = 1, [FromQuery] int PageSize = 30)
         {
             return await releaseDriverService.SearchRepositoriesAsync(Search, PageNumber, PageSize);

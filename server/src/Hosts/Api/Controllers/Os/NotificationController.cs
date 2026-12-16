@@ -27,6 +27,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-os::notification::gets")]
+        [RootConsoleApi]
         public async Task<GetNotificationConfigurationsResponse> Gets([FromQuery] GetNotificationConfigurationsRequest request)
         {
             return await _configurationService.GetNotificationConfigurationsAsync(request);
