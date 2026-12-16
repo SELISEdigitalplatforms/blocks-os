@@ -51,8 +51,8 @@ public static class GraphQLMutationFilterHelper
         }
 
         var filterJson = context.ArgumentValue<string?>(GraphQlConstant.FilterFieldName) ?? "{}";
-        var baseFilter = DataGateway.DomainService.Helpers.MongoFilterGuard.EnsureSafe(
-            BsonSerializer.Deserialize<BsonDocument>(filterJson) ?? new BsonDocument());
+        var baseFilter = DataGateway.DomainService.Helpers.LegacyQueryGuard.EnsureFilter(
+            BsonSerializer.Deserialize<BsonDocument>(filterJson) ?? new BsonDocument(), schema);
         if (IsOwnerCheckRequested(context))
             baseFilter.Add(nameof(GraphQlBaseEntity.CreatedBy), BlocksContext.GetContext()?.UserId ?? string.Empty);
         return baseFilter.ReplaceSystemFieldInFilter();

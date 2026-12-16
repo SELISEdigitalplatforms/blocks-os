@@ -3,6 +3,7 @@ using Configuration.DomainService.Mail.Mailbox;
 using Configuration.DomainService.Mail.Mailbox.Services;
 using Configuration.DomainService.Mail.RequestModel;
 using Configuration.DomainService.Mail.Services;
+using Identifier.DomainService.PlatformAdmin.Access;
 using Configuration.DomainService.Mail.Template;
 using Configuration.DomainService.Mail.Template.Services;
 using Configuration.DomainService.Shared.Services;
@@ -12,6 +13,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Api.Controllers.Os
 {
     [ApiController]
+    [RootTenantGuard]
     [Route("[controller]/[action]")]
     [SuppressMessage("Major Code Smell", "S6960:Controllers should not have mixed responsibilities", Justification = "Splitting would change controller names, Swagger grouping and operation ids that clients rely on.")]
     public class MailController : ControllerBase

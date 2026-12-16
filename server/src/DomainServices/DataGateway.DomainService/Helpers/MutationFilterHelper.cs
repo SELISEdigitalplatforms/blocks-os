@@ -62,7 +62,7 @@ public static class MutationFilterHelper
         }
 
         var filterString = filterJson ?? "{}";
-        var baseFilter = MongoFilterGuard.EnsureSafe(BsonSerializer.Deserialize<BsonDocument>(filterString) ?? new BsonDocument());
+        var baseFilter = LegacyQueryGuard.EnsureFilter(BsonSerializer.Deserialize<BsonDocument>(filterString) ?? new BsonDocument(), schema);
         if (isOwnerCheckRequested)
             baseFilter.Add(nameof(GraphQlBaseEntity.CreatedBy), BlocksContext.GetContext()?.UserId ?? string.Empty);
         return SystemFieldHelper.ReplaceSystemFieldInFilter(baseFilter);
