@@ -343,6 +343,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             TestOverrides.Wrap<DomainService.Notification.INotificationService>(services);
             // os Notification/Gets binding (Api.Tests.Os.Notifications.NotificationGetsContractTests).
             TestOverrides.Wrap<Configuration.DomainService.Shared.Services.IConfigurationService>(services);
+            // [RootTenantGuard] (Api.Tests.Os.Controllers.RootTenantGuardPipelineTests): the test tenant
+            // is not root, so a test stands in for the access check to see the guard refuse a root caller.
+            TestOverrides.Wrap<Identifier.DomainService.PlatformAdmin.Access.IPlatformAdminAccess>(services);
             services.AddHttpClient(Mail.DomainService.Ses.SnsEventProcessor.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
             services.AddHttpClient(Mail.DomainService.Ses.HttpSnsCertificateSource.HttpClientName)

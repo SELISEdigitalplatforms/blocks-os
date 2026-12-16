@@ -23,6 +23,11 @@ internal static class PlatformAdminRegistrations
         services.AddScoped<IAuthorizationHandler, PlatformAdminAuthorizationHandler>();
         services.AddAuthorizationBuilder()
             .AddPolicy(PlatformAdminPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(new PlatformAdminRequirement()));
+
+        // [RootTenantGuard] (os Secrets, logic Secret): every area's controllers share this host's policies.
+        services.AddScoped<IAuthorizationHandler, RootTenantGuardAuthorizationHandler>();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(RootTenantGuardPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(new RootTenantGuardRequirement()));
         services.AddScoped<IPlatformTenantService, PlatformTenantService>();
         services.AddScoped<ITenantCertificateRenewalService, TenantCertificateRenewalService>();
 
