@@ -146,11 +146,11 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
         }
 
         [Fact]
-        public void The_attribute_points_at_the_guard_policy_and_fits_a_class_only()
+        public void The_attribute_points_at_the_guard_policy_and_fits_a_class_or_an_action()
         {
             new RootTenantGuardAttribute().Policy.Should().Be(RootTenantGuardPolicy.Name);
             typeof(RootTenantGuardAttribute).GetCustomAttributes(typeof(AttributeUsageAttribute), false)
-                .Cast<AttributeUsageAttribute>().Single().ValidOn.Should().Be(AttributeTargets.Class);
+                .Cast<AttributeUsageAttribute>().Single().ValidOn.Should().Be(AttributeTargets.Class | AttributeTargets.Method);
         }
     }
 }

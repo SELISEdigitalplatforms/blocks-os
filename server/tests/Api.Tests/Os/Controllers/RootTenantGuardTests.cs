@@ -7,6 +7,7 @@ using FluentAssertions;
 using Identifier.DomainService.PlatformAdmin.Access;
 using Microsoft.AspNetCore.Authorization;
 using Moq;
+using LogicMailController = Api.Controllers.Logic.MailController;
 using LogicSecretController = Api.Controllers.Logic.SecretController;
 
 namespace Api.Tests.Os.Controllers;
@@ -28,6 +29,27 @@ public sealed class RootTenantGuardTests
         controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttribute<AllowAnonymousAttribute>() is not null)
             .Should().BeEmpty("no action may opt out of the guard");
+    }
+
+    [Theory]
+    [InlineData(nameof(LogicMailController.GetMailBoxMails))]
+    [InlineData(nameof(LogicMailController.GetMailBoxMail))]
+    [InlineData(nameof(LogicMailController.Gets))]
+    public void The_logic_mail_reads_carry_the_root_tenant_guard(string action)
+    {
+        // The same mailbox and mail configurations as the os MailController, under /api/logic/Mail.
+        typeof(LogicMailController).GetMethod(action)!.GetCustomAttribute<RootTenantGuardAttribute>().Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(nameof(LogicMailController.Send))]
+    [InlineData(nameof(LogicMailController.SendToAny))]
+    public void The_logic_mail_sends_are_not_guarded_yet(string action)
+    {
+        // blocks-agents sends with a tenant admin client credential whose tenant can be root: the guard would refuse
+        // those sends. Guarding them is a separate change, made together with agents; this test makes it a conscious one.
+        typeof(LogicMailController).GetCustomAttribute<RootTenantGuardAttribute>().Should().BeNull();
+        typeof(LogicMailController).GetMethod(action)!.GetCustomAttribute<RootTenantGuardAttribute>().Should().BeNull();
     }
 }
 
@@ -167,5 +189,46 @@ public sealed class RootTenantGuardPipelineTests(ApiFactory api)
         using var response = await client.GetAsync(MailGetsPath);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    // ---- Logic mail reads: the same mailbox and configurations under /api/logic/Mail ----
+
+    private static readonly string[] LogicMailReads =
+    [
+        "/api/logic/Mail/Gets",
+        "/api/logic/Mail/GetMailBoxMails?PageNumber=1&PageSize=20",
+        "/api/logic/Mail/GetMailBoxMail?MessageId=m1",
+    ];
+
+    [Fact]
+    public async Task A_plain_console_token_on_the_root_tenant_is_refused_on_the_logic_mail_reads()
+    {
+        using var _ = TestOverrides.Use(RootCaller(PlatformAdminAccessOutcome.NotImpersonated));
+        using var client = SignedInClient();
+
+        foreach (var path in LogicMailReads)
+        {
+            using var response = await client.GetAsync(path);
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
+        }
+    }
+
+    [Fact]
+    public async Task The_logic_mail_reads_still_answer_a_non_root_caller_and_a_root_project_member()
+    {
+        using (var client = SignedInClient())
+        {
+            foreach (var path in LogicMailReads)
+            {
+                using var response = await client.GetAsync(path);
+                response.StatusCode.Should().NotBe(HttpStatusCode.Forbidden, path);
+                response.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized, path);
+            }
+        }
+
+        using var _ = TestOverrides.Use(RootCaller(PlatformAdminAccessOutcome.Allowed));
+        using var rootMember = SignedInClient();
+        using var gets = await rootMember.GetAsync(LogicMailReads[0]);
+        gets.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }
