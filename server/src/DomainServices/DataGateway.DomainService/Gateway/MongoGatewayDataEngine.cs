@@ -206,7 +206,7 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
 
             // Outside the catch: a refused filter must fail the request, not fall back to the empty filter.
             if (doc != null)
-                return SystemFieldHelper.ReplaceSystemFieldInFilter(MongoFilterGuard.EnsureSafe(doc));
+                return SystemFieldHelper.ReplaceSystemFieldInFilter(LegacyQueryGuard.EnsureFilter(doc, schema));
         }
         return new BsonDocument();
     }
@@ -220,7 +220,7 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
             if (converted != null && converted.ElementCount > 0)
                 return converted;
         }
-        return ParseSortDocument(sortJson);
+        return LegacyQueryGuard.EnsureSort(ParseSortDocument(sortJson), schema);
     }
 
     /// <summary>
