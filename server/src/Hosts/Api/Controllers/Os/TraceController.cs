@@ -28,17 +28,11 @@ namespace Api.Controllers.Os
 
         [HttpPost]
         [ProtectedEndPoint("blocks-os::trace::gets")]
-        public async Task<BaseQueryListResponse<IQueryable<TraceProjection>>> GetTraces([FromBody] GetTracesRequest request)
-        {
-            return await _traceService.GetTracesAsync(request);
-        }
+        public IActionResult GetTraces() => StatusCode(StatusCodes.Status403Forbidden);
 
         [HttpGet]
         [ProtectedEndPoint("blocks-os::trace::gets")]
-        public async Task<BaseQueryListResponse<IQueryable<SingleTraceProjection>>> GetTrace([FromQuery] GetTraceRequest request)
-        {
-            return await _traceService.GetTraceAsync(request);
-        }
+        public IActionResult GetTrace() => StatusCode(StatusCodes.Status403Forbidden);
 
         [HttpPost]
         [ProtectedEndPoint("blocks-os::trace::get-analytics")]
