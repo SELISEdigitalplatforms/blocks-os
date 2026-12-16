@@ -97,6 +97,8 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
             if (!found.Contains(candidate))
                 found.Add(candidate);
         }
+        foreach (var path in MarkupGuard.FindPaths(input))
+            found.Add(new GatewayRecordError(index, path, MarkupGuard.ErrorMessage(path), MarkupGuard.ValidationType));
         errors.AddRange(found);
     }
 
