@@ -6,8 +6,13 @@ After=docker.service
 [Service]
 Type=oneshot
 User=root
-# Ends orphaned containerd shims (the one leak the non-root runner cannot clean) and writes
-# WARN/FAIL lines to /var/lib/blocks-runner/metrics/police-<day>.jsonl. Exit 1 = a FAIL.
+# Ends orphaned containerd shims and removes the containers containerd keeps after Docker forgot
+# them (the leaks the non-root runner cannot clean), and writes WARN/FAIL lines to
+# /var/lib/blocks-runner/metrics/police-<day>.jsonl. Exit 1 = a FAIL.
 ExecStart=/opt/blocks-function-runner/cli/fnctl police --fix
 SyslogIdentifier=blocks-runner-police
 Nice=10
+# A oneshot has no time limit by default, and the timer starts no new run while one is still
+# active: a single run hung on an overloaded dockerd stopped police for good, silently. A normal
+# run takes seconds (containerd cleanup is capped at 40 s), so this only ever ends a hung one.
+TimeoutStartSec=5min

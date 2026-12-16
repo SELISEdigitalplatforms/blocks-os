@@ -56,6 +56,21 @@ namespace Blocks.FunctionRunner.Health
         /// <summary>Police only ends an orphaned shim that has been orphaned at least this long.</summary>
         public static readonly TimeSpan PoliceOrphanMinAge = TimeSpan.FromMinutes(2);
 
+        /// <summary>
+        /// Police only removes a containerd container Docker does not list when containerd created it
+        /// at least this long ago. Far longer than any create or remove takes, so nothing in flight is touched.
+        /// </summary>
+        public static readonly TimeSpan ContainerdOrphanMinAge = TimeSpan.FromMinutes(10);
+
+        /// <summary>
+        /// How long one police run may spend removing containerd orphans. The timer runs police every
+        /// minute, so a large backlog is cleared a little at a time instead of in one long burst on a busy host.
+        /// </summary>
+        public static readonly TimeSpan ContainerdCleanupBudget = TimeSpan.FromSeconds(40);
+
+        /// <summary>At most this many containerd orphans are removed in one police run.</summary>
+        public const int ContainerdCleanupMaxPerRun = 100;
+
         /// <summary>How long a paused warm sandbox may outlive <c>WarmMaxAgeSeconds</c> before police fails it.</summary>
         public static readonly TimeSpan PausedExtraGrace = TimeSpan.FromMinutes(10);
 

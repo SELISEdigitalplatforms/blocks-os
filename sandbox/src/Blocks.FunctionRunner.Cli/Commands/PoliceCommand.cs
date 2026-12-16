@@ -11,8 +11,9 @@ namespace Blocks.FunctionRunner.Cli.Commands
 {
     /// <summary>
     /// <c>fnctl police [--fix]</c>: the check that does not trust the runner. It runs as root from
-    /// a systemd timer, reads the host and Docker itself, and ends the one kind of leak the
-    /// non-root runner cannot clean (orphaned shims). Rules live in <see cref="PoliceRules"/>;
+    /// a systemd timer, reads the host and Docker itself, and ends the leaks the non-root runner
+    /// cannot clean: orphaned shims, and the containers containerd keeps after Docker forgot them
+    /// (<see cref="ContainerdReaper"/>). Rules live in <see cref="PoliceRules"/>;
     /// this class only reads the host, prints, and records WARN and FAIL.
     /// </summary>
     internal sealed class PoliceCommand
@@ -60,6 +61,9 @@ namespace Blocks.FunctionRunner.Cli.Commands
                 using var docker = new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient();
                 var results = new List<PoliceResult>();
                 results.AddRange(await OrphanChecksAsync(docker).ConfigureAwait(false));
+                // After the shims: ending a shim frees its memory, this removes what containerd still keeps.
+                results.Add(await new ContainerdReaper(docker, _now, line => Console.WriteLine($"       {line}"))
+                    .RunAsync(_fix).ConfigureAwait(false));
                 var sandboxes = await ListSandboxesAsync(docker).ConfigureAwait(false);
                 results.Add(PoliceRules.PausedTooLong(sandboxes, _now, _warmMaxAgeSeconds));
                 results.Add(PoliceRules.RunningTooLong(sandboxes, _now));

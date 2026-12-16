@@ -335,7 +335,7 @@ static int Help()
           stats [--hour]                             latest sample; --hour = last hour per 5 min
           watch                                      redraw stats every 2 s until Ctrl+C
           events [--days N] [--errors]               spikes and runner errors, newest first (default 7 days)
-          police [--fix]                             health check; --fix ends orphaned shims; exit 1 on FAIL
+          police [--fix]                             health check; --fix ends orphaned shims and forgotten containerd containers; exit 1 on FAIL
               --dir PATH          metrics directory (default RUNNER__MetricsDir or /var/lib/blocks-runner/metrics)
 
         --redis HOST:PORT overrides FNCTL_REDIS, which overrides
