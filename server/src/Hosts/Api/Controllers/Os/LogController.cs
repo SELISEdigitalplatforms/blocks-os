@@ -34,27 +34,15 @@ namespace Api.Controllers.Os
         // access when this ships.
         [HttpPost]
         [ProtectedEndPoint("blocks-os::log::gets")]
-        public async Task<IActionResult> GetLogs([FromBody] GetLogsRequest request)
-        {
-            var result = await _logService.GetLogsAsync(request);
-            return Ok(result);
-        }
+        public IActionResult GetLogs() => StatusCode(StatusCodes.Status403Forbidden);
 
         [HttpPost]
         [ProtectedEndPoint("blocks-os::log::gets")]
-        public async Task<GetLogsResponse> GetLogsByDate([FromBody] LogsByDateRequest request)
-        {
-            return await _logService.GetLogsByDateAsync(request);
-        }
-
+        public IActionResult GetLogsByDate() => StatusCode(StatusCodes.Status403Forbidden);
 
         [HttpGet]
         [ProtectedEndPoint("blocks-os::log::gets")]
-        public async Task<IActionResult> Live([FromQuery] LiveLogRequest request)
-        {
-            var result = await _logService.GetLiveLogsAsync(request);
-            return Ok(result);
-        }
+        public IActionResult Live() => StatusCode(StatusCodes.Status403Forbidden);
 
         [HttpGet]
         [ProtectedEndPoint("blocks-os::log::gets")]
