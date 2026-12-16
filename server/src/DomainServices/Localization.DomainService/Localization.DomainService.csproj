@@ -11,7 +11,6 @@
   <ItemGroup>
     <!-- The shared Blocks.Secrets replaces localization's SeliseBlocks.Secrets.OS package reference (same namespace and API). -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
-    <ProjectReference Include="..\..\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
     <!-- IStorageDriverService (namespace StorageDriver) comes from the in-solution Storage.Driver, as in Identifier. -->
     <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
     <!-- Storage.Driver references Storage.DomainService, so the project is referenced directly for its types. -->

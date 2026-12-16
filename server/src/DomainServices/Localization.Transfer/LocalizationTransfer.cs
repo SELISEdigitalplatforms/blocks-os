@@ -1,10 +1,11 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Areas;
+using Localization.DomainService.Services;
 using Localization.DomainService.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Localization.DomainService.Services.Transfer;
+namespace Localization.Transfer;
 
 /// <summary>
 /// Languages and modules of a project in one file (story #258, build order 1). Found by language code and module name,
@@ -25,7 +26,7 @@ public sealed class LocalizationTransferArea : TransferArea
 
     public override string? StorageFolder => "Localization";
 
-    public override string JobQueue => Utilities.Constants.DataTransferQueue;
+    public override string JobQueue => Localization.DomainService.Utilities.Constants.DataTransferQueue;
 }
 
 /// <summary>The item logic of <see cref="LocalizationTransferArea"/>: <c>{ kind: "module" | "language", ... }</c>.</summary>

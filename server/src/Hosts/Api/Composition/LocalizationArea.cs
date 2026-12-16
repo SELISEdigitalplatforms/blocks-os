@@ -4,7 +4,7 @@ using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using Localization.DomainService.Services;
-using Localization.DomainService.Services.Transfer;
+using Localization.Transfer;
 using Localization.DomainService.Shared;
 using Localization.DomainService.Shared.Entities;
 using Localization.DomainService.Shared.Utilities;

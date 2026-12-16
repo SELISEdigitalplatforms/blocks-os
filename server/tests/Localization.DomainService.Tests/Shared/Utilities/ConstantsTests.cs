@@ -33,7 +33,8 @@ namespace Localization.DomainService.Tests
                 Constants.TranslateAllKeysQueue,
                 Constants.TranslateBlocksLanguageKeyQueue,
                 Constants.TranslateBlocksLanguageKeysQueue,
-                Constants.UilmMaintenanceQueue
+                Constants.UilmMaintenanceQueue,
+                Constants.DataTransferQueue,
             });
             serviceBusConfig.Topics.Should().BeEmpty();
         }
@@ -45,7 +46,7 @@ namespace Localization.DomainService.Tests
 
             config.Should().NotBeNull();
             config.RabbitMqConfiguration.Should().NotBeNull();
-            config.RabbitMqConfiguration!.ConsumerSubscriptions.Should().HaveCount(8);
+            config.RabbitMqConfiguration!.ConsumerSubscriptions.Should().HaveCount(9);
             config.RabbitMqConfiguration.ConsumerSubscriptions
                 .Select(subscription => subscription.QueueName)
                 .Should()
@@ -58,6 +59,7 @@ namespace Localization.DomainService.Tests
                     Constants.TranslateBlocksLanguageKeyQueue,
                     Constants.TranslateBlocksLanguageKeysQueue,
                     Constants.UilmMaintenanceQueue,
+                    Constants.DataTransferQueue,
                     Constants.MigrationCompletionTopicQueue,
                 });
 

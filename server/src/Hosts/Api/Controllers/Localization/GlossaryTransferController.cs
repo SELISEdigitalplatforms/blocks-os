@@ -2,7 +2,7 @@ using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Jobs;
 using Blocks.DataTransfer.Mvc;
 using Blocks.Genesis;
-using Localization.DomainService.Services.Transfer;
+using Localization.Transfer;
 using Localization.DomainService.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

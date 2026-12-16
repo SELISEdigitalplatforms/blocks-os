@@ -5,7 +5,7 @@ using FluentAssertions;
 using FluentValidation.Results;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
-using Localization.DomainService.Services.Transfer;
+using Localization.Transfer;
 using Localization.DomainService.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;

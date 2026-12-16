@@ -1,9 +1,10 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Areas;
+using Localization.DomainService.Services;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Localization.DomainService.Services.Transfer;
+namespace Localization.Transfer;
 
 /// <summary>
 /// The glossary of a project (story #258, build order 2). Found by name (trimmed, ignoring case), in any project;
@@ -23,7 +24,7 @@ public sealed class GlossaryTransferArea : TransferArea
 
     public override string? StorageFolder => "Localization";
 
-    public override string JobQueue => Utilities.Constants.DataTransferQueue;
+    public override string JobQueue => Localization.DomainService.Utilities.Constants.DataTransferQueue;
 }
 
 /// <summary>
