@@ -5,7 +5,8 @@ namespace Identifier.DomainService.PlatformAdmin.Access
 {
     /// <summary>
     /// Keeps a controller's root tenant data to members of the root project. Put it on the controller class, so an action
-    /// added later is covered too; each action's own <c>[ProtectedEndPoint]</c> still runs.
+    /// added later is covered too; each action's own <c>[ProtectedEndPoint]</c> still runs. Put it on single actions only
+    /// where other actions of the controller still serve callers the guard would refuse (say why on the controller).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -28,7 +29,7 @@ namespace Identifier.DomainService.PlatformAdmin.Access
     /// Temporary: the Genesis-wide root tenant guard (a middleware with the same rule for every endpoint) replaces it.
     /// </para>
     /// </remarks>
-    [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
     public sealed class RootTenantGuardAttribute : AuthorizeAttribute
     {
         public RootTenantGuardAttribute()
