@@ -9,10 +9,15 @@ using Microsoft.AspNetCore.Authorization;
 using Moq;
 using LogicMailController = Api.Controllers.Logic.MailController;
 using LogicSecretController = Api.Controllers.Logic.SecretController;
+using LogicDeploymentController = Api.Controllers.Logic.DeploymentController;
+using MonitorController = Api.Controllers.Monitor.MonitorController;
 
 namespace Api.Tests.Os.Controllers;
 
-/// <summary>The secret and mail controllers carry <see cref="RootTenantGuardAttribute"/> on the class.</summary>
+/// <summary>
+/// The secret and mail controllers carry <see cref="RootTenantGuardAttribute"/> on the class; the logic mail reads and the
+/// release driver calls on the token tenant's repositories carry it per action.
+/// </summary>
 public sealed class RootTenantGuardTests
 {
     [Theory]
@@ -50,6 +55,35 @@ public sealed class RootTenantGuardTests
         // those sends. Guarding them is a separate change, made together with agents; this test makes it a conscious one.
         typeof(LogicMailController).GetCustomAttribute<RootTenantGuardAttribute>().Should().BeNull();
         typeof(LogicMailController).GetMethod(action)!.GetCustomAttribute<RootTenantGuardAttribute>().Should().BeNull();
+    }
+    [Theory]
+    [InlineData(typeof(ReleaseController), nameof(ReleaseController.GetReposList))]
+    [InlineData(typeof(ReleaseController), nameof(ReleaseController.GithubBranchExists))]
+    [InlineData(typeof(ReleaseController), nameof(ReleaseController.UpdateRepoDomain))]
+    [InlineData(typeof(LogicDeploymentController), nameof(LogicDeploymentController.GetReposList))]
+    [InlineData(typeof(LogicDeploymentController), nameof(LogicDeploymentController.GithubBranchExists))]
+    [InlineData(typeof(LogicDeploymentController), nameof(LogicDeploymentController.UpdateRepoDomain))]
+    [InlineData(typeof(MonitorController), nameof(MonitorController.GetReposList))]
+    public void The_release_driver_calls_on_the_token_tenants_repositories_carry_the_root_tenant_guard(Type controller, string action)
+    {
+        // The release driver reads and writes the repositories of the token's tenant. A plain console token would reach
+        // the root tenant's repositories; the console calls these only from a project's pages, impersonated.
+        controller.GetMethod(action)!.GetCustomAttribute<RootTenantGuardAttribute>().Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(nameof(ReleaseController.IsAuthorized))]
+    [InlineData(nameof(ReleaseController.AccessToken))]
+    [InlineData(nameof(ReleaseController.RemoveAuthorization))]
+    [InlineData(nameof(ReleaseController.GetUser))]
+    [InlineData(nameof(ReleaseController.GetRepos))]
+    public void The_console_github_connection_calls_are_not_guarded(string action)
+    {
+        // The console's project-group pages call these with the user's own root sign-in. They act only on the caller's
+        // own GitHub connection, so the guard is per action, not on the controller.
+        typeof(ReleaseController).GetCustomAttribute<RootTenantGuardAttribute>().Should().BeNull();
+        typeof(LogicDeploymentController).GetCustomAttribute<RootTenantGuardAttribute>().Should().BeNull();
+        typeof(ReleaseController).GetMethod(action)!.GetCustomAttribute<RootTenantGuardAttribute>().Should().BeNull();
     }
 }
 
@@ -230,5 +264,67 @@ public sealed class RootTenantGuardPipelineTests(ApiFactory api)
         using var rootMember = SignedInClient();
         using var gets = await rootMember.GetAsync(LogicMailReads[0]);
         gets.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    // ---- Release driver calls on the token tenant's repositories ----
+
+    private static readonly string[] ReleaseRepositoryReads =
+    [
+        "/api/os/Release/GetReposList",
+        "/api/os/Release/GithubBranchExists?repoId=r1",
+        "/api/logic/Deployment/GetReposList",
+        "/api/logic/Deployment/GithubBranchExists?repoId=r1",
+        "/api/Monitor/repos-list",
+    ];
+
+    private static readonly string[] ReleaseRepositoryWrites =
+    [
+        "/api/os/Release/UpdateRepoDomain",
+        "/api/logic/Deployment/UpdateRepoDomain",
+    ];
+
+    [Fact]
+    public async Task A_plain_console_token_on_the_root_tenant_is_refused_on_the_release_repository_calls()
+    {
+        using var _ = TestOverrides.Use(RootCaller(PlatformAdminAccessOutcome.NotImpersonated));
+        using var client = SignedInClient();
+
+        foreach (var path in ReleaseRepositoryReads)
+        {
+            using var response = await client.GetAsync(path);
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
+        }
+
+        foreach (var path in ReleaseRepositoryWrites)
+        {
+            using var body = new StringContent("{\"repoId\":\"r1\"}", Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(path, body);
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
+        }
+    }
+
+    [Fact]
+    public async Task The_release_repository_calls_still_answer_a_project_caller()
+    {
+        using var client = SignedInClient();
+
+        foreach (var path in ReleaseRepositoryReads)
+        {
+            using var response = await client.GetAsync(path);
+            response.StatusCode.Should().NotBe(HttpStatusCode.Forbidden, path);
+            response.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized, path);
+            response.StatusCode.Should().NotBe(HttpStatusCode.NotFound, path);
+        }
+    }
+
+    [Fact]
+    public async Task The_console_github_connection_check_still_answers_a_plain_console_token()
+    {
+        using var _ = TestOverrides.Use(RootCaller(PlatformAdminAccessOutcome.NotImpersonated));
+        using var client = SignedInClient();
+
+        using var response = await client.GetAsync("/api/os/Release/IsAuthorized");
+
+        response.StatusCode.Should().NotBe(HttpStatusCode.Forbidden);
     }
 }
