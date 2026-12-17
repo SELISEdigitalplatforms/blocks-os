@@ -35,6 +35,12 @@ namespace Blocks.Lmt.Utilities
             "bearer"
         };
 
+        // The attribute the Genesis Redis client puts the full cache key in: "Key" from the .NET services, "key" from
+        // the Python ones. It runs on every authenticated request in every service, and several keys end in a
+        // credential: "revoked_session:<sid>" and "org_switched:<sid>" carry the IdP session id, which is the user's
+        // session cookie value, and IAM caches a refresh token under the token itself.
+        private const string CacheKeyAttribute = "Key";
+
         /// <summary>
         /// Redacts a span's Attributes map in place. A sensitive key has its whole value
         /// replaced with <see cref="LogRedactor.Placeholder"/> -- the key itself stays visible
@@ -60,9 +66,34 @@ namespace Blocks.Lmt.Utilities
                     continue;
                 }
 
+                if (string.Equals(key, CacheKeyAttribute, StringComparison.OrdinalIgnoreCase))
+                {
+                    attributes[key] = MaskCacheKey(attributes[key]);
+                    continue;
+                }
+
                 if (attributes[key] is string value && !string.IsNullOrEmpty(value))
                     attributes[key] = LogRedactor.Redact(value);
             }
+        }
+
+        /// <summary>
+        /// Keeps a cache key's prefix, up to and including its last ':', which says what the key is for, and masks
+        /// the rest: "revoked_session:&lt;sid&gt;" becomes "revoked_session:***REDACTED***". A key without a prefix
+        /// (IAM's refresh-token key is the token itself) is masked whole.
+        /// </summary>
+        private static object? MaskCacheKey(object? value)
+        {
+            if (value is not string cacheKey)
+                return value is null ? null : LogRedactor.Placeholder;
+
+            if (cacheKey.Length == 0)
+                return cacheKey;
+
+            var cut = cacheKey.LastIndexOf(':');
+            return cut < 0
+                ? LogRedactor.Placeholder
+                : string.Concat(cacheKey.AsSpan(0, cut + 1), LogRedactor.Placeholder);
         }
 
         /// <summary>
