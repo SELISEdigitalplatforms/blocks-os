@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 // `BaseApiResponse`, and importing it would make every existing `BaseApiResponse` in this file
 // ambiguous with DomainService.Shared.Models. Only the service interface is aliased in.
 using IReleaseDriverService = ReleaseDriver.IReleaseDriverService;
+using Identifier.DomainService.PlatformAdmin.Access;
 
 namespace Api.Controllers.Monitor
 {
@@ -307,6 +308,7 @@ namespace Api.Controllers.Monitor
         /// Monitor/GetReposList/repos-list, which is not the documented contract; the route test in
         /// MonitorControllerTests reads the generated route so this cannot regress silently.
         /// </remarks>
+        [RootTenantGuard]
         [ProtectedEndPoint("blocks-monitor::monitor::read")]
         [HttpGet("~/api/Monitor/repos-list")]
         public async Task<IActionResult> GetReposList()

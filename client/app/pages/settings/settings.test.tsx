@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   updateTenantGroup: vi.fn(),
   isUpdating: false,
   toast: vi.fn(),
+  useGetEnvRepositories: vi.fn(),
 }));
 
 vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
@@ -27,7 +28,7 @@ vi.mock("@/hooks/use-project-access", () => ({
 vi.mock("@/hooks/use-project", () => ({
   useGetProjects: () => ({ data: h.projectsData, isLoading: h.isLoading }),
   useUpdateTenantGroup: () => ({ mutateAsync: h.updateTenantGroup, isPending: h.isUpdating }),
-  useGetEnvRepositories: () => ({ data: { data: [] }, isLoading: false, isFetching: false }),
+  useGetEnvRepositories: h.useGetEnvRepositories,
 }));
 vi.mock("@/hooks/use-toast", () => ({ toast: h.toast }));
 
@@ -74,6 +75,18 @@ describe("SettingsPage", () => {
     const { container } = render(<SettingsPage />);
     expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
     expect(screen.queryByText("Project Settings")).toBeNull();
+  });
+
+  it("does not ask for the repository list", () => {
+    // It answers for the caller's sign-in (the console's own, root), not this project's environments.
+    render(<SettingsPage />);
+    expect(h.useGetEnvRepositories).not.toHaveBeenCalled();
+  });
+
+  it("shows each environment's domain as a link", () => {
+    render(<SettingsPage />);
+    const link = screen.getByRole("link", { name: /acme\.example\.com/ });
+    expect(link.getAttribute("href")).toBe("https://acme.example.com");
   });
 
   it("renders general project information", () => {
