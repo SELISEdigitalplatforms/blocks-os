@@ -472,6 +472,83 @@ namespace Monitor.DomainService.Tests.Monitor
             }
         }
 
+        // Pen-test #222, #227: the project key in a list request is chosen by the caller.
+        [Fact]
+        public async Task GetConfigurationListAsync_WhenProjectKeyOfAnotherProject_ListsNothing()
+        {
+            try
+            {
+                SetCaller("tenant-b");
+                var result = await CreateSut().GetConfigurationListAsync("tenant-a", null, 2, 5);
+
+                result.IsSuccess.Should().BeTrue();
+                result.TotalCount.Should().Be(0);
+                result.PageNumber.Should().Be(2);
+                result.PageSize.Should().Be(5);
+                result.Data.Should().BeAssignableTo<List<MonitorConfiguration>>().Which.Should().BeEmpty();
+                _repo.Verify(r => r.GetConfigurationListAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
+                    It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+            }
+            finally
+            {
+                BlocksContext.ClearContext();
+            }
+        }
+
+        [Fact]
+        public async Task GetConfigurationListAsync_WhenOwnProjectKey_ListsTheProjectsMonitors()
+        {
+            _repo.Setup(r => r.GetConfigurationListAsync("tenant-a", null, 0, 10, null, false))
+                .ReturnsAsync((new List<MonitorConfiguration> { new() { ItemId = "m1", TenantId = "tenant-a" } }, 1));
+            try
+            {
+                SetCaller("tenant-a");
+                var result = await CreateSut().GetConfigurationListAsync("tenant-a", null, 0, 10);
+
+                result.TotalCount.Should().Be(1);
+            }
+            finally
+            {
+                BlocksContext.ClearContext();
+            }
+        }
+
+        [Fact]
+        public async Task GetConfigurationListByRepoIdAsync_WhenProjectKeyOfAnotherProject_ListsNothing()
+        {
+            try
+            {
+                SetCaller("tenant-b");
+                var result = await CreateSut().GetConfigurationListByRepoIdAsync("tenant-a", "repo1");
+
+                result.IsSuccess.Should().BeTrue();
+                result.Data.Should().BeAssignableTo<List<MonitorConfiguration>>().Which.Should().BeEmpty();
+                _repo.Verify(r => r.GetConfigurationListByRepoIdAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            }
+            finally
+            {
+                BlocksContext.ClearContext();
+            }
+        }
+
+        [Fact]
+        public async Task GetConfigurationListWithDowntimeByRepoIdAsync_WhenProjectKeyOfAnotherProject_ListsNothing()
+        {
+            try
+            {
+                SetCaller("tenant-b");
+                var result = await CreateSut().GetConfigurationListWithDowntimeByRepoIdAsync("tenant-a", "repo1");
+
+                result.IsSuccess.Should().BeTrue();
+                result.Data.Should().BeAssignableTo<List<MonitorConfiguration>>().Which.Should().BeEmpty();
+                _repo.Verify(r => r.GetConfigurationListByRepoIdAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            }
+            finally
+            {
+                BlocksContext.ClearContext();
+            }
+        }
+
         // ---------- remaining branches ----------
 
         [Fact]
