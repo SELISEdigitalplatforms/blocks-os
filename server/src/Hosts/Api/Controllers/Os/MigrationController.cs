@@ -60,6 +60,7 @@ namespace Api.Controllers.Os
   [HttpPost]
   [ProtectedEndPoint("blocks-os::migration::migrate")]
   [ProjectPolicy("environments::migrate")]
+  [RootConsoleApi]
   [DataTransferErrorFilter]
   public async Task<MigrationReviewResponse> Review ( [FromBody] MigrationRequest command )
    {
@@ -103,6 +104,7 @@ namespace Api.Controllers.Os
   [HttpGet]
   [ProtectedEndPoint("blocks-os::migration::gets")]
   [ProjectPolicy("environments::view")]
+  [RootConsoleApi]
   public async Task<ActionResult<IReadOnlyList<TransferMigrationRecord>>> GetMigrations ( [FromQuery] string tenantGroupId )
    {
    if (string.IsNullOrEmpty(tenantGroupId))
