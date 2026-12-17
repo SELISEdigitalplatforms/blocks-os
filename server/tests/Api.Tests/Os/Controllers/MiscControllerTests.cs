@@ -18,6 +18,7 @@ using Moq;
 using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Authorization;
+using Identifier.DomainService.PlatformAdmin.Access;
 
 namespace Api.Tests.Os.Controllers
 {
@@ -283,7 +284,9 @@ namespace Api.Tests.Os.Controllers
 
             method.GetCustomAttributes<ProtectedEndPointAttribute>().Select(a => a.ResourceName)
                 .Should().ContainSingle().Which.Should().Be(expectedResource);
-            method.GetCustomAttributes<AuthorizeAttribute>().Where(a => a is not ProtectedEndPointAttribute)
+            // [RootTenantGuard] is an [Authorize] policy of its own (root tenant access), not the plain [Authorize].
+            method.GetCustomAttributes<AuthorizeAttribute>()
+                .Where(a => a is not ProtectedEndPointAttribute and not RootTenantGuardAttribute)
                 .Should().BeEmpty("the named permission replaces the plain [Authorize]");
             method.GetCustomAttribute<AllowAnonymousAttribute>().Should().BeNull();
         }

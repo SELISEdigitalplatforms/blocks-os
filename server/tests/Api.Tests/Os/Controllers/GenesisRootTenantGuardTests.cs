@@ -81,8 +81,9 @@ public sealed class GenesisRootTenantGuardTests(ApiFactory api)
     [Theory]
     // Answers for the token's tenant: with a plain root token, the root tenant's own project record.
     [InlineData("/api/os/Project/Get")]
-    // The token tenant's repositories: with a plain root token, the root tenant's.
-    [InlineData("/api/os/Release/GetReposList")]
+    // The token tenant's notification configurations: with a plain root token, the root tenant's.
+    // (Release/GetReposList was the example here; it now carries the os [RootTenantGuard] as well.)
+    [InlineData("/api/logic/Notification/Gets")]
     public async Task An_endpoint_that_answers_for_the_token_tenant_is_not_marked_and_refuses_a_plain_root_token(string path)
     {
         using var _ = TestTenantIsRoot();
