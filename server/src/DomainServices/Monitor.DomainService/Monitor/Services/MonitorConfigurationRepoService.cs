@@ -2,6 +2,7 @@
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess.Rules;
 using Monitor.DomainService.Shared.DataAccess;
+using Monitor.DomainService.Shared.Utilities;
 using Monitor.DomainService.AlertRecipients.Models;
 using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Models;
@@ -389,8 +390,11 @@ namespace Monitor.DomainService.Monitor.Services
 
                 var scope = await _access.ReadAsync(MonitorSchemas.MonitorConfiguration, filter, "MonitorConfigurationRepoService.GetExternalServiceConfigurationAsync");
                 if (!scope.Granted) return null;
+                var configuration = await scope.Apply(_monitorConfigurationCollection).FirstOrDefaultAsync();
+                // The id comes from the request: another project's monitor is answered like none at all (#229).
+                if (configuration is null || MonitorTenantAccess.IsHiddenFromCaller(configuration)) return null;
                 // Returned to the API caller: View column (property) rules clear what the caller may not see.
-                return scope.ForView(await scope.Apply(_monitorConfigurationCollection).FirstOrDefaultAsync());
+                return scope.ForView(configuration);
             }
             catch (Exception ex)
             {

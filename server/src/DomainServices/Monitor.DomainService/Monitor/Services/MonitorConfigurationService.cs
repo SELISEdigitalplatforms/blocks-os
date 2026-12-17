@@ -78,7 +78,14 @@ namespace Monitor.DomainService.Monitor.Services
             int totalCount = 0;
             try
             {
-            (data, totalCount) = await _monitorConfigurationRepoService.GetConfigurationListAsync(tenantId, monitorSourceType, pageNumber, pageSize, sortProperty, sortIsDescending);
+                // The project key comes from the request: another project's key lists nothing (#222, #227).
+                if (MonitorTenantAccess.IsForeignProject(tenantId))
+                {
+                    _logger.LogWarning("Monitor list refused for project {ProjectKey}: not the caller's project.", LogValue.Clean(tenantId));
+                    return EmptyPage(pageNumber, pageSize);
+                }
+
+                (data, totalCount) = await _monitorConfigurationRepoService.GetConfigurationListAsync(tenantId, monitorSourceType, pageNumber, pageSize, sortProperty, sortIsDescending);
                 var monitorIds = data.Select(x => x.ItemId).ToList();
                 var start = DateTime.UtcNow.AddHours(-24);
                 var end = DateTime.UtcNow;
@@ -123,6 +130,12 @@ namespace Monitor.DomainService.Monitor.Services
             var data = new List<MonitorConfiguration>();
             try
             {
+                if (MonitorTenantAccess.IsForeignProject(tenantId))
+                {
+                    _logger.LogWarning("Monitor list refused for project {ProjectKey}: not the caller's project.", LogValue.Clean(tenantId));
+                    return new BaseApiResponse { IsSuccess = true, Message = "Success", Data = data };
+                }
+
                 data = await _monitorConfigurationRepoService.GetConfigurationListByRepoIdAsync(tenantId, repoId);
             }
             catch (Exception ex)
@@ -379,6 +392,17 @@ namespace Monitor.DomainService.Monitor.Services
             // Emails are never taken from a create or update request (C11): see the Alert recipients page.
         }
 
+        private static PaginatedResponse EmptyPage(int pageNumber, int pageSize) => new()
+        {
+            StatusCode = HttpStatusCode.OK,
+            IsSuccess = true,
+            Message = "Success",
+            Data = new List<MonitorConfiguration>(),
+            PageNumber = pageNumber,
+            PageSize = pageSize,
+            TotalCount = 0
+        };
+
         [ExcludeFromCodeCoverage]
         private static string GetCurrentUserId()
         {
@@ -482,7 +506,10 @@ namespace Monitor.DomainService.Monitor.Services
         {
             try
             {
-                var configurations = await _monitorConfigurationRepoService.GetConfigurationListByRepoIdAsync(tenantId, repoId);
+                // The project key comes from the request: another project's key lists nothing (#227).
+                var configurations = MonitorTenantAccess.IsForeignProject(tenantId)
+                    ? null
+                    : await _monitorConfigurationRepoService.GetConfigurationListByRepoIdAsync(tenantId, repoId);
                 if (configurations == null || configurations.Count == 0)
                 {
                     return new BaseApiResponse

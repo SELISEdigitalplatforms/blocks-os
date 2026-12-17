@@ -11,6 +11,7 @@ using Monitor.DomainService.Monitor.MonitorIncidentService;
 using Monitor.DomainService.Monitor.Reports;
 using Monitor.DomainService.Monitor.Services;
 using Monitor.DomainService.Shared.Models;
+using Monitor.DomainService.Tests.AlertRecipients;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -346,6 +347,26 @@ namespace Monitor.DomainService.Tests.Monitor
                 It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 201),
                 It.IsAny<DateTime>(),
                 Now.UtcDateTime), Times.Once);
+        }
+
+        [Fact]
+        public async Task ProjectExport_OfAnotherProject_IsNotFound()
+        {
+            // The project key comes from the request: another project's monitors are never loaded.
+            try
+            {
+                Caller.Set("other-proj");
+                var result = await Sut().ExportAsync(new UptimeReportQuery { ProjectKey = "p", Format = "pdf" });
+
+                result.NotFound.Should().BeTrue();
+                result.File.Should().BeNull();
+                _configRepo.Verify(r => r.GetConfigurationListAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
+                    It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+            }
+            finally
+            {
+                Caller.Clear();
+            }
         }
 
         [Fact]

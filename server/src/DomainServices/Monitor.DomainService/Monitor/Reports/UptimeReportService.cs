@@ -2,6 +2,7 @@ using System.Globalization;
 using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.MonitorIncidentService;
 using Monitor.DomainService.Monitor.Services;
+using Monitor.DomainService.Shared.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Monitor.DomainService.Monitor.Reports
@@ -128,6 +129,10 @@ namespace Monitor.DomainService.Monitor.Reports
 
             if (string.IsNullOrWhiteSpace(query.ProjectKey))
                 return (null, UptimeReportResult.Invalid("projectKey or monitorId is required."));
+
+            // The project key comes from the request: another project's monitors are not exported.
+            if (MonitorTenantAccess.IsForeignProject(query.ProjectKey))
+                return (null, UptimeReportResult.Missing("Project not found."));
 
             var monitors = await LoadMonitorsAsync(query.ProjectKey, query.MonitorSourceType, cancellationToken);
             if (monitors is null)
