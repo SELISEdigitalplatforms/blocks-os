@@ -4,6 +4,7 @@ using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Monitor.Services;
 using Monitor.DomainService.Shared.Models;
+using Monitor.DomainService.Shared.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Monitor.DomainService.Monitor.MonitorIncidentService
@@ -123,7 +124,8 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
                 if (pageSize < 1) pageSize = 10;
 
                 MonitorConfiguration monitorConfiguration = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfiguration is null)
+                // Another project's monitor is answered exactly like a missing one (#223, #230).
+                if (monitorConfiguration is null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfiguration))
                 {
                     _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
                     return new PaginatedResponse
@@ -175,7 +177,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
 
                 // Fetch monitor configuration
                 var monitorConfig = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfig == null)
+                if (monitorConfig == null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfig))
                 {
                     _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
 
@@ -257,7 +259,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
                 }
 
                 var monitorConfig = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfig == null)
+                if (monitorConfig == null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfig))
                 {
                     _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
                     return new BaseApiResponse

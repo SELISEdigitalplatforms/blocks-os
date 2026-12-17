@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
+using Monitor.DomainService.Tests.AlertRecipients;
 using Monitor.DomainService.Tests.Utilities;
 
 namespace Monitor.DomainService.Tests.Monitor
@@ -117,6 +118,45 @@ namespace Monitor.DomainService.Tests.Monitor
             var repo = Build(new List<MonitorConfiguration> { new() { ItemId = "m1", ExternalServiceId = "ext" } });
             var result = await repo.GetExternalServiceConfigurationAsync("ext");
             result.Should().NotBeNull();
+        }
+
+        // Pen-test #229: the external service id is chosen by the caller.
+        [Fact]
+        public async Task GetExternalServiceConfigurationAsync_WhenMonitorOfAnotherProject_ReturnsNull()
+        {
+            var repo = Build(new List<MonitorConfiguration>
+            {
+                new() { ItemId = "m1", ExternalServiceId = "ext", TenantId = "tenant-a", MonitorSourceType = MonitorSourceTypes.ExternalServices }
+            });
+            try
+            {
+                Caller.Set("tenant-b");
+                var result = await repo.GetExternalServiceConfigurationAsync("ext");
+                result.Should().BeNull();
+            }
+            finally
+            {
+                Caller.Clear();
+            }
+        }
+
+        [Fact]
+        public async Task GetExternalServiceConfigurationAsync_WhenOwnMonitor_ReturnsIt()
+        {
+            var repo = Build(new List<MonitorConfiguration>
+            {
+                new() { ItemId = "m1", ExternalServiceId = "ext", TenantId = "tenant-a", MonitorSourceType = MonitorSourceTypes.ExternalServices }
+            });
+            try
+            {
+                Caller.Set("tenant-a");
+                var result = await repo.GetExternalServiceConfigurationAsync("ext");
+                result!.ItemId.Should().Be("m1");
+            }
+            finally
+            {
+                Caller.Clear();
+            }
         }
 
         [Fact]
