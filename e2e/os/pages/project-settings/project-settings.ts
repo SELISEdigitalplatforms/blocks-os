@@ -131,6 +131,19 @@ export async function copyEnvironmentKeyFlow(page: Page): Promise<boolean> {
   return true;
 }
 
-export async function verifyNotDeployedBadgeFlow(page: Page) {
-  await expect(page.getByText("Not deployed").first()).toBeVisible({ timeout: 15_000 });
+/**
+ * Drift 449d9f23 ("drop the repo list from project settings", PR #459): the Domain column no longer asks for the
+ * environment's deployed repositories, so it has no "Not deployed" state. It shows the environment's first domain as
+ * a link that opens in a new tab, or "-" when the environment has no application.
+ */
+export async function verifyEnvironmentDomainFlow(page: Page) {
+  const developmentRow = page.getByRole("row").filter({ hasText: "Development" }).first();
+  const domainLink = developmentRow.getByRole("link");
+  const noDomain = developmentRow.getByRole("cell", { name: "-", exact: true });
+  await expect(domainLink.or(noDomain).first()).toBeVisible({ timeout: 15_000 });
+  if (await domainLink.count()) {
+    await expect(domainLink.first()).toHaveAttribute("target", "_blank");
+    await expect(domainLink.first()).toHaveAttribute("href", /^https?:\/\//);
+  }
+  await expect(page.getByText("Not deployed")).toHaveCount(0);
 }
