@@ -934,13 +934,20 @@ test.describe("flow: Schedules menu", () => {
         expect((await searchSchedules(api!, name)).totalCount, "Cancel created nothing").toBe(1);
       });
 
-      await test.step("Import with a change: Check values → URL hook2 → Import → a new schedule; Inactive, Asia/Dhaka, hook2 (H8, H9, H10, H11)", async () => {
+      await test.step("Import with a change: Edit url → URL hook2 → Import → a new schedule; Inactive, Asia/Dhaka, hook2 (H8, H9, H10, H11)", async () => {
         const dialog = await openScheduleImportDialog(page);
         await chooseScheduleImportFile(dialog, `${name}.json`, exportedText);
         await expectScheduleReview(dialog);
         const row = dialog.getByTestId("schedule-import-row").first();
-        await row.getByRole("button", { name: "Check values" }).click();
-        await row.getByRole("textbox", { name: "webhook.url" }).fill("https://example.com/hook2");
+        // Drift d00968dd/de83f4e2 (#258): the review shows each schedule as a file diff; a value is changed with the
+        // line's "Edit <label>" button, and the editor's textbox is named by the line label ("url").
+        await row.getByRole("button", { name: "Edit url" }).click();
+        const url = row.getByRole("textbox", { name: "url", exact: true });
+        await expect(url).toHaveValue("https://example.com/hook");
+        await url.fill("https://example.com/hook2");
+        const diff = row.getByTestId("schedule-file-diff");
+        await expect(diff.getByText("https://example.com/hook2", { exact: true })).toBeVisible();
+        await expect(diff.getByText("edited", { exact: true })).toBeVisible();
 
         // The console keeps one toast at a time (use-toast TOAST_LIMIT 1) and a fast job's "Your import finished"
         // replaces "Import started" within about half a second (diag-sched-import-r1), so record it from the click on.
