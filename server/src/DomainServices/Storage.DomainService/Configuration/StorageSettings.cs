@@ -41,6 +41,15 @@ namespace DomainService.Configuration
         /// <summary>Set only by the migration job (when it wrote this row); null otherwise.</summary>
         public DateTime? MigratedAt { get; set; }
 
+        /// <summary>
+        /// A project's copy of a platform configuration (written by project setup, never by a save): it holds no secret,
+        /// and its provider, address and credentials are those of the root tenant's row of the same name, read at use
+        /// (<see cref="StorageConfigurationProvider"/>). Only the expiry, size and upload-completion settings are the
+        /// project's own. Stored only when true.
+        /// </summary>
+        [BsonIgnoreIfDefault]
+        public bool IsPlatformManaged { get; set; }
+
         /// <summary>Copy of the non-secret fields of an old <see cref="StorageConfiguration"/> document. No secret id is set.</summary>
         public static StorageSettings FromConfiguration(StorageConfiguration configuration)
         {

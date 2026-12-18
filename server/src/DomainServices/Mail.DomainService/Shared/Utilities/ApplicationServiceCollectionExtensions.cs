@@ -93,6 +93,9 @@ namespace Mail.DomainService.Shared.Utilities
             // per-call scope and tenant context. Here rather than in a method of its own because
             // every host with a password send or IMAP connect already calls this one.
             services.TryAddSingleton<IMailPasswordResolver, MailPasswordResolver>();
+
+            // The platform record's transport and credential, read from the root tenant at send time.
+            services.TryAddSingleton<IPlatformMailConfigurationSource, PlatformMailConfigurationSource>();
             return services;
         }
     }
