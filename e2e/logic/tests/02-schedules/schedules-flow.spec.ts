@@ -875,9 +875,11 @@ test.describe("flow: Schedules menu", () => {
         await expect(list.importButton).toBeVisible({ timeout: 30_000 });
         await list.searchBy(name);
         await expect(list.rowCheckbox(name)).toBeVisible({ timeout: 30_000 });
-        await expect(list.exportButton).toHaveText("Export all");
+        // Drift 0a77c5c5 (PR #440, shared transfer actions): the button's text is "Export" (with a count badge);
+        // "Export all" / "Export selected (n)" is its accessible name.
+        await expect(list.exportButton).toHaveAccessibleName("Export all");
         await list.rowCheckbox(name).click();
-        await expect(list.exportButton).toHaveText("Export selected (1)");
+        await expect(list.exportButton).toHaveAccessibleName("Export selected (1)");
         await screenshot("title-row-one-selected-1280");
 
         const started = page.waitForResponse(isPost(/\/Scheduler\/StartScheduleExport$/), {
@@ -893,7 +895,7 @@ test.describe("flow: Schedules menu", () => {
             })
             .first(),
         ).toBeVisible();
-        await expect(list.exportButton).toHaveText("Export all");
+        await expect(list.exportButton).toHaveAccessibleName("Export all");
       });
 
       await test.step("Preview and cancel: New, same-name hint, missing secret, masked value, inactive note; nothing saved (H6, H7, C13, C16)", async () => {

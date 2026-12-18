@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test"
+import { watchPlatformBannerWindows } from "./platform-banner-windows"
 import { e2eBaseUrl, e2eCredentials } from "./env"
 
 function oidcEmailField(page: Page) {
@@ -65,7 +66,11 @@ async function fillCredentialsAndSubmit(page: Page) {
   await page.getByRole("button", { name: "Login", exact: true }).click()
 }
 
-export async function loginThroughOidc(page: Page, options?: { loginPath?: string }) {
+async function loginThroughOidcSteps(
+  page: Page,
+  options: { loginPath?: string } | undefined,
+  onLanded: () => Promise<void>,
+) {
   const base = e2eBaseUrl()
   const loginPath = options?.loginPath ?? `${base}/login`
 
@@ -118,7 +123,22 @@ export async function loginThroughOidc(page: Page, options?: { loginPath?: strin
   }
 
   await page.goto(`${base}/app/console`, { waitUntil: "domcontentloaded" })
+  await onLanded()
   await expect(consoleHeading(page)).toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * Signs in and lands on the console. Platform banner windows that open by themselves after the login
+ * (blocks-os-net-react#408) are closed, so they do not cover the console; see platform-banner-windows.ts.
+ */
+export async function loginThroughOidc(page: Page, options?: { loginPath?: string }) {
+  const bannerWindows = watchPlatformBannerWindows(page)
+  try {
+    await loginThroughOidcSteps(page, options, bannerWindows.close)
+    await bannerWindows.close()
+  } finally {
+    bannerWindows.stop()
+  }
 }
 
 /**
