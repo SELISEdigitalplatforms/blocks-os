@@ -36,10 +36,12 @@ public class SecretsController : ControllerBase
     internal const string ArchivedValueMessage = "This secret is archived. Restore it to read its value.";
 
     private readonly ISecretService _secretService;
+    private readonly ISecretApiValueReader _valueReader;
 
-    public SecretsController(ISecretService secretService)
+    public SecretsController(ISecretService secretService, ISecretApiValueReader valueReader)
     {
         _secretService = secretService;
+        _valueReader = valueReader;
     }
 
     [HttpPost("set")]
@@ -112,13 +114,14 @@ public class SecretsController : ControllerBase
         _secretService.GetTagsAsync(cancellationToken);
 
     /// <summary>
-    /// Reads a secret's plaintext value. Always audited.
+    /// Reads a secret's plaintext value. Always audited. A service secret (a platform credential) is never returned:
+    /// it answers 404 like an unknown id (see <see cref="ISecretApiValueReader"/>).
     /// </summary>
     [HttpGet("value")]
     [ProtectedEndPoint("blocks-os::secret::get-value")]
     public async Task<SecretValueApiResponse> Value([FromQuery] string secretId, CancellationToken cancellationToken)
     {
-        var value = await ReadArchivedAsBadRequest(() => _secretService.GetValueAsync(secretId, cancellationToken));
+        var value = await ReadArchivedAsBadRequest(() => _valueReader.GetValueAsync(secretId, cancellationToken));
 
         // The response body carries plaintext, so keep it out of every cache between here and
         // the browser.
@@ -134,7 +137,7 @@ public class SecretsController : ControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var values = await ReadArchivedAsBadRequest(() => _secretService.GetValuesAsync(request.SecretIds, cancellationToken));
+        var values = await ReadArchivedAsBadRequest(() => _valueReader.GetValuesAsync(request.SecretIds, cancellationToken));
 
         Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
         Response.Headers.Pragma = "no-cache";
