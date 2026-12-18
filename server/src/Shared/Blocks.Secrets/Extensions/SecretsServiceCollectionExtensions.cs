@@ -32,6 +32,7 @@ public static class SecretsServiceCollectionExtensions
         services.TryAddScoped<ISecretAuditService, SecretAuditService>();
         services.TryAddScoped<ISecretTagCatalogService, SecretTagCatalogService>();
         services.TryAddScoped<ISecretService, SecretService>();
+        services.TryAddScoped<ISecretApiValueReader, SecretApiValueReader>();
         services.TryAddSingleton<ISecretValueStore, KeyVaultSecretValueStore>();
 
         return services;
