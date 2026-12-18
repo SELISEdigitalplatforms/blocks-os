@@ -49,8 +49,8 @@ test.describe("AI model setting is hidden while selection is off (#375)", () => 
     });
 
     await test.step("Step 2 (C3): the page sends no request to Assistant/Models or Assistant/Settings", async () => {
-      // Let late queries settle before the check.
-      await page.waitForLoadState("networkidle").catch(() => undefined);
+      // Let late queries settle. Dev never goes network-idle (live updates reconnect), so cap the wait.
+      await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => undefined);
       page.off("request", recordAiRequests);
       expect(aiRequests, "requests to the AI model endpoints").toEqual([]);
     });
