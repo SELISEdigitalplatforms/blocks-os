@@ -157,12 +157,17 @@ public static class WorkerComposition
     /// scheduler, mailboxsync and logic ("the one sender" per process, with one in-process throttle). The first part's
     /// (os's) stays; its only key, <c>BuiltInNotification:ThrottleSeconds</c>, is not kept per area, so every view reads
     /// the same value.</item>
+    /// <item><c>Storage.DomainService</c>: <c>IPlatformStorageSource</c>, registered by every part that reads storage
+    /// configuration (os, data, localization, logic). Its one key, <c>RootTenantId</c>, is read through os's view, as
+    /// for Identifier, so a project's platform-managed storage row resolves against the same root tenant in every
+    /// part.</item>
     /// </list>
     /// </summary>
     internal static IReadOnlyDictionary<string, string> SharedServiceOwners { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Identifier.DomainService"] = "os",
         ["Blocks.Notifications"] = "os",
+        ["Storage.DomainService"] = "os",
     };
 
     /// <summary>

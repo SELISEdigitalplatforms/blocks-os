@@ -45,7 +45,8 @@ namespace Mail.DomainService.Mails.Office365
         public Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
         {
             var configuration = mailToBeSent.MailServerConfiguration;
-            var blocksTenantId = BlocksContext.GetContext()?.TenantId;
+            // The tenant holding the client secret: the root tenant for the platform record, else the caller's.
+            var blocksTenantId = mailToBeSent.CredentialTenantId ?? BlocksContext.GetContext()?.TenantId;
 
             var invalid = Office365ConfigurationContract.Validate(configuration, blocksTenantId);
             if (invalid is not null)

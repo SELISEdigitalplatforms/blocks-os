@@ -193,3 +193,14 @@ Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesWritten.get -> i
 Storage.DomainService.Storage.ZipDownload.ZipWriteResult.EntriesWritten.init -> void
 Storage.DomainService.Storage.ZipDownload.ZipWriteResult.ZipWriteResult(int EntriesWritten, int EntriesSkipped) -> void
 DomainService.Storage.Services.SftpStorageService.SftpStorageService(Microsoft.Extensions.Configuration.IConfiguration! configuration, Blocks.Genesis.Entities.Data.StorageConfiguration! storageConfiguration, Microsoft.Extensions.Logging.ILogger<DomainService.Storage.Services.SftpStorageService!>! logger) -> void
+DomainService.Configuration.IPlatformStorageSource
+DomainService.Configuration.IPlatformStorageSource.RootScope() -> DomainService.Configuration.StorageConfigScope?
+DomainService.Configuration.IPlatformStorageSource.RootTenantId.get -> string?
+DomainService.Configuration.PlatformStorageSource
+DomainService.Configuration.PlatformStorageSource.PlatformStorageSource(Microsoft.Extensions.Configuration.IConfiguration! configuration, Blocks.Genesis.IBlocksSecret! blocksSecret, Blocks.Genesis.IDbContextProvider! dbContextProvider) -> void
+DomainService.Configuration.PlatformStorageSource.RootScope() -> DomainService.Configuration.StorageConfigScope?
+DomainService.Configuration.PlatformStorageSource.RootTenantId.get -> string?
+DomainService.Configuration.StorageConfigurationProvider.StorageConfigurationProvider(Blocks.Genesis.IKeyValueStore! keyValueStore, DomainService.Configuration.IConfigurationRepository! legacy, DomainService.Configuration.IStorageSecretAccessor! secrets, Microsoft.Extensions.Logging.ILogger<DomainService.Configuration.StorageConfigurationProvider!>! logger, DomainService.Configuration.IPlatformStorageSource? platform) -> void
+DomainService.Configuration.StorageSettings.IsPlatformManaged.get -> bool
+DomainService.Configuration.StorageSettings.IsPlatformManaged.set -> void
+const DomainService.Configuration.PlatformStorageSource.RootTenantIdKey = "RootTenantId" -> string!
