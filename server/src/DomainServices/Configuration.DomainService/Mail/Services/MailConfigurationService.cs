@@ -965,6 +965,17 @@ namespace Configuration.DomainService.Mail.Services
             };
 
         /// <summary>
+        /// An outbound default with no credential of its own: the project's copy of the platform default, sent with
+        /// the root tenant's record. Keep in step with <c>PlatformMailConfigurationSource.IsPlatformCopy</c>.
+        /// </summary>
+        internal static bool IsPlatformCopy(MailServerConfiguration entity) =>
+            entity.IsDefault
+            && !entity.IsInbound
+            && string.IsNullOrEmpty(entity.AccountPasswordReference)
+            && string.IsNullOrEmpty(entity.AccountPassword)
+            && string.IsNullOrEmpty(entity.ClientSecretReference);
+
+        /// <summary>
         /// Builds the browser-facing view of a stored record, including the linked secret's
         /// status where the provider shows one.
         /// </summary>
@@ -998,6 +1009,7 @@ namespace Configuration.DomainService.Mail.Services
                 SmtpClient = entity.SmtpClient,
                 IsDefault = entity.IsDefault,
                 IsInbound = entity.IsInbound,
+                IsPlatformManaged = IsPlatformCopy(entity),
                 Provider = entity.Provider,
                 OrganizationId = OrganizationIds.Normalize(entity.OrganizationId),
                 IsOrganizationDefault = entity.IsOrganizationDefault,

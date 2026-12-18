@@ -49,6 +49,7 @@
   "STORAGE_DETAILS_DRAWER.OWNER": "Owner",
   "STORAGE_DETAILS_DRAWER.PROPERTIES": "Properties",
   "STORAGE_DETAILS_DRAWER.STORAGE_PROVIDER": "Storage provider",
+  "STORAGE_DETAILS_DRAWER.PLATFORM_MANAGED": "Uses the Blocks platform storage. The provider and its credentials are managed by Blocks; you can change the upload and download settings.",
   "STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION": "Add Configuration",
   "STORAGE_FILTERS_TOOLBAR.PROVIDER": "Provider",
   "STORAGE_MODEL.ACCESS_KEY": "Access Key",

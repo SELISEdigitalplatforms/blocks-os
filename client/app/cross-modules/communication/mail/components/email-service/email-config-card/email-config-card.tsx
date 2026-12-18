@@ -113,6 +113,36 @@ function ConfigCredentials({
 }
 
 /**
+ * The project's copy of the platform default: it is sent with the platform's own server and
+ * credentials, which never reach the project, so only what the project controls is shown.
+ */
+function PlatformManagedDetails({
+  config,
+  gridClassName,
+}: Readonly<{ config: IEmailConfig; gridClassName: string }>) {
+  const { t } = useT("os.communication.mail");
+  return (
+    <>
+      <p className="pb-3 text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PLATFORM_MANAGED")}</p>
+      <div className={gridClassName}>
+        <div>
+          <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.SENDER_NAME")}</p>
+          <p className="text-base">{config.senderName}</p>
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.SENDER_ADDRESS")}</p>
+          <p className="text-base">{config.senderAddress}</p>
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">{t("common:TYPE")}</p>
+          <p className="text-base">{t("EMAIL_CONFIGURE.OUTBOUND")}</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
  * "Used by N templates". It renders only inside the expanded content, which mounts only while the
  * card is open, so the count is fetched for the open card and never for the rest.
  */
@@ -445,47 +475,57 @@ export function EmailConfigCard({
       )}
       {children}
       <AccordionContent>
-        <div className={gridClassName}>
-          <div>
-            <p className="text-sm text-muted-foreground">
-              {config.isInbound ? t("EMAIL_CONFIGURE.SERVER_NAME") : t("EMAIL_CONFIGURE.HOST")}
-            </p>
-            <p className="text-base">{config.host}</p>
-          </div>
-          <div className="ml-1">
-            <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PORT")}</p>
-            <p className="text-base">{config.port}</p>
-          </div>
-          <div>
-            <div className="mb-4">
-              <p className="text-sm text-muted-foreground">{t("common:TYPE")}</p>
-              <p className="text-base">
-                {config.isInbound ? t("EMAIL_CONFIGURE.INBOUND") : t("EMAIL_CONFIGURE.OUTBOUND")}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className={gridClassName}>
-          {!config.isInbound && (
-            <>
-              <div>
-                <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.SENDER_NAME")}</p>
-                <p className="text-base">{config.senderName}</p>
-              </div>
+        {config.isPlatformManaged ? (
+          <PlatformManagedDetails config={config} gridClassName={gridClassName} />
+        ) : (
+          <>
+            <div className={gridClassName}>
               <div>
                 <p className="text-sm text-muted-foreground">
-                  {t("EMAIL_CONFIGURE.SENDER_ADDRESS")}
+                  {config.isInbound ? t("EMAIL_CONFIGURE.SERVER_NAME") : t("EMAIL_CONFIGURE.HOST")}
                 </p>
-                <p className="text-base">{config.senderAddress}</p>
+                <p className="text-base">{config.host}</p>
               </div>
-            </>
-          )}
-          <div>
-            <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PROVIDER")}</p>
-            <p className="text-base">{getMailProviderLabel(config.provider)}</p>
-          </div>
-        </div>
-        <ConfigCredentials config={config} gridClassName={gridClassName} />
+              <div className="ml-1">
+                <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PORT")}</p>
+                <p className="text-base">{config.port}</p>
+              </div>
+              <div>
+                <div className="mb-4">
+                  <p className="text-sm text-muted-foreground">{t("common:TYPE")}</p>
+                  <p className="text-base">
+                    {config.isInbound
+                      ? t("EMAIL_CONFIGURE.INBOUND")
+                      : t("EMAIL_CONFIGURE.OUTBOUND")}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className={gridClassName}>
+              {!config.isInbound && (
+                <>
+                  <div>
+                    <p className="text-sm text-muted-foreground">
+                      {t("EMAIL_CONFIGURE.SENDER_NAME")}
+                    </p>
+                    <p className="text-base">{config.senderName}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">
+                      {t("EMAIL_CONFIGURE.SENDER_ADDRESS")}
+                    </p>
+                    <p className="text-base">{config.senderAddress}</p>
+                  </div>
+                </>
+              )}
+              <div>
+                <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PROVIDER")}</p>
+                <p className="text-base">{getMailProviderLabel(config.provider)}</p>
+              </div>
+            </div>
+            <ConfigCredentials config={config} gridClassName={gridClassName} />
+          </>
+        )}
         <div className={gridClassName}>
           {showOrganization && (
             <div>
