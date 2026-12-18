@@ -108,7 +108,10 @@ public sealed class MailBoxSyncLockTests(MailBoxSyncRedisFixture redis) : IDispo
     {
         var tenant = MailboxSyncMongo.NewTenantId();
         _mongo.AddTenant(tenant, MailboxSyncMongo.Inbound("c1"));
-        var longPass = TimeSpan.FromSeconds(8); // ttl is 3 s
+        // A ttl well above the extend interval: a CI runner can stall for seconds, and a stall longer than ttl minus
+        // extend rightly loses the lock. The pass still outlives the ttl, so only extending keeps the other replica out.
+        var config = MailBoxSyncTestData.Config(lockTtlSeconds: 12, lockExtendSeconds: 1);
+        var longPass = TimeSpan.FromSeconds(16);
         var holder = new RecordingInboundPoller((_, _, ct) => Task.Delay(longPass, ct));
         // The contender records, at the moment it starts, whether the long pass is still running. Checking its start
         // count after the loop instead races: the long pass can end and release the lock between the loop's
@@ -126,10 +129,10 @@ public sealed class MailBoxSyncLockTests(MailBoxSyncRedisFixture redis) : IDispo
         await using var a = await RedisReplica.ConnectAsync(redis.ConnectionString);
         await using var b = await RedisReplica.ConnectAsync(redis.ConnectionString);
 
-        var holding = Poller(holder, a.Lock).SyncAllTenantsAsync(CancellationToken.None);
+        var holding = Poller(holder, a.Lock, config).SyncAllTenantsAsync(CancellationToken.None);
         (await MailBoxSyncTestData.UntilAsync(() => holder.Active(tenant, "c1") == 1, TimeSpan.FromSeconds(10))).Should().BeTrue();
 
-        var contending = Poller(contender, b.Lock);
+        var contending = Poller(contender, b.Lock, config);
         var ttlSamples = new List<TimeSpan?>();
         while (!holding.IsCompleted)
         {
