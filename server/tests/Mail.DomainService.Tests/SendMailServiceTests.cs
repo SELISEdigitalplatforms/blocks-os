@@ -40,7 +40,12 @@ namespace Mail.DomainService.Tests
         /// wired to the recording client, so the existing assertions still exercise a real
         /// MailKit message build.
         /// </param>
-        private SendMailService CreateService(params IOutboundMailSender[] senders)
+        private SendMailService CreateService(params IOutboundMailSender[] senders) => CreateService(null, null, senders);
+
+        private SendMailService CreateService(
+            IMailPasswordResolver? password,
+            IPlatformMailConfigurationSource? platform,
+            params IOutboundMailSender[] senders)
         {
             var services = new ServiceCollection();
             services.AddSingleton<MailKitSmtpClient>(_smtp);
@@ -58,7 +63,7 @@ namespace Mail.DomainService.Tests
                 NullLogger<SendMailService>.Instance,
                 _repository.Object,
                 registry,
-                new MailSendResolvers(_resolver.Object, MailSecretsTestDoubles.PasswordResolver(_secrets)),
+                new MailSendResolvers(_resolver.Object, password ?? MailSecretsTestDoubles.PasswordResolver(_secrets), platform: platform),
                 _messageClient.Object,
                 Options.Create(_statusOptions));
         }
@@ -891,6 +896,77 @@ namespace Mail.DomainService.Tests
             }
         }
 
+        // ---------- the platform record (credentials read in the root tenant) ----------
+
+        private sealed class FixedPlatformSource(EffectiveMailConfiguration effective) : IPlatformMailConfigurationSource
+        {
+            public MailServerConfiguration? Given { get; private set; }
+
+            public Task<EffectiveMailConfiguration> ResolveAsync(MailServerConfiguration chosen, CancellationToken cancellationToken = default)
+            {
+                Given = chosen;
+                return Task.FromResult(effective);
+            }
+        }
+
+        private static (Mock<IMailPasswordResolver> Resolver, List<string?> Tenants) RecordingPassword(string password)
+        {
+            var tenants = new List<string?>();
+            var resolver = new Mock<IMailPasswordResolver>();
+            resolver.Setup(r => r.ResolveAsync(It.IsAny<MailServerConfiguration>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                    .Callback<MailServerConfiguration, string?, CancellationToken>((_, tenant, _) => tenants.Add(tenant))
+                    .ReturnsAsync(MailPasswordResult.Success(password));
+            return (resolver, tenants);
+        }
+
+        [Fact]
+        public async Task PlatformCopy_SendsWithTheRootRecord_AndReadsItsPasswordInTheRootTenant()
+        {
+            var mail = AMail();
+            mail.MailServerConfiguration = new MailServerConfiguration { ItemId = "cfg-1", IsDefault = true, SenderName = "Project sender", SenderAddress = "no-reply@example.com" };
+            GivenMail(mail);
+            GivenAttachments();
+            var root = new MailServerConfiguration
+            {
+                ItemId = "cfg-1", IsDefault = true, Host = "root-smtp.example.com", Port = 587, SenderName = "Project sender",
+                SenderAddress = "platform@example.com", SenderUserName = "root-user", AccountPasswordReference = "root-ref",
+                IsEnableSnsConfiguration = false,
+            };
+            var platform = new FixedPlatformSource(new EffectiveMailConfiguration(root, "root-tenant"));
+            var (password, tenants) = RecordingPassword("root-pass");
+
+            var result = await CreateService(password.Object, platform).ProcessSendMailAsync(_given!);
+
+            result.Succeeded.Should().BeTrue();
+            platform.Given!.ItemId.Should().Be("cfg-1");
+            tenants.Should().Equal("root-tenant");
+            _smtp.Hosts.Should().Equal("root-smtp.example.com");
+            _smtp.Credentials.Should().Equal(("root-user", "root-pass"));
+            _smtp.Sent!.From.Mailboxes.Single().Address.Should().Be("platform@example.com");
+            _smtp.Sent.From.Mailboxes.Single().Name.Should().Be("Project sender");
+        }
+
+        [Fact]
+        public async Task OwnRecord_PasswordIsReadInTheCallersTenant_AndACallerSuppliedCredentialTenantIsIgnored()
+        {
+            var mail = AMail();
+            mail.MailServerConfiguration.AccountPasswordReference = "own-ref";
+            mail.CredentialTenantId = "root-tenant";
+            GivenMail(mail);
+            GivenAttachments();
+            var platform = new FixedPlatformSource(new EffectiveMailConfiguration(mail.MailServerConfiguration, null));
+            var (password, tenants) = RecordingPassword("own-pass");
+
+            using (new Blocks.TestSupport.BlocksTestContext(tenantId: "project-tenant"))
+            {
+                var result = await CreateService(password.Object, platform).ProcessSendMailAsync(_given!);
+                result.Succeeded.Should().BeTrue();
+            }
+
+            tenants.Should().Equal("project-tenant");
+            _smtp.Hosts.Should().Equal("smtp.example.com");
+        }
+
         /// <summary>
         /// A real <see cref="MailKitSmtpClient"/> with only the socket swapped out, so the message
         /// under assertion is the one MimeKit actually built.
@@ -906,6 +982,7 @@ namespace Mail.DomainService.Tests
             public bool FailSend { get; set; }
             public int Connects { get; private set; }
             public List<(string User, string Password)> Credentials { get; } = [];
+            public List<string> Hosts { get; } = [];
 
             protected override IMailKitSmtpClient CreateSmtpClient() => new Recorder(this);
 
@@ -920,6 +997,7 @@ namespace Mail.DomainService.Tests
                 public Task ConnectAsync(string host, int port, SecureSocketOptions socketOptions, CancellationToken cancellationToken)
                 {
                     _owner.Connects++;
+                    _owner.Hosts.Add(host);
                     return Task.CompletedTask;
                 }
 

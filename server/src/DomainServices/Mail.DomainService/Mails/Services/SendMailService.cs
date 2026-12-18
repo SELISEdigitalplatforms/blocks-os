@@ -21,7 +21,11 @@ namespace Mail.DomainService.Mails
     /// </summary>
     public sealed class MailSendResolvers
     {
-        public MailSendResolvers(IMailAttachmentResolver attachments, IMailPasswordResolver password, IMailAttemptRecorder? attempts = null)
+        public MailSendResolvers(
+            IMailAttachmentResolver attachments,
+            IMailPasswordResolver password,
+            IMailAttemptRecorder? attempts = null,
+            IPlatformMailConfigurationSource? platform = null)
         {
             ArgumentNullException.ThrowIfNull(attachments);
             ArgumentNullException.ThrowIfNull(password);
@@ -29,7 +33,11 @@ namespace Mail.DomainService.Mails
             Attachments = attachments;
             Password = password;
             Attempts = attempts;
+            Platform = platform;
         }
+
+        /// <summary>The root tenant's platform record for a project's copy of it. Null only in unit tests of other parts.</summary>
+        public IPlatformMailConfigurationSource? Platform { get; }
 
         public IMailAttachmentResolver Attachments { get; }
 
@@ -62,6 +70,7 @@ namespace Mail.DomainService.Mails
         private readonly IMailPasswordResolver _passwordResolver;
         private readonly IBuiltInNotificationSender? _builtIn;
         private readonly IMailAttemptRecorder? _attemptRecorder;
+        private readonly IPlatformMailConfigurationSource? _platform;
 
         public SendMailService(
             ILogger<SendMailService> logger,
@@ -84,6 +93,7 @@ namespace Mail.DomainService.Mails
             _passwordResolver = resolvers.Password;
             _builtIn = builtInNotifications;
             _attemptRecorder = resolvers.Attempts;
+            _platform = resolvers.Platform;
         }
 
         /// <summary>The recorder the host injected; null only when none is registered (composition tests).</summary>
@@ -161,6 +171,18 @@ namespace Mail.DomainService.Mails
                 return MailSendResult.Failed(MailFailureCode.MappingIncomplete);
             }
 
+            // A project's copy of the platform record carries no transport or credential: the root tenant's record
+            // stands in for it, with its credential read in the root tenant. Before the provider is chosen, because
+            // the provider is the root record's too.
+            // Always assigned here, so a value that arrived with the request or a queue message is never used.
+            mailToBeSent.CredentialTenantId = null;
+            if (_platform is not null)
+            {
+                var effective = await _platform.ResolveAsync(mailToBeSent.MailServerConfiguration).ConfigureAwait(false);
+                mailToBeSent.MailServerConfiguration = effective.Configuration;
+                mailToBeSent.CredentialTenantId = effective.CredentialTenantId;
+            }
+
             // Provider first, before any transport is resolved. An unregistered provider is a
             // controlled failure here rather than a null reference escaping this method: the
             // resolver used to hand back null and the send dereferenced it, which took down the
@@ -186,7 +208,7 @@ namespace Mail.DomainService.Mails
             var storedPassword = configuration.AccountPassword;
             if (configuration.AuthenticationType == MailAuthenticationType.Password)
             {
-                var resolved = await _passwordResolver.ResolveAsync(configuration, BlocksContext.GetContext()?.TenantId);
+                var resolved = await _passwordResolver.ResolveAsync(configuration, mailToBeSent.CredentialTenantId ?? BlocksContext.GetContext()?.TenantId);
                 if (!resolved.Succeeded)
                 {
                     // Ids, the failure class and the exception type only: never the password, the
