@@ -16,6 +16,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Monitor.DomainService.Tests.AlertRecipients;
 using Monitor.DomainService.Tests.Utilities;
 
 namespace Monitor.DomainService.Tests.Monitor
@@ -313,6 +314,107 @@ namespace Monitor.DomainService.Tests.Monitor
             var result = await CreateSut().GetDownTimeLogsByDateRangeAsync("m1", null, null);
 
             result.IsSuccess.Should().BeFalse();
+        }
+
+        // ---------- cross-tenant isolation (pen-test #223, #230) ----------
+
+        [Fact]
+        public async Task GetIncidentsByMonitorIdAsync_WhenMonitorOfAnotherProject_ReturnsEmptyLikeAMissingOne()
+        {
+            _configRepo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(Config());
+            try
+            {
+                Caller.Set("other-proj");
+                var result = await CreateSut().GetIncidentsByMonitorIdAsync("m1", 0, 10);
+
+                result.TotalCount.Should().Be(0);
+                result.Data.Should().BeAssignableTo<List<MonitorIncident>>().Which.Should().BeEmpty();
+                _incidentRepo.Verify(r => r.GetIncidentsWithCountByMonitorIdAsync(
+                    It.IsAny<MonitorConfiguration>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+            }
+            finally
+            {
+                Caller.Clear();
+            }
+        }
+
+        [Fact]
+        public async Task GetIncidentsByMonitorIdAsync_WhenOwnMonitor_ReturnsIncidents()
+        {
+            _configRepo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(Config());
+            _incidentRepo.Setup(r => r.GetIncidentsWithCountByMonitorIdAsync(It.IsAny<MonitorConfiguration>(), 0, 10, null, true))
+                .ReturnsAsync((new List<MonitorIncident> { new() { ItemId = "i1" } }, 1));
+            try
+            {
+                Caller.Set("proj");
+                var result = await CreateSut().GetIncidentsByMonitorIdAsync("m1", 0, 10);
+
+                result.TotalCount.Should().Be(1);
+            }
+            finally
+            {
+                Caller.Clear();
+            }
+        }
+
+        [Fact]
+        public async Task GetIncidentsByMonitorIdAsync_WhenBlocksServicesMonitorOfAnotherProject_ReturnsIncidents()
+        {
+            // Blocks services monitors are listed to every project, so their incidents stay readable.
+            var shared = Config();
+            shared.MonitorSourceType = MonitorSourceTypes.BlocksServices;
+            _configRepo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(shared);
+            _incidentRepo.Setup(r => r.GetIncidentsWithCountByMonitorIdAsync(It.IsAny<MonitorConfiguration>(), 0, 10, null, true))
+                .ReturnsAsync((new List<MonitorIncident> { new() { ItemId = "i1" } }, 1));
+            try
+            {
+                Caller.Set("other-proj");
+                var result = await CreateSut().GetIncidentsByMonitorIdAsync("m1", 0, 10);
+
+                result.TotalCount.Should().Be(1);
+            }
+            finally
+            {
+                Caller.Clear();
+            }
+        }
+
+        [Fact]
+        public async Task GetIncidentsDurationByDateRangeAsync_WhenMonitorOfAnotherProject_ReturnsNotFound()
+        {
+            _configRepo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(Config());
+            try
+            {
+                Caller.Set("other-proj");
+                var result = await CreateSut().GetIncidentsDurationByDateRangeAsync("m1");
+
+                result.IsSuccess.Should().BeFalse();
+                result.Message.Should().Be("Monitor configuration not found for MonitorId m1");
+                _incidentRepo.Verify(r => r.GetDowntimeAndCountByDateRangesAsync(It.IsAny<string>(), It.IsAny<Dictionary<string, int>>()), Times.Never);
+            }
+            finally
+            {
+                Caller.Clear();
+            }
+        }
+
+        [Fact]
+        public async Task GetDownTimeLogsByDateRangeAsync_WhenMonitorOfAnotherProject_ReturnsNotFound()
+        {
+            _configRepo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(Config());
+            try
+            {
+                Caller.Set("other-proj");
+                var result = await CreateSut().GetDownTimeLogsByDateRangeAsync("m1", null, null);
+
+                result.IsSuccess.Should().BeFalse();
+                result.Message.Should().Be("Monitor configuration not found for MonitorId: m1");
+                _incidentRepo.Verify(r => r.GetIncidentsListByDateRangeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            }
+            finally
+            {
+                Caller.Clear();
+            }
         }
     }
 }

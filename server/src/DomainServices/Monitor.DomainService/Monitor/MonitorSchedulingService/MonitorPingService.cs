@@ -6,6 +6,7 @@ using Monitor.DomainService.Monitor.MonitorIncidentService;
 using System.Text.Json;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Shared.Models;
+using Monitor.DomainService.Shared.Utilities;
 using System.Globalization;
 
 namespace Monitor.DomainService.Monitor.Services
@@ -147,7 +148,8 @@ namespace Monitor.DomainService.Monitor.Services
                 }
 
                 var monitorConfig = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfig == null)
+                // Another project's monitor is answered exactly like a missing one.
+                if (monitorConfig == null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfig))
                 {
                     _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
                     return FailResponse($"Monitor configuration not found for MonitorId: {monitorId}");
