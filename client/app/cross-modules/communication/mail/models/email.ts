@@ -332,6 +332,11 @@ export interface IEmailConfig {
   name: string;
   isDefault: boolean;
   isInbound: boolean;
+  /**
+   * The project's copy of the platform default: mail goes out with the Blocks platform's own server
+   * and credentials, so this record holds no host, port or credential to show.
+   */
+  isPlatformManaged?: boolean;
   provider: MailServiceProvider;
 
   authenticationType?: MailAuthenticationType;

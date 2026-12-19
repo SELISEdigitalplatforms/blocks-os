@@ -33,6 +33,13 @@ namespace Configuration.DomainService.Storage.RequestModel
         public string PasswordStatus { get; set; } = StorageSecretStatus.None;
         public string SftpSecretKeyStatus { get; set; } = StorageSecretStatus.None;
 
+        /// <summary>
+        /// The platform's configuration, as copied by project setup: it holds no secret of its own (every status is
+        /// none) and uses the root tenant's provider and credentials. Only the expiry, size and upload settings are
+        /// the project's.
+        /// </summary>
+        public bool IsPlatformManaged { get; set; }
+
         public static StorageConfigurationResponse From(StorageSettings settings, IReadOnlyDictionary<string, string> secretStatus)
         {
             ArgumentNullException.ThrowIfNull(settings);
@@ -65,6 +72,7 @@ namespace Configuration.DomainService.Storage.RequestModel
                 AccessKeyStatus = Status(StorageSecretFields.AccessKey),
                 PasswordStatus = Status(StorageSecretFields.Password),
                 SftpSecretKeyStatus = Status(StorageSecretFields.SftpSecretKey),
+                IsPlatformManaged = settings.IsPlatformManaged,
             };
         }
     }

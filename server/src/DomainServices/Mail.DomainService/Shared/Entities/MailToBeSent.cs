@@ -36,5 +36,13 @@ namespace Mail.DomainService.Entities
 
         /// <summary>Carried through so the status event can be correlated.</summary>
         public string? CorrelationId { get; set; }
+
+        /// <summary>
+        /// The tenant whose Blocks Secrets hold the credential of <see cref="MailServerConfiguration"/>; null = the
+        /// caller's tenant. Set by the send itself (the root tenant for the platform record), never by a caller.
+        /// </summary>
+        [BsonIgnore]
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? CredentialTenantId { get; set; }
     }
 }

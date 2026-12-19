@@ -42,6 +42,20 @@ describe("StorageDetailsDrawer", () => {
     expect(screen.getByText("Me")).toBeTruthy();
   });
 
+  it("shows a platform-managed row as managed by Blocks, without provider or secret statuses", () => {
+    render(
+      <StorageDetailsDrawer
+        open
+        onOpenChange={vi.fn()}
+        storage={storage({ storageStrategy: "Azure", isPlatformManaged: true })}
+      />,
+    );
+    expect(screen.getByText(/Uses the Blocks platform storage/)).toBeTruthy();
+    expect(screen.queryByText("Azure")).toBeNull();
+    expect(screen.queryByText("Storage provider")).toBeNull();
+    expect(screen.getByText("Prod bucket")).toBeTruthy();
+  });
+
   it("labels an SFTP provider", () => {
     render(
       <StorageDetailsDrawer
