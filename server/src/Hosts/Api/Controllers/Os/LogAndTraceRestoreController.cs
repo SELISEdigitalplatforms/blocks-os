@@ -5,6 +5,7 @@ using Blocks.Lmt.Models.Logs;
 using Blocks.Lmt.Models.Trace;
 using Blocks.Lmt.Services.ColdRestore;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics.CodeAnalysis;
 
@@ -86,13 +87,16 @@ namespace Api.Controllers.Os
             return await _logTraceRestoreService.GetRestoredLogsByTraceAsync(request);
         }
 
+        /// <summary>
+        /// Disabled. The download zips the archived parquet files exactly as stored, so nothing in them can be masked:
+        /// trace attributes carry IdP session ids (the Redis "Key" of every service's revoked_session/org_switched
+        /// check, the security context) that the other read paths now mask. Answer 403 until an export that masks
+        /// exists; <c>ILogTraceRestoreService.BuildParquetDownloadAsync</c> is kept for that.
+        /// </summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-os::lmt-restore::download-parquet")]
-        public async Task<IActionResult> DownloadParquet([FromBody] DownloadColdRestoreParquetRequest request)
-        {
-            var result = await _logTraceRestoreService.BuildParquetDownloadAsync(request);
-            return File(result.Content, result.ContentType, result.FileName);
-        }
+        public IActionResult DownloadParquet() =>
+            StatusCode(StatusCodes.Status403Forbidden, new { error = "parquet_download_disabled" });
 
         [HttpPost]
         [ProtectedEndPoint("blocks-os::lmt-restore::download-json")]

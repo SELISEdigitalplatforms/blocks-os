@@ -6,7 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
 using Blocks.Lmt.Models.ColdRestore;
+using Blocks.Lmt.Models.Logs;
 using Blocks.Lmt.Models.Shared;
+using Blocks.Lmt.Models.Trace;
 using Blocks.Lmt.Repositories.ColdRestore;
 using Blocks.Lmt.Repositories.Shared;
 using Blocks.Lmt.Services.ArchiveAndDelete;
@@ -705,6 +707,147 @@ namespace Shared.Tests.Lmt.Services
             }
 
             await Task.CompletedTask;
+        }
+
+        // ---- read-time masking of restored data --------------------------------------------------------------
+        // A restore returns what the archive holds, so it must mask what the live Log and Trace pages mask; otherwise
+        // restoring a day is a way to read session ids and tokens. Test values are made up.
+
+        private const string Masked = "***REDACTED***";
+        private const string Sid = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+        private const string Password = "pw-for-tests-only";
+
+        private static SingleTraceProjection SpanWithSecrets() => new()
+        {
+            TraceId = "trace-1",
+            Attributes = new Dictionary<string, object?>
+            {
+                ["Key"] = "revoked_session:" + Sid,
+                ["SecurityContext"] = "{\"SessionId\":\"" + Sid + "\"}",
+                ["http.route"] = "/api/users"
+            },
+            Baggage = new Dictionary<string, string> { ["Authorization"] = "Bearer abc" }
+        };
+
+        private static LogProjection LogWithSecrets() => new()
+        {
+            Message = "login failed password=" + Password,
+            Exception = "System.Exception: password=" + Password
+        };
+
+        private static void ShouldBeMasked(SingleTraceProjection span)
+        {
+            span.Attributes["Key"].Should().Be("revoked_session:" + Masked);
+            span.Attributes["SecurityContext"].Should().Be(Masked);
+            span.Attributes["http.route"].Should().Be("/api/users");
+            span.Baggage["Authorization"].Should().Be(Masked);
+        }
+
+        private static void ShouldBeMasked(LogProjection log)
+        {
+            log.Message.Should().NotContain(Password).And.Contain(Masked);
+            log.Exception.Should().NotContain(Password).And.Contain(Masked);
+        }
+
+        [Fact]
+        public async Task GetRestoredTracesAsync_MasksSessionIdsAndCredentials()
+        {
+            _coldRestoreResultRepository
+                .Setup(r => r.GetRestoredTracesAsync(It.IsAny<GetRestoredTracesRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((new List<SingleTraceProjection> { SpanWithSecrets() }.AsQueryable(), 1L));
+
+            var response = await Service().GetRestoredTracesAsync(new GetRestoredTracesRequest { RequestId = "req-1" });
+
+            ShouldBeMasked(response.Data.Single());
+            response.TotalCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task GetRestoredTraceAsync_MasksSessionIdsAndCredentials()
+        {
+            _coldRestoreResultRepository
+                .Setup(r => r.GetRestoredTraceAsync(It.IsAny<GetRestoredTraceRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<SingleTraceProjection> { SpanWithSecrets() }.AsQueryable());
+
+            var response = await Service().GetRestoredTraceAsync(new GetRestoredTraceRequest { RequestId = "req-1", TraceId = "trace-1" });
+
+            ShouldBeMasked(response.Data.Single());
+            response.TotalCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task GetRestoredLogsAsync_MasksCredentials()
+        {
+            _coldRestoreResultRepository
+                .Setup(r => r.GetRestoredLogsAsync(It.IsAny<GetRestoredLogsRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((new List<LogProjection> { LogWithSecrets() }.AsQueryable(), 1L));
+
+            var response = await Service().GetRestoredLogsAsync(new GetRestoredLogsRequest { RequestId = "req-1" });
+
+            ShouldBeMasked(response.Data.Cast<LogProjection>().Single());
+        }
+
+        [Fact]
+        public async Task GetRestoredLogsByTraceAsync_MasksCredentials()
+        {
+            _coldRestoreResultRepository
+                .Setup(r => r.GetRestoredLogsByTraceAsync(It.IsAny<GetRestoredLogsByTraceRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((new List<LogProjection> { LogWithSecrets() }.AsQueryable(), 1L));
+
+            var response = await Service().GetRestoredLogsByTraceAsync(new GetRestoredLogsByTraceRequest { RequestId = "req-1", TraceId = "trace-1" });
+
+            ShouldBeMasked(response.Data.Cast<LogProjection>().Single());
+        }
+
+        [Theory]
+        [InlineData("Trace")]
+        [InlineData("Log")]
+        [InlineData("Both")]
+        public async Task BuildJsonDownloadAsync_MasksSessionIdsAndCredentials(string dataType)
+        {
+            TestBlocksContext.Set("tenant-a");
+            _coldRestoreRepository
+                .Setup(r => r.GetRequestByIdAsync("req-1", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new RestoreRequestRecord { RequestId = "req-1", TenantId = "tenant-a" });
+            _coldRestoreResultRepository
+                .Setup(r => r.GetTraceResultsForDownloadAsync("req-1", "tenant-a", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<RestoreTraceResultRecord> { new RestoreTraceResultRecord
+                {
+                    RequestId = "req-1",
+                    TenantId = "tenant-a",
+                    AttributesJson = "{\"Key\":\"revoked_session:" + Sid + "\",\"SecurityContext\":\"{\\\"SessionId\\\":\\\"" + Sid + "\\\"}\"}",
+                    Baggage = "{\"Authorization\":\"Bearer abc\"}"
+                } });
+            _coldRestoreResultRepository
+                .Setup(r => r.GetLogResultsForDownloadAsync("req-1", "tenant-a", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<RestoreLogResultRecord> { new RestoreLogResultRecord { RequestId = "req-1", TenantId = "tenant-a", Message = "login failed password=" + Password } });
+
+            var result = await Service().BuildJsonDownloadAsync(new DownloadColdRestoreJsonRequest { RequestId = "req-1", DataType = dataType });
+
+            var text = await ReadAllText(result);
+            text.Should().NotContain(Sid).And.NotContain(Password).And.NotContain("Bearer abc");
+            if (dataType != "Log") text.Should().Contain("revoked_session:" + Masked);
+            if (dataType != "Trace") text.Should().Contain("password=" + Masked);
+        }
+
+        // The JSON download is one file per data type, or a zip holding traces.json and logs.json for "Both".
+        private static async Task<string> ReadAllText(ColdRestoreDownloadResult result)
+        {
+            if (result.ContentType != "application/zip")
+            {
+                using var reader = new StreamReader(result.Content);
+                return await reader.ReadToEndAsync();
+            }
+
+            using var archive = new System.IO.Compression.ZipArchive(result.Content, System.IO.Compression.ZipArchiveMode.Read);
+            var parts = new List<string>();
+            foreach (var entry in archive.Entries)
+            {
+                using var reader = new StreamReader(entry.Open());
+                parts.Add(await reader.ReadToEndAsync());
+            }
+
+            return string.Join("\n", parts);
         }
     }
 }

@@ -22,6 +22,7 @@ import {
   Link2,
   Lock,
   Mail,
+  Megaphone,
   Network,
   Package,
   Plug,
@@ -568,37 +569,70 @@ export const navigationMenus: Menu[] = [
   },
 ];
 
+const platformAdminTenantsMenu: Menu = {
+  id: "platform-admin-tenants",
+  type: "menu",
+  get name() {
+    return navText("NAVIGATION_MENUS.ALL_TENANTS");
+  },
+  path: "/app/platform-admin/tenants",
+  icon: Building2,
+  get desc() {
+    return navText("NAVIGATION_MENUS.EVERY_TENANT_ON_THE_PLATFORM");
+  },
+};
+
+const platformAdminBannersMenu: Menu = {
+  id: "platform-admin-banners",
+  type: "menu",
+  get name() {
+    return navText("NAVIGATION_MENUS.BANNERS");
+  },
+  path: "/app/platform-admin/banners",
+  icon: Megaphone,
+  get desc() {
+    return navText("NAVIGATION_MENUS.NOTICES_AT_THE_TOP_OF_EVERY_BLOCKS_APP");
+  },
+};
+
+/** A fresh parent menu each time, so its name and description stay getters (read when the sidebar renders). */
+const platformAdminMenu = (children: Menu[]): Menu => ({
+  id: "platform-admin",
+  type: "menu",
+  get name() {
+    return navText("NAVIGATION_MENUS.PLATFORM_ADMIN");
+  },
+  path: "/app/platform-admin",
+  icon: ShieldCheck,
+  get desc() {
+    return navText("NAVIGATION_MENUS.MANAGE_THE_WHOLE_PLATFORM");
+  },
+  children,
+});
+
 /**
- * The platform admin's menus. Kept out of {@link navigationMenus} on purpose: only the
- * environment sidebar (`ScopedDashboardRoute`) adds them, and only after the server has said the
- * caller is a platform admin, so no other consumer of the menu list can ever show them.
+ * The platform admin's menus, with every page. Kept out of {@link navigationMenus} on purpose:
+ * only the environment sidebar (`ScopedDashboardRoute`) adds them, through
+ * {@link platformAdminMenusFor}, and only after the server has said the caller is a platform
+ * admin, so no other consumer of the menu list can ever show them.
  */
 export const platformAdminMenus: Menu[] = [
   { type: "separator", id: "separator-platform-admin" },
-  {
-    id: "platform-admin",
-    type: "menu",
-    get name() {
-      return navText("NAVIGATION_MENUS.PLATFORM_ADMIN");
-    },
-    path: "/app/platform-admin",
-    icon: ShieldCheck,
-    get desc() {
-      return navText("NAVIGATION_MENUS.MANAGE_THE_WHOLE_PLATFORM");
-    },
-    children: [
-      {
-        id: "platform-admin-tenants",
-        type: "menu",
-        get name() {
-          return navText("NAVIGATION_MENUS.ALL_TENANTS");
-        },
-        path: "/app/platform-admin/tenants",
-        icon: Building2,
-        get desc() {
-          return navText("NAVIGATION_MENUS.EVERY_TENANT_ON_THE_PLATFORM");
-        },
-      },
-    ],
-  },
+  platformAdminMenu([platformAdminTenantsMenu, platformAdminBannersMenu]),
 ];
+
+/**
+ * The platform admin's menus for what the server granted: All tenants with read-tenants, Banners
+ * with manage-banners, and nothing without either.
+ */
+export const platformAdminMenusFor = (access: {
+  canReadTenants: boolean;
+  canManageBanners: boolean;
+}): Menu[] => {
+  const children = [
+    ...(access.canReadTenants ? [platformAdminTenantsMenu] : []),
+    ...(access.canManageBanners ? [platformAdminBannersMenu] : []),
+  ];
+  if (children.length === 0) return [];
+  return [{ type: "separator", id: "separator-platform-admin" }, platformAdminMenu(children)];
+};

@@ -77,5 +77,6 @@ namespace Identifier.DomainService.PlatformAdmin.Tenants
         public bool IsPlatformAdmin { get; set; }
         public bool CanReadTenants { get; set; }
         public bool CanRenewCertificates { get; set; }
+        public bool CanManageBanners { get; set; }
     }
 }

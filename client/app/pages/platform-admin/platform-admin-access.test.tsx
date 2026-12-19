@@ -3,7 +3,11 @@ import { useImpersonateStore } from "@seliseblocks/genesis-os/store";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createWrapper } from "@/test-utils/test-providers/query-client";
-import { navigationMenus, platformAdminMenus } from "@/constants/navigation-menus";
+import {
+  navigationMenus,
+  platformAdminMenus,
+  platformAdminMenusFor,
+} from "@/constants/navigation-menus";
 
 const h = vi.hoisted(() => ({
   getAccess: vi.fn(),
@@ -24,7 +28,10 @@ vi.mock("@seliseblocks/genesis-os/layouts", () => ({
 }));
 
 import { ScopedDashboardRoute } from "@/routes/scoped-dashboard-route";
-import { PlatformAdminRoute } from "@/pages/platform-admin/platform-admin-route";
+import {
+  PlatformAdminIndexRedirect,
+  PlatformAdminRoute,
+} from "@/pages/platform-admin/platform-admin-route";
 
 const renderSidebar = () =>
   render(
@@ -204,5 +211,158 @@ describe("PlatformAdminRoute", () => {
     renderGuardedPage();
 
     expect(await screen.findByText("dashboard page")).toBeTruthy();
+  });
+});
+
+const childIds = (menus: { id: string; children?: { id: string }[] }[]) =>
+  menus.find((menu) => menu.id === "platform-admin")?.children?.map((child) => child.id) ?? [];
+
+describe("platform admin menu per permission", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.dashboardMenus = [];
+    setEntered(true);
+  });
+
+  it.each([
+    [
+      { canReadTenants: true, canManageBanners: true },
+      ["platform-admin-tenants", "platform-admin-banners"],
+    ],
+    [{ canReadTenants: true, canManageBanners: false }, ["platform-admin-tenants"]],
+    [{ canReadTenants: false, canManageBanners: true }, ["platform-admin-banners"]],
+  ])("lists only the pages the caller may open (%o)", (access, expected) => {
+    expect(childIds(platformAdminMenusFor(access))).toEqual(expected);
+  });
+
+  it("is empty without either permission", () => {
+    expect(platformAdminMenusFor({ canReadTenants: false, canManageBanners: false })).toEqual([]);
+  });
+
+  it("names the parent and both pages", () => {
+    const parent = platformAdminMenusFor({ canReadTenants: true, canManageBanners: true }).find(
+      (menu) => menu.id === "platform-admin",
+    );
+    expect(parent?.name).toBe("Platform Admin");
+    expect(parent?.desc).toBeTruthy();
+    expect(parent?.children?.map((child) => [child.name, Boolean(child.desc)])).toEqual([
+      ["All Tenants", true],
+      ["Banners", true],
+    ]);
+  });
+
+  it("gives Banners its path and texts", () => {
+    const banners = platformAdminMenus
+      .find((menu) => menu.id === "platform-admin")
+      ?.children?.find((child) => child.id === "platform-admin-banners");
+    expect(banners?.path).toBe("/app/platform-admin/banners");
+    expect(banners?.name).toBe("Banners");
+    expect(banners?.desc).toBe("Notices at the top of every Blocks app");
+  });
+
+  it("is added with only Banners for a platform admin who may only manage banners", async () => {
+    h.getAccess.mockResolvedValue({
+      isSuccess: true,
+      isPlatformAdmin: true,
+      canReadTenants: false,
+      canManageBanners: true,
+    });
+
+    renderSidebar();
+
+    await waitFor(() => expect(childIds(h.dashboardMenus)).toEqual(["platform-admin-banners"]));
+  });
+
+  it("ignores manage-banners when the caller is not a platform admin", async () => {
+    h.getAccess.mockResolvedValue({
+      isSuccess: true,
+      isPlatformAdmin: false,
+      canReadTenants: false,
+      canManageBanners: true,
+    });
+
+    renderSidebar();
+
+    await waitFor(() => expect(h.getAccess).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.dashboardMenus.map((menu) => menu.id)).not.toContain("platform-admin");
+  });
+});
+
+const renderAdminPath = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/app/:itemId/platform-admin" element={<PlatformAdminIndexRedirect />} />
+        <Route
+          path="/app/:itemId/platform-admin/tenants"
+          element={
+            <PlatformAdminRoute>
+              <div>tenant list</div>
+            </PlatformAdminRoute>
+          }
+        />
+        <Route
+          path="/app/:itemId/platform-admin/banners"
+          element={
+            <PlatformAdminRoute capability="canManageBanners">
+              <div>banner list</div>
+            </PlatformAdminRoute>
+          }
+        />
+        <Route path="/app/:itemId/dashboard" element={<div>dashboard page</div>} />
+      </Routes>
+    </MemoryRouter>,
+    { wrapper: createWrapper() },
+  );
+
+const grant = (canReadTenants: boolean, canManageBanners: boolean) =>
+  h.getAccess.mockResolvedValue({
+    isSuccess: true,
+    isPlatformAdmin: true,
+    canReadTenants,
+    canManageBanners,
+  });
+
+describe("PlatformAdminRoute per capability", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setEntered(true);
+  });
+
+  it("opens Banners with manage-banners alone", async () => {
+    grant(false, true);
+    renderAdminPath("/app/env-1/platform-admin/banners");
+    expect(await screen.findByText("banner list")).toBeTruthy();
+  });
+
+  it("sends a tenants-only admin away from Banners", async () => {
+    grant(true, false);
+    renderAdminPath("/app/env-1/platform-admin/banners");
+    expect(await screen.findByText("dashboard page")).toBeTruthy();
+  });
+
+  it("sends a banners-only admin away from All tenants", async () => {
+    grant(false, true);
+    renderAdminPath("/app/env-1/platform-admin/tenants");
+    expect(await screen.findByText("dashboard page")).toBeTruthy();
+  });
+});
+
+describe("/platform-admin", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setEntered(true);
+  });
+
+  it.each([
+    [true, true, "tenant list"],
+    [true, false, "tenant list"],
+    [false, true, "banner list"],
+    [false, false, "dashboard page"],
+  ])("with read-tenants %s and manage-banners %s opens %s", async (tenants, banners, page) => {
+    grant(tenants, banners);
+    renderAdminPath("/app/env-1/platform-admin");
+    expect(await screen.findByText(page)).toBeTruthy();
   });
 });

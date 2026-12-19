@@ -338,6 +338,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // [RootTenantGuard] (Api.Tests.Os.Controllers.RootTenantGuardPipelineTests): the test tenant
             // is not root, so a test stands in for the access check to see the guard refuse a root caller.
             TestOverrides.Wrap<Identifier.DomainService.PlatformAdmin.Access.IPlatformAdminAccess>(services);
+            // Genesis's root tenant guard (Genesis.OS 4.7.2; Api.Tests.Os.Controllers.GenesisRootTenantGuardTests) runs in
+            // Enforce here, so a test can see it refuse. It only acts on the root tenant and the test tenant is not root,
+            // so no other test is affected; a test stands in for the tenant lookup to make the test tenant root.
+            services.RemoveAll<RootTenantGuardSettings>();
+            services.AddSingleton(new RootTenantGuardSettings(RootTenantGuardMode.Enforce, "test"));
+            TestOverrides.Wrap<ITenants>(services);
             services.AddHttpClient(Mail.DomainService.Ses.SnsEventProcessor.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
             services.AddHttpClient(Mail.DomainService.Ses.HttpSnsCertificateSource.HttpClientName)
