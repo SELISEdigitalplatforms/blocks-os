@@ -84,6 +84,8 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
     private static void CollectRowErrors(Dictionary<string, object?> input, SchemaDefinitionExtended schema, DateTime now, int index, List<GatewayRecordError> errors)
     {
         var found = new List<GatewayRecordError>();
+        // As the insert: markup is cleaned first, so the checks below see the text that is stored.
+        var markup = MarkupGuard.Clean(input);
         if (schema.SchemaType == SchemaType.Entity)
         {
             var required = new DataValidationResult();
@@ -97,6 +99,8 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
             if (!found.Contains(candidate))
                 found.Add(candidate);
         }
+        foreach (var path in markup.RefusedPaths)
+            found.Add(new GatewayRecordError(index, path, MarkupGuard.ErrorMessage(path), MarkupGuard.ValidationType));
         errors.AddRange(found);
     }
 

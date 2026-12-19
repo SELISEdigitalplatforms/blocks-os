@@ -271,3 +271,62 @@ describe("normalizeOidcUiTemplate", () => {
     expect([...NULLABLE_PAGE_FIELD_PATHS].sort(byName)).toEqual(optional.sort(byName));
   });
 });
+
+// #414 §6.3 (story #409 rule 12): the email step's texts.
+describe("Email first defaults (#414)", () => {
+  it("are exactly the story's rule 12 texts", () => {
+    expect(DEFAULT_OIDC_UI_TEMPLATE.pages.emailFirst).toEqual({
+      heading: "Sign in",
+      emailLabel: "Email",
+      continueButton: "Continue",
+      providerChoiceHeading: "Choose how to sign in",
+      redirectingMessage: "Taking you to {provider}\u2026",
+      signInAnotherWayLink: "Sign in another way",
+      useDifferentEmailLink: "Use a different email",
+      noMatchMessage: "We couldn't find a company sign-in for this email. Choose how to sign in.",
+    });
+    expect(DEFAULT_OIDC_UI_TEMPLATE.pages.emailFirst.redirectingMessage.endsWith("\u2026")).toBe(
+      true,
+    );
+  });
+
+  it("H14: a template without emailFirst, or with it null, gets all 8 defaults and stays valid", () => {
+    for (const emailFirst of [undefined, null]) {
+      const template = structuredClone(DEFAULT_OIDC_UI_TEMPLATE) as unknown as {
+        pages: Record<string, unknown>;
+      };
+      if (emailFirst === undefined) delete template.pages.emailFirst;
+      else template.pages.emailFirst = null;
+      const normalized = normalizeOidcUiTemplate(
+        template as unknown as Parameters<typeof normalizeOidcUiTemplate>[0],
+      );
+      expect(normalized.pages.emailFirst).toEqual(DEFAULT_OIDC_UI_TEMPLATE.pages.emailFirst);
+      expect(Object.keys(normalized.pages)).toHaveLength(9);
+      expect(validateOidcUiTemplate(normalized)).toEqual({});
+    }
+  });
+
+  it("H14: null or missing fields get their default, stored ones stay", () => {
+    const template = structuredClone(DEFAULT_OIDC_UI_TEMPLATE) as unknown as {
+      pages: { emailFirst: Record<string, string | null | undefined> };
+    };
+    template.pages.emailFirst.heading = null;
+    delete template.pages.emailFirst.noMatchMessage;
+    template.pages.emailFirst.continueButton = "Next";
+    const normalized = normalizeOidcUiTemplate(
+      template as unknown as Parameters<typeof normalizeOidcUiTemplate>[0],
+    );
+    expect(normalized.pages.emailFirst.heading).toBe("Sign in");
+    expect(normalized.pages.emailFirst.noMatchMessage).toBe(
+      DEFAULT_OIDC_UI_TEMPLATE.pages.emailFirst.noMatchMessage,
+    );
+    expect(normalized.pages.emailFirst.continueButton).toBe("Next");
+  });
+
+  it("C18: no Email first field is nullable", () => {
+    expect([...NULLABLE_PAGE_FIELD_PATHS].some((path) => path.startsWith("pages.emailFirst"))).toBe(
+      false,
+    );
+    expect(getPageFields().emailFirst.every(({ optional }) => !optional)).toBe(true);
+  });
+});

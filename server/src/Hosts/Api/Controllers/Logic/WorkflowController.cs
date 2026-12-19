@@ -9,6 +9,8 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Contracts;
+using Blocks.DataTransfer.Areas;
+using Blocks.DataTransfer.Jobs;
 using Blocks.DataTransfer.Mvc;
 using Workflow.DomainService.Transfer;
 
@@ -107,7 +109,7 @@ namespace Api.Controllers.Logic
         }
 
         /// <summary>
-        /// <c>POST</c> — retired (story #258, D11/D28): imports go through <see cref="ImportRead"/>,
+        /// <c>POST</c> — retired (story #258, D11/D28): imports go through <see cref="ImportUploadUrl"/>,
         /// <see cref="ImportPreview"/> and <see cref="ImportApply"/>. Always 400 <c>PREVIEW_REQUIRED</c>; nothing is queued.
         /// Any body is ignored. A message queued before the change is still imported by the worker's legacy consumer.
         /// </summary>
@@ -137,37 +139,51 @@ namespace Api.Controllers.Logic
             return TransferResultAsync(exportService.StartAsync(request, ct));
         }
 
-        /// <summary><c>POST</c> (multipart field <c>file</c>) — reads and checks a workflow file once; saves nothing.</summary>
-        [HttpPost]
+        /// <summary>
+        /// <c>POST</c> — retired: the file is uploaded to Storage (<see cref="ImportUploadUrl"/>) and read from there. Always
+        /// 400 <c>PREVIEW_REQUIRED</c>; nothing is read.
+        /// </summary>
+        // Retired action, always 400, changes no state: antiforgery does not apply (#304 Q1).
+        [HttpPost] // nosemgrep: csharp.dotnet.security.mvc-missing-antiforgery.mvc-missing-antiforgery
         [Authorize]
         [DataTransferErrorFilter]
-        [DataTransferRequestSizeLimit(Multipart = true)]
-        public Task<IActionResult> ImportRead(IFormFile? file, [FromServices] WorkflowImportPreviewService importService, CancellationToken ct)
-        {
-            ArgumentNullException.ThrowIfNull(importService);
-            return TransferResultAsync(importService.ReadAsync(file, ct));
-        }
+        public IActionResult ImportRead() =>
+            throw new DataTransferException(WorkflowTransferCodes.PreviewRequired, StatusCodes.Status400BadRequest);
 
-        /// <summary><c>POST</c> — one preview row per item, with warnings, requirements and Keep + Check fields; saves nothing.</summary>
+        /// <summary><c>POST</c> — a Private upload of a workflow file in Cloud &gt; Default &gt; Workflow; 413 above the limit.</summary>
         [HttpPost]
         [Authorize]
         [DataTransferErrorFilter]
         [DataTransferRequestSizeLimit]
-        public Task<IActionResult> ImportPreview([FromBody] ImportPreviewRequest<JsonObject>? request, [FromServices] WorkflowImportPreviewService importService, CancellationToken ct)
+        public Task<IActionResult> ImportUploadUrl([FromBody] TransferUploadRequest? request, [FromServices] ITransferImportService importService, CancellationToken ct)
         {
             ArgumentNullException.ThrowIfNull(importService);
-            return TransferResultAsync(importService.PreviewAsync(request, ct));
+            return TransferResultAsync(importService.CreateUploadAsync(TransferAreas.Workflow, request, ct));
         }
 
-        /// <summary><c>POST</c> — queues the import job with the user's choices; the job checks every row again.</summary>
+        /// <summary><c>POST</c> — reads the uploaded file: one row per item, with warnings, requirements and Keep + Check fields; saves nothing.</summary>
         [HttpPost]
         [Authorize]
         [DataTransferErrorFilter]
         [DataTransferRequestSizeLimit]
-        public Task<IActionResult> ImportApply([FromBody] ImportApplyRequest<JsonObject>? request, [FromServices] WorkflowImportPreviewService importService, CancellationToken ct)
+        public Task<IActionResult> ImportPreview([FromBody] TransferPreviewRequest? request, [FromServices] ITransferImportService importService, CancellationToken ct)
         {
             ArgumentNullException.ThrowIfNull(importService);
-            return TransferResultAsync(importService.StartApplyAsync(request, ct));
+            return TransferResultAsync(importService.PreviewAsync(TransferAreas.Workflow, request, ct));
+        }
+
+        /// <summary>
+        /// <c>POST</c> — queues the import job with the user's choices: 409 when the file or a chosen workflow changed since
+        /// the preview. The job checks every row again.
+        /// </summary>
+        [HttpPost]
+        [Authorize]
+        [DataTransferErrorFilter]
+        [DataTransferRequestSizeLimit]
+        public Task<IActionResult> ImportApply([FromBody] TransferApplyRequest? request, [FromServices] ITransferImportService importService, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(importService);
+            return TransferResultAsync(importService.StartApplyAsync(TransferAreas.Workflow, request, ct));
         }
 
         /// <summary>A transfer answer in S1's wire JSON (camelCase, nulls left out, UTC dates).</summary>

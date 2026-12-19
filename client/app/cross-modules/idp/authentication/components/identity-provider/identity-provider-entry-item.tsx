@@ -221,6 +221,11 @@ export function ProviderEntryItem({ item, defaultExpanded = false }: ProviderEnt
       copyable: true,
     },
     {
+      key: "domains",
+      label: t("IDENTITY_PROVIDER_ENTRY_ITEM.DOMAINS"),
+      value: item.domains?.length ? item.domains.join(", ") : "",
+    },
+    {
       key: "iamLoginRedirectUri",
       label: t("IDENTITY_PROVIDER_ENTRY_ITEM.IAM_LOGIN_REDIRECT_URI"),
       value: loginRedirectUri,

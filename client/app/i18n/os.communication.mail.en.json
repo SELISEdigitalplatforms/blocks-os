@@ -227,6 +227,7 @@
   "EMAIL_CONFIGURE.OUTBOUND": "Outbound",
   "EMAIL_CONFIGURE.OWN_DEFAULT_COMES_FIRST": "{{own}}, {{organization}}'s own default, comes first.",
   "EMAIL_CONFIGURE.PLATFORM_DEFAULT": "PLATFORM DEFAULT",
+  "EMAIL_CONFIGURE.PLATFORM_MANAGED": "Sent through the Blocks platform mail service. The server and sign-in details are managed by Blocks; you can change the sender name.",
   "EMAIL_CONFIGURE.PORT": "Port",
   "EMAIL_CONFIGURE.PROJECT_DEFAULT": "PROJECT DEFAULT",
   "EMAIL_CONFIGURE.PROJECT_DEFAULT_REMOVED": "{{name}} is no longer the project default.",

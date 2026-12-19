@@ -30,6 +30,7 @@
     <ProjectReference Include="..\..\Drivers\Eurolm.Driver\Eurolm.Driver.csproj" />
     <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
     <ProjectReference Include="..\..\DomainServices\Localization.DomainService\Localization.DomainService.csproj" />
+    <ProjectReference Include="..\..\DomainServices\Localization.Transfer\Localization.Transfer.csproj" />
     <ProjectReference Include="..\..\DomainServices\Monitor.DomainService\Monitor.DomainService.csproj" />
     <ProjectReference Include="..\..\DomainServices\Storage.DomainService\Storage.DomainService.csproj" />
     <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />

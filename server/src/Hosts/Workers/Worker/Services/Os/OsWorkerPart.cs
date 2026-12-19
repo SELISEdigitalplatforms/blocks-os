@@ -5,11 +5,22 @@ using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
 using Blocks.Secrets;
+using Configuration.DomainService.Actions.Transfer;
+using Configuration.DomainService.ApiEndpoints.Transfer;
+using Configuration.DomainService.DataGateway.Transfer;
+using Configuration.DomainService.Integration.Transfer;
 using Configuration.DomainService.Mail.Template;
 using Configuration.DomainService.Mail.Template.Services;
+using Configuration.DomainService.Mail.Template.Transfer;
 using Configuration.DomainService.Notification.Propagation;
+using Configuration.DomainService.Notification.Push.Transfer;
+using Configuration.DomainService.Notification.Transfer;
 using Configuration.DomainService.Shared.Utilities;
+using Configuration.DomainService.Captcha.Transfer;
+using Configuration.DomainService.Storage.Transfer;
 using Configuration.DomainService.Webhooks;
+using Configuration.DomainService.Webhooks.Transfer;
+using Identifier.DomainService.Access.Transfer;
 using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
@@ -20,12 +31,13 @@ using Os.Worker.Consumers.Mail;
 using Os.Worker.Consumers.Migration;
 using Os.Worker.Consumers.Notification;
 using Os.Worker.Consumers.Webhooks;
+using Worker.Services;
 using ConfigurationConstants = Configuration.DomainService.Shared.Utilities.Constants;
 
 namespace Os.Worker;
 
 /// <summary>
-/// The os worker's share of a worker process: Identifier, Configuration (notification propagation, email templates)
+/// The os worker's share of a worker process: Identifier, Configuration (notification propagation, email templates, transfer jobs)
 /// and webhook consumers. <c>BlocksAction</c> (shared with the logic worker) is handled by
 /// <see cref="WebhookActionConsumer"/> from the webhook action queue; the composed worker routes it by source queue.
 /// </summary>
@@ -36,10 +48,11 @@ public sealed class OsWorkerPart : IWorkerPart
     public string Area => Areas.Os;
 
     public MessageConfiguration CreateMessageConfiguration(IBlocksSecret secret) =>
-        ConfigurationConstants.WithEmailTemplateQueue(
-            ConfigurationConstants.WithWebhookQueues(
-                ConfigurationConstants.WithNotificationConfigurationQueue(
-                    IdentifierConstants.GetMessageConfiguration(secret.MessageConnectionString))));
+        ConfigurationConstants.WithDataTransferQueue(
+            ConfigurationConstants.WithEmailTemplateQueue(
+                ConfigurationConstants.WithWebhookQueues(
+                    ConfigurationConstants.WithNotificationConfigurationQueue(
+                        IdentifierConstants.GetMessageConfiguration(secret.MessageConnectionString)))));
 
     /// <summary>
     /// None. The data-cleanup and generic migration queues carry what the old os worker had no consumer for
@@ -82,11 +95,30 @@ public sealed class OsWorkerPart : IWorkerPart
         // organization reader come from AddEmailTemplateCopyJob.
         services.AddSingleton<IEmailTemplateDeleteJob, EmailTemplateDeleteJob>();
         services.AddSingleton<IConsumer<EmailTemplateDeleteCommand>, EmailTemplateDeleteConsumer>();
+
+        // Mail templates and notification configurations import and export (story #258), on this part's transfer job queue.
+        services.AddTransferJobs<OsWorkerPart>(areaConfiguration);
+        services.AddMailTemplateTransfer();
+        services.AddNotificationConfigTransfer();
         #endregion
 
         #region Webhook Consumers
         // Actions with the webhook target on, fanned out to the tenant's webhooks, then one job per delivery attempt.
         services.AddActionsAndWebhooks();
+        // Action switches and webhooks import and export (story #258), on the transfer job queue added above.
+        services.AddActionTransfer();
+        services.AddWebhookTransfer();
+        // Push settings, API endpoint settings and storage configurations import and export (story #258), same queue.
+        services.AddPushSettingsTransfer();
+        services.AddApiEndpointSettingsTransfer();
+        services.AddStorageConfigTransfer();
+        services.AddCaptchaTransfer();
+        // Platform data access, IAM roles and permissions, and integrations (export only), same queue.
+        services.AddPlatformDataAccessTransfer();
+        services.AddIamTransfer();
+        services.AddMfaTransfer();
+        services.AddAuthenticationTransfer();
+        services.AddIntegrationTransfer();
         // BlocksAction is shared with the logic worker: the composed worker takes this registration out and routes the
         // webhook action queue's copies to it (QueueRouter).
         services.AddSingleton<IConsumer<BlocksAction>, WebhookActionConsumer>();

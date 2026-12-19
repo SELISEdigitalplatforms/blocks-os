@@ -471,10 +471,10 @@ namespace Identifier.DomainService.Projects
             var sourceDatabase = _dbContextProvider.GetDatabase(_blocksSecret.DatabaseConnectionString, "BlocksConfiguration");
 
             await Task.WhenAll(
-                // The project's own mail secrets, not a raw copy (the seed's secret ids belong to the root tenant).
+                // Safe fields only, no transport or credential (the platform record sends with the root tenant's).
                 CopyMailConfigurationsAsync(sourceDatabase, consumerDb, project),
                 CopyDocumentAsync(sourceDatabase, consumerDb, "EmailTemplates", project),
-                // Settings rows + the project's own secrets, not a raw copy (the seed's secret ids belong to the root tenant).
+                // Settings rows only, no secrets (the platform storage credential is read in the root tenant at use).
                 CopyStorageConfigurationsAsync(sourceDatabase, consumerDb, project),
                 // Built-in notification configs + MFA config: without them the project's notifications find no config.
                 KeyValueSeedCopier.CopyAsync(sourceDatabase, consumerDb, project.CreatedBy),
@@ -499,13 +499,13 @@ namespace Identifier.DomainService.Projects
 
         }
 
-        /// <summary>The seed's storage secrets live in the root tenant (config <c>RootTenantId</c>).</summary>
+        /// <summary>Settings only: the platform storage credential stays in the root tenant and is read there at use.</summary>
         private Task CopyStorageConfigurationsAsync(IMongoDatabase sourceDb, IMongoDatabase targetDb, Tenant project) =>
-            _storageSeedCopier.CopyAsync(sourceDb, targetDb, _configuration["RootTenantId"], project.TenantId);
+            _storageSeedCopier.CopyAsync(sourceDb, targetDb, project.TenantId);
 
-        /// <summary>The seed's mail secrets live in the root tenant (config <c>RootTenantId</c>).</summary>
+        /// <summary>Safe fields only: the platform mail transport and credential stay in the root tenant.</summary>
         private Task CopyMailConfigurationsAsync(IMongoDatabase sourceDb, IMongoDatabase targetDb, Tenant project) =>
-            _mailSeedCopier.CopyAsync(sourceDb, targetDb, _configuration["RootTenantId"], project.TenantId, project.CreatedBy);
+            _mailSeedCopier.CopyAsync(sourceDb, targetDb, project.TenantId, project.CreatedBy);
 
         /// <summary>
         /// Copies the system entity schemas (IAM, OS, Logic, Release, Monitor) of the seed into the project, unchanged:

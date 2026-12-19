@@ -164,13 +164,12 @@ public class LogicConsumerTableTests
             typeof(PeriodicPingBackgroundService).FullName,
             "Proxy.DomainService.Services.ProxyStatsFlushService",
             "Blocks.Genesis.Notifications.NotificationWorker",
-            // New (story #258): the heavy-job gate check and the daily data transfer cleanup.
+            // New (story #258): the heavy-job gate check. Export files are kept, so there is no cleanup.
             typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
-            "Blocks.DataTransfer.Jobs.DataTransferRetentionService",
             // New (story #258, S3): the startup check that each area has at most one transfer handler per kind.
             "Blocks.DataTransfer.Jobs.TransferHandlerStartupCheck",
         ]);
-        built.HostedServiceTypes.Should().HaveCount(6, "each hosted service once");
+        built.HostedServiceTypes.Should().HaveCount(5, "each hosted service once");
     }
 
     [Fact]

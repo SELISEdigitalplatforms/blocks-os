@@ -1,3 +1,5 @@
+using Functions.DomainService.TenantApp.Transfer;
+using Proxy.DomainService.Transfer;
 using Api.Composition.Logic;
 using Blocks.Extensions.DependencyInjection;
 using Blocks.Genesis;
@@ -17,6 +19,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ObservabilityDriver;
 using Proxy.DomainService;
+using Scheduler.DomainService.Transfer;
 using Scheduler.DomainService.Utils;
 using Workflow.DomainService;
 using Workflow.DomainService.Logging;
@@ -86,8 +89,10 @@ public static class LogicArea
         services.RegisterAllMailApplicationServices();
         services.AddWorkflowExecutionEngine();
         services.AddProxyServices();
+        services.AddProxyMigrationStep();
         services.AddSchedulerServices();
         services.AddFunctionsServices(view);
+        services.AddFunctionMigration();
         // The workflow "function" step: an HTTP call to the Function App Gateway (Functions depends on Workflow).
         services.AddSingleton<Workflow.DomainService.Nodes.INodeExecutor, Functions.DomainService.Nodes.ActionFunctionNode>();
         // The storage driver's facade over the storage services the data area registered (AddStorageDomainServices).
@@ -101,6 +106,8 @@ public static class LogicArea
         // Workflow export and import (story #258): the request services and the target lookups the preview uses.
         services.AddWorkflowTransfer();
         services.TryAddScoped<IWorkflowImportTargetReader, WorkflowImportTargetReader>();
+        // Schedule export and import (story #258): the area and its preview; the request service is the scheduler's.
+        services.AddScheduleTransfer();
 
         UseLogicView(services, view);
         services.Configure<ExecutionLogOptions>(view.GetSection(ExecutionLogOptions.SectionName));
@@ -162,8 +169,11 @@ public static class LogicArea
     /// <summary>
     /// The Genesis notification hub at <see cref="NotificationHubPath"/>. Its display name contains "Controller", so
     /// Genesis's tenant validation covers it (design §7.1). A connection is closed when its token expires.
+    /// <see cref="RootConsoleApiAttribute"/>: the console's notification bell connects with the plain root token on the
+    /// console pages; a connection only ever subscribes for the caller's own user (NotificationHubHandler).
     /// </summary>
     public static IEndpointConventionBuilder MapLogicNotificationHub(this WebApplication app) =>
         app.MapHub<NotificationHub>(NotificationHubPath, options => options.CloseOnAuthenticationExpiration = true)
-            .WithDisplayName("Controller/notificationHub");
+            .WithDisplayName("Controller/notificationHub")
+            .WithMetadata(new RootConsoleApiAttribute());
 }

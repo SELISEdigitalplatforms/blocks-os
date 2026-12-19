@@ -62,6 +62,9 @@ vi.mock("../hooks/use-push-runtime", () => ({
 vi.mock("@/hooks/use-toast", () => ({ toast: h.toast, showErrorToast: h.showErrorToast }));
 
 import { PushSettingsPage } from "./push-settings-page";
+vi.mock("./push-settings-transfer-actions", () => ({
+  PushSettingsTransferActions: () => <div data-testid="push-settings-transfer" />,
+}));
 
 const keyFile = (text = KEY) => new File([text], "key.json", { type: "application/json" });
 const fileInput = () => screen.getByLabelText(PUSH_TEXT.upload) as HTMLInputElement;

@@ -864,7 +864,7 @@ namespace Blocks.Lmt.Services.ColdRestore
 
             return new BaseQueryListResponse<IQueryable<SingleTraceProjection>>
             {
-                Data = data,
+                Data = RedactSpans(data),
                 TotalCount = total
             };
         }
@@ -884,7 +884,7 @@ namespace Blocks.Lmt.Services.ColdRestore
 
             return new GetLogsResponse
             {
-                Data = data,
+                Data = RedactLogs(data),
                 TotalCount = total
             };
         }
@@ -910,7 +910,7 @@ namespace Blocks.Lmt.Services.ColdRestore
             if (string.IsNullOrWhiteSpace(request.TraceId))
                 throw new ArgumentException("TraceId is required.");
 
-            var data = await _coldRestoreResultRepository.GetRestoredTraceAsync(request);
+            var data = RedactSpans(await _coldRestoreResultRepository.GetRestoredTraceAsync(request));
 
             return new BaseQueryListResponse<IQueryable<SingleTraceProjection>>
             {
@@ -935,7 +935,7 @@ namespace Blocks.Lmt.Services.ColdRestore
 
             return new GetLogsResponse
             {
-                Data = data,
+                Data = RedactLogs(data),
                 TotalCount = total
             };
         }
@@ -1174,10 +1174,10 @@ namespace Blocks.Lmt.Services.ColdRestore
                     x.StartTime,
                     x.EndTime,
                     x.Duration,
-                    Attributes = ParseAttributesJson(x.AttributesJson),
+                    Attributes = RedactedAttributes(x.AttributesJson),
                     x.Status,
                     x.StatusDescription,
-                    Baggage = ParseBaggageJson(x.Baggage),
+                    Baggage = RedactedBaggage(x.Baggage),
                     x.ServiceName
                 }).ToList();
 
@@ -1207,7 +1207,7 @@ namespace Blocks.Lmt.Services.ColdRestore
                     x.TraceId,
                     x.SpanId,
                     x.Level,
-                    x.Message,
+                    Message = LogRedactor.Redact(x.Message),
                     x.ServiceName,
                     x.ActionName
                 }).ToList();
@@ -1262,10 +1262,10 @@ namespace Blocks.Lmt.Services.ColdRestore
                         x.StartTime,
                         x.EndTime,
                         x.Duration,
-                        Attributes = ParseAttributesJson(x.AttributesJson),
+                        Attributes = RedactedAttributes(x.AttributesJson),
                         x.Status,
                         x.StatusDescription,
-                        Baggage = ParseBaggageJson(x.Baggage),
+                        Baggage = RedactedBaggage(x.Baggage),
                         x.ServiceName
                     }).ToList();
 
@@ -1291,7 +1291,7 @@ namespace Blocks.Lmt.Services.ColdRestore
                         x.TraceId,
                         x.SpanId,
                         x.Level,
-                        x.Message,
+                        Message = LogRedactor.Redact(x.Message),
                         x.ServiceName,
                         x.ActionName
                     }).ToList();
@@ -1313,6 +1313,47 @@ namespace Blocks.Lmt.Services.ColdRestore
                 FileName = $"cold-restore-json-{tenantId}-{request.RequestId}.zip"
             };
         }
+        // The restored reads and the JSON download return what the archive holds, so they get the same read-time
+        // masking as the live Log and Trace pages (LogService.RedactLogs, TraceService.RedactSpans); without it a
+        // restore was a way around that masking. Materialized first for the reason TraceService gives.
+        private static IQueryable<SingleTraceProjection> RedactSpans(IQueryable<SingleTraceProjection> spans)
+        {
+            var materialized = spans.ToList();
+            foreach (var span in materialized)
+            {
+                TraceRedactor.RedactAttributes(span.Attributes);
+                TraceRedactor.RedactBaggage(span.Baggage);
+            }
+
+            return materialized.AsQueryable();
+        }
+
+        private static IQueryable<LogProjection> RedactLogs(IQueryable<LogProjection> logs)
+        {
+            var materialized = logs.ToList();
+            foreach (var log in materialized)
+            {
+                log.Message = LogRedactor.Redact(log.Message);
+                log.Exception = LogRedactor.Redact(log.Exception);
+            }
+
+            return materialized.AsQueryable();
+        }
+
+        private static Dictionary<string, object?> RedactedAttributes(string? json)
+        {
+            var attributes = ParseAttributesJson(json);
+            TraceRedactor.RedactAttributes(attributes);
+            return attributes;
+        }
+
+        private static Dictionary<string, string> RedactedBaggage(string? json)
+        {
+            var baggage = ParseBaggageJson(json);
+            TraceRedactor.RedactBaggage(baggage);
+            return baggage;
+        }
+
         private static Dictionary<string, object?> ParseAttributesJson(string? json)
         {
             if (string.IsNullOrWhiteSpace(json))

@@ -28,6 +28,8 @@ public sealed class PlatformAdminController(IPlatformAdminAccess access) : Contr
                 && await access.HasPermissionAsync(PlatformAdminPermissions.ReadTenants, cancellationToken).ConfigureAwait(false),
             CanRenewCertificates = isPlatformAdmin
                 && await access.HasPermissionAsync(PlatformAdminPermissions.RenewTenantCertificates, cancellationToken).ConfigureAwait(false),
+            CanManageBanners = isPlatformAdmin
+                && await access.HasPermissionAsync(PlatformAdminPermissions.ManageBanners, cancellationToken).ConfigureAwait(false),
         };
     }
 }

@@ -48,6 +48,17 @@ export const DEFAULT_OIDC_UI_TEMPLATE: IOidcUiTemplate = {
       activateAccountButton: "Activate Account",
       backToLoginButton: "Back to Login",
     },
+    // Story #409 rule 12, byte for byte (the redirecting message ends in U+2026).
+    emailFirst: {
+      heading: "Sign in",
+      emailLabel: "Email",
+      continueButton: "Continue",
+      providerChoiceHeading: "Choose how to sign in",
+      redirectingMessage: "Taking you to {provider}…",
+      signInAnotherWayLink: "Sign in another way",
+      useDifferentEmailLink: "Use a different email",
+      noMatchMessage: "We couldn't find a company sign-in for this email. Choose how to sign in.",
+    },
     signup: {
       heading: "Create Your Blocks Account",
       firstNameLabel: "First Name",

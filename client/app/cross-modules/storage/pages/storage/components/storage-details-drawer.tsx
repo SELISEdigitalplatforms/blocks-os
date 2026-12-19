@@ -62,40 +62,48 @@ export function StorageDetailsDrawer({ open, onOpenChange, storage }: StorageDet
                     <div className="mb-1 text-xs text-muted-foreground">{t("common:NAME")}</div>
                     <div className="text-sm font-medium">{storage.name}</div>
                   </div>
-                  <div>
-                    <div className="mb-2 text-xs text-muted-foreground">
-                      {t("STORAGE_DETAILS_DRAWER.STORAGE_PROVIDER")}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={cn(
-                          "flex h-8 w-8 items-center justify-center rounded",
-                          providerColorClass,
-                        )}
-                      >
-                        {(storage.storageStrategy === "AWS" ||
-                          storage.storageStrategy === "S3Compatible") && (
-                          <img
-                            src="/assets/images/amazon.png"
-                            alt="AWS"
-                            className="h-4 w-4 object-contain"
-                          />
-                        )}
-                        {storage.storageStrategy === "Azure" && (
-                          <img
-                            src="/assets/images/azure.png"
-                            alt={t("STORAGE_DETAILS_DRAWER.AZURE")}
-                            className="h-4 w-4 object-contain"
-                          />
-                        )}
-                        {storage.storageStrategy === "SftpStorage" && (
-                          <PackageOpen className="h-4 w-4" />
-                        )}
+                  {storage.isPlatformManaged ? (
+                    <p className="text-sm text-muted-foreground">
+                      {t("STORAGE_DETAILS_DRAWER.PLATFORM_MANAGED")}
+                    </p>
+                  ) : (
+                    <>
+                      <div>
+                        <div className="mb-2 text-xs text-muted-foreground">
+                          {t("STORAGE_DETAILS_DRAWER.STORAGE_PROVIDER")}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div
+                            className={cn(
+                              "flex h-8 w-8 items-center justify-center rounded",
+                              providerColorClass,
+                            )}
+                          >
+                            {(storage.storageStrategy === "AWS" ||
+                              storage.storageStrategy === "S3Compatible") && (
+                              <img
+                                src="/assets/images/amazon.png"
+                                alt="AWS"
+                                className="h-4 w-4 object-contain"
+                              />
+                            )}
+                            {storage.storageStrategy === "Azure" && (
+                              <img
+                                src="/assets/images/azure.png"
+                                alt={t("STORAGE_DETAILS_DRAWER.AZURE")}
+                                className="h-4 w-4 object-contain"
+                              />
+                            )}
+                            {storage.storageStrategy === "SftpStorage" && (
+                              <PackageOpen className="h-4 w-4" />
+                            )}
+                          </div>
+                          <span className="text-sm font-medium">{providerLabel}</span>
+                        </div>
                       </div>
-                      <span className="text-sm font-medium">{providerLabel}</span>
-                    </div>
-                  </div>
-                  <StorageSecretStatusList storage={storage} />
+                      <StorageSecretStatusList storage={storage} />
+                    </>
+                  )}
                   <div>
                     <div className="mb-1 text-xs text-muted-foreground">
                       {t("STORAGE_DETAILS_DRAWER.OWNER")}

@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header/page-header";
+import { PlatformDataAccessTransferActions } from "./platform-data-access-transfer-actions";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import {
@@ -363,18 +364,23 @@ export function DataAccessPage() {
         title={t("DATA_ACCESS_PAGE.TITLE")}
         description={t("DATA_ACCESS_PAGE.DESCRIPTION")}
         actions={
-          rulesEnabled ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="gap-2"
-              onClick={() => setIsBulkOpen(true)}
-            >
-              <Layers className="h-4 w-4" />
-              {t("DATA_ACCESS_PAGE.BULK_RULES")}
-            </Button>
-          ) : undefined
+          <div className="flex items-center gap-2">
+            <PlatformDataAccessTransferActions
+              canExport={!schemasQuery.isLoading && schemas.length > 0}
+            />
+            {rulesEnabled ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => setIsBulkOpen(true)}
+              >
+                <Layers className="h-4 w-4" />
+                {t("DATA_ACCESS_PAGE.BULK_RULES")}
+              </Button>
+            ) : null}
+          </div>
         }
       />
       <Dialog open={isBulkOpen} onOpenChange={setIsBulkOpen}>

@@ -56,6 +56,10 @@ vi.mock("@blocks-communication/mail/hooks/use-email-organization", () => ({
   }),
   useOrganizationName: () => "Default organization",
 }));
+vi.mock(
+  "@blocks-communication/mail/components/mail-template-transfer/mail-template-transfer-actions",
+  () => ({ MailTemplateTransferActions: () => <div data-testid="mail-template-transfer" /> }),
+);
 vi.mock("@blocks-localization/hooks/use-language-manager", () => ({
   useGetLanguages: () => h.languages,
 }));

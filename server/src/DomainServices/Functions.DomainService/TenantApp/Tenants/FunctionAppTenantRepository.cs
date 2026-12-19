@@ -99,8 +99,10 @@ namespace Functions.DomainService.TenantApp.Tenants
             var options = new FindOneAndUpdateOptions<FunctionAppTenantEntity> { IsUpsert = expectedVersion == 0, ReturnDocument = ReturnDocument.After };
             try
             {
-                return await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(
+                var saved = await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(
                     t => t.TenantId == tenantId && t.Version == expectedVersion, full, options, cancellationToken);
+                if (saved is not null) await FillMissingAsync(tenantId, cancellationToken);
+                return saved;
             }
             catch (MongoCommandException ex) when (ex.Code == DuplicateKey)
             {
@@ -121,8 +123,10 @@ namespace Functions.DomainService.TenantApp.Tenants
             var options = new FindOneAndUpdateOptions<FunctionAppTenantEntity> { IsUpsert = expectedVersion == 0, ReturnDocument = ReturnDocument.After };
             try
             {
-                return await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(
+                var saved = await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(
                     t => t.TenantId == tenantId && t.Version == expectedVersion, update, options, cancellationToken);
+                if (saved is not null) await FillMissingAsync(tenantId, cancellationToken);
+                return saved;
             }
             catch (MongoCommandException ex) when (ex.Code == DuplicateKey)
             {
@@ -196,7 +200,9 @@ namespace Functions.DomainService.TenantApp.Tenants
             var options = new FindOneAndUpdateOptions<FunctionAppTenantEntity> { IsUpsert = current is null, ReturnDocument = ReturnDocument.After };
             try
             {
-                return await Collection().FindOneAndUpdateAsync(filter, update, options, cancellationToken);
+                var saved = await Collection().FindOneAndUpdateAsync(filter, update, options, cancellationToken);
+                if (saved is not null) await FillMissingAsync(tenantId, cancellationToken);
+                return saved;
             }
             catch (MongoCommandException ex) when (ex.Code == DuplicateKey)
             {
@@ -214,7 +220,25 @@ namespace Functions.DomainService.TenantApp.Tenants
                 .Set(t => t.UpdatedAt, DateTime.UtcNow)
                 .SetOnInsert(t => t.Namespace, FunctionAppConstants.NamespaceOf(tenantId));
             var options = new FindOneAndUpdateOptions<FunctionAppTenantEntity> { IsUpsert = true, ReturnDocument = ReturnDocument.After };
-            return await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(t => t.TenantId == tenantId, full, options, cancellationToken);
+            var saved = await Collection().FindOneAndUpdateAsync<FunctionAppTenantEntity>(t => t.TenantId == tenantId, full, options, cancellationToken);
+            await FillMissingAsync(tenantId, cancellationToken);
+            return saved;
+        }
+
+        /// <summary>
+        /// After a write: puts the defaults into the fields the record still lacks (see <see cref="FunctionAppTenantDefaults"/>).
+        /// The write is already saved, so a failure here is left for the next write to fill again; it never fails the caller.
+        /// </summary>
+        private async Task FillMissingAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Collection().UpdateOneAsync(t => t.TenantId == tenantId, FunctionAppTenantDefaults.FillMissing(tenantId), cancellationToken: cancellationToken);
+            }
+            catch (MongoException)
+            {
+                // Idempotent: the next write fills the same fields.
+            }
         }
     }
 }

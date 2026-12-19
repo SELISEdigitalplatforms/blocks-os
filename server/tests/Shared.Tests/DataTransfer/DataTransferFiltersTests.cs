@@ -45,33 +45,29 @@ public class DataTransferFiltersTests
         { "WRONG_FORMAT", 400 },
         { "UNSUPPORTED_VERSION", 400 },
         { "NO_ITEMS", 400 },
-        { "TOO_MANY_ITEMS", 400 },
         { "INVALID_CHOICES", 400 },
         { "EXPORT_NO_ITEMS", 400 },
-        { "EXPORT_TOO_MANY_ITEMS", 400 },
         { "EXPORT_TOO_LARGE", 400 },
     };
 
     private static DataTransferException Raise(string code)
     {
-        var helper = Helper(new DataTransferOptions { MaxImportFileBytes = 64, MaxImportItems = 1 });
+        var helper = Helper(new DataTransferOptions { MaxImportFileBytes = 64 });
         var schedule = new Blocks.DataTransfer.Contracts.EnvelopeReadOptions { ExpectedFormat = "f", CurrentVersion = 1 };
         Action act = code switch
         {
-            "FILE_REQUIRED" => () => helper.ReadUploadAsync(null, default).GetAwaiter().GetResult(),
+            "FILE_REQUIRED" => () => throw new DataTransferException("FILE_REQUIRED", 400),
             "FILE_TOO_LARGE" => () => helper.Unwrap(new byte[65], schedule),
             "INVALID_FILE" => () => helper.Unwrap("{\"secret\":\"hunter2\""u8.ToArray(), schedule),
             "WRONG_FORMAT" => () => helper.Unwrap("{\"format\":\"g\"}"u8.ToArray(), schedule),
             "UNSUPPORTED_VERSION" => () => helper.Unwrap("{\"format\":\"f\",\"schemaVersion\":3}"u8.ToArray(), schedule),
-            "NO_ITEMS" => () => helper.EnsureItemCount(0),
-            "TOO_MANY_ITEMS" => () => helper.EnsureItemCount(2),
+            "NO_ITEMS" => () => helper.Unwrap("{\"format\":\"f\",\"schemaVersion\":1,\"items\":[]}"u8.ToArray(), schedule),
             "INVALID_CHOICES" => () => helper.ValidateChoices(new Blocks.DataTransfer.Contracts.ImportApplyRequest<object>
             {
                 Items = ["password=hunter2"],
                 Rows = [new() { Key = "9", Action = "create" }],
             }, []),
             "EXPORT_NO_ITEMS" => () => helper.Wrap<object>("f", 1, [], [], [], new()),
-            "EXPORT_TOO_MANY_ITEMS" => () => helper.Wrap<object>("f", 1, [1, 2], [], [], new()),
             "EXPORT_TOO_LARGE" => () => helper.Serialize(helper.Wrap<object>("f", 1, [new string('x', 100)], [], [], new())),
             _ => throw new ArgumentOutOfRangeException(nameof(code)),
         };
@@ -97,10 +93,10 @@ public class DataTransferFiltersTests
     [Fact]
     public void ExceptionFilter_ValuesAreCamelCaseKeysAsGiven()
     {
-        var (status, body) = Handle(Raise("TOO_MANY_ITEMS"));
+        var (status, body) = Handle(Raise("UNSUPPORTED_VERSION"));
 
         status.Should().Be(400);
-        body.Should().Be("""{"code":"TOO_MANY_ITEMS","values":{"count":2,"max":1}}""");
+        body.Should().Be("""{"code":"UNSUPPORTED_VERSION","values":{"version":3,"supported":1}}""");
     }
 
     [Fact]
@@ -126,32 +122,26 @@ public class DataTransferFiltersTests
         public long? MaxRequestBodySize { get; set; } = 30_000_000;
     }
 
-    private static BodySizeFeature RunSizeLimit(bool multipart, bool readOnly = false)
+    private static BodySizeFeature RunSizeLimit(bool readOnly = false)
     {
         var http = Http(1000);
         var feature = new BodySizeFeature { IsReadOnly = readOnly };
         http.Features.Set<IHttpMaxRequestBodySizeFeature>(feature);
         var context = new ResourceExecutingContext(Action(http), [], []);
-        new DataTransferRequestSizeLimitAttribute { Multipart = multipart }.OnResourceExecuting(context);
+        new DataTransferRequestSizeLimitAttribute().OnResourceExecuting(context);
         return feature;
     }
 
     [Fact]
     public void SizeLimit_IsMaxImportFileBytes()
     {
-        RunSizeLimit(multipart: false).MaxRequestBodySize.Should().Be(1000);
-    }
-
-    [Fact]
-    public void SizeLimit_Multipart_Adds64KiB()
-    {
-        RunSizeLimit(multipart: true).MaxRequestBodySize.Should().Be(1000 + 65536);
+        RunSizeLimit().MaxRequestBodySize.Should().Be(1000);
     }
 
     [Fact]
     public void SizeLimit_ReadOnlyFeature_IsLeftAlone()
     {
-        RunSizeLimit(multipart: false, readOnly: true).MaxRequestBodySize.Should().Be(30_000_000);
+        RunSizeLimit(readOnly: true).MaxRequestBodySize.Should().Be(30_000_000);
     }
 
     [Fact]

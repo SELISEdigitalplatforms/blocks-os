@@ -76,8 +76,8 @@ public sealed class WorkflowExportHandlerTests : IDisposable
         PublishedVersionId = w.PublishedVersionId,
     };
 
-    private WorkflowExportHandler Handler(int maxItems = 200, long maxBytes = 5 * 1024 * 1024) =>
-        new(_repo.Object, TransferTestKit.Helper(maxItems, maxBytes), new FixedTime(TransferTestKit.Now));
+    private WorkflowExportHandler Handler(long maxBytes = 5 * 1024 * 1024) =>
+        new(_repo.Object, TransferTestKit.Helper(maxBytes), new FixedTime(TransferTestKit.Now));
 
     private static TransferExportContext Context(MemoryStream output, params string[] ids) =>
         new("job-1", TransferAreas.Workflow, new JsonObject { ["workflowIds"] = new JsonArray([.. ids.Select(i => (JsonNode)i)]) }, ids.Length, output);
@@ -181,18 +181,6 @@ public sealed class WorkflowExportHandlerTests : IDisposable
         file["secretNames"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("token");
         file["maskedValues"]!.AsArray().Select(m => m!["field"]!.GetValue<string>()).Should().BeEquivalentTo(
             "nodes[n1].parameters.url", "nodes[n1].parameters.headers.Authorization", "nodes[n1].parameters.body.password");
-    }
-
-    [Fact]
-    public async Task TooManyAtJobTimeThrowsAndWritesNothingAsync()
-    {
-        Visible(Workflow("w1", "A", Node("n1", "manual", [], "trigger")), Workflow("w2", "B", Node("n1", "manual", [], "trigger")));
-        using var output = new MemoryStream();
-
-        var act = () => Handler(maxItems: 1).RunAsync(Context(output, "w1", "w2"), CancellationToken.None);
-
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.ExportTooManyItems);
-        output.Length.Should().Be(0);
     }
 
     [Fact]

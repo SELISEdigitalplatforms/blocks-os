@@ -17,6 +17,7 @@ import {
   chooseImportFile,
   expectFinishedToastOrBlocked,
   expectReview,
+  importConfirmButton,
   isPost,
   openImportDialog,
   recordToast,
@@ -126,7 +127,7 @@ test.describe("workflow — export and import (blocks-os-net-react#284)", () => 
           await route.continue();
         };
         await page.route(/\/Workflow\/ImportApply$/, hold);
-        const importButton = dialog.getByRole("button", { name: "Import", exact: true });
+        const importButton = importConfirmButton(dialog);
         // The console keeps one toast at a time (use-toast TOAST_LIMIT 1) and a fast job's "Your import finished"
         // replaces "Import started" within about half a second (diag-sched-import-r1), so record it from the click on.
         const importStarted = await recordToast(page, "Import started");

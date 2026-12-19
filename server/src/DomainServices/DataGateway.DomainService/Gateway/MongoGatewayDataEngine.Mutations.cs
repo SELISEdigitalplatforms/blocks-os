@@ -955,9 +955,10 @@ public sealed partial class MongoGatewayDataEngine
 
     private void ValidateMutationInputOrThrow(Dictionary<string, object?> input, SchemaDefinitionExtended schema, string operationLabel, DateTime nowUtc, BsonDocument? storedDocument = null)
     {
-
+        var markup = CleanMarkup(input, schema, operationLabel);
         ValidateRequiredFieldsOrThrow(input, schema, operationLabel);
         var r = input.Validate(schema, storedDocument is null ? null : WriteRules.ToRecord(storedDocument), nowUtc);
+        MarkupGuard.AddErrors(markup, r);
         if (!r.IsValid) { _logger.LogWarning("Validation failed for {Op} on schema {SchemaName}: {Errors}", operationLabel, schema.SchemaName, r.ErrorMessage); GatewayValidationError.Throw(r); }
     }
 
@@ -967,9 +968,11 @@ public sealed partial class MongoGatewayDataEngine
     /// </summary>
     private void ValidateBulkUpdateInputOrThrow(Dictionary<string, object?> input, SchemaDefinitionExtended schema, List<BsonDocument> existingDocuments)
     {
+        var markup = CleanMarkup(input, schema, OperationLabelUpdate);
         ValidateRequiredFieldsOrThrow(input, schema, OperationLabelUpdate);
         var now = DateTime.UtcNow;
         var r = input.ValidateWithoutConditions(schema, now);
+        MarkupGuard.AddErrors(markup, r);
         if (HasConditionalRules(schema.Fields))
         {
             // At most 50 record errors, as for references: a bulk update over many records stops there.
@@ -984,6 +987,19 @@ public sealed partial class MongoGatewayDataEngine
             }
         }
         if (!r.IsValid) { _logger.LogWarning("Validation failed for {Op} on schema {SchemaName}: {Errors}", OperationLabelUpdate, schema.SchemaName, r.ErrorMessage); GatewayValidationError.Throw(r); }
+    }
+
+    /// <summary>
+    /// Cleans HTML in the input's text down to safe markup, in place, before any check (pen-test finding #171). Fields
+    /// whose unsafe markup was removed are logged; script links come back to be refused with the other errors.
+    /// </summary>
+    private MarkupGuard.Outcome CleanMarkup(Dictionary<string, object?> input, SchemaDefinitionExtended schema, string operationLabel)
+    {
+        var markup = MarkupGuard.Clean(input);
+        if (markup.CleanedPaths.Count > 0)
+            _logger.LogWarning("Markup cleaned for {Op} on schema {SchemaName} in fields {Fields}",
+                operationLabel.ToUpperInvariant(), schema.SchemaName, string.Join(", ", markup.CleanedPaths));
+        return markup;
     }
 
     private static bool HasConditionalRules(List<FieldDefinitionResponse> fields) =>

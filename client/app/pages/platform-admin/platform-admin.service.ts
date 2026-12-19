@@ -1,8 +1,13 @@
 import { http } from "@/lib/http/http-client";
+import type {
+  IPlatformBannerDetails,
+  PlatformBannerType,
+} from "@/components/platform-banner/platform-banner.types";
 
 const PLATFORM_ADMIN_SUBPATH = "/api/os/PlatformAdmin";
 const PLATFORM_ADMIN_TENANTS_SUBPATH = "/api/os/PlatformAdminTenants";
 const PLATFORM_ADMIN_CERTIFICATES_SUBPATH = "/api/os/PlatformAdminCertificates";
+const PLATFORM_ADMIN_BANNERS_SUBPATH = "/api/os/PlatformAdminBanners";
 
 export const PLATFORM_ADMIN_ENDPOINTS = {
   /** Whether the caller is a platform admin. Any signed-in caller may ask; it only shapes the UI. */
@@ -11,6 +16,15 @@ export const PLATFORM_ADMIN_ENDPOINTS = {
   TENANTS: `${PLATFORM_ADMIN_TENANTS_SUBPATH}/List`,
   /** Issues a tenant a new token signing certificate. Platform admin only. */
   RENEW_CERTIFICATE: `${PLATFORM_ADMIN_CERTIFICATES_SUBPATH}/Renew`,
+  /** The banners in list order, without their details content. Platform admin with manage-banners only. */
+  BANNERS_LIST: `${PLATFORM_ADMIN_BANNERS_SUBPATH}/List`,
+  /** One banner with every field. */
+  BANNERS_GET: `${PLATFORM_ADMIN_BANNERS_SUBPATH}/Get`,
+  /** Creates a banner (no id; it goes to the top) or updates one (its id and the version read). */
+  BANNERS_SAVE: `${PLATFORM_ADMIN_BANNERS_SUBPATH}/Save`,
+  BANNERS_DELETE: `${PLATFORM_ADMIN_BANNERS_SUBPATH}/Delete`,
+  /** Every banner's id once, in the new order. */
+  BANNERS_REORDER: `${PLATFORM_ADMIN_BANNERS_SUBPATH}/Reorder`,
 } as const;
 
 export interface IPlatformAdminAccessResponse {
@@ -18,6 +32,7 @@ export interface IPlatformAdminAccessResponse {
   isPlatformAdmin: boolean;
   canReadTenants: boolean;
   canRenewCertificates?: boolean;
+  canManageBanners?: boolean;
 }
 
 export interface IPlatformTenant {
@@ -84,6 +99,84 @@ export interface IRenewTenantCertificateResponse {
   certificateDaysRemaining?: number | null;
 }
 
+/** Computed by the server at request time: Off, else Ended, else Scheduled, else Live. */
+export type PlatformBannerStatus = "Live" | "Scheduled" | "Ended" | "Off";
+
+/** One row of the banner list. No details link text, title or content. */
+export interface IPlatformBannerListItem {
+  id: string;
+  name: string;
+  message: string;
+  type: PlatformBannerType;
+  isClosable: boolean;
+  allApps: boolean;
+  apps: string[];
+  /** UTC ISO 8601; null: as soon as it is on. */
+  startsAt?: string | null;
+  /** UTC ISO 8601; null: until it is turned off. */
+  endsAt?: string | null;
+  isEnabled: boolean;
+  hasDetails: boolean;
+  autoOpen: boolean;
+  order: number;
+  version: number;
+  status: PlatformBannerStatus;
+  lastUpdatedDate?: string | null;
+}
+
+export interface IGetPlatformBannersResponse {
+  isSuccess: boolean;
+  totalCount: number;
+  banners: IPlatformBannerListItem[];
+}
+
+/** A banner with every field, as `Get` and `Save` return it. */
+export interface IPlatformBannerDetail {
+  id: string;
+  name: string;
+  message: string;
+  type: PlatformBannerType;
+  isClosable: boolean;
+  allApps: boolean;
+  apps: string[];
+  startsAt?: string | null;
+  endsAt?: string | null;
+  isEnabled: boolean;
+  details?: IPlatformBannerDetails | null;
+  order: number;
+  version: number;
+  status: PlatformBannerStatus;
+  createdDate?: string | null;
+  lastUpdatedDate?: string | null;
+}
+
+export interface IPlatformBannerResponse {
+  isSuccess: boolean;
+  errors?: Record<string, string> | null;
+  banner: IPlatformBannerDetail;
+}
+
+/** Create when `id` is null, else update with the version read. Dates are UTC ISO 8601. */
+export interface ISavePlatformBannerRequest {
+  id: string | null;
+  version: number | null;
+  name: string;
+  message: string;
+  type: PlatformBannerType;
+  isClosable: boolean;
+  allApps: boolean;
+  apps: string[];
+  startsAt: string | null;
+  endsAt: string | null;
+  isEnabled: boolean;
+  details: IPlatformBannerDetails | null;
+}
+
+export interface IPlatformBannerActionResponse {
+  isSuccess: boolean;
+  errors?: Record<string, string> | null;
+}
+
 export class PlatformAdminService {
   /**
    * Shapes the UI and nothing more: every platform admin endpoint re-checks the caller on the
@@ -99,6 +192,26 @@ export class PlatformAdminService {
 
   renewCertificate(tenantId: string): Promise<IRenewTenantCertificateResponse> {
     return http.post(PLATFORM_ADMIN_ENDPOINTS.RENEW_CERTIFICATE, { tenantId });
+  }
+
+  getBanners(): Promise<IGetPlatformBannersResponse> {
+    return http.get(PLATFORM_ADMIN_ENDPOINTS.BANNERS_LIST);
+  }
+
+  getBanner(id: string): Promise<IPlatformBannerResponse> {
+    return http.get(`${PLATFORM_ADMIN_ENDPOINTS.BANNERS_GET}?id=${encodeURIComponent(id)}`);
+  }
+
+  saveBanner(request: ISavePlatformBannerRequest): Promise<IPlatformBannerResponse> {
+    return http.post(PLATFORM_ADMIN_ENDPOINTS.BANNERS_SAVE, request);
+  }
+
+  deleteBanner(id: string): Promise<IPlatformBannerActionResponse> {
+    return http.delete(`${PLATFORM_ADMIN_ENDPOINTS.BANNERS_DELETE}?id=${encodeURIComponent(id)}`);
+  }
+
+  reorderBanners(ids: string[]): Promise<IPlatformBannerActionResponse> {
+    return http.post(PLATFORM_ADMIN_ENDPOINTS.BANNERS_REORDER, { ids });
   }
 }
 

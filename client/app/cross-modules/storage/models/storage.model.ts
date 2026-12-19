@@ -73,6 +73,11 @@ export interface IStorageConfiguration extends IStorageSecretStatuses {
   userName: string | null;
   remoteBasePath: string | null;
   /**
+   * The project's copy of the platform default: files go to the Blocks platform's own storage with
+   * its credentials, so the provider and secret statuses on this row are not the ones in use.
+   */
+  isPlatformManaged?: boolean;
+  /**
    * Phase 1 upload-security fields. Optional because a configuration predating Phase 1, or one
    * that never set these, omits them - callers must fall back to the same documented defaults
    * the backend itself uses when they are absent.

@@ -343,6 +343,14 @@ test.describe("Webhook detail page (#748)", () => {
           .click();
         const dialog = page.getByRole("dialog", { name: WEBHOOK_TEXT.addTitle });
         await expect(dialog).toBeVisible();
+        // The dialog resets its fields whenever its action choices change (webhook-form-dialog.tsx, reset on
+        // `choiceNames`). Wait until the choices include the actions turned on above, or a late answer wipes the
+        // typed fields (2026-12-18: Save then refused an empty form and no Save request was sent).
+        for (const name of actions) {
+          await expect(dialog.locator(`[id="webhook-action-${name}"]`)).toBeVisible({
+            timeout: 30_000,
+          });
+        }
         await dialog.getByLabel("Name", { exact: true }).fill(MAIN_NAME);
         await dialog.getByLabel("Endpoint URL", { exact: true }).fill(ENDPOINT);
         await dialog.getByLabel("Signing secret", { exact: true }).fill(DUMMY_SECRET);

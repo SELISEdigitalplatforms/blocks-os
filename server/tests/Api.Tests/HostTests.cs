@@ -72,6 +72,7 @@ public sealed class HostTests(ApiFactory api)
     {
         ["logic/SesEvents/Receive"] = "SNS sends no tenant: SES stays outside /api (design §7.1)",
         ["api/monitor/health/databases"] = "short-circuited before Genesis, as the old monitor branch (design §7.1)",
+        [".well-known/blocks.json"] = "the public instance discovery document, short-circuited before Genesis (spec #394 C3, C12)",
     };
 
     /// <summary>

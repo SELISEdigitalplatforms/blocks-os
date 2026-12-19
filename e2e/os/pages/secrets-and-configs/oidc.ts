@@ -1,5 +1,12 @@
 import path from "path";
-import { type Locator, type Page, type Request, type Route, expect } from "@playwright/test";
+import {
+  type Locator,
+  type Page,
+  type Request,
+  type Route,
+  type TestInfo,
+  expect,
+} from "@playwright/test";
 import { openOidcTemplate, openSecretManagement } from "../../../support/os-helpers";
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -808,4 +815,122 @@ export async function setConsoleThemeFlow(page: Page, theme: "light" | "dark" | 
   }
   if (theme === "dark") await expect.soft(page.locator("html")).toHaveClass(/\bdark\b/);
   if (theme === "light") await expect.soft(page.locator("html")).not.toHaveClass(/\bdark\b/);
+}
+
+// ---------------------------------------------------------------- #414 Part C: "Email first" page
+
+/** The 8 Email first fields in editor order (story #409 rule 12). */
+export const EMAIL_FIRST_FIELDS = [
+  "heading",
+  "emailLabel",
+  "continueButton",
+  "providerChoiceHeading",
+  "redirectingMessage",
+  "signInAnotherWayLink",
+  "useDifferentEmailLink",
+  "noMatchMessage",
+] as const;
+export type EmailFirstTexts = Record<(typeof EMAIL_FIRST_FIELDS)[number], string>;
+
+export const emailFirstField = (page: Page, key: (typeof EMAIL_FIRST_FIELDS)[number]) =>
+  page.locator(`#page-emailFirst-${key}`);
+
+export const emailFirstSaveButton = (page: Page) =>
+  page.getByRole("button", { name: "Save Email first page", exact: true });
+
+/** Opens Pages → Email first; checks the tab order (H10) and the field count (H11). */
+export async function openEmailFirstPageFlow(
+  page: Page,
+  templateSections: Locator,
+  oidcPages: Locator,
+) {
+  await templateSections.getByRole("tab", { name: "Pages" }).click();
+  await expect(oidcPages).toBeVisible();
+  await expect(oidcPages.getByRole("tab")).toHaveText([
+    "Signup",
+    "Login",
+    "Email first",
+    "Forgot Password",
+    "Reset Password",
+    "Activation",
+    "MFA",
+    "Account Selector",
+  ]);
+  await oidcPages.getByRole("tab", { name: "Email first" }).click();
+  await expect(page.getByText("8 editable fields")).toBeVisible();
+  await expect(emailFirstField(page, "heading")).toBeVisible();
+}
+
+/** Reads the 8 Email first field values as shown. */
+export async function readEmailFirstTextsFlow(page: Page): Promise<EmailFirstTexts> {
+  const values = {} as EmailFirstTexts;
+  for (const key of EMAIL_FIRST_FIELDS) values[key] = await emailFirstField(page, key).inputValue();
+  return values;
+}
+
+/** The next `PUT …/oidc-template` body. */
+export function nextOidcTemplateSave(page: Page, timeout = 20_000) {
+  return page
+    .waitForRequest(
+      (req) => req.method() === "PUT" && /\/oidc-template\/?(\?.*)?$/.test(req.url()),
+      { timeout },
+    )
+    .then(
+      (req) =>
+        req.postDataJSON() as { pages: Record<string, Record<string, unknown>> } & Record<
+          string,
+          unknown
+        >,
+    );
+}
+
+/** Saves the Email first page; returns the body sent after the success toast. */
+export async function saveEmailFirstPageFlow(page: Page) {
+  await expect(emailFirstSaveButton(page)).toBeEnabled({ timeout: 10_000 });
+  const sent = nextOidcTemplateSave(page);
+  await emailFirstSaveButton(page).click();
+  const body = await sent;
+  await expect(page.getByText("Email first page saved successfully").first()).toBeVisible({
+    timeout: 15_000,
+  });
+  return body;
+}
+
+/** Fills the Email first fields with `texts` and saves the page when anything changed (cleanup). */
+export async function restoreEmailFirstTextsFlow(page: Page, texts: EmailFirstTexts) {
+  const { templateSections, oidcPages } = await openManageTemplateFlow(page);
+  await openEmailFirstPageFlow(page, templateSections, oidcPages);
+  let changed = false;
+  for (const key of EMAIL_FIRST_FIELDS) {
+    const field = emailFirstField(page, key);
+    if ((await field.inputValue()) !== texts[key]) {
+      await field.fill(texts[key]);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  const body = await saveEmailFirstPageFlow(page);
+  expect(body.pages.emailFirst).toEqual(texts);
+}
+
+/** Screenshot of the editor with the preview in a theme ("Light" or "Dark"), attached to the report. */
+export async function snapEmailFirstPreviewFlow(
+  page: Page,
+  testInfo: TestInfo,
+  theme: "Light" | "Dark",
+) {
+  await page
+    .getByRole("tablist", { name: "Preview theme" })
+    .getByRole("tab", { name: theme, exact: true })
+    .click();
+  await expect(page.getByLabel("Email first page preview")).toHaveAttribute(
+    "data-theme",
+    theme.toLowerCase(),
+  );
+  const file = testInfo.outputPath(`c-email-first-${theme.toLowerCase()}.png`);
+  await page.screenshot({ path: file, fullPage: true, animations: "disabled" });
+  await testInfo.attach(`c-email-first-${theme.toLowerCase()}`, {
+    path: file,
+    contentType: "image/png",
+  });
 }

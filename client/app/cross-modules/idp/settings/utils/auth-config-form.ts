@@ -55,6 +55,7 @@ export const iamConfigFormSchema = z
     collectPasswordOnActivation: z.boolean(),
     defaultLanguage: z.string(),
     confirmSsoSignUp: z.boolean(),
+    emailFirstSignIn: z.boolean(),
   })
   .superRefine((values, ctx) => {
     if (values.isOidcEnabled || values.accountActionBaseUrl.trim()) return;
@@ -104,6 +105,7 @@ export const toIamConfigFormValues = (config: {
   collectPasswordOnActivation: boolean;
   defaultLanguage?: string;
   confirmSsoSignUp?: boolean;
+  emailFirstSignIn?: boolean;
 }): IamConfigFormValues => ({
   accountActivationPath: config.accountActivationPath,
   accountVerificationPath: config.accountVerificationPath,
@@ -122,6 +124,8 @@ export const toIamConfigFormValues = (config: {
   defaultLanguage: config.defaultLanguage ?? "",
   // Absent on servers predating the setting; never saved means ask first.
   confirmSsoSignUp: config.confirmSsoSignUp ?? true,
+  // Absent on IAM versions before story #409; off until an admin turns it on.
+  emailFirstSignIn: config.emailFirstSignIn ?? false,
 });
 
 /** Under OIDC the server builds action links from its own host, so the stored base URL is the
@@ -158,6 +162,7 @@ export const buildSavePayload = (
     collectPasswordOnActivation: boolean;
     defaultLanguage: string;
     confirmSsoSignUp?: boolean;
+    emailFirstSignIn?: boolean;
     allowedGrantTypes: string[];
   },
   overrides: Partial<{
@@ -182,6 +187,7 @@ export const buildSavePayload = (
     collectPasswordOnActivation: boolean;
     defaultLanguage: string;
     confirmSsoSignUp: boolean;
+    emailFirstSignIn: boolean;
     allowedGrantTypes: string[];
   }>,
 ) => ({
@@ -220,5 +226,7 @@ export const buildSavePayload = (
     overrides.collectPasswordOnActivation ?? config.collectPasswordOnActivation,
   defaultLanguage: overrides.defaultLanguage ?? config.defaultLanguage,
   confirmSsoSignUp: overrides.confirmSsoSignUp ?? config.confirmSsoSignUp ?? true,
+  // Sent by every caller, so no screen drops it (IAM keeps the stored value when it is omitted).
+  emailFirstSignIn: overrides.emailFirstSignIn ?? config.emailFirstSignIn ?? false,
   allowedGrantTypes: overrides.allowedGrantTypes ?? config.allowedGrantTypes,
 });

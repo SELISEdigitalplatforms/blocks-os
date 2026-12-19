@@ -490,7 +490,7 @@ const apiUrl = ctx.blocks.baseUrl;`,
     group: G.platform,
     tag: "PLATFORM",
     signature: ["fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>"],
-    limitCount: 4,
+    limitCount: 5,
     example: `const response = await fetch("https://api.example.com/items", { headers: { accept: "application/json" } });
 const items = await response.json();`,
     errors: ["FN_FETCH_INVALID", "FN_FETCH_BLOCKED", "FN_FETCH_TOO_LARGE", "FN_FETCH_FAILED", "FN_FETCH_LOOP"],

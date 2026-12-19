@@ -22,6 +22,7 @@ namespace Blocks.Extension.DependencyInjection
             services.TryAddSingleton<IKeyValueStore, MongoKeyValueStore>();
             services.TryAddSingleton<IConfigurationRepository, ConfigurationRepository>();
             services.TryAddSingleton<IStorageSecretAccessor, StorageSecretAccessor>();
+            services.TryAddSingleton<IPlatformStorageSource, PlatformStorageSource>();
             services.TryAddSingleton<IStorageConfigurationProvider, StorageConfigurationProvider>();
             services.TryAddSingleton<IStorageConfigurationStore, StorageConfigurationStore>();
             return services;

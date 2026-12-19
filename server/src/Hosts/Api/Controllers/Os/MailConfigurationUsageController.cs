@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using Configuration.DomainService.Mail.RequestModel;
 using Configuration.DomainService.Mail.Services;
+using Identifier.DomainService.PlatformAdmin.Access;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers.Os
@@ -15,6 +16,7 @@ namespace Api.Controllers.Os
     /// templates, mailbox) and is flagged for it.
     /// </remarks>
     [ApiController]
+    [RootTenantGuard]
     [Route("Mail/[action]")]
     public class MailConfigurationUsageController : ControllerBase
     {

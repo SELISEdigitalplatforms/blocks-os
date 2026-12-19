@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Contracts;
+using Blocks.DataTransfer.Areas;
+using Blocks.DataTransfer.Jobs;
 using Blocks.DataTransfer.Mvc;
 using Blocks.Genesis;
 using Microsoft.AspNetCore.Authorization;
@@ -89,37 +91,51 @@ namespace Api.Controllers.Logic
             return TransferResultAsync(transferService.StartExportAsync(request, ct));
         }
 
-        /// <summary><c>POST</c> (multipart field <c>file</c>) — reads and checks a schedule file once; saves nothing.</summary>
-        [HttpPost]
+        /// <summary>
+        /// <c>POST</c> — retired: the file is uploaded to Storage (<see cref="ScheduleImportUploadUrl"/>) and read from there.
+        /// Always 400 <c>PREVIEW_REQUIRED</c>; nothing is read.
+        /// </summary>
+        // Retired action, always 400, changes no state: antiforgery does not apply (#304 Q1).
+        [HttpPost] // nosemgrep: csharp.dotnet.security.mvc-missing-antiforgery.mvc-missing-antiforgery
         [Authorize]
         [DataTransferErrorFilter]
-        [DataTransferRequestSizeLimit(Multipart = true)]
-        public Task<IActionResult> ReadScheduleImportFile(IFormFile? file, [FromServices] IScheduleTransferService transferService, CancellationToken ct)
-        {
-            ArgumentNullException.ThrowIfNull(transferService);
-            return TransferResultAsync(transferService.ReadAsync(file, ct));
-        }
+        public IActionResult ReadScheduleImportFile() =>
+            throw new DataTransferException(ScheduleTransferCodes.PreviewRequired, StatusCodes.Status400BadRequest);
 
-        /// <summary><c>POST</c> — one preview row per item, with warnings, needed secrets and Keep + Check fields; saves nothing.</summary>
+        /// <summary><c>POST</c> — a Private upload of a schedule file in Cloud &gt; Default &gt; Schedule; 413 above the limit.</summary>
         [HttpPost]
         [Authorize]
         [DataTransferErrorFilter]
         [DataTransferRequestSizeLimit]
-        public Task<IActionResult> PreviewScheduleImport([FromBody] ImportPreviewRequest<JsonObject>? request, [FromServices] IScheduleTransferService transferService, CancellationToken ct)
+        public Task<IActionResult> ScheduleImportUploadUrl([FromBody] TransferUploadRequest? request, [FromServices] ITransferImportService importService, CancellationToken ct)
         {
-            ArgumentNullException.ThrowIfNull(transferService);
-            return TransferResultAsync(transferService.PreviewAsync(request?.Items ?? [], request?.MaskedValues ?? [], ct));
+            ArgumentNullException.ThrowIfNull(importService);
+            return TransferResultAsync(importService.CreateUploadAsync(TransferAreas.Scheduler, request, ct));
         }
 
-        /// <summary><c>POST</c> — queues the import job with the user's choices; the job checks every row again.</summary>
+        /// <summary><c>POST</c> — reads the uploaded file: one row per item, with warnings, needed secrets and Keep + Check fields; saves nothing.</summary>
         [HttpPost]
         [Authorize]
         [DataTransferErrorFilter]
         [DataTransferRequestSizeLimit]
-        public Task<IActionResult> ApplyScheduleImport([FromBody] ImportApplyRequest<JsonObject>? request, [FromServices] IScheduleTransferService transferService, CancellationToken ct)
+        public Task<IActionResult> PreviewScheduleImport([FromBody] TransferPreviewRequest? request, [FromServices] ITransferImportService importService, CancellationToken ct)
         {
-            ArgumentNullException.ThrowIfNull(transferService);
-            return TransferResultAsync(transferService.StartApplyAsync(request, ct));
+            ArgumentNullException.ThrowIfNull(importService);
+            return TransferResultAsync(importService.PreviewAsync(TransferAreas.Scheduler, request, ct));
+        }
+
+        /// <summary>
+        /// <c>POST</c> — queues the import job with the user's choices: 409 when the file or a chosen schedule changed since
+        /// the preview. The job checks every row again.
+        /// </summary>
+        [HttpPost]
+        [Authorize]
+        [DataTransferErrorFilter]
+        [DataTransferRequestSizeLimit]
+        public Task<IActionResult> ApplyScheduleImport([FromBody] TransferApplyRequest? request, [FromServices] ITransferImportService importService, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(importService);
+            return TransferResultAsync(importService.StartApplyAsync(TransferAreas.Scheduler, request, ct));
         }
 
         /// <summary>A transfer answer in S1's wire JSON (camelCase, nulls left out, UTC dates).</summary>

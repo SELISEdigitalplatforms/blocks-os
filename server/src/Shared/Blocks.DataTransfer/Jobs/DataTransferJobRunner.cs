@@ -1,9 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Contracts;
 using Blocks.Genesis;
 using Blocks.Notifications;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 
@@ -19,6 +21,8 @@ public sealed partial class DataTransferJobRunner(
     ITransferFileStore fileStore,
     IBuiltInNotificationSender notifications,
     TransferHandlerRegistry handlers,
+    TransferAreaRegistry areas,
+    IDataTransferHelper helper,
     IServiceProvider scope,
     TimeProvider time,
     ILogger<DataTransferJobRunner> logger)
@@ -40,6 +44,12 @@ public sealed partial class DataTransferJobRunner(
 
         try
         {
+            if (job.Kind == TransferKinds.Migrate)
+            {
+                await scope.GetRequiredService<Migration.TransferMigrationJobRunner>().RunAsync(job, ct).ConfigureAwait(false);
+                return;
+            }
+
             var handler = handlers.Resolve(scope, job.Area, job.Kind);
             switch (handler)
             {
@@ -90,7 +100,7 @@ public sealed partial class DataTransferJobRunner(
             var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
             await using (input.ConfigureAwait(false))
             {
-                fileId = await fileStore.SaveAsync(input, size, outcome.FileName, job.Area, ct).ConfigureAwait(false);
+                fileId = await fileStore.SaveAsync(input, size, outcome.FileName, areas.Find(job.Area)?.StorageFolder, ct).ConfigureAwait(false);
             }
 
             if (fileId is null)
@@ -99,7 +109,6 @@ public sealed partial class DataTransferJobRunner(
                 return;
             }
 
-            var finished = Now();
             job.Status = TransferStatuses.Ready;
             job.ReasonCode = null;
             job.FileId = fileId;
@@ -107,8 +116,7 @@ public sealed partial class DataTransferJobRunner(
             job.ContentType = outcome.ContentType;
             job.SizeInBytes = size;
             job.ItemCount = outcome.ItemCount;
-            job.FinishedAt = finished;
-            job.ExpiresAt = finished + DataTransferJobService.Retention;
+            job.FinishedAt = Now();
         }
         finally
         {
@@ -125,10 +133,26 @@ public sealed partial class DataTransferJobRunner(
 
     private async Task ImportAsync(DataTransferJob job, ITransferImportHandler handler, CancellationToken ct)
     {
-        var stored = JsonSerializer.Deserialize<StoredImportItems>(job.ImportItemsJson ?? "{}", DataTransferJson.Options) ?? new StoredImportItems();
+        if (areas.Find(job.Area) is not { } area)
+        {
+            Fail(job, DataTransferCodes.HandlerMissing);
+            return;
+        }
+
+        // The file the user reviewed, read again as the requester: a replaced file is refused.
+        var bytes = await fileStore.ReadAsync(job.ImportFileId ?? string.Empty, null, area.MaxImportFileBytes, ct).ConfigureAwait(false);
+        if (!string.Equals(TransferContentHash.Of(bytes), job.ContentHash, StringComparison.Ordinal))
+        {
+            Fail(job, DataTransferCodes.FileChanged);
+            return;
+        }
+
+        var envelope = helper.Unwrap(bytes, area.ReadOptions);
+        area.Prepare(envelope, helper);
         var rows = JsonSerializer.Deserialize<List<ImportRowChoice>>(job.ImportChoicesJson ?? "[]", DataTransferJson.Options) ?? [];
         var result = await handler.ApplyAsync(
-            new TransferImportContext(job.JobId, job.Area, job.ImportFormat ?? string.Empty, stored.Items, stored.MaskedValues, stored.SourceVersion, rows),
+            new TransferImportContext(job.JobId, job.Area, job.ImportFormat ?? string.Empty, envelope.Items, envelope.MaskedValues,
+                envelope.SchemaVersion, rows, helper.IsSamePlace(envelope.Source)),
             ct).ConfigureAwait(false);
 
         job.Status = TransferStatuses.Done;
@@ -155,7 +179,16 @@ public sealed partial class DataTransferJobRunner(
             return;
         }
 
+        if (job.Kind == TransferKinds.Import && areas.Find(job.Area)?.SecretFields.Count > 0)
+        {
+            // Typed-in secrets live only as long as the job (D9).
+            job.ImportChoicesJson = null;
+        }
+
         await store.SaveAsync(job, CancellationToken.None).ConfigureAwait(false);
+
+        // A migration step is reported on the migration, not as an import of its own.
+        if (job.Kind == TransferKinds.Migrate) return;
 
         try
         {

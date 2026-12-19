@@ -61,6 +61,15 @@ namespace Configuration.DomainService.Mail.ResponseModel
         public List<string> DefaultForOrganizationIds { get; set; } = [];
 
         public bool IsInbound { get; set; }
+
+        /// <summary>
+        /// The project's copy of the platform default (an outbound default with no credential of its own): mail is
+        /// sent with the root tenant's record, so host, port, provider and credentials here are not the ones used and
+        /// the console shows the record as managed by the platform. Same rule as
+        /// <c>Mail.DomainService.PlatformMailConfigurationSource.IsPlatformCopy</c>. False in the root tenant, whose
+        /// record is the platform's own and holds the credential.
+        /// </summary>
+        public bool IsPlatformManaged { get; set; }
         public MailServiceProvider Provider { get; set; }
         public bool IsEnableSnsConfiguration { get; set; }
         public MailAuthenticationType AuthenticationType { get; set; }

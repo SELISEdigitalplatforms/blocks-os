@@ -88,9 +88,20 @@ const downloadExportFile = async (fileId: string, projectKey: string): Promise<b
 };
 
 /** The list queries an area's import adds to; they are reloaded when an import of the open project is done. */
-const IMPORT_LIST_QUERY_KEYS: Partial<Record<TransferArea, readonly string[]>> = {
-  workflow: ["workflows"],
-  scheduler: ["schedules"],
+const IMPORT_LIST_QUERY_KEYS: Partial<Record<TransferArea, readonly (readonly string[])[]>> = {
+  workflow: [["workflows"]],
+  scheduler: [["schedules"]],
+  localization: [["get-languages"], ["get-language-modules"], ["language-modules"]],
+  glossary: [["get-glossaries"]],
+  "mail-template": [["email-templates"]],
+  "notification-config": [["notification-configs"]],
+  actions: [["actions", "gets"]],
+  webhooks: [["webhooks", "gets"]],
+  "push-settings": [["notification-push-settings"], ["notification-push-status"]],
+  "api-endpoint-settings": [["api-settings-endpoints"]],
+  "storage-config": [["storage", "configuration", "gets"]],
+  "platform-data-access": [["platform-data-access-schemas"], ["platform-data-access-policies"]],
+  iam: [["roles"], ["permissions"]],
 };
 
 /**
@@ -122,9 +133,10 @@ export function DataTransferProvider() {
         return;
       }
       toast({ title, description: reason, variant });
-      const listKey = IMPORT_LIST_QUERY_KEYS[area];
-      if (!isExport && status === "Done" && listKey) {
-        void queryClient.invalidateQueries({ queryKey: [...listKey] });
+      if (!isExport && status === "Done") {
+        for (const listKey of IMPORT_LIST_QUERY_KEYS[area] ?? []) {
+          void queryClient.invalidateQueries({ queryKey: [...listKey] });
+        }
       }
       if (isExport && status === "Ready" && fileId) {
         downloadExportFile(fileId, projectKey)

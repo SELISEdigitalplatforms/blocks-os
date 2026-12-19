@@ -135,7 +135,7 @@ test.describe("feature: Storage advanced flows", () => {
       await expect(dialog).toBeHidden({ timeout: 10_000 });
     });
 
-    await test.step("Detail page (mocked): card opens ?id=, strategy heading and mocked folder listed", async () => {
+    await test.step("Detail page (mocked): card opens ?id=, name heading (#397) and mocked folder listed", async () => {
       await mockStorageConfigurationsListing(page);
       await mockDirectoryListing(page);
 
@@ -147,17 +147,19 @@ test.describe("feature: Storage advanced flows", () => {
       await expect(page.getByRole("button", { name: "Add" })).toBeVisible({
         timeout: 30_000,
       });
-      // The list card shows the provider label, not the configuration name —
-      // a "Default" configuration renders no name at all
-      // (storage-configuration-list.tsx). Our mocked config is Amazon → "AWS".
-      const providerCard = page.getByRole("main").getByText("AWS", { exact: true }).first();
-      await expect(providerCard).toBeVisible({ timeout: 15_000 });
-      await providerCard.click();
+      // #397 (§5): the card title is the configuration name, with the provider label on a line
+      // under it. Our mocked configuration is "Default" with the legacy Amazon strategy → "AWS".
+      const card = page
+        .getByRole("main")
+        .getByRole("heading", { name: "Default", exact: true })
+        .first();
+      await expect(card).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("main").getByText("AWS", { exact: true }).first()).toBeVisible();
+      await card.click();
 
       await expect(page).toHaveURL(/storage\?id=/, { timeout: 15_000 });
-      // The detail header shows the raw strategy for non-S3 providers
-      // (storage-detail.tsx) — our mocked configuration is Amazon.
-      await expect(page.getByRole("heading", { name: "Amazon" })).toBeVisible({
+      // #397 (§5): the detail page heading reads the configuration name, not the raw strategy.
+      await expect(page.getByRole("heading", { name: "Default", level: 1 })).toBeVisible({
         timeout: 15_000,
       });
       const mockedFolder = page.getByText("e2e-mocked-folder", { exact: true }).first();

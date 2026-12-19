@@ -137,4 +137,15 @@ describe("EditIamConfigDialog", () => {
     await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
     expect(h.mutateAsync.mock.calls[0][0].isOidcEnabled).toBe(true);
   });
+
+  // #414 H9 (story #409 cc 17): the edit dialog sends the loaded email-first switch.
+  it.each([true, false])("H9: a save sends the loaded emailFirstSignIn %s", async (stored) => {
+    const user = userEvent.setup();
+    render(<EditIamConfigDialog config={{ ...config, emailFirstSignIn: stored }} />);
+    await openDialog(user);
+    await user.type(screen.getByDisplayValue("/auth/recovery"), "-new");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.mutateAsync.mock.calls[0][0].emailFirstSignIn).toBe(stored);
+  });
 });

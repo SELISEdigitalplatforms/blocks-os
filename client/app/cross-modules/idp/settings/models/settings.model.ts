@@ -29,6 +29,8 @@ export interface ISettingsAuthConfig {
    * ("No account for this email yet"). True when the project never saved it.
    */
   confirmSsoSignUp: boolean;
+  /** "Ask for the email first on the IAM login page" (story #409). Absent or not a boolean: false. */
+  emailFirstSignIn: boolean;
 }
 
 export interface ISettingsOrganizationConfig {
@@ -88,6 +90,8 @@ export interface ISettingsSaveAuthConfigPayload {
   defaultLanguage: string;
   /** True: ask before creating an account on a hosted SSO sign-in. False: create it automatically. */
   confirmSsoSignUp: boolean;
+  /** Every save sends it: the form value on the IAM tab, the loaded value elsewhere. */
+  emailFirstSignIn: boolean;
   allowedGrantTypes: string[];
 }
 

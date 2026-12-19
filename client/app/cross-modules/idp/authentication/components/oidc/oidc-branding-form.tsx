@@ -45,6 +45,7 @@ import { tStatic, useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { OidcTemplatePreview } from "./oidc-template-preview";
 import { DEFAULT_OIDC_UI_TEMPLATE, normalizeOidcUiTemplate } from "./oidc-template-defaults";
 import {
+  DEFAULT_PAGE_FIELD_MAX_LENGTH,
   getPageFields,
   getPageOptions,
   getThemeFields,
@@ -1106,41 +1107,47 @@ export const OidcBrandingForm = () => {
                     </div>
                   </div>
                   <div className="grid min-w-0 grid-cols-1 gap-4">
-                    {selectedPageFields.map(({ key, label, optional, multiline, placeholder }) => {
-                      const error = fieldError(`pages.${selectedPage}.${key}`);
-                      const controlProps = {
-                        id: `page-${selectedPage}-${key}`,
-                        value: selectedPageValues[key] ?? "",
-                        maxLength: 200,
-                        placeholder,
-                        "aria-invalid": !!error,
-                        onChange: (
-                          event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-                        ) =>
-                          updatePage(
-                            key,
-                            optional && !event.target.value ? null : event.target.value,
-                          ),
-                      };
-                      return (
-                        <div key={key} className="min-w-0 space-y-1.5">
-                          <Label htmlFor={controlProps.id} className="text-xs">
-                            {label}
-                            {!optional && <span className="text-destructive"> *</span>}
-                          </Label>
-                          {multiline ? (
-                            <Textarea {...controlProps} className="min-h-24 resize-y shadow-none" />
-                          ) : (
-                            <Input {...controlProps} className="shadow-none" />
-                          )}
-                          {error && (
-                            <p className="text-xs text-destructive" role="alert">
-                              {t(KEY_FIELD_ERROR, { label, error })}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                    {selectedPageFields.map(
+                      ({ key, label, optional, multiline, placeholder, maxLength, hint }) => {
+                        const error = fieldError(`pages.${selectedPage}.${key}`);
+                        const controlProps = {
+                          id: `page-${selectedPage}-${key}`,
+                          value: selectedPageValues[key] ?? "",
+                          maxLength: maxLength ?? DEFAULT_PAGE_FIELD_MAX_LENGTH,
+                          placeholder,
+                          "aria-invalid": !!error,
+                          onChange: (
+                            event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+                          ) =>
+                            updatePage(
+                              key,
+                              optional && !event.target.value ? null : event.target.value,
+                            ),
+                        };
+                        return (
+                          <div key={key} className="min-w-0 space-y-1.5">
+                            <Label htmlFor={controlProps.id} className="text-xs">
+                              {label}
+                              {!optional && <span className="text-destructive"> *</span>}
+                            </Label>
+                            {multiline ? (
+                              <Textarea
+                                {...controlProps}
+                                className="min-h-24 resize-y shadow-none"
+                              />
+                            ) : (
+                              <Input {...controlProps} className="shadow-none" />
+                            )}
+                            {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+                            {error && (
+                              <p className="text-xs text-destructive" role="alert">
+                                {t(KEY_FIELD_ERROR, { label, error })}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      },
+                    )}
                   </div>
                   <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-3">
                     <div className="space-y-1.5">

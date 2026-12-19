@@ -64,7 +64,7 @@ namespace Workflow.DomainService.Transfer
             //    workflow changed since the preview is TARGET_CHANGED).
             var items = context.Items.Select(i => i?.DeepClone() as JsonObject ?? []).ToList();
             var check = await _rules.CheckAsync(items, context.MaskedValues, ct).ConfigureAwait(false);
-            await _matcher.MatchAsync(items, check.Rows, check.AlertTargets, tenantId, ct).ConfigureAwait(false);
+            if (context.SamePlace) await _matcher.MatchAsync(items, check.Rows, check.AlertTargets, tenantId, ct).ConfigureAwait(false);
             var choices = _helper.ValidateChoices(
                 new ImportApplyRequest<JsonObject> { Items = items, MaskedValues = context.MaskedValues, SourceVersion = context.SourceVersion, Rows = context.Rows },
                 check.Rows);

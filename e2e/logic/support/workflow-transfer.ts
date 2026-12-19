@@ -82,13 +82,20 @@ export async function expectReview(dialog: Locator): Promise<void> {
   await expect(dialog.getByTestId("workflow-import-review")).toBeVisible({ timeout: 60_000 });
 }
 
+/**
+ * The dialog's confirm button. Drift d9d7524d ("Data transfer: update existing items on import, new review screens",
+ * PR #359): it reads "Import N workflow(s)" once the review has items to write, and plain "Import" otherwise.
+ */
+export const importConfirmButton = (dialog: Locator): Locator =>
+  dialog.getByRole("button", { name: /^Import( \d+ workflows?)?$/ });
+
 /** Clicks Import, waits for the queued answer, and expects the dialog to close. */
 export async function applyImport(
   page: Page,
   dialog: Locator,
 ): Promise<{ importId: string; api: TransferApi }> {
   const answer = page.waitForResponse(isPost(/\/Workflow\/ImportApply$/), { timeout: 60_000 });
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await importConfirmButton(dialog).click();
   const response = await answer;
   expect(response.status(), "Workflow/ImportApply").toBe(200);
   const body = (await response.json()) as { importId: string; status: string };

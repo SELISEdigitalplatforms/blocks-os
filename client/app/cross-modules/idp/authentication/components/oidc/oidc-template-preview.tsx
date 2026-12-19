@@ -1,6 +1,7 @@
 import type { IOidcUiTemplate } from "@blocks-idp/authentication/models/auth.oidc.model";
 import { OidcAccountSelectorPreview } from "./oidc-account-selector-preview";
 import { OidcActivationPreview } from "./oidc-activation-preview";
+import { OidcEmailFirstPreview } from "./oidc-email-first-preview";
 import { OidcForgotPasswordPreview } from "./oidc-forgot-password-preview";
 import { OidcLoginPreview } from "./oidc-login-preview";
 import { OidcMfaPreview } from "./oidc-mfa-preview";
@@ -15,6 +16,7 @@ import type { OidcPageKey } from "./oidc-template-validation";
 
 const PREVIEWS: Record<OidcPageKey, (props: OidcPagePreviewProps) => React.JSX.Element> = {
   login: OidcLoginPreview,
+  emailFirst: OidcEmailFirstPreview,
   signup: OidcSignupPreview,
   forgotPassword: OidcForgotPasswordPreview,
   resetPassword: OidcResetPasswordPreview,

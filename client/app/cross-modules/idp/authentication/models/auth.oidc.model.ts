@@ -148,6 +148,21 @@ export interface IOidcUiTemplate {
       activateAccountButton: string;
       backToLoginButton: string;
     };
+    /**
+     * The IAM login page's email step (story #409 rule 12). IAM treats a missing page or field as
+     * its default; the console always fills and saves all eight.
+     */
+    emailFirst: {
+      heading: string;
+      emailLabel: string;
+      continueButton: string;
+      providerChoiceHeading: string;
+      /** "{provider}" is replaced with the matching entry's display name. */
+      redirectingMessage: string;
+      signInAnotherWayLink: string;
+      useDifferentEmailLink: string;
+      noMatchMessage: string;
+    };
     signup: {
       heading: string;
       firstNameLabel: string;

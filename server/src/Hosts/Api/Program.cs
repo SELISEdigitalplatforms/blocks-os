@@ -1,4 +1,5 @@
 using Api.Composition;
+using Api.Composition.Discovery;
 using Api.Composition.Os;
 using Blocks.Genesis;
 using Blocks.Hosting.Configuration;
@@ -21,6 +22,8 @@ ApplicationConfigurations.ConfigureServices(builder.Services, ApiMessaging.Confi
 
 // The one secret document (design §7.5); a missing document or a Mongo error fails startup.
 builder.Configuration.AddServiceSecretDocument(secret);
+// Root tenant guard mode from the secret document or appsettings; a pod environment variable still wins.
+RootTenantGuardModeSetting.Apply(builder.Configuration);
 var areas = new AreaConfiguration(builder.Configuration);
 
 var services = builder.Services;
@@ -68,6 +71,10 @@ app.UseDataArea();
 app.UseMonitorArea();
 app.UseLogicArea();
 app.UseConsoleSecurityHeaders();
+
+// /.well-known/blocks.json, the public instance discovery document: a short-circuit endpoint, so it runs at UseRouting,
+// before Genesis's middleware, wherever it is registered.
+app.MapInstanceDiscovery();
 
 // IAM's host-named access cookie becomes a bearer token for same-origin calls to every area (the console sends no
 // Referer). Before Genesis's authentication.

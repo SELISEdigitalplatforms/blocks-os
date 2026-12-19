@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { Button } from "@/components/ui-kits/button/button";
 import { IntegrationConnectionList } from "@/cross-modules/integration/components/integration-connection-list";
+import { IntegrationTransferActions } from "@/cross-modules/integration/components/integration-transfer-actions";
 import { IntegrationSetupModal } from "@/cross-modules/integration/components/integration-setup-modal";
 import { OneTimeSecretDialog } from "@/cross-modules/integration/components/one-time-secret-dialog";
 import {
@@ -68,9 +69,12 @@ export default function IntegrationPage() {
             {t("INTEGRATION.CONNECTION_COUNT", { count: connections.length })}
           </p>
         </div>
-        <Button size="sm" onClick={() => setIsSetupOpen(true)}>
-          {t("INTEGRATION.ADD_CONNECTION")}
-        </Button>
+        <div className="flex items-center gap-2">
+          <IntegrationTransferActions canExport={connections.length > 0} />
+          <Button size="sm" onClick={() => setIsSetupOpen(true)}>
+            {t("INTEGRATION.ADD_CONNECTION")}
+          </Button>
+        </div>
       </div>
 
       {connections.length === 0 ? (

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { Plus, Pencil, Tag, Trash, EllipsisVertical } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
+import { LocalizationTransferActions } from "@/modules/localization/components/localization-transfer/localization-transfer-actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
@@ -317,6 +318,7 @@ export function ModuleTable() {
             <h3 className="text-2xl font-bold tracking-tight">{t("MODULE_TABLE.TITLE")}</h3>
           </div>
           <div className="flex items-center gap-2">
+            <LocalizationTransferActions />
             <Button
               size="default"
               variant="default"

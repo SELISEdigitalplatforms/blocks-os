@@ -8,13 +8,10 @@ import {
   transferReasonText,
   transferWarningText,
   type PreviewWarning,
-  type UnwrappedEnvelope,
 } from "@/components/import-review";
+import { useTransferImport } from "@/components/data-transfer/use-transfer-import";
 import { workflowService } from "@/modules/logic/workflow/services/workflow.service";
-import type {
-  WorkflowExportSelection,
-  WorkflowTransferItem,
-} from "@/modules/logic/workflow/types/workflow.service.type";
+import type { WorkflowExportSelection } from "@/modules/logic/workflow/types/workflow.service.type";
 
 /*
  * Workflow export and import (story #258 S3). The jobs and "finished" notifications are S2's; this hook
@@ -92,22 +89,7 @@ export const useWorkflowExport = () => {
 };
 
 /** Read, preview and apply of an import file. Apply success shows "Import started". */
-export const useWorkflowImport = () => {
-  const read = useMutation({ mutationFn: workflowService.readImportFile });
-
-  const preview = useMutation({
-    mutationFn: (envelope: UnwrappedEnvelope<WorkflowTransferItem>) =>
-      workflowService.previewImport({
-        items: envelope.items,
-        maskedValues: envelope.maskedValues,
-        sourceVersion: envelope.schemaVersion,
-      }),
-  });
-
-  const apply = useMutation({
-    mutationFn: workflowService.applyImport,
-    onSuccess: () => toast({ variant: "success", title: text("IMPORT_STARTED") }),
-  });
-
-  return { read, preview, apply };
-};
+export const useWorkflowImport = () =>
+  useTransferImport(workflowService.imports, () =>
+    toast({ variant: "success", title: text("IMPORT_STARTED") }),
+  );

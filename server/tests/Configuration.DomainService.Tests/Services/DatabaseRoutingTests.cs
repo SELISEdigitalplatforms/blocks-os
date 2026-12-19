@@ -124,13 +124,13 @@ public class DatabaseRoutingTests
         Assert.Contains("Roles", writes);
         Assert.Contains("Permissions", writes);
         Assert.Contains("KeyValueStores", writes);
-        // Storage configurations are not copied raw (the seed's secret ids belong to the root tenant): the copier
-        // reads the seed on main and writes to the stored placement.
+        // Storage configurations are not copied raw (settings only, no secret): the copier reads the seed on main and
+        // writes to the stored placement.
         Assert.DoesNotContain("StorageConfigurations", writes);
-        storageSeedCopier.Verify(c => c.CopyAsync(source.Object, target.Object, It.IsAny<string?>(), "new-stg"), Times.Once);
-        // Mail configurations likewise: their secrets are stored again for the project.
+        storageSeedCopier.Verify(c => c.CopyAsync(source.Object, target.Object, "new-stg"), Times.Once);
+        // Mail configurations likewise: safe fields only, no transport or credential.
         Assert.DoesNotContain("MailServerConfigurations", writes);
-        mailSeedCopier.Verify(c => c.CopyAsync(source.Object, target.Object, It.IsAny<string?>(), "new-stg", "creator"), Times.Once);
+        mailSeedCopier.Verify(c => c.CopyAsync(source.Object, target.Object, "new-stg", "creator"), Times.Once);
         Assert.Contains("create:Roles", writes);
         Assert.Contains("index:Roles", writes);
         registry.Verify(c => c.InsertOneAsync(tenant, null, default), Times.Once);

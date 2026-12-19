@@ -7,10 +7,9 @@ import type { ImportPreview, UnwrappedEnvelope } from "@/components/import-revie
 
 const svc = vi.hoisted(() => ({
   startExport: vi.fn(),
-  readImportFile: vi.fn(),
-  previewImport: vi.fn(),
-  applyImport: vi.fn(),
+  imports: { upload: vi.fn(), preview: vi.fn(), apply: vi.fn() },
 }));
+const imp = svc.imports;
 vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({ workflowService: svc }));
 
 const toast = vi.hoisted(() => vi.fn());
@@ -105,6 +104,15 @@ const preview = (): ImportPreview => ({
   secrets: { missing: ["e2e_missing"], duplicates: [], unavailable: false },
 });
 
+/** The preview of the stored file: its envelope, the rows and the fingerprint to apply with. */
+const answer = (p: ImportPreview = preview(), e: UnwrappedEnvelope = envelope()) => ({
+  ...e,
+  ...p,
+  fileId: "f1",
+  contentHash: "h1",
+  rowChoice: "updateCopySkip",
+});
+
 const refused = (code: string, values?: Record<string, unknown>) => ({ errors: { code, values } });
 
 const wrap = (ui: ReactElement) =>
@@ -141,8 +149,8 @@ const reviewed = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  svc.readImportFile.mockResolvedValue(envelope());
-  svc.previewImport.mockResolvedValue(preview());
+  imp.upload.mockResolvedValue({ fileId: "f1", fileVersionId: "v1" });
+  imp.preview.mockResolvedValue(answer());
 });
 
 describe("WorkflowImportDialog", () => {
@@ -158,12 +166,8 @@ describe("WorkflowImportDialog", () => {
   it("H5: reads the file, previews it and shows source, secrets, rows, warnings and Keep + Check fields", async () => {
     await reviewed();
 
-    expect(svc.readImportFile.mock.calls[0][0]).toBeInstanceOf(File);
-    expect(svc.previewImport.mock.calls[0][0]).toEqual({
-      items: envelope().items,
-      maskedValues: [],
-      sourceVersion: 1,
-    });
+    expect(imp.upload.mock.calls[0][0]).toBeInstanceOf(File);
+    expect(imp.preview.mock.calls[0][0]).toEqual({ fileId: "f1", fileVersionId: "v1" });
     expect(screen.getByText("workflows.json")).toBeTruthy();
     expect(screen.getByText(/From Shop \(dev\)/)).toBeTruthy();
     expect(screen.getByText(/Exported 10\/12\/2026, 08:00/)).toBeTruthy();
@@ -224,7 +228,7 @@ describe("WorkflowImportDialog", () => {
   });
 
   it("C9: a refused file shows the code's text and stays on Choose file", async () => {
-    svc.readImportFile.mockRejectedValue(
+    imp.upload.mockRejectedValue(
       refused("WRONG_FORMAT", {
         expected: "blocks.logic.workflow-export",
         actual: "blocks.logic.schedule-export",
@@ -234,24 +238,23 @@ describe("WorkflowImportDialog", () => {
     expect(
       await screen.findByText("This file is not a blocks.logic.workflow-export export file."),
     ).toBeTruthy();
-    expect(svc.previewImport).not.toHaveBeenCalled();
+    expect(imp.preview).not.toHaveBeenCalled();
     expect(screen.queryByTestId("workflow-import-review")).toBeNull();
     expect(screen.getByTestId("import-drop-zone")).toBeTruthy();
   });
 
   it("H11/C10: sends create with the picked Keep + Check value, and skip for the blocked row", async () => {
-    svc.applyImport.mockResolvedValue({ importId: "i1", status: "Queued", itemCount: 2 });
+    imp.apply.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
 
     await pickFunction(user);
     expect(importButton().textContent).toBe("Import 1 workflow");
     await user.click(importButton());
 
-    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
-    expect(svc.applyImport.mock.calls[0][0]).toEqual({
-      items: envelope().items,
-      maskedValues: [],
-      sourceVersion: 1,
+    await waitFor(() => expect(imp.apply).toHaveBeenCalledTimes(1));
+    expect(imp.apply.mock.calls[0][0]).toEqual({
+      fileId: "f1",
+      contentHash: "h1",
       rows: [
         { key: "0", action: "create", fields: { [FUNCTION_FIELD]: "f1" } },
         { key: "1", action: "skip", fields: undefined },
@@ -261,7 +264,7 @@ describe("WorkflowImportDialog", () => {
 
   it("H6: Import stays disabled until apply answers, then the dialog closes", async () => {
     let answer: (value: unknown) => void = () => {};
-    svc.applyImport.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    imp.apply.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { user, onOpenChange } = await reviewed();
 
     await pickFunction(user);
@@ -269,14 +272,14 @@ describe("WorkflowImportDialog", () => {
     await waitFor(() => expect(importButton()).toHaveProperty("disabled", true));
     expect(onOpenChange).not.toHaveBeenCalled();
 
-    answer({ importId: "i1", status: "Queued", itemCount: 2 });
+    answer({ jobId: "i1", status: "Queued" });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Import started" }));
   });
 
   it("C16: a failed apply keeps the file, choices and values, shows the error, and a retry sends a new apply", async () => {
-    svc.applyImport.mockRejectedValueOnce(new Error("network"));
-    svc.applyImport.mockResolvedValueOnce({ importId: "i2", status: "Queued", itemCount: 2 });
+    imp.apply.mockRejectedValueOnce(new Error("network"));
+    imp.apply.mockResolvedValueOnce({ jobId: "i2", status: "Queued" });
     const { user, onOpenChange } = await reviewed();
 
     await pickFunction(user, "Mail");
@@ -290,8 +293,8 @@ describe("WorkflowImportDialog", () => {
 
     await user.click(importButton());
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(svc.applyImport).toHaveBeenCalledTimes(2);
-    expect(svc.applyImport.mock.calls[1][0]).toEqual(svc.applyImport.mock.calls[0][0]);
+    expect(imp.apply).toHaveBeenCalledTimes(2);
+    expect(imp.apply.mock.calls[1][0]).toEqual(imp.apply.mock.calls[0][0]);
   });
 
   it("disables Import when no row is set to create", async () => {
@@ -302,45 +305,47 @@ describe("WorkflowImportDialog", () => {
   });
 
   it("a changed workflow is compared side by side, updated by default with the preview hash, or added as a copy", async () => {
-    svc.previewImport.mockResolvedValue({
-      mode: "createOrUpdate",
-      rows: [
-        {
-          key: "0",
-          name: "Order flow",
-          status: "changed",
-          targetId: "wf-1",
-          currentHash: "h-here",
-          warnings: [],
-          requires: [],
-          fields: [],
-          changes: [
-            { field: "nodes[f1].parameters.url", mine: "https://stg", incoming: "https://dev" },
-            { field: "nodes[n9]", mine: { id: "n9" }, incoming: null },
-          ],
-          current: {
+    imp.preview.mockResolvedValue(
+      answer({
+        mode: "createOrUpdate",
+        rows: [
+          {
+            key: "0",
             name: "Order flow",
-            nodes: [
-              { id: "f1", name: "Send mail" },
-              { id: "n9", name: "Old step" },
+            status: "changed",
+            targetId: "wf-1",
+            currentHash: "h-here",
+            warnings: [],
+            requires: [],
+            fields: [],
+            changes: [
+              { field: "nodes[f1].parameters.url", mine: "https://stg", incoming: "https://dev" },
+              { field: "nodes[n9]", mine: { id: "n9" }, incoming: null },
             ],
+            current: {
+              name: "Order flow",
+              nodes: [
+                { id: "f1", name: "Send mail" },
+                { id: "n9", name: "Old step" },
+              ],
+            },
+            incoming: { name: "Order flow", nodes: [{ id: "f1", name: "Send mail" }] },
           },
-          incoming: { name: "Order flow", nodes: [{ id: "f1", name: "Send mail" }] },
-        },
-        {
-          key: "1",
-          name: "Same flow",
-          status: "same",
-          targetId: "wf-2",
-          currentHash: "h2",
-          warnings: [],
-          requires: [],
-          fields: [],
-        },
-      ],
-      secrets: { missing: [], duplicates: [], unavailable: false },
-    });
-    svc.applyImport.mockResolvedValue({ importId: "i1", status: "Queued", itemCount: 2 });
+          {
+            key: "1",
+            name: "Same flow",
+            status: "same",
+            targetId: "wf-2",
+            currentHash: "h2",
+            warnings: [],
+            requires: [],
+            fields: [],
+          },
+        ],
+        secrets: { missing: [], duplicates: [], unavailable: false },
+      }),
+    );
+    imp.apply.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
 
     expect(screen.getByRole("tab", { name: "With changes 1" })).toBeTruthy();
@@ -363,36 +368,38 @@ describe("WorkflowImportDialog", () => {
     expect(importButton().textContent).toBe("Import 1 workflow");
 
     await user.click(importButton());
-    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
-    expect(svc.applyImport.mock.calls[0][0].rows).toEqual([
+    await waitFor(() => expect(imp.apply).toHaveBeenCalledTimes(1));
+    expect(imp.apply.mock.calls[0][0].rows).toEqual([
       { key: "0", action: "update", currentHash: "h-here", fields: undefined },
       { key: "1", action: "skip", currentHash: undefined, fields: undefined },
     ]);
   });
 
   it("a matched workflow can be added as a copy instead", async () => {
-    svc.previewImport.mockResolvedValue({
-      rows: [
-        {
-          key: "0",
-          name: "Order flow",
-          status: "changed",
-          currentHash: "h",
-          warnings: [],
-          requires: [],
-          fields: [],
-          changes: [],
-        },
-      ],
-      secrets: { missing: [], duplicates: [], unavailable: false },
-    });
-    svc.applyImport.mockResolvedValue({ importId: "i1", status: "Queued", itemCount: 1 });
+    imp.preview.mockResolvedValue(
+      answer({
+        rows: [
+          {
+            key: "0",
+            name: "Order flow",
+            status: "changed",
+            currentHash: "h",
+            warnings: [],
+            requires: [],
+            fields: [],
+            changes: [],
+          },
+        ],
+        secrets: { missing: [], duplicates: [], unavailable: false },
+      }),
+    );
+    imp.apply.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
     await user.click(screen.getByRole("combobox", { name: "What to do with Order flow" }));
     await user.click(await screen.findByRole("option", { name: "Add as a copy" }));
     await user.click(importButton());
-    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
-    expect(svc.applyImport.mock.calls[0][0].rows).toEqual([
+    await waitFor(() => expect(imp.apply).toHaveBeenCalledTimes(1));
+    expect(imp.apply.mock.calls[0][0].rows).toEqual([
       { key: "0", action: "copy", fields: undefined },
     ]);
   });
@@ -401,7 +408,7 @@ describe("WorkflowImportDialog", () => {
     const { user, onOpenChange } = await reviewed();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(svc.applyImport).not.toHaveBeenCalled();
+    expect(imp.apply).not.toHaveBeenCalled();
   });
 
   it("C4: closing on Choose file calls nothing", async () => {
@@ -410,16 +417,16 @@ describe("WorkflowImportDialog", () => {
     wrap(<WorkflowImportDialog open onOpenChange={onOpenChange} />);
     await user.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(svc.readImportFile).not.toHaveBeenCalled();
-    expect(svc.applyImport).not.toHaveBeenCalled();
+    expect(imp.upload).not.toHaveBeenCalled();
+    expect(imp.apply).not.toHaveBeenCalled();
   });
 
   it("a failed preview shows a Retry that previews the same file again without reading it again", async () => {
-    svc.previewImport.mockRejectedValueOnce(new Error("network"));
+    imp.preview.mockRejectedValueOnce(new Error("network"));
     const { user } = await setup();
     await user.click(await screen.findByRole("button", { name: "Retry" }));
     await screen.findByTestId("workflow-import-review");
-    expect(svc.readImportFile).toHaveBeenCalledTimes(1);
-    expect(svc.previewImport).toHaveBeenCalledTimes(2);
+    expect(imp.upload).toHaveBeenCalledTimes(1);
+    expect(imp.preview).toHaveBeenCalledTimes(2);
   });
 });

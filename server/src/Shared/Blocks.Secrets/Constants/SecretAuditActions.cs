@@ -66,4 +66,7 @@ public static class SecretAuditReasons
     /// <summary>The vault deleted the value but refused to purge it; it expires on its own.</summary>
     public const string VaultPurgeFailed = "VAULT_PURGE_FAILED";
     public const string AccessNotApplicable = "ACCESS_NOT_APPLICABLE";
+
+    /// <summary>A service secret's value was asked for through the HTTP API: only the application reads it.</summary>
+    public const string ServiceSecretApiRead = "SERVICE_SECRET_API_READ";
 }

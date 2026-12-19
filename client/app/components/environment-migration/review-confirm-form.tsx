@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate } from "react-router";
-import { AlertTriangle, Check } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
+import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import {
   Dialog,
@@ -22,19 +22,27 @@ import {
 } from "@/components/ui-kits/form/form";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui-kits/input-otp/input-otp";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui-kits/tooltip/tooltip";
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui-kits/table/table";
+import { transferJobReasonText } from "@/components/data-transfer/transfer-job-reason-text";
+import type {
+  IMigrationAreaReview,
+  IMigrationRequest,
+} from "@blocks-identifier/models/project.model";
 import { useCountDown } from "@seliseblocks/genesis-os/hooks";
-import { useInitiateMigration, useVerifyMigration } from "@/hooks/use-project";
+import { useInitiateMigration, useReviewMigration, useVerifyMigration } from "@/hooks/use-project";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { useProjectStore, useT, tStatic } from "@seliseblocks/genesis-os";
 import { useDataMigrationFormState } from "./migration-form-state";
 import {
-  MIGRATION_SERVICE_NAME_TO_ID,
+  buildMigrationAreas,
   createMigrationVerificationSchema,
+  getMigrationAreaLabel,
 } from "./migration-form-schema";
 
 const I18N_MODULE = "os.environments";
@@ -46,6 +54,76 @@ const CustomInputOTPSlot = ({ index }: { index: number }) => (
   />
 );
 
+type ReviewRowProps = {
+  review: IMigrationAreaReview;
+  isOpen: boolean;
+  onToggle: () => void;
+};
+
+/** One feature of the review: its counts, or the reason it could not be reviewed. */
+const ReviewRow = ({ review, isOpen, onToggle }: ReviewRowProps) => {
+  const { t } = useT(I18N_MODULE);
+  const label = getMigrationAreaLabel(review.area);
+
+  if (review.reasonCode) {
+    return (
+      <TableRow>
+        <TableCell className="font-medium">{label}</TableCell>
+        <TableCell colSpan={4} className="text-muted-foreground">
+          {transferJobReasonText(review.reasonCode)}
+        </TableCell>
+      </TableRow>
+    );
+  }
+
+  return (
+    <Fragment>
+      <TableRow>
+        <TableCell className="font-medium">{label}</TableCell>
+        <TableCell>{review.new}</TableCell>
+        <TableCell>{review.update}</TableCell>
+        <TableCell>{review.unchanged}</TableCell>
+        <TableCell>
+          {review.blocked > 0 ? (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0"
+              aria-expanded={isOpen}
+              aria-label={t("REVIEW_CONFIRM_FORM.SHOW_CANT_MOVE", {
+                count: review.blocked,
+                name: label,
+              })}
+              onClick={onToggle}
+            >
+              {review.blocked}
+            </Button>
+          ) : (
+            review.blocked
+          )}
+        </TableCell>
+      </TableRow>
+      {isOpen && review.blocked > 0 && (
+        <TableRow>
+          <TableCell colSpan={5}>
+            <ul className="space-y-1 text-sm">
+              {(review.issues ?? []).map((issue, index) => (
+                <li key={`${issue.name}-${index}`}>
+                  <span className="font-medium">{issue.name}</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    — {transferJobReasonText(issue.code, issue.values)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </TableCell>
+        </TableRow>
+      )}
+    </Fragment>
+  );
+};
+
 export const ReviewConfirmForm = () => {
   const { t } = useT(I18N_MODULE);
   const navigate = useNavigate();
@@ -55,6 +133,27 @@ export const ReviewConfirmForm = () => {
   const [verificationId, setVerificationId] = useState("");
   const { remainingTime, reset } = useCountDown(300);
 
+  const [confirmed, setConfirmed] = useState(false);
+  const [openArea, setOpenArea] = useState<string | null>(null);
+
+  const migrationPayload = useMemo((): IMigrationRequest | undefined => {
+    const areas = buildMigrationAreas(formData[0].groups);
+    if (!groupId || areas.length === 0) return undefined;
+    return {
+      projectKey: formData[0].sourceEnvironment,
+      targetedProjectKey: formData[0].targetEnvironment,
+      tenantGroupId: groupId,
+      areas,
+    };
+  }, [formData, groupId]);
+
+  const {
+    data: reviews,
+    isLoading: isReviewing,
+    isError: isReviewFailed,
+    refetch: retryReview,
+  } = useReviewMigration(migrationPayload);
+
   const { mutateAsync: initiateMigration, isPending: isInitiating } = useInitiateMigration();
   const { mutateAsync: verifyMigration, isPending: isVerifying } = useVerifyMigration();
 
@@ -63,24 +162,8 @@ export const ReviewConfirmForm = () => {
     defaultValues: { verificationCode: "" },
   });
 
-  const buildMigrationPayload = () => {
-    const services = formData[0].services
-      .filter((service) => service.selected)
-      .map((service) => ({
-        shouldOverWriteExistingData: service.overrideData,
-        serviceName: MIGRATION_SERVICE_NAME_TO_ID[service.name] ?? 0,
-      }));
-
-    return {
-      projectKey: formData[0].sourceEnvironment,
-      targetedProjectKey: formData[0].targetEnvironment,
-      tenantGroupId: groupId as string,
-      services,
-    };
-  };
-
   const handleStartMigration = async () => {
-    if (!groupId) {
+    if (!groupId || !migrationPayload) {
       showErrorToast({
         errors: { general: tStatic(I18N_MODULE, "REVIEW_CONFIRM_FORM.NO_PROJECT_SELECTED") },
       });
@@ -88,7 +171,7 @@ export const ReviewConfirmForm = () => {
     }
 
     try {
-      const response = await initiateMigration(buildMigrationPayload());
+      const response = await initiateMigration(migrationPayload);
       if (response.isSuccess && response.verificationId) {
         setVerificationId(response.verificationId);
         setIsVerificationModalOpen(true);
@@ -110,7 +193,7 @@ export const ReviewConfirmForm = () => {
   };
 
   const handleResendVerification = async () => {
-    if (!groupId) {
+    if (!groupId || !migrationPayload) {
       showErrorToast({
         errors: { general: tStatic(I18N_MODULE, "REVIEW_CONFIRM_FORM.NO_PROJECT_SELECTED") },
       });
@@ -118,7 +201,7 @@ export const ReviewConfirmForm = () => {
     }
 
     try {
-      const response = await initiateMigration(buildMigrationPayload());
+      const response = await initiateMigration(migrationPayload);
       if (response.isSuccess && response.verificationId) {
         setVerificationId(response.verificationId);
         reset();
@@ -170,7 +253,8 @@ export const ReviewConfirmForm = () => {
     }
   };
 
-  const selectedServices = formData[0].services.filter((service) => service.selected);
+  const hasSelection = !!migrationPayload;
+  const canStart = hasSelection && confirmed && !isInitiating && !isReviewing && !isReviewFailed;
 
   return (
     <>
@@ -216,48 +300,66 @@ export const ReviewConfirmForm = () => {
               </div>
             </div>
 
-            <div>
-              <p className="mb-2 text-sm font-medium text-muted-foreground">
-                {t("REVIEW_CONFIRM_FORM.SERVICES_SELECTED")}
-              </p>
-              <TooltipProvider>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                  {selectedServices.map((service) => (
-                    <Tooltip key={service.name}>
-                      <TooltipTrigger type="button" asChild>
-                        <div className="flex cursor-pointer items-center p-2 transition-colors">
-                          <div className="flex h-4 w-4 items-center justify-center rounded-full">
-                            <Check className="h-4 w-4 text-[#17C964]" />
-                          </div>
-                          <span className="ml-2 text-sm font-medium text-foreground">
-                            {service.label}
-                          </span>
-                          {service.overrideData && (
-                            <AlertTriangle className="ml-1 h-4 w-4 text-amber-500" />
-                          )}
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        <p className="text-xs text-muted-foreground">
-                          {service.overrideData
-                            ? t("REVIEW_CONFIRM_FORM.THIS_WILL_OVERWRITE_EXISTING_DATA")
-                            : t("REVIEW_CONFIRM_FORM.OVERWRITING_DATA_DISABLED")}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
+            {hasSelection && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("REVIEW_CONFIRM_FORM.FEATURE")}</TableHead>
+                    <TableHead>{t("REVIEW_CONFIRM_FORM.NEW")}</TableHead>
+                    <TableHead>{t("REVIEW_CONFIRM_FORM.UPDATE")}</TableHead>
+                    <TableHead>{t("REVIEW_CONFIRM_FORM.NO_CHANGE")}</TableHead>
+                    <TableHead>{t("REVIEW_CONFIRM_FORM.CANT_MOVE")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {isReviewing && (
+                    <TableRow>
+                      <TableCell colSpan={5} className="text-muted-foreground">
+                        {t("REVIEW_CONFIRM_FORM.REVIEWING")}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {isReviewFailed && (
+                    <TableRow>
+                      <TableCell colSpan={5} className="text-muted-foreground">
+                        {t("REVIEW_CONFIRM_FORM.REVIEW_FAILED")}{" "}
+                        <Button
+                          type="button"
+                          variant="link"
+                          className="h-auto p-0"
+                          onClick={() => void retryReview()}
+                        >
+                          {t("common:RETRY")}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {(reviews ?? []).map((review) => (
+                    <ReviewRow
+                      key={review.area}
+                      review={review}
+                      isOpen={openArea === review.area}
+                      onToggle={() =>
+                        setOpenArea((current) => (current === review.area ? null : review.area))
+                      }
+                    />
                   ))}
-                </div>
-              </TooltipProvider>
-            </div>
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
 
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <Checkbox
+            checked={confirmed}
+            onCheckedChange={(checked) => setConfirmed(checked === true)}
+          />
+          <span>{t("REVIEW_CONFIRM_FORM.CONFIRM")}</span>
+        </label>
+
         <div className="flex gap-2">
-          <Button
-            type="button"
-            onClick={handleStartMigration}
-            disabled={isInitiating || selectedServices.length === 0}
-          >
+          <Button type="button" onClick={handleStartMigration} disabled={!canStart}>
             {isInitiating
               ? t("REVIEW_CONFIRM_FORM.STARTING_MIGRATION")
               : t("REVIEW_CONFIRM_FORM.START_MIGRATION")}

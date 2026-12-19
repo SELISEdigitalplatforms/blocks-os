@@ -47,18 +47,79 @@ describe("EnvironmentServiceSelectionForm", () => {
     h.useGetProjects.mockReturnValue({ data: projectGroups, isLoading: false });
   });
 
-  it("renders the environment pickers and the service catalog", () => {
+  it("renders the environment pickers and the feature groups in side-menu order", () => {
     render(<EnvironmentServiceSelectionForm />);
     expect(screen.getByText("Select environments & services")).toBeTruthy();
     expect(screen.getByLabelText("Source environment")).toBeTruthy();
     expect(screen.getByLabelText("Target environment")).toBeTruthy();
-    // Available services expose an enabled checkbox, unavailable ones a disabled one.
-    expect((screen.getByLabelText("Select Localization") as HTMLButtonElement).disabled).toBe(
-      false,
+    const groups = [
+      "Secrets & Configs",
+      "Identity & Access",
+      "Data",
+      "Logic",
+      "Localization",
+      "Email Management",
+    ];
+    const headers = groups.map((name) => screen.getByLabelText(`Select ${name}`));
+    for (let i = 1; i < headers.length; i++) {
+      expect(
+        headers[i - 1].compareDocumentPosition(headers[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    for (const name of [
+      "Notification",
+      "Push",
+      "Actions",
+      "Webhooks",
+      "Captcha",
+      "MFA",
+      "Roles & permissions",
+      "Data Access",
+      "API Settings",
+      "Authentication",
+      "Schemas",
+      "Storage",
+      "Workflow",
+      "Schedules",
+      "Functions",
+      "Proxy",
+      "Languages & modules",
+      "Keys",
+      "Glossary",
+      "Mail templates",
+    ]) {
+      expect(screen.getByRole("checkbox", { name })).toBeTruthy();
+    }
+    // Every group has the update switch, only Secrets & Configs and Data the secrets one.
+    expect(screen.getAllByRole("switch", { name: /^Update existing items for / })).toHaveLength(6);
+    expect(screen.getByLabelText("Copy secrets for Secrets & Configs")).toBeTruthy();
+    expect(screen.getByLabelText("Copy secrets for Data")).toBeTruthy();
+    expect(screen.queryByLabelText("Copy secrets for Logic")).toBeNull();
+    for (const sw of screen.getAllByRole("switch")) {
+      expect(sw.getAttribute("aria-checked")).toBe("false");
+    }
+  });
+
+  it("selects all, some or none of a group from its header and shows the count", async () => {
+    const user = userEvent.setup();
+    render(<EnvironmentServiceSelectionForm />);
+    const header = screen.getByLabelText("Select Logic");
+    expect(header.getAttribute("data-state")).toBe("unchecked");
+
+    await user.click(screen.getByRole("checkbox", { name: "Schedules" }));
+    await waitFor(() => expect(header.getAttribute("data-state")).toBe("indeterminate"));
+    expect(screen.getByText("1 of 4")).toBeTruthy();
+
+    await user.click(header);
+    await waitFor(() => expect(header.getAttribute("data-state")).toBe("checked"));
+    expect(screen.getByText("4 of 4")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Proxy" }).getAttribute("aria-checked")).toBe(
+      "true",
     );
-    expect((screen.getByLabelText("Select Email") as HTMLButtonElement).disabled).toBe(true);
-    // Unavailable services render the disabled hint.
-    expect(screen.getAllByText("Not available for this service").length).toBeGreaterThan(0);
+
+    await user.click(header);
+    await waitFor(() => expect(header.getAttribute("data-state")).toBe("unchecked"));
+    expect(screen.queryByText("4 of 4")).toBeNull();
   });
 
   it("shows the loading placeholder and disables the source picker while projects load", () => {
@@ -85,7 +146,10 @@ describe("EnvironmentServiceSelectionForm", () => {
     await user.click(screen.getByLabelText("Target environment"));
     await user.click(await screen.findByRole("option", { name: "Production" }));
 
-    await user.click(screen.getByLabelText("Select Localization"));
+    await user.click(screen.getByRole("checkbox", { name: "Glossary" }));
+    await user.click(screen.getByRole("checkbox", { name: "Webhooks" }));
+    await user.click(screen.getByLabelText("Update existing items for Secrets & Configs"));
+    await user.click(screen.getByLabelText("Copy secrets for Secrets & Configs"));
 
     const submit = await waitFor(() => {
       const btn = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
@@ -98,20 +162,35 @@ describe("EnvironmentServiceSelectionForm", () => {
     const stored = useDataMigrationFormState.getState().formData[0];
     expect(stored.sourceEnvironment).toBe("tenant-dev");
     expect(stored.targetEnvironment).toBe("tenant-prod");
-    expect(stored.services.some((s) => s.name === "Language" && s.selected)).toBe(true);
+    expect(stored.groups.find((g) => g.id === "localization")?.areas).toEqual(["glossary"]);
+    expect(stored.groups.find((g) => g.id === "secrets-configs")).toEqual({
+      id: "secrets-configs",
+      areas: ["webhooks"],
+      updateExisting: true,
+      copySecrets: true,
+    });
   });
 
-  it("reveals the overwrite-data switch once a service is selected and toggles it", async () => {
+  it("shows the validation message when the last feature is unselected", async () => {
     const user = userEvent.setup();
     render(<EnvironmentServiceSelectionForm />);
-    expect(screen.queryByLabelText("Overwrite data for Localization")).toBeNull();
-    await user.click(screen.getByLabelText("Select Localization"));
-    const overwrite = await screen.findByLabelText("Overwrite data for Localization");
-    expect(overwrite.getAttribute("aria-checked")).toBe("false");
-    await user.click(overwrite);
+    const glossary = screen.getByRole("checkbox", { name: "Glossary" });
+    await user.click(glossary);
+    await user.click(glossary);
+    expect(await screen.findByText("At least one service must be selected")).toBeTruthy();
+  });
+
+  it("toggles a group's update-existing switch", async () => {
+    const user = userEvent.setup();
+    render(<EnvironmentServiceSelectionForm />);
+    const update = screen.getByLabelText("Update existing items for Localization");
+    expect(update.getAttribute("aria-checked")).toBe("false");
+    await user.click(update);
     await waitFor(() =>
       expect(
-        screen.getByLabelText("Overwrite data for Localization").getAttribute("aria-checked"),
+        screen
+          .getByLabelText("Update existing items for Localization")
+          .getAttribute("aria-checked"),
       ).toBe("true"),
     );
   });
@@ -173,7 +252,7 @@ describe("EnvironmentServiceSelectionForm", () => {
       render(<EnvironmentServiceSelectionForm />);
       await pickEnvironments(user);
       await user.click(screen.getByLabelText("Select Localization"));
-      await user.click(await screen.findByLabelText("Overwrite data for Localization"));
+      await user.click(screen.getByLabelText("Update existing items for Localization"));
       await waitFor(() => expect(continueButton().disabled).toBe(false));
       const storeBefore = useDataMigrationFormState.getState().formData;
       const projectCallsBefore = h.useGetProjects.mock.calls.length;
@@ -188,7 +267,9 @@ describe("EnvironmentServiceSelectionForm", () => {
         "true",
       );
       expect(
-        screen.getByLabelText("Overwrite data for Localization").getAttribute("aria-checked"),
+        screen
+          .getByLabelText("Update existing items for Localization")
+          .getAttribute("aria-checked"),
       ).toBe("true");
       await waitFor(() => expect(continueButton().disabled).toBe(true));
       // No dropdown opened and nothing was picked.
