@@ -102,11 +102,9 @@ public sealed class ActionTransferItems(IActionsService actions) : TransferItems
         }
     }
 
-    /// <summary>The actions that have an entry here: a switch on, or a function action (kept when all are off).</summary>
+    /// <summary>Every action of the catalog here, with its switches on or off.</summary>
     private async Task<List<TransferExisting>> HereAsync(CancellationToken ct) =>
-        [.. (await ViewsAsync(ct).ConfigureAwait(false))
-            .Where(v => v.Workflow || v.Function || v.Webhook || v.Name.StartsWith(ActionsService.FunctionActionPrefix, StringComparison.Ordinal))
-            .Select(v => new TransferExisting(v.Name, v.Name, ItemOf(v)))];
+        [.. (await ViewsAsync(ct).ConfigureAwait(false)).Select(v => new TransferExisting(v.Name, v.Name, ItemOf(v)))];
 
     private async Task<IReadOnlyList<ActionView>> ViewsAsync(CancellationToken ct) =>
         _views ??= [.. (await actions.GetsAsync(ct).ConfigureAwait(false)).Where(v => !string.IsNullOrWhiteSpace(v.Name))];

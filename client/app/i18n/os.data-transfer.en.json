@@ -70,6 +70,8 @@
   "REASON.UPDATE_NOT_ALLOWED": "You are not allowed to change this item here.",
   "REASON.URL_INVALID": "The webhook URL is not valid.",
   "REASON.WORKFLOW_NOT_FOUND": "A selected workflow no longer exists or is hidden from you.",
+  "SELECT.ALL": "Select all",
+  "SELECT.ROW": "Select {{name}}",
   "TOAST.DOWNLOAD_FAILED": "The export file could not be downloaded",
   "TOAST.DOWNLOAD_FAILED_DESCRIPTION": "Export it again to get a new file.",
   "TOAST.EXPORT_FAILED": "Your export failed",

@@ -27,6 +27,7 @@ vi.mock("./gateway/components/schema-access-control/schema-access-control-view",
 }));
 
 import { DataAccessPage } from "./data-access-page";
+import { platformDataAccessTransferApi } from "./platform-data-access-transfer-actions";
 
 const f = (name: string, over: Partial<PlatformSchema["fields"][number]> = {}) => ({
   name,
@@ -371,5 +372,27 @@ describe("DataAccessPage", () => {
       expect(screen.queryByRole("button", { name: "Validation rules can't be set on Status" })).toBeNull();
     });
   });
-});
 
+  it("exports only the ticked schemas by id and clears the ticks after the export starts", { timeout: 30_000 }, async () => {
+    const user = userEvent.setup();
+    const start = vi
+      .spyOn(platformDataAccessTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" } as never);
+    renderPage();
+    const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
+
+    await user.click(await screen.findByRole("checkbox", { name: "Select Build" }, { timeout: 10_000 }));
+    // Ticking a schema does not open it.
+    expect(screen.getByRole("button", { name: /Build/ }).getAttribute("aria-current")).toBeNull();
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+
+    await user.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["build-id"] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+    expect(screen.getByRole("checkbox", { name: "Select Build" }).getAttribute("aria-checked")).toBe("false");
+
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
+  });
+});

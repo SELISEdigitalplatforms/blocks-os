@@ -35,6 +35,8 @@ const mountList = async ({ connections, onDisconnect = vi.fn(), onRegenerate = v
       onRegenerate={onRegenerate}
       disconnecting={false}
       regenerating={false}
+      selectedIds={new Set()}
+      onSelectedIdsChange={vi.fn()}
     />,
   );
 };

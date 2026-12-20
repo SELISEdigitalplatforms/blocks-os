@@ -28,6 +28,7 @@ import {
   IMigrationInitiateResponse,
   IGetMigrationsResponse,
   IMigrationRequest,
+  IMigrationAreaReview,
   IMigrationReviewResponse,
   IMigrationStatusResponse,
   IMigrationVerificationResponse,
@@ -195,8 +196,18 @@ export class ProjectService {
   }
 
   // Data Migration Methods
-  reviewMigration(payload: IMigrationRequest): Promise<IMigrationReviewResponse> {
-    return http.post(MIGRATION_ENDPOINTS.REVIEW, payload, undefined, { absoluteUrl: true });
+  /** The review of each chosen feature; a refused request (isSuccess false) throws its first error. */
+  async reviewMigration(payload: IMigrationRequest): Promise<IMigrationAreaReview[]> {
+    const response: IMigrationReviewResponse = await http.post(
+      MIGRATION_ENDPOINTS.REVIEW,
+      payload,
+      undefined,
+      { absoluteUrl: true },
+    );
+    if (!response?.isSuccess) {
+      throw new Error(Object.values(response?.errors ?? {})[0] ?? "Review failed");
+    }
+    return response.areas ?? [];
   }
 
   initiateMigration(payload: IMigrationRequest): Promise<IMigrationInitiateResponse> {

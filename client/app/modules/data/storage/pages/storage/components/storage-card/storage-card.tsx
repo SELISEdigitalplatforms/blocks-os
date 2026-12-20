@@ -10,6 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { StorageProviderLabel } from "@/modules/data/storage/components/storage-provider-label/storage-provider-label";
 import { Info, MoreVertical, Pencil } from "lucide-react";
+import type { ReactNode } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
 // TODO: Uncomment when status feature is implemented
@@ -34,6 +35,8 @@ type StorageCardProps = {
   onEdit?: (id: string) => void;
   onRemove?: (id: string) => void;
   onDisconnect?: (id: string) => void;
+  /** The card's Export checkbox, when it can be exported. */
+  select?: ReactNode;
 };
 
 export const StorageCard = ({
@@ -41,6 +44,7 @@ export const StorageCard = ({
   onClick,
   onViewDetails,
   onEdit,
+  select,
   // onRemove,
   // _onDisconnect, // TODO: Uncomment when status feature is implemented
 }: StorageCardProps) => {
@@ -90,6 +94,7 @@ export const StorageCard = ({
       )}
     >
       <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+        {select && <div className="pt-0.5">{select}</div>}
         <div className="min-w-0 flex-1">
           {/* TODO: Uncomment when status feature is implemented */}
           {/* <div className="mb-2">

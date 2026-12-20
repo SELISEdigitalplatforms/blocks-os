@@ -35,6 +35,7 @@ import { languageNameOf } from "@blocks-communication/mail/constants/template-or
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { useT } from "@seliseblocks/genesis-os";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 
 type ProjectLanguage = { languageCode: string; languageName: string };
 
@@ -67,7 +68,13 @@ type EmailTemplateListProps = {
   organizationName?: string;
   isMultiOrgEnabled?: boolean;
   onRowClick: (emailId: number | string) => void;
+  /** The template ids ticked for Export. */
+  selectedIds?: ReadonlySet<string>;
+  /** Given: the list shows a checkbox column to pick the templates to export. */
+  onSelectedIdsChange?: (ids: Set<string>) => void;
 };
+
+const NO_SELECTION: ReadonlySet<string> = new Set();
 const LoadingSkeleton = () => (
   <div className="grid w-full gap-2">
     {Array.from({ length: 5 }).map((_, index) => (
@@ -83,6 +90,8 @@ export const EmailTemplateList = ({
   organizationName = "",
   isMultiOrgEnabled = false,
   onRowClick,
+  selectedIds = NO_SELECTION,
+  onSelectedIdsChange,
 }: EmailTemplateListProps) => {
   const { t } = useT("os.communication.mail");
   const navigate = useNavigate();
@@ -101,6 +110,28 @@ export const EmailTemplateList = ({
   };
   const columns = useMemo<ColumnDef<IEmailTemplate>[]>(
     () => [
+      ...(onSelectedIdsChange
+        ? [
+            {
+              id: "select",
+              header: () => (
+                <TransferSelectAll
+                  shownIds={templates.map((template) => template.itemId)}
+                  selectedIds={selectedIds}
+                  onChange={onSelectedIdsChange}
+                />
+              ),
+              cell: ({ row }) => (
+                <TransferSelectRow
+                  id={row.original.itemId}
+                  name={row.original.name ?? ""}
+                  selectedIds={selectedIds}
+                  onChange={onSelectedIdsChange}
+                />
+              ),
+            } satisfies ColumnDef<IEmailTemplate>,
+          ]
+        : []),
       {
         accessorKey: "name",
         header: () => (
@@ -201,7 +232,16 @@ export const EmailTemplateList = ({
         },
       },
     ],
-    [sortQueryParams, setSortQueryParams, emailConfigsData, onRowClick, t],
+    [
+      sortQueryParams,
+      setSortQueryParams,
+      emailConfigsData,
+      onRowClick,
+      t,
+      templates,
+      selectedIds,
+      onSelectedIdsChange,
+    ],
   );
   const table = useReactTable({
     data: templates,
@@ -216,7 +256,10 @@ export const EmailTemplateList = ({
         {table.getHeaderGroups().map((headerGroup) => (
           <TableRow key={headerGroup.id}>
             {headerGroup.headers.map((header) => (
-              <TableHead key={header.id} className={header.id === "actions" ? "w-10" : ""}>
+              <TableHead
+                key={header.id}
+                className={header.id === "actions" || header.id === "select" ? "w-10" : ""}
+              >
                 {header.isPlaceholder
                   ? null
                   : flexRender(header.column.columnDef.header, header.getContext())}
@@ -274,7 +317,15 @@ export const EmailTemplateList = ({
             organizationName={organizationName}
             isMultiOrgEnabled={isMultiOrgEnabled}
             onClose={() => setIsDeleteDialogOpen(false)}
-            onDeleted={() => setIsDeleteDialogOpen(false)}
+            onDeleted={() => {
+              setIsDeleteDialogOpen(false);
+              // A deleted template no longer exists, so it leaves the export selection.
+              if (onSelectedIdsChange && selectedIds.has(selectedTemplateData.itemId)) {
+                const next = new Set(selectedIds);
+                next.delete(selectedTemplateData.itemId);
+                onSelectedIdsChange(next);
+              }
+            }}
           />
         ) : null}
       </Dialog>

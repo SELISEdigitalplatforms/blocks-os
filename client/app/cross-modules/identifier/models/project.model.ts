@@ -189,7 +189,12 @@ export interface IMigrationAreaReview {
   reasonCode?: string | null;
 }
 
-export type IMigrationReviewResponse = IMigrationAreaReview[];
+/** POST Migration/Review: refused (isSuccess false, with errors) or the review of each chosen feature. */
+export interface IMigrationReviewResponse {
+  isSuccess: boolean;
+  errors?: Record<string, string> | null;
+  areas?: IMigrationAreaReview[] | null;
+}
 
 export interface IMigrationInitiateResponse {
   verificationId: string;

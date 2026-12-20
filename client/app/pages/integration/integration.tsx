@@ -2,6 +2,7 @@ import { Loader2, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { Button } from "@/components/ui-kits/button/button";
+import { TransferSelectAll } from "@/components/data-transfer";
 import { IntegrationConnectionList } from "@/cross-modules/integration/components/integration-connection-list";
 import { IntegrationTransferActions } from "@/cross-modules/integration/components/integration-transfer-actions";
 import { IntegrationSetupModal } from "@/cross-modules/integration/components/integration-setup-modal";
@@ -27,6 +28,11 @@ export default function IntegrationPage() {
     refetch,
     isFetching,
   } = useIntegrationConnections();
+  // The connections ticked for Export; one no longer listed drops out.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  const connectionIds = connections.map((connection) => connection.itemId);
+  const exportIds = connectionIds.filter((id) => ticked.has(id));
+  const selectedIds = new Set(exportIds);
 
   if (isLoading) {
     return (
@@ -61,16 +67,29 @@ export default function IntegrationPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-high-emphasis">
-            {t("INTEGRATION.CONNECTIONS")}
-          </h2>
-          <p className="text-sm text-medium-emphasis">
-            {t("INTEGRATION.CONNECTION_COUNT", { count: connections.length })}
-          </p>
+        <div className="flex items-center gap-3">
+          {connections.length > 0 && (
+            <TransferSelectAll
+              shownIds={connectionIds}
+              selectedIds={selectedIds}
+              onChange={setTicked}
+            />
+          )}
+          <div>
+            <h2 className="text-base font-semibold text-high-emphasis">
+              {t("INTEGRATION.CONNECTIONS")}
+            </h2>
+            <p className="text-sm text-medium-emphasis">
+              {t("INTEGRATION.CONNECTION_COUNT", { count: connections.length })}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
-          <IntegrationTransferActions canExport={connections.length > 0} />
+          <IntegrationTransferActions
+            canExport={connections.length > 0}
+            selectedIds={exportIds}
+            onExported={() => setTicked(new Set())}
+          />
           <Button size="sm" onClick={() => setIsSetupOpen(true)}>
             {t("INTEGRATION.ADD_CONNECTION")}
           </Button>
@@ -101,6 +120,8 @@ export default function IntegrationPage() {
           }
           disconnecting={disconnecting}
           regenerating={regenerating}
+          selectedIds={selectedIds}
+          onSelectedIdsChange={setTicked}
         />
       )}
 

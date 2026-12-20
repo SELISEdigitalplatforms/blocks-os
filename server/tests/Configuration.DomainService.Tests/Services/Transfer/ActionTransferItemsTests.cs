@@ -9,7 +9,7 @@ using Moq;
 
 namespace Configuration.DomainService.Tests.Services.Transfer;
 
-/// <summary>Action switches in a transfer file (story #258): only actions with an entry here, name keys, catalog check, switch writes.</summary>
+/// <summary>Action switches in a transfer file (story #258): every action with its switches, name keys, catalog check, switch writes.</summary>
 public sealed class ActionTransferItemsTests
 {
     private static readonly Dictionary<string, string> NoPayload = [];
@@ -33,12 +33,13 @@ public sealed class ActionTransferItemsTests
     private ActionTransferItems Sut() => new(_actions.Object);
 
     [Fact]
-    public async Task Export_writes_the_actions_with_an_entry_here_and_their_switches()
+    public async Task Export_writes_every_action_with_its_switches_on_or_off()
     {
         var items = await Sut().ExportAsync(null, CancellationToken.None);
 
         items.Select(i => i.ToJsonString()).Should().Equal(
             """{"name":"iam.user.created","workflow":true,"function":false,"webhook":true}""",
+            """{"name":"iam.user.deleted","workflow":false,"function":false,"webhook":false}""",
             """{"name":"fn.billing.paid","workflow":false,"function":false,"webhook":false}""");
     }
 
@@ -48,16 +49,16 @@ public sealed class ActionTransferItemsTests
         (await Sut().ExportAsync(["fn.billing.paid", "iam.user.created"], CancellationToken.None))
             .Select(i => i["name"]!.GetValue<string>()).Should().Equal("fn.billing.paid", "iam.user.created");
 
-        var act = () => Sut().ExportAsync(["iam.user.deleted"], CancellationToken.None);
+        var act = () => Sut().ExportAsync(["iam.user.unknown"], CancellationToken.None);
         (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.ItemNotFound);
     }
 
     [Fact]
-    public async Task Find_answers_only_actions_with_an_entry_with_the_name_as_id()
+    public async Task Find_answers_every_action_by_its_exact_name_with_the_name_as_id()
     {
         var found = await Sut().FindAsync(["iam.user.created", "iam.user.deleted", "IAM.USER.CREATED"], CancellationToken.None);
 
-        found.Should().ContainSingle().Which.Id.Should().Be("iam.user.created");
+        found.Select(f => f.Id).Should().Equal("iam.user.created", "iam.user.deleted");
     }
 
     [Fact]

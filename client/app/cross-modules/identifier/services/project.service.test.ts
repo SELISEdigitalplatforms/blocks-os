@@ -469,7 +469,7 @@ describe("ProjectService", () => {
       const review = [
         { area: "webhooks", new: 1, update: 0, unchanged: 2, blocked: 0, issues: [] },
       ];
-      vi.mocked(http.post).mockResolvedValue(review);
+      vi.mocked(http.post).mockResolvedValue({ isSuccess: true, errors: {}, areas: review });
       const payload = {
         projectKey: "src",
         targetedProjectKey: "dst",
@@ -484,6 +484,18 @@ describe("ProjectService", () => {
         absoluteUrl: true,
       });
       expect(result).toEqual(review);
+    });
+
+    it("throws the first error of a refused review", async () => {
+      vi.mocked(http.post).mockResolvedValue({
+        isSuccess: false,
+        errors: { TargetedProjectKey: "The source and target environments must differ." },
+        areas: [],
+      });
+
+      await expect(
+        service.reviewMigration({ projectKey: "a", targetedProjectKey: "a", tenantGroupId: "g", areas: [] }),
+      ).rejects.toThrow("The source and target environments must differ.");
     });
   });
 

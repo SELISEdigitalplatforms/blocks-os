@@ -29,6 +29,8 @@
   "CONFIGURE.SECRET_HEADER_KEY_LABEL": "Secret Header Key",
   "CONFIGURE.SECRET_LABEL": "Secret",
   "CONFIGURE.SECRET_REQUIRED": "Secret is required",
+  "CONFIGURE.SELECT_ALL_ARIA": "Select all languages on this page",
+  "CONFIGURE.SELECT_ROW_ARIA": "Select {{name}}",
   "CONFIGURE.URL_INVALID": "Enter a valid URL starting with http:// or https://",
   "CONFIGURE.URL_LABEL": "URL",
   "CONFIGURE.URL_REQUIRED": "URL is required",

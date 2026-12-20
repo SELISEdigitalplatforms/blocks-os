@@ -12,11 +12,22 @@ export const localizationTransferApi = createTransferAreaApi(
   "/LocalizationTransfer",
 );
 
+type LocalizationProps = {
+  /** The languages or modules ticked in the table: exported instead of all. */
+  selectedIds: string[];
+  onExported: () => void;
+};
+
 /** Import and Export of the project's languages and modules, for the Languages and Modules page headers. */
-export const LocalizationTransferActions = () => {
+export const LocalizationTransferActions = ({ selectedIds, onExported }: LocalizationProps) => {
   const { t } = useT(DATA_TRANSFER_MODULE);
   return (
-    <TransferActions api={localizationTransferApi} importTitle={t("IMPORT.TITLE.localization")} />
+    <TransferActions
+      api={localizationTransferApi}
+      importTitle={t("IMPORT.TITLE.localization")}
+      selectedIds={selectedIds}
+      onExported={onExported}
+    />
   );
 };
 

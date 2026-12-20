@@ -12,16 +12,22 @@ export const integrationTransferApi = createTransferAreaApi(api.os, "/Integratio
 type Props = {
   /** False when there are no connections. */
   canExport: boolean;
+  /** The connection ids ticked in the list: exported instead of all. */
+  selectedIds?: string[];
+  /** Clears the ticks after the export starts. */
+  onExported?: () => void;
 };
 
 /** Export of the connections (never their credentials), for the Integration page header. */
-export const IntegrationTransferActions = ({ canExport }: Props) => {
+export const IntegrationTransferActions = ({ canExport, selectedIds, onExported }: Props) => {
   const { t } = useT(DATA_TRANSFER_MODULE);
   return (
     <TransferActions
       api={integrationTransferApi}
       importTitle={t("AREA.integrations")}
       canExport={canExport}
+      selectedIds={selectedIds}
+      onExported={onExported}
       exportOnly
     />
   );
