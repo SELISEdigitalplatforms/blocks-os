@@ -200,7 +200,7 @@ public static class MfaTransferServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddHttpClient(IamTransferClient.HttpClientName);
         services.AddHttpContextAccessor();
-        services.TryAddScoped<IIamTransferClient, IamTransferClient>();
+        services.TryAddScoped<IIamTransferClient, IamTransferDatabase>();
         services.TryAddScoped<IIamSettingsTransferClient, IamTransferClient>();
         services.TryAddScoped<IMfaMailTemplates, MfaMailTemplates>();
         return services.AddNameKeyTransfer<MfaTransferArea, MfaTransferItems>();

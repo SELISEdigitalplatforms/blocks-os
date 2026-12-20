@@ -126,7 +126,7 @@ export const ImportDoneStep = ({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-emerald-50">
+        <span className="grid h-10 w-10 place-items-center rounded-full bg-success/10">
           <Check className="h-5 w-5 text-success" aria-hidden="true" />
         </span>
         <div className="flex flex-col">

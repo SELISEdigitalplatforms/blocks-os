@@ -381,13 +381,11 @@ public sealed class IamTransferItems(IIamTransferClient iam) : TransferItems
 
 public static class IamTransferServiceCollectionExtensions
 {
-    /// <summary>The IAM roles and permissions transfer area (Api and the os worker part) and its IAM client.</summary>
+    /// <summary>The IAM roles and permissions transfer area (Api and the os worker part), on the project's database.</summary>
     public static IServiceCollection AddIamTransfer(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddHttpClient(IamTransferClient.HttpClientName);
-        services.AddHttpContextAccessor();
-        services.TryAddScoped<IIamTransferClient, IamTransferClient>();
+        services.TryAddScoped<IIamTransferClient, IamTransferDatabase>();
         return services.AddNameKeyTransfer<IamTransferArea, IamTransferItems>();
     }
 }

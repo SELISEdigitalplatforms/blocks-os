@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Braces } from "lucide-react";
+import { TransferSelectRow } from "@/components/data-transfer";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
@@ -20,6 +21,9 @@ type IntegrationConnectionListProps = {
   onRegenerate: (connection: IIntegrationConnection) => void;
   disconnecting: boolean;
   regenerating: boolean;
+  /** The connections ticked for Export. */
+  selectedIds: ReadonlySet<string>;
+  onSelectedIdsChange: (ids: Set<string>) => void;
 };
 
 const accessLevelLabel = (connection: IIntegrationConnection): string => {
@@ -88,6 +92,8 @@ export function IntegrationConnectionList({
   onRegenerate,
   disconnecting,
   regenerating,
+  selectedIds,
+  onSelectedIdsChange,
 }: Readonly<IntegrationConnectionListProps>) {
   const { t } = useT(I18N_MODULE);
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -111,9 +117,17 @@ export function IntegrationConnectionList({
           >
             <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
               <div className="min-w-0 space-y-2">
-                <h3 className="wrap-break-word text-base font-semibold text-high-emphasis">
-                  {connection.connectionName}
-                </h3>
+                <div className="flex items-center gap-3">
+                  <TransferSelectRow
+                    id={connection.itemId}
+                    name={connection.connectionName}
+                    selectedIds={selectedIds}
+                    onChange={onSelectedIdsChange}
+                  />
+                  <h3 className="wrap-break-word text-base font-semibold text-high-emphasis">
+                    {connection.connectionName}
+                  </h3>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={connection.status === "active" ? "success" : "secondary"}>
                     {connection.status}

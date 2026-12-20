@@ -20,9 +20,6 @@ import {
   useCreateProject,
   PROJECT_LATE_REFETCH_MS,
   useGetMigrationStatus,
-  useGetMigrations,
-  useReviewMigration,
-  isActiveMigrationRun,
   useInitiateMigration,
   useVerifyMigration,
 } from "./use-project";
@@ -62,8 +59,6 @@ vi.mock("@blocks-identifier/services/project.service", () => ({
     disableProject: vi.fn(),
     createProject: vi.fn(),
     getMigrationStatus: vi.fn(),
-    getMigrations: vi.fn(),
-    reviewMigration: vi.fn(),
     initiateMigration: vi.fn(),
     verifyMigration: vi.fn(),
   },
@@ -168,39 +163,6 @@ describe("use-project hooks", () => {
       });
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(crossProjectService.getMigrationStatus).toHaveBeenCalledWith("tg");
-    });
-
-    it("useGetMigrations fetches the runs of the tenant group", async () => {
-      vi.mocked(crossProjectService.getMigrations).mockResolvedValue([]);
-      const { result } = renderHook(() => useGetMigrations("tg"), { wrapper: createWrapper() });
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(crossProjectService.getMigrations).toHaveBeenCalledWith("tg");
-    });
-
-    it("useReviewMigration waits for a payload, then reviews it", async () => {
-      vi.mocked(crossProjectService.reviewMigration).mockResolvedValue([]);
-      const payload = {
-        projectKey: "a",
-        targetedProjectKey: "b",
-        tenantGroupId: "tg",
-        areas: [{ area: "iam", updateExisting: false, copySecrets: false }],
-      };
-      const { result, rerender } = renderHook(
-        ({ p }: { p: typeof payload | undefined }) => useReviewMigration(p),
-        { wrapper: createWrapper(), initialProps: { p: undefined as typeof payload | undefined } },
-      );
-      expect(result.current.fetchStatus).toBe("idle");
-      rerender({ p: payload });
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(crossProjectService.reviewMigration).toHaveBeenCalledWith(payload);
-    });
-
-    it("isActiveMigrationRun is true only for queued and running runs", () => {
-      expect(isActiveMigrationRun("Queued")).toBe(true);
-      expect(isActiveMigrationRun("Running")).toBe(true);
-      expect(isActiveMigrationRun("Done")).toBe(false);
-      expect(isActiveMigrationRun("Failed")).toBe(false);
-      expect(isActiveMigrationRun(undefined)).toBe(false);
     });
   });
 

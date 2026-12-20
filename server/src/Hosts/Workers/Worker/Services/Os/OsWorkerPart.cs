@@ -16,7 +16,6 @@ using Configuration.DomainService.Notification.Propagation;
 using Configuration.DomainService.Notification.Push.Transfer;
 using Configuration.DomainService.Notification.Transfer;
 using Configuration.DomainService.Shared.Utilities;
-using Configuration.DomainService.Captcha.Transfer;
 using Configuration.DomainService.Storage.Transfer;
 using Configuration.DomainService.Webhooks;
 using Configuration.DomainService.Webhooks.Transfer;
@@ -112,12 +111,9 @@ public sealed class OsWorkerPart : IWorkerPart
         services.AddPushSettingsTransfer();
         services.AddApiEndpointSettingsTransfer();
         services.AddStorageConfigTransfer();
-        services.AddCaptchaTransfer();
         // Platform data access, IAM roles and permissions, and integrations (export only), same queue.
         services.AddPlatformDataAccessTransfer();
         services.AddIamTransfer();
-        services.AddMfaTransfer();
-        services.AddAuthenticationTransfer();
         services.AddIntegrationTransfer();
         // BlocksAction is shared with the logic worker: the composed worker takes this registration out and routes the
         // webhook action queue's copies to it (QueueRouter).

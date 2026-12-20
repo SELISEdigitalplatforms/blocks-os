@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Zap } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog/confirm-dialog";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { isErrorWithErrors } from "@/lib/error";
 import { ActionGroupTable, switchKey } from "../../components/action-group-table";
+import { useActionExportSelection } from "../../components/action-transfer-actions";
 import { ACTION_ERROR_CODES, ACTIONS_I18N_MODULE } from "../../constants/actions.constant";
 import { useGetActions, useUpdateAction } from "../../hooks/use-actions";
 import type { ActionTarget, IAction } from "../../models/actions.model";
@@ -34,6 +35,9 @@ export function ActionsPage() {
   const [pendingOff, setPendingOff] = useState<PendingOff | null>(null);
 
   const [search, setSearch] = useState("");
+  // Actions ticked for Export (by name), kept across searches; the page header's Export reads them.
+  const { ids: selectedIds, setIds: setSelectedIds } = useActionExportSelection();
+  useEffect(() => () => setSelectedIds(new Set()), [setSelectedIds]);
 
   const groups = useMemo(() => groupActions(data ?? []), [data]);
   const visibleGroups = useMemo(() => filterActionGroups(groups, search), [groups, search]);
@@ -143,6 +147,8 @@ export function ActionsPage() {
           actions={group.actions}
           expanded={expanded}
           busy={busy}
+          selectedIds={selectedIds}
+          onSelectedIdsChange={setSelectedIds}
           onToggleExpanded={(name) => setExpanded((current) => toggled(current, name))}
           onTurnOn={turnOn}
           onTurnOff={requestOff}

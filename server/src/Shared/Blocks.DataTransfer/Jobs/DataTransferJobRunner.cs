@@ -5,7 +5,6 @@ using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Contracts;
 using Blocks.Genesis;
 using Blocks.Notifications;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 
@@ -44,12 +43,6 @@ public sealed partial class DataTransferJobRunner(
 
         try
         {
-            if (job.Kind == TransferKinds.Migrate)
-            {
-                await scope.GetRequiredService<Migration.TransferMigrationJobRunner>().RunAsync(job, ct).ConfigureAwait(false);
-                return;
-            }
-
             var handler = handlers.Resolve(scope, job.Area, job.Kind);
             switch (handler)
             {
@@ -187,9 +180,6 @@ public sealed partial class DataTransferJobRunner(
 
         await store.SaveAsync(job, CancellationToken.None).ConfigureAwait(false);
 
-        // A migration step is reported on the migration, not as an import of its own.
-        if (job.Kind == TransferKinds.Migrate) return;
-
         try
         {
             var name = job.Kind == TransferKinds.Export ? TransferNotificationNames.ExportFinished : TransferNotificationNames.ImportFinished;
@@ -212,17 +202,28 @@ public sealed partial class DataTransferJobRunner(
         }
     }
 
-    /// <summary>Ids only: no URL, file name, count or text. <c>fileId</c> lets the client download a Ready export.</summary>
-    internal static Dictionary<string, object?> NotificationPayload(DataTransferJob job) => new(StringComparer.Ordinal)
+    /// <summary>
+    /// Ids, plus the fixed <c>title</c>, <c>description</c> and <c>isSuccess</c> the notification list shows (as every
+    /// other built-in notification has); no URL, file name, item name or error message. <c>fileId</c> lets the client
+    /// download a Ready export.
+    /// </summary>
+    internal static Dictionary<string, object?> NotificationPayload(DataTransferJob job)
     {
-        ["jobId"] = job.JobId,
-        ["projectKey"] = job.TenantId,
-        ["area"] = job.Area,
-        ["kind"] = job.Kind,
-        ["status"] = job.Status,
-        ["reasonCode"] = job.ReasonCode,
-        ["fileId"] = job.FileId,
-    };
+        var failed = job.Status == TransferStatuses.Failed;
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["jobId"] = job.JobId,
+            ["projectKey"] = job.TenantId,
+            ["area"] = job.Area,
+            ["kind"] = job.Kind,
+            ["status"] = job.Status,
+            ["reasonCode"] = job.ReasonCode,
+            ["fileId"] = job.FileId,
+            ["title"] = TransferNotificationText.Title(job.Kind, failed),
+            ["description"] = TransferNotificationText.Description(job, failed),
+            ["isSuccess"] = !failed,
+        };
+    }
 
     private BsonDocument Audit(DataTransferJob job)
     {

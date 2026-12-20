@@ -18,11 +18,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui-kits/tooltip/tooltip";
 import { useNotificationListener } from "@/cross-modules/communication/hooks/use-notification-listener";
-import { useGetMigrations, useGetMigrationStatus, useGetProjects } from "@/hooks/use-project";
+import { useGetMigrationStatus, useGetProjects } from "@/hooks/use-project";
 import { showErrorToast } from "@/hooks/use-toast";
 import {
-  getEnvironmentMigrationState,
   getMigrationNotificationOutcome,
+  getMigrationStateForTarget,
 } from "@/utils/migration-status";
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
@@ -70,21 +70,17 @@ export const EnvironmentsPage = () => {
   const { data: migrationStatus, refetch: refetchMigrationStatus } = useGetMigrationStatus(
     groupId as string,
   );
-  const { data: migrations, refetch: refetchMigrations } = useGetMigrations(groupId as string);
-  const migrationStateOf = (tenantId: string) =>
-    getEnvironmentMigrationState(migrationStatus, migrations, tenantId);
   const handleMigrationNotification = useCallback(
     (detail: unknown) => {
       // A push means the tracker changed, so re-read it. The spinner follows the tracker, and
       // a failed run also gets a toast, since nothing else tells the user it ended badly.
       void refetchMigrationStatus();
-      void refetchMigrations();
       const outcome = getMigrationNotificationOutcome(detail);
       if (outcome && !outcome.isSuccess) {
         showErrorToast({ errors: outcome.description ?? t("ENVIRONMENTS.MIGRATION_FAILED") });
       }
     },
-    [refetchMigrationStatus, refetchMigrations, t],
+    [refetchMigrationStatus, t],
   );
   useNotificationListener("EnvironmentDataMigration", handleMigrationNotification);
   const handleAddEnvModalClose = () => {
@@ -181,8 +177,12 @@ export const EnvironmentsPage = () => {
             <EnvironmentCard
               key={`shared-${project.itemId}`}
               project={project}
-              isMigrationOngoing={migrationStateOf(project.tenantId) === "in-progress"}
-              isMigrationFailed={migrationStateOf(project.tenantId) === "failed"}
+              isMigrationOngoing={
+                getMigrationStateForTarget(migrationStatus, project.tenantId) === "in-progress"
+              }
+              isMigrationFailed={
+                getMigrationStateForTarget(migrationStatus, project.tenantId) === "failed"
+              }
             />
           ))}
         </div>
@@ -199,8 +199,13 @@ export const EnvironmentsPage = () => {
                   <EnvironmentCard
                     key={`others-${project.itemId}`}
                     project={project}
-                    isMigrationOngoing={migrationStateOf(project.tenantId) === "in-progress"}
-                    isMigrationFailed={migrationStateOf(project.tenantId) === "failed"}
+                    isMigrationOngoing={
+                      getMigrationStateForTarget(migrationStatus, project.tenantId) ===
+                      "in-progress"
+                    }
+                    isMigrationFailed={
+                      getMigrationStateForTarget(migrationStatus, project.tenantId) === "failed"
+                    }
                     className="bg-muted"
                   />
                 </div>

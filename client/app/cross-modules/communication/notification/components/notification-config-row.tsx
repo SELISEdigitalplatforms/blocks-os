@@ -1,5 +1,6 @@
 import { Bell, EllipsisVertical, Inbox, Lock, Pencil, Smartphone, Trash } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
@@ -86,6 +87,8 @@ interface NotificationConfigRowProps {
   config: INotificationConfigRow;
   onEdit: (config: INotificationConfigRow) => void;
   onDelete: (config: INotificationConfigRow) => void;
+  /** The row's export checkbox. */
+  select?: ReactNode;
 }
 
 /** One table row: name, recipients, source, the channels and status. */
@@ -93,6 +96,7 @@ export function NotificationConfigRow({
   config,
   onEdit,
   onDelete,
+  select,
 }: Readonly<NotificationConfigRowProps>) {
   const { t } = useNotificationT();
   const channels = channelFlags(config);
@@ -105,6 +109,7 @@ export function NotificationConfigRow({
         if (event.key === "Enter" && event.target === event.currentTarget) onEdit(config);
       }}
     >
+      {select !== undefined && <TableCell className="w-10">{select}</TableCell>}
       <TableCell className="min-w-[280px] max-w-[460px] py-3">
         <div className="flex items-center gap-2">
           <span className="break-all font-mono text-sm font-medium">{config.name}</span>

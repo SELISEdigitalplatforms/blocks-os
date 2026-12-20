@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Blocks.DataTransfer.Migration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Blocks.DataTransfer.Jobs;
@@ -22,7 +21,6 @@ public static class DataTransferJobsServiceCollectionExtensions
         services.TryAddScoped<IDataTransferJobService, DataTransferJobService>();
         services.TryAddScoped<ITransferFileStore, TransferFileStore>();
         services.TryAddScoped<DataTransferJobRunner>();
-        services.AddTransferMigration();
         return services;
     }
 }

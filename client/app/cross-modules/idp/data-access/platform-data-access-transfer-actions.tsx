@@ -15,16 +15,26 @@ export const platformDataAccessTransferApi = createTransferAreaApi(
 type Props = {
   /** False while the schemas load or when there are none. */
   canExport: boolean;
+  /** The schema ids ticked in the list: exported instead of all. */
+  selectedIds?: string[];
+  /** Clears the ticks after the export starts. */
+  onExported?: () => void;
 };
 
 /** Import and Export of the platform schemas' access levels and policies, for the Data Access page header. */
-export const PlatformDataAccessTransferActions = ({ canExport }: Props) => {
+export const PlatformDataAccessTransferActions = ({
+  canExport,
+  selectedIds,
+  onExported,
+}: Props) => {
   const { t } = useT(DATA_TRANSFER_MODULE);
   return (
     <TransferActions
       api={platformDataAccessTransferApi}
       importTitle={t("IMPORT.TITLE.platform-data-access")}
       canExport={canExport}
+      selectedIds={selectedIds}
+      onExported={onExported}
     />
   );
 };

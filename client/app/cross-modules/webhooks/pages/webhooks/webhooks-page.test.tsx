@@ -30,6 +30,25 @@ vi.mock("../../components/webhook-form-dialog", () => ({
 }));
 
 import { WebhooksPage } from "./webhooks-page";
+import {
+  WebhookTransferActions,
+  webhookTransferApi,
+} from "../../components/webhook-transfer-actions";
+
+/** The page with the header's Import and Export, which the Secrets & Configs layout shows above it. */
+const renderWithHeader = () => {
+  const Wrapper = createWrapper();
+  return render(
+    <Wrapper>
+      <MemoryRouter>
+        <WebhookTransferActions />
+        <WebhooksPage />
+      </MemoryRouter>
+    </Wrapper>,
+  );
+};
+
+const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
 
 const renderPage = () => {
   const Wrapper = createWrapper();
@@ -161,5 +180,46 @@ describe("WebhooksPage", () => {
     renderPage();
 
     expect(await screen.findByText("Add webhook form")).toBeTruthy();
+  });
+
+  it("exports only the ticked webhooks by id and clears the ticks after the export starts", async () => {
+    const user = userEvent.setup();
+    const start = vi
+      .spyOn(webhookTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" } as never);
+    vi.mocked(http.get).mockResolvedValue([
+      makeWebhook({ id: "a", name: "CRM sync" }),
+      makeWebhook({ id: "b", name: "Billing" }),
+    ]);
+    renderWithHeader();
+
+    await user.click(await screen.findByRole("checkbox", { name: "Select Billing" }));
+    expect(h.navigate).not.toHaveBeenCalled();
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+
+    await user.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["b"] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+    expect(
+      screen.getByRole("checkbox", { name: "Select Billing" }).getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("ticks every shown webhook from the header checkbox and keeps the ticks across a search", async () => {
+    const user = userEvent.setup();
+    vi.mocked(http.get).mockResolvedValue([
+      makeWebhook({ id: "a", name: "CRM sync" }),
+      makeWebhook({ id: "b", name: "Billing", url: "https://pay.example.org/in" }),
+    ]);
+    renderWithHeader();
+
+    await user.click(await screen.findByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
+
+    await user.type(screen.getByPlaceholderText("Search webhooks"), "pay");
+    await waitFor(() => expect(screen.queryByText("CRM sync")).toBeNull());
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
   });
 });

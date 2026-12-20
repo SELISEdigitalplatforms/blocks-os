@@ -1,7 +1,7 @@
 import { useMemo, useRef, type MouseEvent } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
 import { useStepper } from "@/components/stepper/stepper-provider";
 import { useGetProjects } from "@/hooks/use-project";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
@@ -9,6 +9,7 @@ import { getEnvironmentOptions } from "@/components/create-project/form/create-p
 import { Button } from "@/components/ui-kits/button/button";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Switch } from "@/components/ui-kits/switch/switch";
+import { Badge } from "@/components/ui-kits/badge/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import {
   Form,
@@ -25,14 +26,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui-kits/select/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui-kits/tooltip/tooltip";
 import { cn } from "@/lib/utils";
 import { useDataMigrationFormState } from "./migration-form-state";
 import {
   getEnvironmentServiceSelectionFormDefaultValue,
   createEnvironmentServiceSelectionFormSchema,
-  MIGRATION_AREA_GROUPS,
-  type MigrationAreaGroup,
-  type MigrationGroupSelection,
+  MIGRATION_SERVICE_UI_CATALOG,
 } from "./migration-form-schema";
 
 type EnvironmentClearButtonProps = {
@@ -61,101 +66,6 @@ const EnvironmentClearButton = ({ label, onClear }: EnvironmentClearButtonProps)
   );
 };
 
-type MigrationAreaGroupCardProps = {
-  group: MigrationAreaGroup;
-  selection: MigrationGroupSelection | undefined;
-  onChange: (next: MigrationGroupSelection) => void;
-};
-
-/** One side-menu group: a select-all checkbox, its features and the group's switches. */
-const MigrationAreaGroupCard = ({ group, selection, onChange }: MigrationAreaGroupCardProps) => {
-  const { t } = useT("os.environments");
-  const current: MigrationGroupSelection = selection ?? {
-    id: group.id,
-    areas: [],
-    updateExisting: false,
-    copySecrets: false,
-  };
-  const groupLabel = group.label();
-  const total = group.items.length;
-  const count = group.items.filter((item) => current.areas.includes(item.area)).length;
-  let headerChecked: boolean | "indeterminate" = false;
-  if (count === total) headerChecked = true;
-  else if (count > 0) headerChecked = "indeterminate";
-
-  const setAll = (checked: boolean) =>
-    onChange({ ...current, areas: checked ? group.items.map((item) => item.area) : [] });
-
-  const setArea = (area: string, checked: boolean) =>
-    onChange({
-      ...current,
-      areas: group.items
-        .map((item) => item.area)
-        .filter((a) => (a === area ? checked : current.areas.includes(a))),
-    });
-
-  return (
-    <Card className={cn("transition-colors", count > 0 && "border-primary")}>
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <Checkbox
-              checked={headerChecked}
-              onCheckedChange={(checked) => setAll(checked === true)}
-              aria-label={t("ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT", { name: groupLabel })}
-            />
-            <CardTitle className="text-base font-medium">{groupLabel}</CardTitle>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {t("ENVIRONMENT_SERVICE_SELECTION_FORM.SELECTED_COUNT", { count, total })}
-          </span>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-0">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {group.items.map((item) => (
-            <label key={item.area} className="flex cursor-pointer items-center gap-2 text-sm">
-              <Checkbox
-                checked={current.areas.includes(item.area)}
-                onCheckedChange={(checked) => setArea(item.area, checked === true)}
-              />
-              <span>{item.label()}</span>
-            </label>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-6">
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={current.updateExisting}
-              onCheckedChange={(checked) => onChange({ ...current, updateExisting: checked })}
-              aria-label={t("ENVIRONMENT_SERVICE_SELECTION_FORM.UPDATE_EXISTING_FOR", {
-                name: groupLabel,
-              })}
-            />
-            <span className="text-xs text-muted-foreground">
-              {t("ENVIRONMENT_SERVICE_SELECTION_FORM.UPDATE_EXISTING")}
-            </span>
-          </div>
-          {group.hasCopySecrets && (
-            <div className="flex items-center gap-2">
-              <Switch
-                checked={current.copySecrets}
-                onCheckedChange={(checked) => onChange({ ...current, copySecrets: checked })}
-                aria-label={t("ENVIRONMENT_SERVICE_SELECTION_FORM.COPY_SECRETS_FOR", {
-                  name: groupLabel,
-                })}
-              />
-              <span className="text-xs text-muted-foreground">
-                {t("ENVIRONMENT_SERVICE_SELECTION_FORM.COPY_SECRETS")}
-              </span>
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
-};
-
 type EnvironmentField = "sourceEnvironment" | "targetEnvironment";
 
 export const EnvironmentServiceSelectionForm = () => {
@@ -181,13 +91,14 @@ export const EnvironmentServiceSelectionForm = () => {
   };
 
   const { isValid } = form.formState;
+  const selectedServices = form.watch("services");
   const sourceEnvironment = form.watch("sourceEnvironment");
   const targetEnvironment = form.watch("targetEnvironment");
   const sourceTriggerRef = useRef<HTMLButtonElement>(null);
   const targetTriggerRef = useRef<HTMLButtonElement>(null);
 
   // Clearing only touches the form: the persisted wizard state still changes on Continue and on
-  // close, and the feature selections keep whatever the user already chose.
+  // close, and services and Overwrite toggles keep whatever the user already chose.
   const clearEnvironment = (fieldName: EnvironmentField) => {
     const options = { shouldValidate: true, shouldDirty: true };
     form.setValue(fieldName, "", options);
@@ -217,147 +128,342 @@ export const EnvironmentServiceSelectionForm = () => {
     });
   }, [projectGroups, groupId, isLoading]);
 
+  const availableServices = [...MIGRATION_SERVICE_UI_CATALOG].sort((a, b) => {
+    if (a.available && !b.available) return -1;
+    if (!a.available && b.available) return 1;
+    return 0;
+  });
+
   return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(handleSubmit)}>
-        <div className="mt-4 flex flex-col gap-1 text-left">
-          <p className="text-3xl font-bold tracking-tight">
-            {t("ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT_ENVIRONMENTS_SERVICES")}
-          </p>
-          <p className="mb-8 text-sm text-medium-emphasis">
-            {t("ENVIRONMENT_SERVICE_SELECTION_FORM.CHOOSE_THE_SOURCE_AND_TARGET")}
-          </p>
-        </div>
+    <TooltipProvider>
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(handleSubmit)}>
+          <div className="mt-4 flex flex-col gap-1 text-left">
+            <p className="text-3xl font-bold tracking-tight">
+              {t("ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT_ENVIRONMENTS_SERVICES")}
+            </p>
+            <p className="mb-8 text-sm text-medium-emphasis">
+              {t("ENVIRONMENT_SERVICE_SELECTION_FORM.CHOOSE_THE_SOURCE_AND_TARGET")}
+            </p>
+          </div>
 
-        <div className="space-y-6">
-          <div>
-            <h3 className="mb-4 text-lg font-semibold">
-              {t("ENVIRONMENT_SERVICE_SELECTION_FORM.ENVIRONMENTS")}
-            </h3>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="space-y-6">
+            <div>
+              <h3 className="mb-4 text-lg font-semibold">
+                {t("ENVIRONMENT_SERVICE_SELECTION_FORM.ENVIRONMENTS")}
+              </h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="sourceEnvironment"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t("ENVIRONMENT_SERVICE_SELECTION_FORM.SOURCE_ENVIRONMENT")}
+                      </FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={(value) => {
+                          if (value === targetEnvironment) return;
+                          field.onChange(value);
+                          const selectedOption = projectEnvironmentOptions.find(
+                            (opt) => opt.value === value,
+                          );
+                          if (selectedOption) {
+                            form.setValue("sourceEnvironmentName", selectedOption.label);
+                          }
+                        }}
+                        disabled={isLoading}
+                      >
+                        <div className="relative">
+                          <FormControl>
+                            <SelectTrigger
+                              ref={sourceTriggerRef}
+                              aria-label={t(
+                                "ENVIRONMENT_SERVICE_SELECTION_FORM.SOURCE_ENVIRONMENT",
+                              )}
+                              className={cn(field.value && !isLoading && "pr-14")}
+                            >
+                              <SelectValue
+                                placeholder={
+                                  isLoading
+                                    ? t("ENVIRONMENT_SERVICE_SELECTION_FORM.LOADING_ENVIRONMENTS")
+                                    : t(
+                                        "ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT_SOURCE_ENVIRONMENT",
+                                      )
+                                }
+                              />
+                            </SelectTrigger>
+                          </FormControl>
+                          {field.value && !isLoading ? (
+                            <EnvironmentClearButton
+                              label={t(
+                                "ENVIRONMENT_SERVICE_SELECTION_FORM.CLEAR_SOURCE_ENVIRONMENT",
+                              )}
+                              onClear={() => clearEnvironment("sourceEnvironment")}
+                            />
+                          ) : null}
+                        </div>
+                        <SelectContent>
+                          {projectEnvironmentOptions.map((option) => (
+                            <SelectItem
+                              key={option.value}
+                              value={option.value}
+                              disabled={option.value === targetEnvironment}
+                            >
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="targetEnvironment"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t("ENVIRONMENT_SERVICE_SELECTION_FORM.TARGET_ENVIRONMENT")}
+                      </FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={(value) => {
+                          if (value === sourceEnvironment) return;
+                          field.onChange(value);
+                          const selectedOption = projectEnvironmentOptions.find(
+                            (opt) => opt.value === value,
+                          );
+                          if (selectedOption) {
+                            form.setValue("targetEnvironmentName", selectedOption.label);
+                          }
+                        }}
+                        disabled={isLoading}
+                      >
+                        <div className="relative">
+                          <FormControl>
+                            <SelectTrigger
+                              ref={targetTriggerRef}
+                              aria-label={t(
+                                "ENVIRONMENT_SERVICE_SELECTION_FORM.TARGET_ENVIRONMENT",
+                              )}
+                              className={cn(field.value && !isLoading && "pr-14")}
+                            >
+                              <SelectValue
+                                placeholder={
+                                  isLoading
+                                    ? t("ENVIRONMENT_SERVICE_SELECTION_FORM.LOADING_ENVIRONMENTS")
+                                    : t(
+                                        "ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT_TARGET_ENVIRONMENT",
+                                      )
+                                }
+                              />
+                            </SelectTrigger>
+                          </FormControl>
+                          {field.value && !isLoading ? (
+                            <EnvironmentClearButton
+                              label={t(
+                                "ENVIRONMENT_SERVICE_SELECTION_FORM.CLEAR_TARGET_ENVIRONMENT",
+                              )}
+                              onClear={() => clearEnvironment("targetEnvironment")}
+                            />
+                          ) : null}
+                        </div>
+                        <SelectContent>
+                          {projectEnvironmentOptions.map((option) => (
+                            <SelectItem
+                              key={option.value}
+                              value={option.value}
+                              disabled={option.value === sourceEnvironment}
+                            >
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </div>
+
+            <div>
+              <h3 className="mb-4 text-lg font-semibold">
+                {t("ENVIRONMENT_SERVICE_SELECTION_FORM.SERVICES")}
+              </h3>
               <FormField
                 control={form.control}
-                name="sourceEnvironment"
-                render={({ field }) => (
+                name="services"
+                render={() => (
                   <FormItem>
-                    <FormLabel>
-                      {t("ENVIRONMENT_SERVICE_SELECTION_FORM.SOURCE_ENVIRONMENT")}
-                    </FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={(value) => {
-                        if (value === targetEnvironment) return;
-                        field.onChange(value);
-                        const selectedOption = projectEnvironmentOptions.find(
-                          (opt) => opt.value === value,
+                    <div className="grid grid-cols-1 gap-4">
+                      {availableServices.map((service) => {
+                        const isSelected = selectedServices.some(
+                          (s) => s.name === service.id && s.selected,
                         );
-                        if (selectedOption) {
-                          form.setValue("sourceEnvironmentName", selectedOption.label);
-                        }
-                      }}
-                      disabled={isLoading}
-                    >
-                      <div className="relative">
-                        <FormControl>
-                          <SelectTrigger
-                            ref={sourceTriggerRef}
-                            aria-label={t("ENVIRONMENT_SERVICE_SELECTION_FORM.SOURCE_ENVIRONMENT")}
-                            className={cn(field.value && !isLoading && "pr-14")}
+                        return (
+                          <Card
+                            key={service.id}
+                            className={`transition-colors ${
+                              !service.available
+                                ? "cursor-not-allowed opacity-50"
+                                : isSelected
+                                  ? "cursor-pointer border-primary"
+                                  : "cursor-pointer hover:border-primary/50"
+                            }`}
                           >
-                            <SelectValue
-                              placeholder={
-                                isLoading
-                                  ? t("ENVIRONMENT_SERVICE_SELECTION_FORM.LOADING_ENVIRONMENTS")
-                                  : t(
-                                      "ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT_SOURCE_ENVIRONMENT",
-                                    )
-                              }
-                            />
-                          </SelectTrigger>
-                        </FormControl>
-                        {field.value && !isLoading ? (
-                          <EnvironmentClearButton
-                            label={t("ENVIRONMENT_SERVICE_SELECTION_FORM.CLEAR_SOURCE_ENVIRONMENT")}
-                            onClear={() => clearEnvironment("sourceEnvironment")}
-                          />
-                        ) : null}
-                      </div>
-                      <SelectContent>
-                        {projectEnvironmentOptions.map((option) => (
-                          <SelectItem
-                            key={option.value}
-                            value={option.value}
-                            disabled={option.value === targetEnvironment}
-                          >
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="targetEnvironment"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>
-                      {t("ENVIRONMENT_SERVICE_SELECTION_FORM.TARGET_ENVIRONMENT")}
-                    </FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={(value) => {
-                        if (value === sourceEnvironment) return;
-                        field.onChange(value);
-                        const selectedOption = projectEnvironmentOptions.find(
-                          (opt) => opt.value === value,
+                            <CardHeader className="pb-3">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-3">
+                                  <FormField
+                                    control={form.control}
+                                    name="services"
+                                    render={({ field }) => (
+                                      <FormItem className="flex flex-row items-start space-x-3 space-y-0">
+                                        <FormControl>
+                                          <Checkbox
+                                            checked={field.value?.some(
+                                              (s) => s.name === service.id && s.selected,
+                                            )}
+                                            disabled={!service.available}
+                                            onCheckedChange={(checked) => {
+                                              const currentServices = field.value || [];
+                                              if (checked) {
+                                                const existingIndex = currentServices.findIndex(
+                                                  (s) => s.name === service.id,
+                                                );
+                                                if (existingIndex >= 0) {
+                                                  const updated = [...currentServices];
+                                                  updated[existingIndex] = {
+                                                    ...updated[existingIndex],
+                                                    selected: true,
+                                                  };
+                                                  field.onChange(updated);
+                                                } else {
+                                                  field.onChange([
+                                                    ...currentServices,
+                                                    {
+                                                      name: service.id,
+                                                      label: service.name,
+                                                      selected: true,
+                                                      overrideData: false,
+                                                    },
+                                                  ]);
+                                                }
+                                              } else {
+                                                field.onChange(
+                                                  currentServices.map((s) =>
+                                                    s.name === service.id
+                                                      ? {
+                                                          ...s,
+                                                          selected: false,
+                                                        }
+                                                      : s,
+                                                  ),
+                                                );
+                                              }
+                                            }}
+                                            aria-label={t(
+                                              "ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT",
+                                              { name: service.name },
+                                            )}
+                                          />
+                                        </FormControl>
+                                      </FormItem>
+                                    )}
+                                  />
+                                  <CardTitle className="text-base font-medium">
+                                    {service.name}
+                                  </CardTitle>
+                                </div>
+                                {service.available && isSelected && (
+                                  <FormField
+                                    control={form.control}
+                                    name="services"
+                                    render={({ field }) => (
+                                      <FormItem className="flex flex-row items-center space-x-2 space-y-0">
+                                        {field.value?.find((s) => s.name === service.id)
+                                          ?.overrideData ? (
+                                          <Tooltip>
+                                            <TooltipTrigger type="button" asChild>
+                                              <div className="flex cursor-help items-center space-x-1">
+                                                <FormLabel className="text-xs font-normal text-muted-foreground">
+                                                  {t(
+                                                    "ENVIRONMENT_SERVICE_SELECTION_FORM.OVERWRITE_DATA",
+                                                  )}
+                                                </FormLabel>
+                                                <AlertTriangle className="h-3 w-3 text-amber-500" />
+                                              </div>
+                                            </TooltipTrigger>
+                                            <TooltipContent>
+                                              <p>
+                                                {t(
+                                                  "ENVIRONMENT_SERVICE_SELECTION_FORM.THIS_WILL_OVERWRITE_EXISTING_DATA",
+                                                )}
+                                              </p>
+                                            </TooltipContent>
+                                          </Tooltip>
+                                        ) : (
+                                          <FormLabel className="text-xs font-normal text-muted-foreground">
+                                            {t("ENVIRONMENT_SERVICE_SELECTION_FORM.OVERWRITE_DATA")}
+                                          </FormLabel>
+                                        )}
+                                        <FormControl>
+                                          <Switch
+                                            checked={
+                                              field.value?.find((s) => s.name === service.id)
+                                                ?.overrideData || false
+                                            }
+                                            onCheckedChange={(checked) => {
+                                              const currentServices = field.value || [];
+                                              field.onChange(
+                                                currentServices.map((s) =>
+                                                  s.name === service.id
+                                                    ? {
+                                                        ...s,
+                                                        overrideData: !!checked,
+                                                      }
+                                                    : s,
+                                                ),
+                                              );
+                                            }}
+                                            aria-label={t(
+                                              "ENVIRONMENT_SERVICE_SELECTION_FORM.OVERWRITE_DATA_FOR",
+                                              { name: service.name },
+                                            )}
+                                          />
+                                        </FormControl>
+                                      </FormItem>
+                                    )}
+                                  />
+                                )}
+                              </div>
+                            </CardHeader>
+                            <CardContent className="pt-0">
+                              {service.available ? (
+                                <div className="flex flex-wrap gap-2">
+                                  {service.chips.map((chip) => (
+                                    <Badge key={chip} variant="secondary" className="text-xs">
+                                      {chip}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">
+                                  {t(
+                                    "ENVIRONMENT_SERVICE_SELECTION_FORM.NOT_AVAILABLE_FOR_THIS_SERVICE",
+                                  )}
+                                </p>
+                              )}
+                            </CardContent>
+                          </Card>
                         );
-                        if (selectedOption) {
-                          form.setValue("targetEnvironmentName", selectedOption.label);
-                        }
-                      }}
-                      disabled={isLoading}
-                    >
-                      <div className="relative">
-                        <FormControl>
-                          <SelectTrigger
-                            ref={targetTriggerRef}
-                            aria-label={t("ENVIRONMENT_SERVICE_SELECTION_FORM.TARGET_ENVIRONMENT")}
-                            className={cn(field.value && !isLoading && "pr-14")}
-                          >
-                            <SelectValue
-                              placeholder={
-                                isLoading
-                                  ? t("ENVIRONMENT_SERVICE_SELECTION_FORM.LOADING_ENVIRONMENTS")
-                                  : t(
-                                      "ENVIRONMENT_SERVICE_SELECTION_FORM.SELECT_TARGET_ENVIRONMENT",
-                                    )
-                              }
-                            />
-                          </SelectTrigger>
-                        </FormControl>
-                        {field.value && !isLoading ? (
-                          <EnvironmentClearButton
-                            label={t("ENVIRONMENT_SERVICE_SELECTION_FORM.CLEAR_TARGET_ENVIRONMENT")}
-                            onClear={() => clearEnvironment("targetEnvironment")}
-                          />
-                        ) : null}
-                      </div>
-                      <SelectContent>
-                        {projectEnvironmentOptions.map((option) => (
-                          <SelectItem
-                            key={option.value}
-                            value={option.value}
-                            disabled={option.value === sourceEnvironment}
-                          >
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      })}
+                    </div>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -365,45 +471,13 @@ export const EnvironmentServiceSelectionForm = () => {
             </div>
           </div>
 
-          <div>
-            <h3 className="mb-4 text-lg font-semibold">
-              {t("ENVIRONMENT_SERVICE_SELECTION_FORM.SERVICES")}
-            </h3>
-            <FormField
-              control={form.control}
-              name="groups"
-              render={({ field }) => (
-                <FormItem>
-                  <div className="grid grid-cols-1 gap-4">
-                    {MIGRATION_AREA_GROUPS.map((group) => (
-                      <MigrationAreaGroupCard
-                        key={group.id}
-                        group={group}
-                        selection={field.value.find((g) => g.id === group.id)}
-                        onChange={(next) =>
-                          // Validated on change, so clearing the last feature shows the message.
-                          form.setValue(
-                            "groups",
-                            field.value.map((g) => (g.id === group.id ? next : g)),
-                            { shouldValidate: true, shouldDirty: true },
-                          )
-                        }
-                      />
-                    ))}
-                  </div>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+          <div className="mb-8 mt-8 flex">
+            <Button type="submit" disabled={!isValid}>
+              {t("common:CONTINUE")}
+            </Button>
           </div>
-        </div>
-
-        <div className="mb-8 mt-8 flex">
-          <Button type="submit" disabled={!isValid}>
-            {t("common:CONTINUE")}
-          </Button>
-        </div>
-      </form>
-    </Form>
+        </form>
+      </Form>
+    </TooltipProvider>
   );
 };

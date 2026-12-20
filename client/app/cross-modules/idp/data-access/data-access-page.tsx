@@ -291,6 +291,9 @@ export function DataAccessPage() {
 
   const [queryParams, setQueryParams] = useDataAccessSearchParams();
   const [search, setSearch] = useState("");
+  // The schemas ticked for Export; a schema no longer listed drops out.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  const exportIds = schemas.filter((schema) => ticked.has(schema.id)).map((schema) => schema.id);
   const selectedSchemaId = queryParams.schemaId;
   const selectedSchema = schemas.find((schema) => schema.id === selectedSchemaId) ?? null;
   // Rules are switched on in this environment when some schema carries its allow-list.
@@ -367,6 +370,8 @@ export function DataAccessPage() {
           <div className="flex items-center gap-2">
             <PlatformDataAccessTransferActions
               canExport={!schemasQuery.isLoading && schemas.length > 0}
+              selectedIds={exportIds}
+              onExported={() => setTicked(new Set())}
             />
             {rulesEnabled ? (
               <Button
@@ -411,6 +416,8 @@ export function DataAccessPage() {
               onServiceChange={(service) => void setQueryParams({ service }, { history: "push" })}
               onSearchChange={setSearch}
               onSelectSchema={selectSchema}
+              selectedIds={new Set(exportIds)}
+              onSelectedIdsChange={setTicked}
             />
           </FadeLayer>
           <FadeLayer

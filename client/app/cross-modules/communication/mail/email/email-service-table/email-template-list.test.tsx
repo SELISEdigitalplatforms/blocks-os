@@ -47,6 +47,12 @@ vi.mock("./template-filter-toolbar", () => ({
   }),
 }));
 
+import { useState } from "react";
+import { createWrapper } from "@/test-utils/test-providers/query-client";
+import {
+  MailTemplateTransferActions,
+  mailTemplateTransferApi,
+} from "@blocks-communication/mail/components/mail-template-transfer/mail-template-transfer-actions";
 import { EmailTemplateList } from "./email-template-list";
 import type { IEmailConfig, IEmailTemplate } from "@blocks-communication/mail/models/email";
 
@@ -162,5 +168,72 @@ describe("EmailTemplateList", () => {
     expect(within(dialog).getByText("delete t-2")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "finish delete" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("EmailTemplateList export selection", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  /** The list and the Templates tab's Export, wired the way EmailServiceTable wires them. */
+  function WithExport({ onRowClick }: Readonly<{ onRowClick: () => void }>) {
+    const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+    return (
+      <>
+        <MailTemplateTransferActions
+          canExport
+          selectedIds={[...selectedIds]}
+          onExported={() => setSelectedIds(new Set())}
+        />
+        <EmailTemplateList
+          templates={templates}
+          isLoading={false}
+          emailConfigsData={emailConfigsData}
+          onRowClick={onRowClick}
+          selectedIds={selectedIds}
+          onSelectedIdsChange={setSelectedIds}
+        />
+      </>
+    );
+  }
+
+  const renderWithExport = () => {
+    const onRowClick = vi.fn();
+    render(<WithExport onRowClick={onRowClick} />, { wrapper: createWrapper() });
+    return { onRowClick };
+  };
+
+  const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
+
+  it("has no checkbox column without a selection handler", () => {
+    renderList();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("exports only the ticked templates by itemId and clears the ticks after the export starts", async () => {
+    const user = userEvent.setup();
+    const start = vi
+      .spyOn(mailTemplateTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" });
+    const { onRowClick } = renderWithExport();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Reset" }));
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+
+    await user.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["t-2"] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+    expect(
+      screen.getByRole("checkbox", { name: "Select Reset" }).getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("ticks every shown template from the header checkbox", async () => {
+    const user = userEvent.setup();
+    renderWithExport();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
   });
 });

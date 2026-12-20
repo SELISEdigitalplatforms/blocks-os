@@ -32,15 +32,6 @@ namespace Identifier.DomainService.Migration
                 .NotNull()
                 .WithMessage("TargetedProjectKey is required.");
 
-            RuleFor(x => x.TargetedProjectKey)
-                .NotEqual(x => x.ProjectKey)
-                .WithMessage("The source and target environments must differ.");
-
-            RuleFor(x => x)
-                .Must(x => (x.Areas?.Count ?? 0) > 0)
-                .WithName("Areas")
-                .WithMessage("Choose at least one feature to migrate.");
-
             // Validation to ensure both ProjectKey and TargetedProjectKey exist in the projects for the TenantGroupId
             RuleFor(x => x)
                 .Cascade(CascadeMode.Stop)

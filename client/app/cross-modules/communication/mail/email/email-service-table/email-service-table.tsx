@@ -28,7 +28,7 @@ import { MailTemplateTransferActions } from "@blocks-communication/mail/componen
 import { useGetLanguages } from "@blocks-localization/hooks/use-language-manager";
 import { CirclePlus } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { useT } from "@seliseblocks/genesis-os";
 import { useEmailUsageFilterQueryParams } from "../email-usage/email-usage-filter-toolbar";
@@ -324,6 +324,9 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
     if (!data?.templates) return [];
     return data.templates;
   }, [data]);
+  // Templates ticked for Export; kept across pages and filters. Export is for the Default organization only.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const canSelect = organizationId === DEFAULT_ORGANIZATION_ID;
   const configs = Array.isArray(emailConfigsData) ? emailConfigsData : [];
   const languages = Array.isArray(languageListData) ? languageListData : [];
   return (
@@ -337,8 +340,12 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
             activeTab={activeTab}
             showOrganizationPicker={organization.isMultiOrgEnabled}
             transferActions={
-              organizationId === DEFAULT_ORGANIZATION_ID ? (
-                <MailTemplateTransferActions canExport={!isLoading && totalCount > 0} />
+              canSelect ? (
+                <MailTemplateTransferActions
+                  canExport={!isLoading && totalCount > 0}
+                  selectedIds={[...selectedIds]}
+                  onExported={() => setSelectedIds(new Set())}
+                />
               ) : null
             }
             onTabChange={handleTabChange}
@@ -378,6 +385,8 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
                       organizationName={organizationName}
                       isMultiOrgEnabled={organization.isMultiOrgEnabled}
                       onRowClick={handleRowClick}
+                      selectedIds={selectedIds}
+                      onSelectedIdsChange={canSelect ? setSelectedIds : undefined}
                     />
                   </TemplatesListBody>
                   <ScrollBar orientation="horizontal" />

@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
@@ -17,6 +18,11 @@ vi.mock("@/modules/data/hooks/use-scoped-path", () => ({
 vi.mock("@/components/ui-kits/dialog/dialog", () => ({
   Dialog: (props: { open: boolean; children: React.ReactNode }) =>
     props.open ? <div data-testid="save-dialog">{props.children}</div> : null,
+  // The header's Import dialog (closed here) is built from these.
+  DialogContent: (props: { children: React.ReactNode }) => <div>{props.children}</div>,
+  DialogFooter: (props: { children: React.ReactNode }) => <div>{props.children}</div>,
+  DialogHeader: (props: { children: React.ReactNode }) => <div>{props.children}</div>,
+  DialogTitle: (props: { children: React.ReactNode }) => <div>{props.children}</div>,
 }));
 vi.mock(
   "@/cross-modules/storage/pages/storage-configuration/save-storage-configuration/save-storage-configuration",
@@ -56,8 +62,9 @@ vi.mock("@/modules/data/storage/pages/storage/components/storage-details-drawer/
     ) : null,
 }));
 vi.mock("@/modules/data/storage/pages/storage/components/storage-filters-toolbar/storage-filters-toolbar", () => ({
-  StorageFiltersToolbar: (props: { onChange: (key: string, value: string) => void; onReset: () => void; onAddConfiguration: () => void }) => (
+  StorageFiltersToolbar: (props: { onChange: (key: string, value: string) => void; onReset: () => void; onAddConfiguration: () => void; actions?: React.ReactNode }) => (
     <div data-testid="filters">
+      {props.actions}
       <button onClick={() => props.onChange("search", "azure")}>set-search</button>
       <button onClick={props.onReset}>reset</button>
       <button onClick={props.onAddConfiguration}>add</button>
@@ -70,9 +77,9 @@ vi.mock("@/modules/data/storage/pages/storage/components/storage-card/storage-ca
     await importOriginal<typeof import("@/modules/data/storage/pages/storage/components/storage-card/storage-card")>();
   return {
     ...actual,
-    StorageCard: (props: { data: { title: string; provider: string; id: string }; onClick: (id: string) => void; onViewDetails: (id: string) => void; onEdit: (id: string) => void; onRemove: (id: string) => void }) => (
+    StorageCard: (props: { data: { title: string; provider: string; id: string }; onClick: (id: string) => void; onViewDetails: (id: string) => void; onEdit: (id: string) => void; onRemove: (id: string) => void; select?: React.ReactNode }) => (
       <div data-testid="card">
-        <actual.StorageCard data={props.data} />
+        <actual.StorageCard data={props.data} onClick={props.onClick} select={props.select} />
         <button onClick={() => props.onClick(props.data.id)}>open-{props.data.id}</button>
         <button onClick={() => props.onViewDetails(props.data.id)}>details-{props.data.id}</button>
         <button onClick={() => props.onEdit(props.data.id)}>edit-{props.data.id}</button>
@@ -84,12 +91,15 @@ vi.mock("@/modules/data/storage/pages/storage/components/storage-card/storage-ca
 
 import { TooltipProvider } from "@/components/ui-kits/tooltip/tooltip";
 import { StorageContents, StorageContentsWrapper } from "@/modules/data/storage/pages/storage/storage-contents";
+import { storageConfigTransferApi } from "@/modules/data/storage/components/storage-config-transfer/storage-config-transfer-actions";
 
 const renderContents = () =>
   render(
-    <TooltipProvider>
-      <StorageContents />
-    </TooltipProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <StorageContents />
+      </TooltipProvider>
+    </QueryClientProvider>,
   );
 
 const configs = [
@@ -116,7 +126,11 @@ describe("StorageContentsWrapper", () => {
 
   it("renders the list view when no id is present", () => {
     locationSearch = "";
-    render(<TooltipProvider><StorageContentsWrapper /></TooltipProvider>);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TooltipProvider><StorageContentsWrapper /></TooltipProvider>
+      </QueryClientProvider>,
+    );
     expect(screen.getByTestId("filters")).toBeInTheDocument();
   });
 });
@@ -253,5 +267,34 @@ describe("StorageContents", () => {
     fireEvent.click(screen.getByText("remove-1"));
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe("StorageContents export selection", () => {
+  const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
+
+  it("exports only the ticked configurations by itemId and clears the ticks after the export starts", async () => {
+    const start = vi
+      .spyOn(storageConfigTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" } as never);
+    renderContents();
+
+    // Default is built in and never exported, so it has no checkbox.
+    expect(screen.queryByRole("checkbox", { name: "Select Default" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Beta" }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+
+    fireEvent.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["3"] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+    expect(screen.getByRole("checkbox", { name: "Select Beta" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("ticks every shown configuration but Default from the header checkbox", () => {
+    renderContents();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (3)");
   });
 });

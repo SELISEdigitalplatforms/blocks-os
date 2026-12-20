@@ -208,7 +208,7 @@
   "WORKFLOW_TRANSFER.ERROR.WORKFLOW_EXPORT_SELECTION_INVALID": "Select the workflows to export.",
   "WORKFLOW_TRANSFER.ERROR.WORKFLOW_NOT_FOUND": "Some selected workflows were not found. Refresh the list and try again.",
   "WORKFLOW_TRANSFER.EXPORTED_AT": "Exported {{date}}",
-  "WORKFLOW_TRANSFER.EXPORT_ALL": "Export all",
+  "WORKFLOW_TRANSFER.SELECT_TO_EXPORT": "Select workflows to export",
   "WORKFLOW_TRANSFER.EXPORT_FAILED": "The export could not be started",
   "WORKFLOW_TRANSFER.EXPORT_SELECTED": "Export selected ({{count}})",
   "WORKFLOW_TRANSFER.EXPORT_STARTED": "Export started",

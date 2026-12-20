@@ -665,6 +665,14 @@
   align-items: flex-start;
   padding-left: 20px;
 }
+/* Narrow side bar: the message takes the full line (beside the icon); the line link and the Add button go under it. */
+.wb-side .wbx-problem-text {
+  flex: 1 1 calc(100% - 22px);
+}
+.wb-side .wbx-problem > .wbx-link,
+.wb-side .wbx-problem > .wbx-btn {
+  margin-left: 22px;
+}
 .wb-side .wbx-group-head {
   overflow-wrap: anywhere;
 }
