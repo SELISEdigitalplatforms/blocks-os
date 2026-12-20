@@ -485,13 +485,6 @@
   {
     "area": "os",
     "method": "GET",
-    "template": "api/Migration/GetMigrations",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/MigrationController.cs (MigrationController, environment migration by feature)"
-  },
-  {
-    "area": "os",
-    "method": "GET",
     "template": "api/Migration/GetMigrationStatus",
     "anonymous": false,
     "source": "blocks-os/server/Api/Controllers/MigrationController.cs (MigrationController)"
@@ -502,13 +495,6 @@
     "template": "api/Migration/Migrate",
     "anonymous": false,
     "source": "blocks-os/server/Api/Controllers/MigrationController.cs (MigrationController)"
-  },
-  {
-    "area": "os",
-    "method": "POST",
-    "template": "api/Migration/Review",
-    "anonymous": false,
-    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/MigrationController.cs (MigrationController, environment migration by feature)"
   },
   {
     "area": "os",

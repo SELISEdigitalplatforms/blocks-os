@@ -12,7 +12,6 @@ using Configuration.DomainService.Mail.Template.Transfer;
 using Configuration.DomainService.Notification.Push.Transfer;
 using Configuration.DomainService.Notification.Transfer;
 using Configuration.DomainService.Shared.Utilities;
-using Configuration.DomainService.Captcha.Transfer;
 using Configuration.DomainService.Storage.Transfer;
 using Configuration.DomainService.Webhooks.Transfer;
 using Identifier.DomainService.Access.Transfer;
@@ -55,12 +54,9 @@ public static class OsArea
         services.AddPushSettingsTransfer();
         services.AddApiEndpointSettingsTransfer();
         services.AddStorageConfigTransfer();
-        services.AddCaptchaTransfer();
         // Platform data access, IAM roles and permissions, and integrations (export only); jobs in the os worker part.
         services.AddPlatformDataAccessTransfer();
         services.AddIamTransfer();
-        services.AddMfaTransfer();
-        services.AddAuthenticationTransfer();
         services.AddIntegrationTransfer();
         services.AddPlatformAdmin();
 

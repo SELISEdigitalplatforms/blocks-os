@@ -205,6 +205,70 @@ namespace Identifier.DomainService.Tests.Services
         #endregion
 
         #region Collection migration
+
+        [Fact]
+        public async Task MigrateCollectionAsync_EmptySourceCollection_MigratesNothing()
+        {
+            _sourceCollection.Setup(c => c.CountDocumentsAsync(
+                    It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(0);
+
+            var (totalDocuments, migratedDocuments) = await CreateRepository()
+                .MigrateCollectionAsync("SOURCE-1", "TARGET-1", "EmailTemplates", true);
+
+            totalDocuments.Should().Be(0);
+            migratedDocuments.Should().Be(0);
+            _targetCollection.Verify(c => c.BulkWriteAsync(
+                It.IsAny<IEnumerable<WriteModel<BsonDocument>>>(), It.IsAny<BulkWriteOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task MigrateCollectionAsync_OverwriteEnabled_UpsertsEveryDocument()
+        {
+            _sourceCollection.Setup(c => c.CountDocumentsAsync(
+                    It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(2);
+            SetupFind(_sourceCollection,
+                new BsonDocument { ["_id"] = "doc-1", ["Name"] = "one" },
+                new BsonDocument { ["_id"] = "doc-2", ["Name"] = "two" });
+
+            List<WriteModel<BsonDocument>>? written = null;
+            _targetCollection.Setup(c => c.BulkWriteAsync(
+                    It.IsAny<IEnumerable<WriteModel<BsonDocument>>>(), It.IsAny<BulkWriteOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<WriteModel<BsonDocument>>, BulkWriteOptions, CancellationToken>((ops, _, _) => written = [.. ops])
+                .ReturnsAsync(new BulkWriteResult<BsonDocument>.Acknowledged(2, 0, 0, 2, 0, [], []));
+
+            var (totalDocuments, migratedDocuments) = await CreateRepository()
+                .MigrateCollectionAsync("SOURCE-1", "TARGET-1", "EmailTemplates", true);
+
+            totalDocuments.Should().Be(2);
+            migratedDocuments.Should().Be(2);
+            written.Should().HaveCount(2);
+            written.Should().AllBeOfType<ReplaceOneModel<BsonDocument>>();
+        }
+
+        [Fact]
+        public async Task MigrateCollectionAsync_OverwriteDisabled_UsesInsertOnlyUpdates()
+        {
+            _sourceCollection.Setup(c => c.CountDocumentsAsync(
+                    It.IsAny<FilterDefinition<BsonDocument>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(1);
+            SetupFind(_sourceCollection, new BsonDocument { ["_id"] = "doc-1", ["Name"] = "one", ["Language"] = "en-US" });
+
+            List<WriteModel<BsonDocument>>? written = null;
+            _targetCollection.Setup(c => c.BulkWriteAsync(
+                    It.IsAny<IEnumerable<WriteModel<BsonDocument>>>(), It.IsAny<BulkWriteOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<WriteModel<BsonDocument>>, BulkWriteOptions, CancellationToken>((ops, _, _) => written = [.. ops])
+                .ReturnsAsync(new BulkWriteResult<BsonDocument>.Acknowledged(1, 0, 0, 0, 0, [], []));
+
+            var (totalDocuments, migratedDocuments) = await CreateRepository()
+                .MigrateCollectionAsync("SOURCE-1", "TARGET-1", "EmailTemplates", false);
+
+            totalDocuments.Should().Be(1);
+            migratedDocuments.Should().Be(0, "the acknowledgement reported no upserts");
+            written.Should().ContainSingle().Which.Should().BeOfType<UpdateOneModel<BsonDocument>>();
+        }
+
         #endregion
 
         #region Cleanup and document copy

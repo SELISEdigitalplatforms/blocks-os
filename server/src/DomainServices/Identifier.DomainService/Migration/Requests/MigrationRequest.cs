@@ -1,5 +1,4 @@
-﻿using Blocks.DataTransfer.Migration;
-using Blocks.Genesis;
+﻿using Blocks.Genesis;
 
 namespace Identifier.DomainService.Migration
 {
@@ -8,14 +7,13 @@ namespace Identifier.DomainService.Migration
         public required string ProjectKey { get; set; }
         public required string TargetedProjectKey { get; set; }
         public required string TenantGroupId { get; set; }
-        /// <summary>The features to migrate, each with its group's "update existing" and "copy secrets" switches.</summary>
-        public List<TransferMigrationChoice> Areas { get; set; } = [];
+        public required List<ServiceDetails> Services { get; set; }
     }
-    public class MigrationReviewResponse : BaseResponse
+    public class ServiceDetails
     {
-        public IReadOnlyList<TransferMigrationReview> Areas { get; set; } = [];
+        public bool ShouldOverWriteExistingData { get; set; } = false;
+        public required MigrationServiceNames ServiceName { get; set; }
     }
-
     public class MigrationOtpGenerationResponse : BaseResponse
     {
         public string? VerificationId { get; set; }

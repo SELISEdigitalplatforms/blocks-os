@@ -11,9 +11,6 @@ public static class TransferKinds
 {
     public const string Export = "export";
     public const string Import = "import";
-
-    /// <summary>One step of an environment migration (<see cref="Migration.TransferMigrationJobRunner"/>).</summary>
-    public const string Migrate = "migrate";
 }
 
 /// <summary>A job's status. <c>Ready</c> ends an export, <c>Done</c> an import.</summary>
