@@ -181,6 +181,23 @@ describe("DataTransferProvider", () => {
     expect(mockDownloadUrl).not.toHaveBeenCalled();
   });
 
+  it("a repeated notification of the same job downloads and toasts once", async () => {
+    mockDownloadUrl.mockResolvedValue({
+      url: "https://files.test/s.json",
+      name: "s.json",
+    } as IGetFileByFileIDResponse);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<DataTransferProvider />);
+    for (let i = 0; i < 3; i++) notify("export-finished", payload({ fileId: "f1" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(mockDownloadUrl).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledTimes(1);
+
+    notify("export-finished", payload({ jobId: "j2", fileId: "f2" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
+    click.mockRestore();
+  });
+
   it("ignores events that are not a transfer payload", () => {
     render(<DataTransferProvider />);
     notify("export-finished", { foo: "bar" });

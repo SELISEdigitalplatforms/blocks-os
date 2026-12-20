@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { toast } from "@/hooks/use-toast";
@@ -112,12 +112,18 @@ const IMPORT_LIST_QUERY_KEYS: Partial<Record<TransferArea, readonly (readonly st
 export function DataTransferProvider() {
   const { t } = useT(DATA_TRANSFER_MODULE);
   const queryClient = useQueryClient();
+  // Jobs already handled: the same notification can be delivered more than once (genesis-os registered its socket
+  // handler again on every config refetch), and a repeat must not download or toast again.
+  const handledRef = useRef(new Set<string>());
 
   const onNotification = useCallback(
     (detail: unknown) => {
       const payload = readTransferNotification(detail);
       if (!payload) return;
-      const { projectKey, area, kind, status, reasonCode, fileId } = payload;
+      const { jobId, projectKey, area, kind, status, reasonCode, fileId } = payload;
+      const handledKey = `${kind}:${jobId}:${status}`;
+      if (handledRef.current.has(handledKey)) return;
+      handledRef.current.add(handledKey);
       const failed = status === "Failed";
       const isExport = kind === "export";
       const reason = failed ? transferJobReasonText(reasonCode) : t(`AREA.${area}`);
