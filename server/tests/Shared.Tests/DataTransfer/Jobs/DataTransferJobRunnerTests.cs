@@ -112,7 +112,7 @@ public sealed class DataTransferJobRunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task The_notification_carries_exactly_the_ids_and_goes_to_the_requester()
+    public async Task The_notification_carries_the_ids_and_its_text_and_goes_to_the_requester()
     {
         Queued(Export("j1"));
 
@@ -123,7 +123,11 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         sent.ConfigurationName.Should().Be("export-finished");
         sent.UserIds.Should().Equal(User);
         sent.OrganizationId.Should().Be("org-1");
-        P(sent).Keys.Should().BeEquivalentTo("jobId", "projectKey", "area", "kind", "status", "reasonCode", "fileId");
+        P(sent).Keys.Should().BeEquivalentTo(
+            "jobId", "projectKey", "area", "kind", "status", "reasonCode", "fileId", "title", "description", "isSuccess");
+        P(sent)["title"].Should().Be("Your export is ready");
+        P(sent)["description"].Should().Be("Scheduler: the export file is ready to download.");
+        P(sent)["isSuccess"].Should().Be(true);
         P(sent)["jobId"].Should().Be("j1");
         P(sent)["projectKey"].Should().Be(TenantKey);
         P(sent)["area"].Should().Be(TransferAreas.Scheduler);
@@ -153,6 +157,9 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         _uploads.Should().BeEmpty();
         P(_sent.Single())["reasonCode"].Should().Be("EXPORT_TOO_LARGE");
         P(_sent.Single())["status"].Should().Be(TransferStatuses.Failed);
+        P(_sent.Single())["title"].Should().Be("Your export failed");
+        P(_sent.Single())["description"].Should().Be("Scheduler: the export file could not be made (EXPORT_TOO_LARGE).");
+        P(_sent.Single())["isSuccess"].Should().Be(false);
     }
 
     [Fact]
@@ -226,6 +233,9 @@ public sealed class DataTransferJobRunnerTests : IDisposable
         result.Skipped.Should().Be(1);
         _sent.Single().ConfigurationName.Should().Be("import-finished");
         P(_sent.Single())["status"].Should().Be(TransferStatuses.Done);
+        P(_sent.Single())["title"].Should().Be("Your import finished");
+        P(_sent.Single())["description"].Should().Be("Workflow: 1 created, 0 updated, 1 skipped, 0 failed.");
+        P(_sent.Single())["isSuccess"].Should().Be(true);
         _store.Audits.Single()["Created"].AsInt32.Should().Be(1);
     }
 
@@ -313,6 +323,9 @@ public sealed class DataTransferJobRunnerTests : IDisposable
 
         _store.Rows["j3"].ReasonCode.Should().Be(DataTransferCodes.FileNotFound);
         P(_sent.Single())["status"].Should().Be(TransferStatuses.Failed);
+        P(_sent.Single())["title"].Should().Be("Your import failed");
+        P(_sent.Single())["description"].Should().Be($"Workflow: the import could not finish ({DataTransferCodes.FileNotFound}).");
+        P(_sent.Single())["isSuccess"].Should().Be(false);
     }
 
     [Fact]
