@@ -57,10 +57,7 @@ export const Workflows = () => {
           <CardHeader className="flex flex-row items-center justify-between mb-0">
             <WorkflowFilterToolBar />
             <div className="flex flex-wrap items-center justify-end gap-1">
-              <WorkflowTransferActions
-                selectedIds={selectedIds}
-                canExportAll={workflows.length > 0}
-              />
+              <WorkflowTransferActions selectedIds={selectedIds} />
               <AddWorkflow />
             </div>
           </CardHeader>

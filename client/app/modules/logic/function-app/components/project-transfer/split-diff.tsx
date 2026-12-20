@@ -10,15 +10,15 @@ import {
 
 const LEFT_CLASS: Record<IDiffRow["kind"], string> = {
   same: "",
-  del: "bg-red-50",
+  del: "bg-error/10",
   add: "bg-muted/60",
-  mod: "bg-red-50",
+  mod: "bg-error/10",
 };
 const RIGHT_CLASS: Record<IDiffRow["kind"], string> = {
   same: "",
   del: "bg-muted/60",
-  add: "bg-emerald-50",
-  mod: "bg-emerald-50",
+  add: "bg-success/10",
+  mod: "bg-success/10",
 };
 
 const Row = ({ row }: Readonly<{ row: IDiffRow }>) => (
