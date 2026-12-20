@@ -69,7 +69,7 @@ public sealed class IamTransferClientTests : IDisposable
     {
         DelegatedTokenContext.Set("dg_" + new string('b', 64));
 
-        await Sut(null).GetRolesAsync(CancellationToken.None);
+        await Sut(null).GetMfaConfigAsync(CancellationToken.None);
 
         _handler.Authorization.Should().Be("Bearer request-token");
         _handler.Key.Should().Be("api-tenant");

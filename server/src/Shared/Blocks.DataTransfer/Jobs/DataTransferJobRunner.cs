@@ -5,7 +5,6 @@ using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Contracts;
 using Blocks.Genesis;
 using Blocks.Notifications;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 
@@ -44,12 +43,6 @@ public sealed partial class DataTransferJobRunner(
 
         try
         {
-            if (job.Kind == TransferKinds.Migrate)
-            {
-                await scope.GetRequiredService<Migration.TransferMigrationJobRunner>().RunAsync(job, ct).ConfigureAwait(false);
-                return;
-            }
-
             var handler = handlers.Resolve(scope, job.Area, job.Kind);
             switch (handler)
             {
@@ -186,9 +179,6 @@ public sealed partial class DataTransferJobRunner(
         }
 
         await store.SaveAsync(job, CancellationToken.None).ConfigureAwait(false);
-
-        // A migration step is reported on the migration, not as an import of its own.
-        if (job.Kind == TransferKinds.Migrate) return;
 
         try
         {

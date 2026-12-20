@@ -8,7 +8,6 @@ import {
 } from "@/models/project.model";
 import { projectService } from "@/services/project.service";
 import { projectService as crossProjectService } from "@blocks-identifier/services/project.service";
-import type { IMigrationRequest } from "@blocks-identifier/models/project.model";
 import { useImpersonateStore, useProjectStore, tStatic } from "@seliseblocks/genesis-os";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -241,39 +240,6 @@ export const useGetMigrationStatus = (tenantGroupId: string) => {
       );
       return hasOngoing ? MIGRATION_STATUS_POLL_MS : false;
     },
-  });
-};
-
-/** A run still working on its target: the environment card spins while one is the newest for it. */
-export const isActiveMigrationRun = (status: string | undefined) =>
-  status === "Queued" || status === "Running";
-
-/** The migration runs of the project group (newest first). Polled while any run is still working. */
-export const useGetMigrations = (tenantGroupId: string) => {
-  return useQuery({
-    // Under the status key, so the wizard's Migrate/Verify invalidations refresh it too.
-    queryKey: ["identifier", MIGRATION_STATUS_KEY, "runs", tenantGroupId],
-    queryFn: () => crossProjectService.getMigrations(tenantGroupId),
-    enabled: !!tenantGroupId,
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!Array.isArray(data)) return false;
-      return data.some((run) => isActiveMigrationRun(run.status))
-        ? MIGRATION_STATUS_POLL_MS
-        : false;
-    },
-  });
-};
-
-/** Migration/Review: what the selected features would do in the target. Nothing is written. */
-export const useReviewMigration = (payload: IMigrationRequest | undefined) => {
-  return useQuery({
-    queryKey: ["identifier", "migration", "review", payload],
-    queryFn: () => crossProjectService.reviewMigration(payload as IMigrationRequest),
-    enabled: !!payload,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
   });
 };
 

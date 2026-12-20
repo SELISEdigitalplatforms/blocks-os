@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const grant = vi.hoisted(() => ({
@@ -64,6 +65,7 @@ const errorToast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({
   showSuccessToast: (...a: unknown[]) => successToast(...a),
   showErrorToast: (...a: unknown[]) => errorToast(...a),
+  toast: vi.fn(),
 }));
 
 // ArchiveAction now previews the archive's blast radius. These list tests are about the list, not
@@ -105,6 +107,11 @@ vi.mock("../update-role/update-role", () => ({
 }));
 
 import { RolesList } from "./roles-list";
+import {
+  clearIamTransferSelection,
+  IamTransferActions,
+  iamTransferApi,
+} from "@blocks-idp/iam/components/iam-transfer-actions";
 import { IRole } from "@blocks-idp/iam/models/role";
 import { ARCHIVE_ERROR_MESSAGES } from "@blocks-idp/iam/constants/archive-error-messages";
 
@@ -429,6 +436,9 @@ describe("RolesList archive action", () => {
     const user = userEvent.setup();
     renderList([role]);
 
+    // The header's Select all, the row, its checkbox, Edit, then the trash button.
+    await user.tab();
+    await user.tab();
     await user.tab();
     await user.tab();
     await user.tab();
@@ -491,5 +501,57 @@ describe("RolesList archive action", () => {
     await user.click(screen.getByRole("button", { name: EDIT_ADMIN }));
     expect(screen.getByTestId("update-role-dialog")).toBeTruthy();
     expect(screen.queryByText("Archive this role?")).toBeNull();
+  });
+});
+
+/** The list under the layout header's Import and Export, as the Identity & Access layout shows them. */
+const renderWithHeader = (list: React.ReactNode) =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IamTransferActions />
+      {list}
+    </QueryClientProvider>,
+  );
+
+const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
+
+describe("RolesList export selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    grant.scope = undefined;
+    grant.block = undefined;
+    clearIamTransferSelection();
+  });
+
+  it("exports only the ticked roles by itemId and clears the ticks after the export starts", async () => {
+    const user = userEvent.setup();
+    const start = vi
+      .spyOn(iamTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" } as never);
+    const viewer = { ...role, itemId: "role-2", name: "Viewer", slug: "viewer" } as IRole;
+    renderWithHeader(<RolesList roles={[role, viewer]} isLoading={false} />);
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Viewer" }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+
+    await user.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["role-2"] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+    expect(
+      screen.getByRole("checkbox", { name: "Select Viewer" }).getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("ticks every shown role from the header checkbox", async () => {
+    const user = userEvent.setup();
+    const viewer = { ...role, itemId: "role-2", name: "Viewer", slug: "viewer" } as IRole;
+    renderWithHeader(<RolesList roles={[role, viewer]} isLoading={false} />);
+
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export all");
   });
 });

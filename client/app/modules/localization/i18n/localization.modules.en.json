@@ -76,6 +76,8 @@
   "MODULE_TABLE.NEW_MODULE": "New Module",
   "MODULE_TABLE.NO_MATCH": "No modules match your search.",
   "MODULE_TABLE.SEARCH_PLACEHOLDER": "Search modules...",
+  "MODULE_TABLE.SELECT_ALL_ARIA": "Select all modules on this page",
+  "MODULE_TABLE.SELECT_ROW_ARIA": "Select {{name}}",
   "MODULE_TABLE.TAG_GLOSSARY": "Tag glossary",
   "MODULE_TABLE.TITLE": "Modules",
   "NEW_LANGUAGE.ADDED": "Language added successfully.",

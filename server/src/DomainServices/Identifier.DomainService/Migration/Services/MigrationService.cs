@@ -5,14 +5,12 @@ using Identifier.DomainService.Shared;
 using FluentValidation;
 using Identifier.DomainService.Shared.Dtos;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Blocks.Genesis.Entities.Os;
 using Blocks.DataAccess;
-using Blocks.DataTransfer.Migration;
 
 namespace Identifier.DomainService.Migration
 {
@@ -34,7 +32,6 @@ namespace Identifier.DomainService.Migration
         private readonly ICryptoService _cryptoService;
         private readonly IHttpService _httpService;
         private readonly ILogger<MigrationService> _logger;
-        private readonly IServiceScopeFactory? _scopes;
 
         [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public MigrationService(
@@ -48,10 +45,8 @@ namespace Identifier.DomainService.Migration
             ICryptoService cryptoService,
             IHttpService httpService,
             ILogger<MigrationService> logger,
-            IBlocksDataAccess dataAccess,
-            IServiceScopeFactory? scopes = null)
+            IBlocksDataAccess dataAccess)
         {
-            _scopes = scopes;
             _dataAccess = dataAccess;
             _cacheClient = cacheClient;
             _messageClient = messageClient;
@@ -128,30 +123,6 @@ namespace Identifier.DomainService.Migration
                 throw;
             }
         }
-        public async Task<MigrationReviewResponse> ReviewAsync(MigrationRequest request, CancellationToken ct)
-        {
-            var validationResult = await _migrationRequestValidator.ValidateAsync(request, ct);
-            if (!validationResult.IsValid)
-            {
-                return new MigrationReviewResponse { IsSuccess = false, Errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage) };
-            }
-
-            await using var scope = TransferScope();
-            var reviews = await scope.ServiceProvider.GetRequiredService<ITransferMigrationService>()
-                .ReviewAsync(request.ProjectKey, request.TargetedProjectKey, request.Areas, ct);
-            return new MigrationReviewResponse { IsSuccess = true, Areas = reviews };
-        }
-
-        public async Task<IReadOnlyList<TransferMigrationRecord>> GetMigrationsAsync(string tenantGroupId, CancellationToken ct)
-        {
-            await using var scope = TransferScope();
-            return await scope.ServiceProvider.GetRequiredService<ITransferMigrationService>().ListAsync(tenantGroupId, ct);
-        }
-
-        // This service is a singleton and the migration service is scoped: each call gets its own scope.
-        private AsyncServiceScope TransferScope() =>
-            (_scopes ?? throw new InvalidOperationException("Environment migration by feature is not registered in this host.")).CreateAsyncScope();
-
         public static string GenerateSecureRandomNumber()
         {
             using var rng = RandomNumberGenerator.Create();
@@ -240,16 +211,123 @@ namespace Identifier.DomainService.Migration
             if (data.Code == request.VerificationCode)
             {
                 await _cacheClient.RemoveKeyAsync(request.VerificationId);
-                // Each chosen feature runs as its own import/export, step by step, as this user.
-                await using var scope = TransferScope();
-                var migrationId = await scope.ServiceProvider.GetRequiredService<ITransferMigrationService>().StartAsync(
-                    data.Request.TenantGroupId, data.Request.ProjectKey, data.Request.TargetedProjectKey, data.Request.Areas, CancellationToken.None);
+                await HandleServiceMigrations(data.Request);
                 await NotifyMigrationStarted(data.Request.ProjectKey, data.Request.TargetedProjectKey);
-                return new MigrationOtpVerificationResponse { IsSuccess = true, IsValid = true, MigrationId = migrationId };
-
+                return new MigrationOtpVerificationResponse { IsSuccess = true, IsValid = true };
             }
 
             return new MigrationOtpVerificationResponse { Errors = new Dictionary<string, string> { { ErrorMessageKey, "invalid_two_factor_code" } }, IsSuccess = false, IsValid = false };
+        }
+
+        private async Task HandleServiceMigrations(MigrationRequest request)
+        {
+            // Create migration tracker
+            var migrationTracker = new MigrationTracker
+            {
+                ItemId = Guid.NewGuid().ToString(),
+                ProjectKey = request.ProjectKey,
+                TargetedProjectKey = request.TargetedProjectKey,
+                TenantGroupId = request.TenantGroupId,
+                CreatedDate = DateTime.UtcNow,
+                LastUpdatedDate = DateTime.UtcNow,
+                CreatedBy = BlocksContext.GetContext()?.UserId ?? "system",
+                LastUpdatedBy = BlocksContext.GetContext()?.UserId ?? "system"
+            };
+
+            // Set up service properties based on requested services
+            foreach (var service in request.Services)
+            {
+                var serviceStatus = new ServiceMigrationStatus
+                {
+                    ShouldOverWriteExistingData = service.ShouldOverWriteExistingData,
+                    QueueName = GetQueueNameForService(service.ServiceName)
+                };
+
+                SetServiceProperty(migrationTracker, service.ServiceName, serviceStatus);
+            }
+
+            var trackerId = await _migrationRepository.CreateMigrationTrackerAsync(migrationTracker);
+
+            // Process each service
+            foreach (var serviceName in request.Services.Select(service => service.ServiceName))
+            {
+                var queueName = GetQueueNameForService(serviceName);
+                if (!string.IsNullOrEmpty(queueName))
+                {
+                    Console.WriteLine($"Sending migration event for service: {serviceName}, Queue: {queueName}, TrackerId: {trackerId}");
+                    await SendMigrationEvent(request, serviceName, queueName, trackerId);
+                }
+                // If queueName is null/empty, service migration is not yet implemented
+            }
+        }
+
+        private static void SetServiceProperty(MigrationTracker tracker, MigrationServiceNames serviceName, ServiceMigrationStatus status)
+        {
+            switch (serviceName)
+            {
+                case MigrationServiceNames.Authentication:
+                    tracker.Authentication = status;
+                    break;
+                case MigrationServiceNames.IAM:
+                    tracker.IAM = status;
+                    break;
+                case MigrationServiceNames.MFA:
+                    tracker.MFA = status;
+                    break;
+                case MigrationServiceNames.CAPTCHA:
+                    tracker.CAPTCHA = status;
+                    break;
+                case MigrationServiceNames.Email:
+                    tracker.Email = status;
+                    break;
+                case MigrationServiceNames.DataGateway:
+                    tracker.DataGateway = status;
+                    break;
+                case MigrationServiceNames.Notifications:
+                    tracker.Notifications = status;
+                    break;
+                case MigrationServiceNames.Storage:
+                    tracker.Storage = status;
+                    break;
+                case MigrationServiceNames.Language:
+                    tracker.LanguageService = status;
+                    break;
+            }
+        }
+
+        private static string GetQueueNameForService(MigrationServiceNames serviceName)
+        {
+            return serviceName switch
+            {
+                MigrationServiceNames.Language => IdentifierConstants.LanguageDataMigrationQueue,
+                MigrationServiceNames.IAM => IdentifierConstants.IamQueue,
+                MigrationServiceNames.Email => IdentifierConstants.GenericMigrationQueue,
+                MigrationServiceNames.Authentication => "", // Not migrated yet: no queue name defined for the Authentication service
+                MigrationServiceNames.MFA => "", // Not migrated yet: no queue name defined for the MFA service
+                MigrationServiceNames.CAPTCHA => "", // Not migrated yet: no queue name defined for the CAPTCHA service
+                MigrationServiceNames.DataGateway => IdentifierConstants.GenericMigrationQueue,
+                MigrationServiceNames.Notifications => "", // Not migrated yet: no queue name defined for the Notifications service
+                MigrationServiceNames.Storage => "", // Not migrated yet: no queue name defined for the Storage service
+                _ => "" // Unknown service
+            };
+        }
+
+
+        private async Task SendMigrationEvent(MigrationRequest request, MigrationServiceNames serviceName, string queueName, string? trackerId = null)
+        {
+            await _messageClient.SendToConsumerAsync(
+                new ConsumerMessage<Dtos.EnvironmentDataMigrationEvent>
+                {
+                    ConsumerName = queueName,
+                    Payload = new Dtos.EnvironmentDataMigrationEvent
+                    {
+                        ProjectKey = request.ProjectKey,
+                        TargetedProjectKey = request.TargetedProjectKey,
+                        ShouldOverWriteExistingData = request.Services.Any(s => s.ServiceName == serviceName && s.ShouldOverWriteExistingData),
+                        TrackerId = trackerId // Add trackerId to the payload
+                    }
+                }
+            );
         }
 
         public async Task<bool> NotifyDataMigrationProgress(bool response, string projectKey, string targetedProjectKey)
@@ -392,6 +470,215 @@ namespace Identifier.DomainService.Migration
 
             var activeServices = services.Where(s => s != null).ToList();
             return activeServices.Any() && activeServices.All(s => s!.IsCompleted);
+        }
+
+        public async Task MigrateEnvironmentDataAsync(string projectKey, string targetedProjectKey, bool shouldOverwriteExistingData, string trackerId)
+        {
+            var tracker = await _migrationRepository.GetMigrationTrackerAsync(trackerId);
+            if (tracker == null)
+            {
+                _logger.LogError("Migration tracker not found for trackerId: {TrackerId}", trackerId);
+                return;
+            }
+
+            // Get incomplete services that use GenericMigrationQueue
+            var incompleteGenericServices = GetIncompleteServicesUsingGenericQueue(tracker);
+
+            if (!incompleteGenericServices.Any())
+            {
+                _logger.LogInformation("No incomplete services using GenericMigrationQueue found for trackerId: {TrackerId}", trackerId);
+                return;
+            }
+
+            _logger.LogInformation("Found {Count} incomplete services using GenericMigrationQueue for trackerId: {TrackerId}",
+                incompleteGenericServices.Count, trackerId);
+
+            // Migrate collections for each incomplete service
+            foreach (var serviceName in incompleteGenericServices)
+            {
+                try
+                {
+                    var requiredCollections = GetRequiredCollectionsForService(serviceName);
+                    _logger.LogInformation("Migrating {CollectionCount} collections for service {ServiceName}",
+                        requiredCollections.Count, serviceName);
+
+                    await MigrateServiceCollections(projectKey, targetedProjectKey, shouldOverwriteExistingData,
+                        serviceName, requiredCollections, trackerId);
+
+                    _logger.LogInformation("Successfully migrated collections for service {ServiceName}", serviceName);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error migrating collections for service {ServiceName} in trackerId: {TrackerId}",
+                        serviceName, trackerId);
+
+                    // Send completion event for failed migration
+                    await SendMigrationCompletionEvent(trackerId, serviceName, false, ex.Message);
+                }
+            }
+        }
+
+        private static List<MigrationServiceNames> GetIncompleteServicesUsingGenericQueue(MigrationTracker tracker)
+        {
+            var incompleteServices = new List<MigrationServiceNames>();
+
+            // Map each service property to its corresponding enum and check if it uses GenericMigrationQueue
+            var serviceMapping = new Dictionary<MigrationServiceNames, ServiceMigrationStatus?>
+            {
+                { MigrationServiceNames.Authentication, tracker.Authentication },
+                { MigrationServiceNames.IAM, tracker.IAM },
+                { MigrationServiceNames.MFA, tracker.MFA },
+                { MigrationServiceNames.CAPTCHA, tracker.CAPTCHA },
+                { MigrationServiceNames.Email, tracker.Email },
+                { MigrationServiceNames.DataGateway, tracker.DataGateway },
+                { MigrationServiceNames.Notifications, tracker.Notifications },
+                { MigrationServiceNames.Storage, tracker.Storage },
+                { MigrationServiceNames.Language, tracker.LanguageService }
+            };
+
+            foreach (var kvp in serviceMapping)
+            {
+                var serviceName = kvp.Key;
+                var serviceStatus = kvp.Value;
+
+                // Check if service is tracked and not completed
+                if (serviceStatus != null && !serviceStatus.IsCompleted)
+                {
+                    // Check if this service uses GenericMigrationQueue
+                    var queueName = GetQueueNameForService(serviceName);
+                    if (queueName == IdentifierConstants.GenericMigrationQueue)
+                    {
+                        incompleteServices.Add(serviceName);
+                    }
+                }
+            }
+
+            return incompleteServices;
+        }
+
+        private static List<string> GetRequiredCollectionsForService(MigrationServiceNames serviceName)
+        {
+            return serviceName switch
+            {
+                MigrationServiceNames.DataGateway => new List<string>
+                {
+                    "SchemaDefinitions",
+                    "DataAccessPolicys",
+                    "DataValidations"
+                },
+                MigrationServiceNames.Email => new List<string>
+                {
+                    "EmailTemplates"
+                },
+                MigrationServiceNames.Authentication => new List<string>
+                {
+                    // "AuthProviders",
+                    // "AuthConfigurations",
+                    // "AuthTokens",
+                    // "OAuthSettings"
+                },
+                MigrationServiceNames.MFA => new List<string>
+                {
+                    // "MfaSettings",
+                    // "MfaDevices",
+                    // "MfaBackupCodes"
+                },
+                MigrationServiceNames.CAPTCHA => new List<string>
+                {
+                    // "CaptchaSettings",
+                    // "CaptchaProviders"
+                },
+                MigrationServiceNames.Notifications => new List<string>
+                {
+                    // "NotificationTemplates",
+                    // "NotificationSettings",
+                    // "NotificationChannels",
+                    // "NotificationSubscriptions"
+                },
+                MigrationServiceNames.Storage => new List<string>
+                {
+                    // "StorageConfigurations",
+                    // "StorageProviders",
+                    // "FileMetadata",
+                    // "StoragePolicies"
+                },
+                _ => new List<string>() // Return empty list for services not using GenericMigrationQueue
+            };
+        }
+
+        private async Task MigrateServiceCollections(string projectKey, string targetedProjectKey,
+            bool shouldOverwriteExistingData, MigrationServiceNames serviceName,
+            List<string> requiredCollections, string trackerId)
+        {
+            try
+            {
+                _logger.LogInformation("Starting migration of {CollectionCount} collections for service {ServiceName} from {ProjectKey} to {TargetedProjectKey}",
+                    requiredCollections.Count, serviceName, projectKey, targetedProjectKey);
+
+                foreach (var collectionName in requiredCollections)
+                {
+                    await MigrateCollection(projectKey, targetedProjectKey, collectionName, shouldOverwriteExistingData);
+                    _logger.LogDebug("Successfully migrated collection {CollectionName} for service {ServiceName}",
+                        collectionName, serviceName);
+                }
+
+                // Send completion event for successful migration
+                await SendMigrationCompletionEvent(trackerId, serviceName, true, null);
+                _logger.LogInformation("Completed migration of all collections for service {ServiceName}", serviceName);
+            }
+            catch (Exception ex)
+            {
+                // Logged by the caller (MigrateEnvironmentDataAsync) with ServiceName and TrackerId.
+                // Send completion event for failed migration
+                await SendMigrationCompletionEvent(trackerId, serviceName, false, ex.Message);
+                throw;
+            }
+        }
+
+        [SuppressMessage("Major Code Smell", "S2139:Exceptions should be either logged or rethrown but not both", Justification = "Only this log names the failing collection; wrapping would change ex.Message, which callers persist as the tracker ErrorMessage in the migration completion event.")]
+        private async Task MigrateCollection(string sourceProjectKey, string targetProjectKey,
+            string collectionName, bool shouldOverwriteExistingData)
+        {
+            try
+            {
+                _logger.LogDebug("Migrating collection {CollectionName} from {SourceProject} to {TargetProject}",
+                    collectionName, sourceProjectKey, targetProjectKey);
+
+                var (totalDocuments, migratedDocuments) = await _migrationRepository.MigrateCollectionAsync(sourceProjectKey, targetProjectKey,
+                    collectionName, shouldOverwriteExistingData);
+
+                _logger.LogInformation("Collection {CollectionName} migration completed: migrated {MigratedCount} out of {TotalCount} documents",
+                    collectionName, migratedDocuments, totalDocuments);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to migrate collection {CollectionName} from {SourceProject} to {TargetProject}",
+                    collectionName, sourceProjectKey, targetProjectKey);
+                throw;
+            }
+        }
+
+        private async Task SendMigrationCompletionEvent(string trackerId, MigrationServiceNames serviceName, bool isSuccess, string? errorMessage)
+        {
+            var completionEvent = new Dtos.MigrationCompletionEvent
+            {
+                TrackerId = trackerId,
+                ServiceName = serviceName.ToString(),
+                IsSuccess = isSuccess,
+                ErrorMessage = errorMessage,
+                CompletedAt = DateTime.UtcNow
+            };
+
+            await _messageClient.SendToConsumerAsync(
+                new ConsumerMessage<Dtos.MigrationCompletionEvent>
+                {
+                    ConsumerName = IdentifierConstants.MigrationCompletionTopic,
+                    Payload = completionEvent
+                }
+            );
+
+            _logger.LogInformation("Migration completion event sent for service {ServiceName}, TrackerId: {TrackerId}, Success: {IsSuccess}",
+                serviceName, trackerId, isSuccess);
         }
 
         public async Task<bool> DataCleanupAsync(DataCleanupRequest request)

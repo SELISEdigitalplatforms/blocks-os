@@ -55,8 +55,6 @@ public static class DataTransferCodes
 
     // Warning codes.
     public const string SecretMissing = "SECRET_MISSING";
-    /// <summary>A new item needs a secret, and the migration does not copy secrets (or the source has none).</summary>
-    public const string SecretRequired = "SECRET_REQUIRED";
     public const string SecretDuplicate = "SECRET_DUPLICATE";
     public const string SecretCheckUnavailable = "SECRET_CHECK_UNAVAILABLE";
     public const string ValueMasked = "VALUE_MASKED";

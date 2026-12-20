@@ -1,5 +1,3 @@
-using Functions.DomainService.TenantApp.Transfer;
-using Proxy.DomainService.Transfer;
 using Api.Composition.Logic;
 using Blocks.Extensions.DependencyInjection;
 using Blocks.Genesis;
@@ -89,10 +87,8 @@ public static class LogicArea
         services.RegisterAllMailApplicationServices();
         services.AddWorkflowExecutionEngine();
         services.AddProxyServices();
-        services.AddProxyMigrationStep();
         services.AddSchedulerServices();
         services.AddFunctionsServices(view);
-        services.AddFunctionMigration();
         // The workflow "function" step: an HTTP call to the Function App Gateway (Functions depends on Workflow).
         services.AddSingleton<Workflow.DomainService.Nodes.INodeExecutor, Functions.DomainService.Nodes.ActionFunctionNode>();
         // The storage driver's facade over the storage services the data area registered (AddStorageDomainServices).

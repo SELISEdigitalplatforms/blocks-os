@@ -26,9 +26,7 @@ import {
   IGetPublicCertificateResponse,
   IGetSubscriptionUsageResponse,
   IMigrationInitiateResponse,
-  IGetMigrationsResponse,
   IMigrationRequest,
-  IMigrationReviewResponse,
   IMigrationStatusResponse,
   IMigrationVerificationResponse,
   IProjectGroup,
@@ -195,10 +193,6 @@ export class ProjectService {
   }
 
   // Data Migration Methods
-  reviewMigration(payload: IMigrationRequest): Promise<IMigrationReviewResponse> {
-    return http.post(MIGRATION_ENDPOINTS.REVIEW, payload, undefined, { absoluteUrl: true });
-  }
-
   initiateMigration(payload: IMigrationRequest): Promise<IMigrationInitiateResponse> {
     return http.post(MIGRATION_ENDPOINTS.MIGRATE, payload, undefined, { absoluteUrl: true });
   }
@@ -209,11 +203,6 @@ export class ProjectService {
 
   getMigrationStatus(tenantGroupId: string): Promise<IMigrationStatusResponse> {
     const url = `${MIGRATION_ENDPOINTS.GET_STATUS}?tenantGroupId=${tenantGroupId}`;
-    return http.get(url, undefined, { absoluteUrl: true });
-  }
-
-  getMigrations(tenantGroupId: string): Promise<IGetMigrationsResponse> {
-    const url = `${MIGRATION_ENDPOINTS.GET_MIGRATIONS}?tenantGroupId=${encodeURIComponent(tenantGroupId)}`;
     return http.get(url, undefined, { absoluteUrl: true });
   }
 

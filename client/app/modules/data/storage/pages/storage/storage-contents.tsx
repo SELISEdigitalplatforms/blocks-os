@@ -23,6 +23,7 @@ import { StorageFiltersToolbar } from "@/modules/data/storage/pages/storage/comp
 import { StorageConfigTransferActions } from "@/modules/data/storage/components/storage-config-transfer/storage-config-transfer-actions";
 import { getStorageDisplayName } from "@/modules/data/storage/utils/storage-provider";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 
 const DATA_STORAGE_MODULE = "data.storage";
 
@@ -113,6 +114,18 @@ export function StorageContents() {
     return filteredConfigurations.map(mapConfigurationToCardData);
   }, [configurations, filters]);
 
+  // The configurations ticked for Export; Default is built in and never exported, and one no longer listed drops out.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  const exportableIds = useMemo(
+    () => new Set(configurations.filter((c) => c.name?.trim() !== "Default").map((c) => c.itemId)),
+    [configurations],
+  );
+  const exportIds = [...ticked].filter((id) => exportableIds.has(id));
+  const selectedIds = new Set(exportIds);
+  const shownExportableIds = filteredData
+    .map((storage) => storage.id)
+    .filter((id) => exportableIds.has(id));
+
   const handleAddConfiguration = () => {
     setEditingStorage(null);
     setSaveDialogOpen(true);
@@ -144,9 +157,20 @@ export function StorageContents() {
           onAddConfiguration={handleAddConfiguration}
           onConnectStorage={() => console.error("Connect to storage")}
           actions={
-            <StorageConfigTransferActions
-              canExport={!loading && configurations.some((c) => c.name !== "Default")}
-            />
+            <>
+              {!loading && shownExportableIds.length > 0 && (
+                <TransferSelectAll
+                  shownIds={shownExportableIds}
+                  selectedIds={selectedIds}
+                  onChange={setTicked}
+                />
+              )}
+              <StorageConfigTransferActions
+                canExport={!loading && configurations.some((c) => c.name !== "Default")}
+                selectedIds={exportIds}
+                onExported={() => setTicked(new Set())}
+              />
+            </>
           }
         />
 
@@ -179,6 +203,16 @@ export function StorageContents() {
                 onViewDetails={handleViewDetails}
                 onEdit={handleEdit}
                 onRemove={handleRemove}
+                select={
+                  exportableIds.has(storage.id) && (
+                    <TransferSelectRow
+                      id={storage.id}
+                      name={storage.title}
+                      selectedIds={selectedIds}
+                      onChange={setTicked}
+                    />
+                  )
+                }
                 // onDisconnect={handleDisconnect}
               />
             ))}

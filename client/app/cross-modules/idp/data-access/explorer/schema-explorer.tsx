@@ -1,3 +1,4 @@
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { cn } from "@/lib/utils";
 import { useT } from "@seliseblocks/genesis-os";
@@ -32,20 +33,28 @@ const SchemaListSkeleton = () => (
   </div>
 );
 
+/** The schemas ticked for Export, and how to change them. */
+type ExportSelection = {
+  selectedIds: ReadonlySet<string>;
+  onSelectedIdsChange: (ids: Set<string>) => void;
+};
+
 function SchemaRow({
   schema,
   isSelected,
   onSelect,
-}: Readonly<{ schema: PlatformSchema; isSelected: boolean; onSelect: (id: string) => void }>) {
+  selection,
+}: Readonly<{
+  schema: PlatformSchema;
+  isSelected: boolean;
+  onSelect: (id: string) => void;
+  selection: ExportSelection;
+}>) {
   const exposure = schemaExposure(schema);
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(schema.id)}
-      aria-current={isSelected ? "true" : undefined}
-      title={`${schema.schemaName} · ${schema.collectionName}`}
+    <div
       className={cn(
-        "dg-interactive relative flex h-[34px] w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
+        "dg-interactive relative flex h-[34px] w-full items-center gap-2.5 rounded-md pl-2.5",
         isSelected
           ? "bg-primary/10 text-primary"
           : "text-foreground/80 hover:bg-muted/40 hover:text-foreground",
@@ -54,24 +63,38 @@ function SchemaRow({
       {isSelected && (
         <span className="absolute inset-y-2 left-0 w-[2.5px] rounded-r-sm bg-primary" />
       )}
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate text-[13px]",
-          isSelected ? "font-semibold" : "font-normal",
-        )}
+      <TransferSelectRow
+        id={schema.id}
+        name={schema.schemaName}
+        selectedIds={selection.selectedIds}
+        onChange={selection.onSelectedIdsChange}
+      />
+      <button
+        type="button"
+        onClick={() => onSelect(schema.id)}
+        aria-current={isSelected ? "true" : undefined}
+        title={`${schema.schemaName} · ${schema.collectionName}`}
+        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md pr-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
       >
-        {schema.schemaName}
-      </span>
-      {exposure && <AccessTierDot tier={exposure.tier} title={exposure.reason} />}
-      <span
-        className={cn(
-          "shrink-0 text-[11px]",
-          isSelected ? "text-primary/60" : "text-muted-foreground/70",
-        )}
-      >
-        {schema.service}
-      </span>
-    </button>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-[13px]",
+            isSelected ? "font-semibold" : "font-normal",
+          )}
+        >
+          {schema.schemaName}
+        </span>
+        {exposure && <AccessTierDot tier={exposure.tier} title={exposure.reason} />}
+        <span
+          className={cn(
+            "shrink-0 text-[11px]",
+            isSelected ? "text-primary/60" : "text-muted-foreground/70",
+          )}
+        >
+          {schema.service}
+        </span>
+      </button>
+    </div>
   );
 }
 
@@ -82,12 +105,14 @@ function SchemaList({
   isFilteredOrSearched,
   selectedSchemaId,
   onSelectSchema,
+  selection,
 }: Readonly<{
   isLoading: boolean;
   schemas: PlatformSchema[];
   isFilteredOrSearched: boolean;
   selectedSchemaId?: string | null;
   onSelectSchema: (id: string) => void;
+  selection: ExportSelection;
 }>) {
   const { t } = useT(I18N_MODULE);
   if (isLoading) return <SchemaListSkeleton />;
@@ -100,6 +125,7 @@ function SchemaList({
             schema={schema}
             isSelected={schema.id === selectedSchemaId}
             onSelect={onSelectSchema}
+            selection={selection}
           />
         ))}
       </>
@@ -140,16 +166,20 @@ export function SchemaExplorer({
   onServiceChange,
   onSearchChange,
   onSelectSchema,
-}: Readonly<{
-  schemas: PlatformSchema[];
-  isLoading: boolean;
-  service: string;
-  search: string;
-  selectedSchemaId?: string | null;
-  onServiceChange: (service: string) => void;
-  onSearchChange: (search: string) => void;
-  onSelectSchema: (id: string) => void;
-}>) {
+  selectedIds,
+  onSelectedIdsChange,
+}: Readonly<
+  {
+    schemas: PlatformSchema[];
+    isLoading: boolean;
+    service: string;
+    search: string;
+    selectedSchemaId?: string | null;
+    onServiceChange: (service: string) => void;
+    onSearchChange: (search: string) => void;
+    onSelectSchema: (id: string) => void;
+  } & ExportSelection
+>) {
   const { t } = useT(I18N_MODULE);
   const visible = filterSchemas(schemas, service, search);
   const isFilteredOrSearched = service !== "all" || search.trim().length > 0;
@@ -157,6 +187,13 @@ export function SchemaExplorer({
   return (
     <div className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-sm border border-border/40 bg-card">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/40 pl-4 pr-2">
+        {!isLoading && (
+          <TransferSelectAll
+            shownIds={visible.map((schema) => schema.id)}
+            selectedIds={selectedIds}
+            onChange={onSelectedIdsChange}
+          />
+        )}
         <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">
           {t("SCHEMA_EXPLORER.TITLE")}
         </h2>
@@ -213,6 +250,7 @@ export function SchemaExplorer({
           isFilteredOrSearched={isFilteredOrSearched}
           selectedSchemaId={selectedSchemaId}
           onSelectSchema={onSelectSchema}
+          selection={{ selectedIds, onSelectedIdsChange }}
         />
       </div>
     </div>

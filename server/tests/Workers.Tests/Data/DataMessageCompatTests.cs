@@ -19,8 +19,6 @@ public class DataMessageCompatTests
     private static readonly Dictionary<string, Type> Messages = new[]
     {
         typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent), typeof(DataImportEvent),
-        // Environment migration: the schemas step's transfer job (the Api sends the job id only).
-        typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage),
     }.ToDictionary(t => t.Name);
 
     public static TheoryData<string> Keys => new([.. Messages.Keys, "SchemaExportEvent.minimal", "SchemaExportEvent.schemanames", "SchemaImportEvent.items"]);
@@ -32,7 +30,7 @@ public class DataMessageCompatTests
     private static readonly Dictionary<string, string[]> AddedSinceCutOff = new()
     {
         [nameof(SchemaExportEvent)] = [nameof(SchemaExportEvent.SchemaNames)],   // #97: export of selected schemas
-        [nameof(SchemaImportEvent)] = [nameof(SchemaImportEvent.ContentHash), nameof(SchemaImportEvent.Items), nameof(SchemaImportEvent.NeverDelete)],   // #99: reviewed import; migration never deletes
+        [nameof(SchemaImportEvent)] = [nameof(SchemaImportEvent.ContentHash), nameof(SchemaImportEvent.Items), nameof(SchemaImportEvent.NeverDelete)],   // #99: reviewed import; NeverDelete kept for environment migration (on hold)
     };
 
     private static string TypeName(string key) => key.Split('.')[0];

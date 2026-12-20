@@ -1,10 +1,7 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Areas;
-using Blocks.DataTransfer.Migration;
-using Blocks.Secrets;
 using Configuration.DomainService.Actions;
-using Configuration.DomainService.Shared.Secrets;
 using Configuration.DomainService.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -112,7 +109,7 @@ public sealed class WebhookTransferItems(IWebhookService webhooks, IActionsServi
         Actions = Texts(item["actions"]),
     };
 
-    internal static string? KeyOfItem(JsonObject item) => Text(item, "name")?.Trim();
+    private static string? KeyOfItem(JsonObject item) => Text(item, "name")?.Trim();
 
     private static WebhookView Saved(ServiceOutcome<WebhookView> answer) =>
         answer is { IsOk: true, Value: { } view } ? view : throw ErrorOf(answer.ErrorCode);
@@ -148,40 +145,11 @@ public sealed class WebhookTransferItems(IWebhookService webhooks, IActionsServi
         item[field] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
 }
 
-/// <summary>
-/// Reads each exported webhook's signing secret in the source for "Copy secrets", as the caller. A new webhook can't be
-/// created without one (the service requires it).
-/// </summary>
-public sealed class WebhookSecretReader(IWebhookRepository webhooks, ISecretService secrets) : ITransferSecretReader
-{
-    public string Area => WebhookTransferArea.Name;
-
-    public async Task<IReadOnlyList<IReadOnlyDictionary<string, string>>> ReadAsync(IReadOnlyList<JsonObject> items, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-        var here = await webhooks.GetAllAsync(ct).ConfigureAwait(false);
-        var result = new List<IReadOnlyDictionary<string, string>>(items.Count);
-        foreach (var item in items)
-        {
-            var key = WebhookTransferItems.KeyOfItem(item);
-            var entry = key is null ? null : here.FirstOrDefault(w => string.Equals(w.Name?.Trim(), key, StringComparison.OrdinalIgnoreCase));
-            var value = await TransferSecretValue.ReadAsync(secrets, entry?.SecretRef, ct).ConfigureAwait(false);
-            result.Add(value is null
-                ? new Dictionary<string, string>(StringComparer.Ordinal)
-                : new Dictionary<string, string>(StringComparer.Ordinal) { [WebhookTransferArea.SecretField] = value });
-        }
-
-        return result;
-    }
-
-    public bool NeedsSecretToCreate(JsonObject item) => true;
-}
-
 public static class WebhookTransferServiceCollectionExtensions
 {
     /// <summary>
-    /// The webhook transfer area and its secret reader (Api and the os worker part). The webhook service and what it
-    /// needs are added only when not there yet: both hosts have them from <c>AddActionsAndWebhooks</c>.
+    /// The webhook transfer area (Api and the os worker part). The webhook service and what it needs are added only
+    /// when not there yet: both hosts have them from <c>AddActionsAndWebhooks</c>.
     /// </summary>
     public static IServiceCollection AddWebhookTransfer(this IServiceCollection services)
     {
@@ -194,8 +162,6 @@ public static class WebhookTransferServiceCollectionExtensions
         services.TryAddSingleton<IWebhookDnsResolver, SystemDnsResolver>();
         services.TryAddSingleton<IWebhookAddressGuard, WebhookAddressGuard>();
         services.TryAddSingleton<IWebhookService, WebhookService>();
-        services.AddBlocksSecrets();
-        services.AddTransferSecretReader<WebhookSecretReader>();
         return services.AddNameKeyTransfer<WebhookTransferArea, WebhookTransferItems>();
     }
 }

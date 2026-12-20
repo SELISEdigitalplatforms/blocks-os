@@ -1,1 +1,6 @@
-export { IamTransferActions, iamTransferApi } from "./iam-transfer-actions";
+export {
+  clearIamTransferSelection,
+  IamTransferActions,
+  iamTransferApi,
+  useIamTransferSelection,
+} from "./iam-transfer-actions";

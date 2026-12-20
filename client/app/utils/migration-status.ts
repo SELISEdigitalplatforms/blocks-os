@@ -1,8 +1,5 @@
-import { MIGRATION_ONGOING_WINDOW_MS, isActiveMigrationRun } from "@/hooks/use-project";
-import type {
-  IGetMigrationsResponse,
-  IMigrationStatusResponse,
-} from "@blocks-identifier/models/project.model";
+import { MIGRATION_ONGOING_WINDOW_MS } from "@/hooks/use-project";
+import type { IMigrationStatusResponse } from "@blocks-identifier/models/project.model";
 
 const IN_PROGRESS = "in-progress";
 export type MigrationState = typeof IN_PROGRESS | "failed" | "done";
@@ -55,32 +52,6 @@ export const getMigrationStateForTarget = (
   );
   if (states.has(IN_PROGRESS)) return IN_PROGRESS;
   return states.has("failed") ? "failed" : "done";
-};
-
-/** The state of the newest run (GetMigrations, newest first) aimed at one environment. */
-export const getRunStateForTarget = (
-  runs: IGetMigrationsResponse | undefined,
-  tenantId: string,
-): MigrationState => {
-  if (!Array.isArray(runs)) return "done";
-  const newest = runs.find((run) => run.targetedProjectKey === tenantId);
-  if (isActiveMigrationRun(newest?.status)) return IN_PROGRESS;
-  return newest?.status === "Failed" ? "failed" : "done";
-};
-
-/** Old trackers and new runs together: running wins over failed. */
-export const getEnvironmentMigrationState = (
-  trackers: IMigrationStatusResponse | undefined,
-  runs: IGetMigrationsResponse | undefined,
-  tenantId: string,
-  now: number = Date.now(),
-): MigrationState => {
-  const states = [
-    getMigrationStateForTarget(trackers, tenantId, now),
-    getRunStateForTarget(runs, tenantId),
-  ];
-  if (states.includes(IN_PROGRESS)) return IN_PROGRESS;
-  return states.includes("failed") ? "failed" : "done";
 };
 
 export type MigrationNotificationOutcome = {
