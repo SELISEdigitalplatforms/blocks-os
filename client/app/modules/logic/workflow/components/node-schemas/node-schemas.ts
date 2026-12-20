@@ -59,4 +59,6 @@ export const NodeSchemasDefinition: Record<string, NodeSchemaDefinition> = {
   triggererrorTriggerv2: NodeSchemaTriggerErrorTriggerV2,
   triggermanualv2: NodeSchemaTriggerManualV2,
   actioniamUserv2: NodeSchemaActionIamUserV2,
+  // v3: the step calls the function over HTTP (Function App); v1/v2 steps load through the same schema.
+  actionfunctionv3: NodeSchemaActionFunction,
 };

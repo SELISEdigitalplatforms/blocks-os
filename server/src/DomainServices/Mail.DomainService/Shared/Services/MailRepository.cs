@@ -370,9 +370,18 @@ namespace Mail.DomainService.Services
             var dbContext = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId);
             var collection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
 
+            // A mail groups on its mail id when its rows have one (attempt row, SES rows with X-Blocks-Mail-Id),
+            // otherwise on its message id as before. Its attempt row (id = mail id) sorts first, so $last never
+            // gives its status when the mail has SES rows; between rows of one date a Sent row sorts first.
+            const string attemptRank = "_attemptRank";
+            const string statusRank = "_statusRank";
+            var mailGroupKey = new BsonDocument("$ifNull", new BsonArray { $"${nameof(MailBoxEntity.MailId)}", $"${nameof(MailBoxEntity.MessageId)}" });
+            var isAttemptRow = new BsonDocument("$eq", new BsonArray { "$_id", $"${nameof(MailBoxEntity.MailId)}" });
+            var isSentRow = new BsonDocument("$eq", new BsonArray { $"${nameof(MailBoxEntity.Status)}", nameof(MailStatus.Sent) });
+
             var groupBy = new BsonDocument
                                         {
-                                            { "_id", $"${nameof(MailBoxEntity.MessageId)}" },
+                                            { "_id", mailGroupKey },
                                             { nameof(MailBoxEntityResponse.Timeline),new BsonDocument{
                                                                 { "$push",new BsonDocument{
                                                                     { nameof(MailBoxEntityResponse.Status),$"${nameof(MailBoxEntity.Status)}"},
@@ -449,7 +458,12 @@ namespace Mail.DomainService.Services
             var baseAggregate = collection.Aggregate()
                 .Match(scope.Filter)
                 .Match(typeMatch)
-                .Sort(Builders<MailBoxEntity>.Sort.Ascending(x => x.Date)) 
+                .AppendStage<MailBoxEntity>(new BsonDocument("$addFields", new BsonDocument
+                {
+                    { attemptRank, new BsonDocument("$cond", new BsonArray { isAttemptRow, 0, 1 }) },
+                    { statusRank, new BsonDocument("$cond", new BsonArray { isSentRow, 0, 1 }) },
+                }))
+                .Sort(new BsonDocument { { attemptRank, 1 }, { nameof(MailBoxEntity.Date), 1 }, { statusRank, 1 } })
                 .Group(groupBy)
                 .Match(match)
                 .Sort(new BsonDocument(nameof(MailBoxEntityResponse.Date), -1));
@@ -470,7 +484,9 @@ namespace Mail.DomainService.Services
         {
             var dbContext = _dbContextProvider.GetDatabase(tenantId);
             var collection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
-            var filter = Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId);
+            var filter = Builders<MailBoxEntity>.Filter.Or(
+                Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId),
+                Builders<MailBoxEntity>.Filter.Eq(x => x.MailId, messageId));
 
             var scope = await _dataAccess.ReadAsync(LogicSchemas.MailBoxEntity, filter, "Mail.MailRepository.GetMailBoxMail", tenantId);
             if (!scope.Granted) return null;
@@ -481,8 +497,10 @@ namespace Mail.DomainService.Services
                 return null;
             }
 
+            // The attempt row only when the mail has no other row, so it never hides an SES status.
             var latestEntity = entities
-                .OrderByDescending(x => x.Date)
+                .OrderByDescending(x => string.IsNullOrEmpty(x.MailId) || x.ItemId != x.MailId)
+                .ThenByDescending(x => x.Date)
                 .ThenByDescending(x => x.Status != MailStatus.Sent)
                 .First();
 

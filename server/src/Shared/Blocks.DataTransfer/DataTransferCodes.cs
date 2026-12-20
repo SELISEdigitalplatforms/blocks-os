@@ -14,11 +14,15 @@ public static class DataTransferCodes
     public const string WrongFormat = "WRONG_FORMAT";
     public const string UnsupportedVersion = "UNSUPPORTED_VERSION";
     public const string NoItems = "NO_ITEMS";
-    public const string TooManyItems = "TOO_MANY_ITEMS";
     public const string InvalidChoices = "INVALID_CHOICES";
     public const string ExportNoItems = "EXPORT_NO_ITEMS";
-    public const string ExportTooManyItems = "EXPORT_TOO_MANY_ITEMS";
     public const string ExportTooLarge = "EXPORT_TOO_LARGE";
+    /// <summary>No such file in this project, or the caller may not download it.</summary>
+    public const string FileNotFound = "FILE_NOT_FOUND";
+    /// <summary>Apply: the stored file is not the one the preview read.</summary>
+    public const string FileChanged = "FILE_CHANGED";
+    /// <summary>Apply: an item here that a chosen update row matched changed since the preview.</summary>
+    public const string ChangedAfterPreview = "CHANGED_AFTER_PREVIEW";
 
     // Transfer job reason codes (#283), besides any code a handler throws.
     public const string QueueFailed = "QUEUE_FAILED";
@@ -36,6 +40,18 @@ public static class DataTransferCodes
     public const string UpdateNotAllowed = "UPDATE_NOT_ALLOWED";
     public const string UpdateFailed = "UPDATE_FAILED";
     public const string SkippedByUser = "SKIPPED_BY_USER";
+    /// <summary>Two items here share the item's name key.</summary>
+    public const string AmbiguousMatch = "AMBIGUOUS_MATCH";
+    /// <summary>An update-only area and no item here has the item's key.</summary>
+    public const string NotFoundHere = "NOT_FOUND_HERE";
+    /// <summary>A built-in item: never exported or imported.</summary>
+    public const string BuiltIn = "BUILT_IN";
+    /// <summary>The item has no key (name or code).</summary>
+    public const string InvalidItem = "INVALID_ITEM";
+    /// <summary>An earlier item of the file has the same key.</summary>
+    public const string DuplicateInFile = "DUPLICATE_IN_FILE";
+    /// <summary>A chosen export id is not here (values: <c>ids</c>).</summary>
+    public const string ItemNotFound = "ITEM_NOT_FOUND";
 
     // Warning codes.
     public const string SecretMissing = "SECRET_MISSING";

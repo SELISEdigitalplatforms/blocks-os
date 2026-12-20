@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer.Contracts;
-using Microsoft.AspNetCore.Http;
 
 namespace Blocks.DataTransfer;
 
@@ -14,15 +13,18 @@ public interface IDataTransferHelper
 
     // ---- Envelope ----
 
-    /// <summary>The upload's bytes. <c>FILE_REQUIRED</c> when null or empty; reads at most MaxImportFileBytes + 1 bytes, <c>FILE_TOO_LARGE</c> above the limit.</summary>
-    Task<byte[]> ReadUploadAsync(IFormFile? file, CancellationToken ct);
-
-    /// <summary>The caller's tenant environment and project name; empty strings when the tenant is unknown.</summary>
+    /// <summary>The caller's tenant environment and project name (empty strings when the tenant is unknown), tenant and organization.</summary>
     Task<EnvelopeSource> GetSourceAsync(CancellationToken ct);
 
     /// <summary>
+    /// True when the file was exported from the caller's tenant and organization: only then may an id key match an item
+    /// here. A file without a tenant (written before) is from another place.
+    /// </summary>
+    bool IsSamePlace(EnvelopeSource? source);
+
+    /// <summary>
     /// An envelope stamped now (UTC), with one <see cref="ComputeHash{T}"/> per item (leaving out <paramref name="hashIgnore"/>).
-    /// <c>EXPORT_NO_ITEMS</c> / <c>EXPORT_TOO_MANY_ITEMS</c>; never truncates.
+    /// <c>EXPORT_NO_ITEMS</c> for none.
     /// </summary>
     DataTransferEnvelope<TItem> Wrap<TItem>(string format, int schemaVersion, IReadOnlyList<TItem> items,
         IReadOnlyList<string> secretNames, IReadOnlyList<MaskedValue> maskedValues, EnvelopeSource source, IEnumerable<string>? hashIgnore = null);
@@ -33,17 +35,22 @@ public interface IDataTransferHelper
     /// </summary>
     string ComputeHash<T>(T item, IEnumerable<string>? ignore = null);
 
-    /// <summary>Indented UTF-8 JSON. <c>EXPORT_TOO_LARGE</c> above MaxImportFileBytes, and no bytes.</summary>
-    byte[] Serialize<TItem>(DataTransferEnvelope<TItem> envelope);
+    /// <summary>Indented UTF-8 JSON. <c>EXPORT_TOO_LARGE</c> above <paramref name="maxBytes"/> (unset: MaxImportFileBytes), and no bytes.</summary>
+    byte[] Serialize<TItem>(DataTransferEnvelope<TItem> envelope, long? maxBytes = null);
 
     /// <summary>Checks a file in the order size, JSON, legacy or format, version, items, count.</summary>
     UnwrappedEnvelope Unwrap(ReadOnlyMemory<byte> file, EnvelopeReadOptions options);
 
-    /// <summary><c>NO_ITEMS</c> for 0, <c>TOO_MANY_ITEMS</c> above MaxImportItems.</summary>
-    void EnsureItemCount(int count);
-
     /// <summary>One check per item, in item order, against rows the server recomputed. <c>INVALID_CHOICES</c> for an unknown or repeated key.</summary>
     IReadOnlyList<ImportRowChoiceCheck> ValidateChoices<TItem>(ImportApplyRequest<TItem> request, IReadOnlyList<PreviewRow> recomputed);
+
+    // ---- Typed-in secrets (D9) ----
+
+    /// <summary>Encrypts a value the user typed on import, with a key of the caller's tenant, for the job to read.</summary>
+    string ProtectInput(string value);
+
+    /// <summary>The value <see cref="ProtectInput"/> encrypted (same tenant). Throws <see cref="System.Security.Cryptography.CryptographicException"/> otherwise.</summary>
+    string UnprotectInput(string protectedValue);
 
     // ---- Secrets ----
 

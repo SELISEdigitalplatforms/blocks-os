@@ -21,10 +21,9 @@
        - Microsoft.AspNetCore.SignalR.StackExchangeRedis: transitive pin for GHSA-wr8v-9x5q-ggcm (CVE-2026-114147,
          fixed in 10.0.15); Genesis.OS 4.6.5 and later bring 10.0.15 too. Referenced directly by Blocks.Hosting, which every host
          uses, the same way the old repos referenced the Pkcs pin.
-       Microsoft.Extensions.Hosting 10.0.0: the highest in use (logic's sandbox; the five servers pinned 9.0.2). Every host
+       Microsoft.Extensions.Hosting 10.0.0: the highest that was in use (the five servers pinned 9.0.2). Every host
        already runs the shared framework's 10.x copy (Genesis brings Microsoft.AspNetCore.App), so only the restore
-       graph changes. sandbox/src/Directory.Packages.props pins every package it shares with this file at the same
-       version (Drivers.Tests CentralPackageVersionTests).
+       graph changes.
        Hangfire.Mongo 1.16.1 (published 2026-07-09): the newest release whose dependencies fit the pins above
        (Hangfire.Core >= 1.8.23, MongoDB.Driver >= 3.10.0); supports Hangfire 1.8 and MongoDB.Driver 3.x. 1.16.2 needs
        MongoDB.Driver 3.11, 1.16.3 and 1.17.0 need 3.12 and Hangfire.Core 1.8.25, 1.17.1 needs 3.13 and is under two

@@ -344,6 +344,22 @@ export interface IUilmExportResponse {
   errors?: Record<string, string> | null;
 }
 
+/** One AI model a project may use for translations (`GET /Assistant/Models`). */
+export interface IAiModel {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+/** The project's AI model setting (`GET /Assistant/Settings`); a null `modelId` means the default model. */
+export interface IAiSettings {
+  modelId: string | null;
+  isAllowed: boolean;
+  defaultModelId: string | null;
+  updatedBy: string | null;
+  updatedDate: string | null;
+}
+
 export interface IBaseMutationResponse {
   errors: null | unknown;
   isSuccess: boolean;

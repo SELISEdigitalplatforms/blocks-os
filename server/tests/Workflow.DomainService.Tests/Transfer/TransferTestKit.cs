@@ -4,7 +4,6 @@ using Blocks.DataTransfer;
 using Blocks.DataTransfer.Contracts;
 using Blocks.Genesis;
 using Blocks.Secrets;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -22,8 +21,8 @@ internal static class TransferTestKit
 {
     public static readonly DateTimeOffset Now = new(2026, 12, 10, 9, 30, 0, TimeSpan.Zero);
 
-    public static DataTransferHelper Helper(int maxItems = 200, long maxBytes = 5 * 1024 * 1024) => new(
-        Options.Create(new DataTransferOptions { MaxImportItems = maxItems, MaxImportFileBytes = maxBytes }),
+    public static DataTransferHelper Helper(long maxBytes = 5 * 1024 * 1024) => new(
+        Options.Create(new DataTransferOptions { MaxImportFileBytes = maxBytes }),
         Mock.Of<ISecretService>(),
         Mock.Of<ITenants>(),
         new FixedTime(Now),
@@ -90,14 +89,6 @@ internal static class TransferTestKit
 
     public static JsonObject ErrorTrigger(string id = "err") => Node(id, "errorTrigger", category: "trigger");
 
-    public static IFormFile File(string json)
-    {
-        var bytes = Encoding.UTF8.GetBytes(json);
-        var file = new Mock<IFormFile>();
-        file.SetupGet(f => f.Length).Returns(bytes.Length);
-        file.Setup(f => f.OpenReadStream()).Returns(() => new MemoryStream(bytes));
-        return file.Object;
-    }
 
     public static PreviewWarning? Warning(this PreviewRow row, string code, string? field = null) =>
         row.Warnings.FirstOrDefault(w => w.Code == code && (field is null || w.Field == field));

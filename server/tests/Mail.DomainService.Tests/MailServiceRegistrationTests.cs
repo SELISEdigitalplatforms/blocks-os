@@ -75,7 +75,7 @@ namespace Mail.DomainService.Tests
             services.RegisterAllMailApplicationServices();
             services.RegisterAllMailApplicationServices();
             services.AddSingleton(Moq.Mock.Of<global::Mail.DomainService.Services.IMailRepository>()); // no database here
-            services.AddSingleton(Moq.Mock.Of<Blocks.Genesis.IDbContextProvider>()); // the platform record's database access, unused here
+            services.AddSingleton(Moq.Mock.Of<Blocks.Genesis.IDbContextProvider>()); // the attempt recorder's and the platform record's database access, unused here
             services.AddSingleton(Moq.Mock.Of<Blocks.Genesis.IBlocksSecret>()); // the platform record's root database, unused here
 
             services.Where(d => d.ServiceType == typeof(MailSendResolvers)).Should().ContainSingle()
@@ -84,11 +84,17 @@ namespace Mail.DomainService.Tests
             var resolvers = provider.GetRequiredService<MailSendResolvers>();
             resolvers.Password.Should().BeSameAs(provider.GetRequiredService<IMailPasswordResolver>());
             resolvers.Attachments.Should().BeSameAs(provider.GetRequiredService<IMailAttachmentResolver>());
+            resolvers.Attempts.Should().BeSameAs(provider.GetRequiredService<global::Mail.DomainService.Mails.Recording.IMailAttemptRecorder>());
             // The platform record is sent with the root tenant's transport and credential.
             resolvers.Platform.Should().BeOfType<PlatformMailConfigurationSource>()
                 .And.BeSameAs(provider.GetRequiredService<IPlatformMailConfigurationSource>());
             services.Where(d => d.ServiceType == typeof(IPlatformMailConfigurationSource)).Should().ContainSingle();
-            provider.GetRequiredService<ISendMailService>().Should().BeOfType<SendMailService>();
+            provider.GetRequiredService<ISendMailService>().Should().BeOfType<SendMailService>()
+                .Which.AttemptRecorder.Should().BeSameAs(provider.GetRequiredService<global::Mail.DomainService.Mails.Recording.IMailAttemptRecorder>());
+            // Story #373 Phase 2 H19: registered once, however often the method runs.
+            services.Where(d => d.ServiceType == typeof(global::Mail.DomainService.Mails.Recording.IMailAttemptRecorder)).Should().ContainSingle()
+                .Which.Lifetime.Should().Be(ServiceLifetime.Singleton);
+            services.Where(d => d.ServiceType == typeof(global::Mail.DomainService.Mails.Recording.IMailAttemptIndex)).Should().ContainSingle();
         }
 
         [Fact]

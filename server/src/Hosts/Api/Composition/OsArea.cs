@@ -4,7 +4,17 @@ using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using Blocks.Lmt.Utilities;
 using Cloud.DomainService.Utilities;
+using Configuration.DomainService.Actions.Transfer;
+using Configuration.DomainService.ApiEndpoints.Transfer;
+using Configuration.DomainService.DataGateway.Transfer;
+using Configuration.DomainService.Integration.Transfer;
+using Configuration.DomainService.Mail.Template.Transfer;
+using Configuration.DomainService.Notification.Push.Transfer;
+using Configuration.DomainService.Notification.Transfer;
 using Configuration.DomainService.Shared.Utilities;
+using Configuration.DomainService.Storage.Transfer;
+using Configuration.DomainService.Webhooks.Transfer;
+using Identifier.DomainService.Access.Transfer;
 using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
 using Microsoft.AspNetCore.Mvc;
@@ -34,6 +44,20 @@ public static class OsArea
         services.AddCloudDomainServices();
         services.AddCloudLmtServices();
         services.AddConfigurationServices();
+        // Mail templates and notification configurations import and export (story #258); the jobs run in the os worker part.
+        services.AddMailTemplateTransfer();
+        services.AddNotificationConfigTransfer();
+        // Action switches and webhooks import and export (story #258); the jobs run in the os worker part.
+        services.AddActionTransfer();
+        services.AddWebhookTransfer();
+        // Push settings, API endpoint settings and storage configurations import and export (story #258); jobs in the os worker part.
+        services.AddPushSettingsTransfer();
+        services.AddApiEndpointSettingsTransfer();
+        services.AddStorageConfigTransfer();
+        // Platform data access, IAM roles and permissions, and integrations (export only); jobs in the os worker part.
+        services.AddPlatformDataAccessTransfer();
+        services.AddIamTransfer();
+        services.AddIntegrationTransfer();
         services.AddPlatformAdmin();
 
         services.Configure<MvcOptions>(options => options.Conventions.Add(new OsFiltersConvention()));

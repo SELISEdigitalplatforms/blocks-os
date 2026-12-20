@@ -5,6 +5,7 @@ using Data.Worker;
 using DataGateway.DomainService.Services;
 using DataGateway.DomainService.Services.RegexAssistant;
 using Functions.DomainService.Services;
+using Functions.DomainService.Utils;
 using Localization.DomainService.Services;
 using Localization.DomainService.Shared.Entities;
 using Localization.Worker;
@@ -201,8 +202,8 @@ public static class WorkerComposition
     /// <list type="bullet">
     /// <item>localization: <see cref="IAssistantService"/> (<c>AiCompletionUrl</c>, <c>ChatGptTemperature</c>, <c>Salt</c>).</item>
     /// <item>data: the typed client <see cref="IRegexAssistantService"/> (<c>AiCompletionUrl</c>, <c>ChatGptTemperature</c>, <c>Salt</c>).</item>
-    /// <item>logic: <see cref="ISecretResolver"/>, chosen by <c>Functions:SecretResolver</c>; the HTTP resolver reads
-    /// <c>Functions:BlocksOsBaseUrl</c>.</item>
+    /// <item>logic: <see cref="ISecretResolver"/>, chosen by <see cref="FunctionSecretResolverChoice"/> (in-process unless
+    /// HTTP is asked for); the HTTP resolver reads <c>Functions:BlocksOsBaseUrl</c>.</item>
     /// </list>
     /// </summary>
     private static void UseAreaViewForFactories(IServiceCollection services, IWorkerPart part, IConfiguration view)
@@ -225,10 +226,7 @@ public static class WorkerComposition
                 break;
 
             case LogicWorkerPart:
-                services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp =>
-                    string.Equals(view["Functions:SecretResolver"], "nuget", StringComparison.OrdinalIgnoreCase)
-                        ? ActivatorUtilities.CreateInstance<NugetSecretResolver>(sp)
-                        : ActivatorUtilities.CreateInstance<BlocksOsHttpSecretResolver>(sp, view)));
+                services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp => FunctionSecretResolverChoice.Create(sp, view)));
                 break;
         }
     }

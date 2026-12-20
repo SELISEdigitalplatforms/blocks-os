@@ -18,7 +18,7 @@ public class DataMessageCompatTests
 {
     private static readonly Dictionary<string, Type> Messages = new[]
     {
-        typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent),
+        typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent), typeof(DataImportEvent),
     }.ToDictionary(t => t.Name);
 
     public static TheoryData<string> Keys => new([.. Messages.Keys, "SchemaExportEvent.minimal", "SchemaExportEvent.schemanames", "SchemaImportEvent.items"]);
@@ -30,7 +30,7 @@ public class DataMessageCompatTests
     private static readonly Dictionary<string, string[]> AddedSinceCutOff = new()
     {
         [nameof(SchemaExportEvent)] = [nameof(SchemaExportEvent.SchemaNames)],   // #97: export of selected schemas
-        [nameof(SchemaImportEvent)] = [nameof(SchemaImportEvent.ContentHash), nameof(SchemaImportEvent.Items)],   // #99: reviewed import
+        [nameof(SchemaImportEvent)] = [nameof(SchemaImportEvent.ContentHash), nameof(SchemaImportEvent.Items), nameof(SchemaImportEvent.NeverDelete)],   // #99: reviewed import; NeverDelete kept for environment migration (on hold)
     };
 
     private static string TypeName(string key) => key.Split('.')[0];
@@ -98,6 +98,32 @@ public class DataMessageCompatTests
         old.SchemaNames.Should().BeNull();
         selected.SchemaNames.Should().Equal("Order", "Customer");
         selected.ExportOption.Should().Be(SchemaExportOption.All);
+    }
+
+    [Fact]
+    public async Task Data_import_body_as_the_Api_sends_it_reaches_its_consumer_385()
+    {
+        var import = (DataImportEvent)await DeliverAsync(nameof(DataImportEvent));
+
+        import.Should().BeEquivalentTo(new DataImportEvent
+        {
+            FileId = "8c1f6a52-2d4e-4f0b-9d55-3e7b1c9a0f11", ProjectKey = "project-1", SchemaName = "Product",
+            MessageCoRelationId = "correlation-1", CallerUserId = "user-1", CallerTenantId = "tenant-1",
+            CallerOrganizationId = "org-1", CreatedAt = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc),
+        });
+    }
+
+    [Fact]
+    public async Task Data_export_body_as_the_Api_sends_it_reaches_its_consumer_345()
+    {
+        var export = (SchemaDataExportEvent)await DeliverAsync(nameof(SchemaDataExportEvent));
+
+        export.Should().BeEquivalentTo(new SchemaDataExportEvent
+        {
+            FileId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301", ProjectKey = "project-1", SchemaName = "Order",
+            MessageCoRelationId = "correlation-1", CallerUserId = "user-1", CallerTenantId = "tenant-1",
+            CallerOrganizationId = "org-1", CreatedAt = new DateTime(2026, 12, 13, 8, 0, 0, DateTimeKind.Utc),
+        });
     }
 
     [Fact]

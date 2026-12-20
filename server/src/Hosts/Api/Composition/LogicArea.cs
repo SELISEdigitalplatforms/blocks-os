@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ObservabilityDriver;
 using Proxy.DomainService;
+using Scheduler.DomainService.Transfer;
 using Scheduler.DomainService.Utils;
 using Workflow.DomainService;
 using Workflow.DomainService.Logging;
@@ -88,7 +89,7 @@ public static class LogicArea
         services.AddProxyServices();
         services.AddSchedulerServices();
         services.AddFunctionsServices(view);
-        // The function-invoke workflow step, registered by the host (Functions already depends on Workflow).
+        // The workflow "function" step: an HTTP call to the Function App Gateway (Functions depends on Workflow).
         services.AddSingleton<Workflow.DomainService.Nodes.INodeExecutor, Functions.DomainService.Nodes.ActionFunctionNode>();
         // The storage driver's facade over the storage services the data area registered (AddStorageDomainServices).
         services.TryAddSingleton<StorageDriver.IStorageDriverService, StorageDriver.StorageDriverService>();
@@ -101,6 +102,8 @@ public static class LogicArea
         // Workflow export and import (story #258): the request services and the target lookups the preview uses.
         services.AddWorkflowTransfer();
         services.TryAddScoped<IWorkflowImportTargetReader, WorkflowImportTargetReader>();
+        // Schedule export and import (story #258): the area and its preview; the request service is the scheduler's.
+        services.AddScheduleTransfer();
 
         UseLogicView(services, view);
         services.Configure<ExecutionLogOptions>(view.GetSection(ExecutionLogOptions.SectionName));
@@ -126,10 +129,7 @@ public static class LogicArea
                 descriptor.ServiceType, sp => ActivatorUtilities.CreateInstance(sp, implementation, view), descriptor.Lifetime);
         }
 
-        services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp =>
-            string.Equals(view["Functions:SecretResolver"], "nuget", StringComparison.OrdinalIgnoreCase)
-                ? ActivatorUtilities.CreateInstance<NugetSecretResolver>(sp)
-                : ActivatorUtilities.CreateInstance<BlocksOsHttpSecretResolver>(sp, view)));
+        services.Replace(ServiceDescriptor.Singleton<ISecretResolver>(sp => FunctionSecretResolverChoice.Create(sp, view)));
     }
 
     /// <summary>

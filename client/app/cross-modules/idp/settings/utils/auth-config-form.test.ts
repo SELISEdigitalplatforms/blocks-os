@@ -32,6 +32,8 @@ const iamConfigFormValues = (
   collectPasswordOnActivation: true,
   defaultLanguage: "",
   confirmSsoSignUp: true,
+  // #414: the form values now carry the email-first switch (§6.2).
+  emailFirstSignIn: false,
   ...overrides,
 });
 
@@ -151,6 +153,39 @@ describe("confirmSsoSignUp", () => {
   it("saves the form's choice over the stored one", () => {
     const config = { ...savedConfig, confirmSsoSignUp: true };
     expect(buildSavePayload(config, { confirmSsoSignUp: false }).confirmSsoSignUp).toBe(false);
+  });
+});
+
+// #414 §6.2 (story #409 rule 9): every auth/config save carries emailFirstSignIn.
+describe("emailFirstSignIn (#414)", () => {
+  it("C10: off in the form and the payload when the server sends nothing", () => {
+    expect(toIamConfigFormValues(savedConfig).emailFirstSignIn).toBe(false);
+    expect(buildSavePayload(savedConfig, {}).emailFirstSignIn).toBe(false);
+  });
+
+  it("H9: carries a loaded true or false into the form and any payload without an override", () => {
+    for (const stored of [true, false]) {
+      const config = { ...savedConfig, emailFirstSignIn: stored };
+      expect(toIamConfigFormValues(config).emailFirstSignIn).toBe(stored);
+      expect(buildSavePayload(config, {}).emailFirstSignIn).toBe(stored);
+      expect(
+        buildSavePayload(config, { accessTokenValidForNumberMinutes: 9 }).emailFirstSignIn,
+      ).toBe(stored);
+    }
+  });
+
+  it("H8: saves the override over the loaded value", () => {
+    const config = { ...savedConfig, emailFirstSignIn: false };
+    expect(buildSavePayload(config, { emailFirstSignIn: true }).emailFirstSignIn).toBe(true);
+  });
+
+  it("is part of the IAM form schema", () => {
+    expect(
+      iamConfigFormSchema.safeParse(iamConfigFormValues({ emailFirstSignIn: true })).success,
+    ).toBe(true);
+    const withoutSwitch: Partial<IamConfigFormValues> = iamConfigFormValues();
+    delete withoutSwitch.emailFirstSignIn;
+    expect(iamConfigFormSchema.safeParse(withoutSwitch).success).toBe(false);
   });
 });
 

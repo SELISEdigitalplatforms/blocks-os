@@ -6,6 +6,7 @@ using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Routing;
 using Blocks.Hosting.Workers;
 using Localization.DomainService.Services;
+using Localization.Transfer;
 using Localization.DomainService.Services.UilmStorage;
 using Localization.DomainService.Shared;
 using Localization.DomainService.Shared.Entities;
@@ -13,6 +14,7 @@ using Localization.DomainService.Shared.Events;
 using Localization.DomainService.Shared.Utilities;
 using Localization.Worker.Consumers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Worker.Services;
 using LocalizationConstants = Localization.DomainService.Utilities.Constants;
 
 namespace Localization.Worker;
@@ -69,5 +71,10 @@ public sealed class LocalizationWorkerPart : IWorkerPart
         services.AddSingleton<IConsumer<RecheckGlossaryViolationsEvent>, RecheckGlossaryViolationsEventConsumer>();
         // The PublishScheduleCommand name is shared with the logic worker: routed by source queue in the composed worker.
         services.AddSingleton<IConsumer<PublishScheduleCommand>, UilmMaintenanceConsumer>();
+
+        // Languages and modules import and export (story #258), on this part's transfer job queue.
+        services.AddTransferJobs<LocalizationWorkerPart>(areaConfiguration);
+        services.AddLocalizationTransfer();
+        services.AddGlossaryTransfer();
     }
 }

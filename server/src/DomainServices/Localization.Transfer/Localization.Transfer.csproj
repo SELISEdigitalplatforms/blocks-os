@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Import/export of languages, modules and glossary on the shared transfer flow (story #258). Kept out of
+       Localization.DomainService because that assembly ships in SeliseBlocks.Driver.OS, which must not depend on
+       the shared libraries Blocks.DataTransfer uses (Blocks.Notifications and others). -->
+  <ItemGroup>
+    <ProjectReference Include="..\Localization.DomainService\Localization.DomainService.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Localization.DomainService.Tests" />
+  </ItemGroup>
+
+</Project>

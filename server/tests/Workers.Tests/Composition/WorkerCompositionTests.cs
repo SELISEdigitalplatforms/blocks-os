@@ -225,6 +225,12 @@ public class WorkerCompositionTests
         var merged = QueueNames(built.MessageConfiguration);
 
         merged.Should().OnlyHaveUniqueItems();
+        if (broker == "azure")
+        {
+            // Service Bus binds only what a part consumes: the function action queue is the blocks-functions service's.
+            union.Remove("blocks_logic_action_function_listener");
+            merged.Should().NotContain("blocks_logic_action_function_listener");
+        }
         merged.Should().BeEquivalentTo(union);
     }
 
@@ -272,6 +278,22 @@ public class WorkerCompositionTests
     }
 
     [Fact]
+    public void Localization_assistant_gets_the_model_resolver_reading_its_area_view()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas(
+            ("Localization", "Ai:Provider", "BlocksAgents"), ("Localization", "Ai:DefaultModelId", "area-model"),
+            ("Data", "Ai:DefaultModelId", "other-model")));
+
+        var assistant = Resolve<IAssistantService>(built);
+
+        var resolver = FieldValue(assistant, "_modelResolver");
+        resolver.Should().BeOfType<TranslationModelResolver>();
+        FieldValue(assistant, "_usesBlocksAgents").Should().Be(true);
+        var configuration = (Microsoft.Extensions.Configuration.IConfiguration)FieldValue(resolver, "_configuration")!;
+        LocalizationAiSettings.Read(configuration).DefaultModelId.Should().Be("area-model");
+    }
+
+    [Fact]
     public void Data_regex_assistant_reads_its_area_value()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas(
@@ -280,6 +302,26 @@ public class WorkerCompositionTests
         var assistant = Resolve<IRegexAssistantService>(built);
 
         Field(assistant, "_chatGptTemperature").Should().Be("0.3");
+    }
+
+    /// <summary>
+    /// Story #373 Phase 2 H19: the Worker's <c>SendMailService</c> (queue consumer, workflow node) gets the mailbox
+    /// attempt recorder; the parameter is optional, so a missing registration would silently record nothing.
+    /// </summary>
+    [Fact]
+    public void Logic_send_service_records_every_attempt()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas());
+
+        // The real attachment and password lookups need the storage part's concrete services; they are not under test.
+        var send = Resolve<Mail.DomainService.Mails.ISendMailService>(built, services => services.AddSingleton(sp =>
+            new Mail.DomainService.Mails.MailSendResolvers(
+                Mock.Of<Mail.DomainService.Mails.IMailAttachmentResolver>(),
+                Mock.Of<Mail.DomainService.Mails.IMailPasswordResolver>(),
+                sp.GetRequiredService<Mail.DomainService.Mails.Recording.IMailAttemptRecorder>())));
+
+        var service = send.Should().BeOfType<Mail.DomainService.Mails.SendMailService>().Subject;
+        service.AttemptRecorder.Should().BeOfType<Mail.DomainService.Mails.Recording.MailAttemptRecorder>();
     }
 
     [Fact]
@@ -293,6 +335,14 @@ public class WorkerCompositionTests
         resolver.Should().BeOfType<BlocksOsHttpSecretResolver>();
         var configuration = (Microsoft.Extensions.Configuration.IConfiguration)FieldValue(resolver, "_configuration")!;
         configuration["Functions:BlocksOsBaseUrl"].Should().Be("https://logic.example");
+    }
+
+    [Fact]
+    public void Logic_secret_resolver_is_in_process_when_no_http_address_is_set()
+    {
+        using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(SeedAreas(("Os", "Functions:BlocksOsBaseUrl", "https://os.example")));
+
+        Resolve<ISecretResolver>(built).Should().BeOfType<NugetSecretResolver>();
     }
 
     [Fact]
@@ -328,6 +378,11 @@ public class WorkerCompositionTests
     private static bool IsIntendedEnumerable(Type serviceType) =>
         serviceType == typeof(IHostedService)
         || serviceType == typeof(Mail.DomainService.Mails.Strategies.IInboundMailPoller)
+        // Story #258: every part adds its transfer areas, previews and job handlers to these lists.
+        || serviceType == typeof(Blocks.DataTransfer.Areas.TransferArea)
+        || serviceType == typeof(Blocks.DataTransfer.Areas.ITransferImportPreviewer)
+        || serviceType == typeof(Blocks.DataTransfer.Jobs.ITransferExportHandler)
+        || serviceType == typeof(Blocks.DataTransfer.Jobs.ITransferImportHandler)
         || (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IConsumer<>));
 
     /// <summary>Every part composed into a fresh collection (registrations only; nothing is resolved).</summary>
@@ -419,13 +474,15 @@ public class WorkerCompositionTests
     /// Resolves from the host's own registrations; what Genesis <c>ConfigureWorker</c> would add (interfaces only) is
     /// faked on demand.
     /// </summary>
-    private static T Resolve<T>(BuiltWorkerHost built) where T : class
+    private static T Resolve<T>(BuiltWorkerHost built, Action<IServiceCollection>? replace = null) where T : class
     {
         var services = new ServiceCollection();
         foreach (var descriptor in built.Services.Where(d => d.ServiceType != typeof(IHostedService)))
         {
             ((ICollection<ServiceDescriptor>)services).Add(descriptor);
         }
+
+        replace?.Invoke(services);
 
         services.AddSingleton<IBlocksSecret>(built.Secret);
         services.AddSingleton(new System.Diagnostics.ActivitySource("Workers.Tests"));

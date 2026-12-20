@@ -1,14 +1,17 @@
 import { StrictMode, type ComponentProps } from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { buildClientSchema, buildSchema, introspectionFromSchema, parse, validate } from "graphql";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui-kits/tooltip/tooltip";
 
 const executeGraphQL = vi.fn();
+const exportSchemaData = vi.fn();
 const projection = vi.hoisted(() => ({ fields: ["name"] }));
 
 vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
   useExecuteGraphQL: () => ({ mutateAsync: executeGraphQL }),
+  useSchemaDataExport: () => ({ mutateAsync: exportSchemaData, isPending: false }),
 }));
 
 vi.mock("@seliseblocks/genesis-os", async () => ({
@@ -82,7 +85,7 @@ vi.mock("@/modules/data/data-gateway/components/schema-data/toolbar/data-paginat
   ),
 }));
 
-import { SchemaDataTab } from "@/modules/data/data-gateway/components/schema-data/schema-data-tab";
+import { INTROSPECTION_WAIT_MS, SchemaDataTab } from "@/modules/data/data-gateway/components/schema-data/schema-data-tab";
 import { HttpError } from "@/modules/data/lib/http";
 
 const fields = [
@@ -1632,5 +1635,449 @@ describe("SchemaDataTab record actions", () => {
     await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit record" })).not.toBeInTheDocument());
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #144: the form-built query selects the access lists; a rejected list query shows an error
+// ---------------------------------------------------------------------------
+
+const ACCESS_NAMES = ["Create", "Read", "Update", "Delete"] as const;
+const accessFields = [
+  { name: "ItemId", isArray: false, type: "String" },
+  { name: "name", isArray: false, type: "String" },
+  ...ACCESS_NAMES.map((name) => ({ name, isArray: false, type: "OperationAccess" })),
+];
+/** What `use-schema-preview` gives the access fields without a child schema for their type. */
+const placeholderPreview: Record<string, unknown> = {
+  ItemId: "string",
+  name: "string",
+  ...Object.fromEntries(ACCESS_NAMES.map((name) => [name, "operationaccess"])),
+};
+const accessBlock = (name: string) => `      ${name} {\n        Roles\n        UserIds\n        Permissions\n      }`;
+/** Whether the query selects `name` at the top level without a selection set. */
+const hasBareLine = (query: string, name: string) => query.split("\n").includes(`      ${name}`);
+/** The top-level names of a sent query, without the closing braces of nested selections. */
+const topNames = (query: string) => selectedNames(query).filter((name) => name !== "}");
+
+const ACCESS_SDL = `
+  type Query { getUsers(input: UserInput): UserResult }
+  input UserInput { pageNo: Int pageSize: Int filter: String sort: String }
+  type UserResult { totalCount: Int items: [User] }
+  type OperationAccess { Roles: [String] UserIds: [String] Permissions: [String] }
+  type User {
+    ItemId: String
+    name: String
+    Create: OperationAccess
+    Read: OperationAccess
+    Update: OperationAccess
+    Delete: OperationAccess
+  }
+`;
+/** The gateway's introspection result for ACCESS_SDL, with `OperationAccess` as an OBJECT type. */
+const accessIntrospection = () => ({ data: introspectionFromSchema(buildSchema(ACCESS_SDL)) });
+
+const COMPOSITE_ERRORS = [
+  { message: "A composite type always needs to specify a selection set.", locations: [{ line: 18, column: 7 }] },
+];
+const GENERIC_LINE = "The gateway couldn't run the list query.";
+const detailsOf = (toggle: HTMLElement) => document.getElementById(toggle.getAttribute("aria-controls")!)!;
+
+describe("SchemaDataTab #144 fallback access lists and list-query errors", () => {
+  beforeEach(() => {
+    executeGraphQL.mockReset();
+    executeGraphQL.mockResolvedValue(rowsResponse([]));
+    projection.fields = ["name"];
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // ---- The access lists in the form-built query ------------------------------------------
+
+  it("H1: selects Create/Read/Update/Delete with { Roles UserIds Permissions } without introspection", async () => {
+    renderDataTab({ fields: accessFields, previewData: placeholderPreview, rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    const query = lastQuery();
+    for (const name of ACCESS_NAMES) {
+      expect(query).toContain(accessBlock(name));
+      expect(hasBareLine(query, name)).toBe(false);
+    }
+    expect(topNames(query)).toEqual(["ItemId", "name", ...ACCESS_NAMES]);
+  });
+
+  it("H2: selects the same nested access lists before the schema list has loaded", async () => {
+    renderDataTab({ fields: accessFields, previewData: placeholderPreview, rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    const withPlaceholders = lastQuery();
+    cleanup();
+
+    executeGraphQL.mockClear();
+    renderDataTab({ fields: accessFields, previewData: {}, rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    for (const name of ACCESS_NAMES) expect(lastQuery()).toContain(accessBlock(name));
+    expect(lastQuery()).toBe(withPlaceholders);
+  });
+
+  it("H2/C8: an expired introspection wait queries once with the nested access lists", async () => {
+    vi.useFakeTimers();
+    renderDataTab({
+      fields: accessFields,
+      previewData: placeholderPreview,
+      rawIntrospection: undefined,
+      introspectionPending: true,
+    });
+    await act(async () => {});
+    expect(executeGraphQL).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(INTROSPECTION_WAIT_MS);
+    });
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+    for (const name of ACCESS_NAMES) expect(lastQuery()).toContain(accessBlock(name));
+  });
+
+  it("H3: a projection of an access field selects it nested, plus ItemId", async () => {
+    const user = userEvent.setup();
+    projection.fields = ["Create"];
+    renderDataTab({ fields: accessFields, previewData: placeholderPreview, rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByText("apply-projection"));
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+    expect(topNames(lastQuery())).toEqual(["ItemId", "Create"]);
+    expect(lastQuery()).toContain(accessBlock("Create"));
+  });
+
+  it("H4: the form-built query validates against a schema where OperationAccess is an object type", async () => {
+    renderDataTab({ fields: accessFields, previewData: placeholderPreview, rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    const schema = buildClientSchema(accessIntrospection().data);
+    expect(validate(schema, parse(lastQuery()))).toEqual([]);
+  });
+
+  it("H12: the query built from introspection is unchanged", async () => {
+    // `age` is not on the published type: only the resolved path leaves it out, so this proves that path ran.
+    renderDataTab({
+      fields: [...accessFields, { name: "age", isArray: false, type: "String" }],
+      previewData: placeholderPreview,
+      rawIntrospection: accessIntrospection(),
+    });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    expect(lastQuery()).toBe(
+      [
+        "query {",
+        "  getUsers(",
+        "    input: {",
+        "      pageNo: 1",
+        "      pageSize: 10",
+        "    }",
+        "  ) {",
+        "    totalCount",
+        "    items {",
+        "      ItemId",
+        "      name",
+        ...ACCESS_NAMES.map(accessBlock),
+        "    }",
+        "  }",
+        "}",
+      ].join("\n"),
+    );
+  });
+
+  it("C9: keeps the project's own OperationAccess shape and leaves other OperationAccess fields bare", async () => {
+    renderDataTab({
+      fields: [...accessFields, { name: "Approvers", isArray: false, type: "OperationAccess" }],
+      previewData: { ...placeholderPreview, Create: { Roles: ["string"], Custom: "string" }, Approvers: "operationaccess" },
+      rawIntrospection: undefined,
+    });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    const query = lastQuery();
+    expect(query).toContain("      Create {\n        Roles\n        Custom\n      }");
+    expect(query).toContain(accessBlock("Read"));
+    expect(hasBareLine(query, "Approvers")).toBe(true);
+  });
+
+  it("C9: does not mutate the preview data it is given", async () => {
+    const previewData = { ...placeholderPreview };
+    renderDataTab({ fields: accessFields, previewData, rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    expect(previewData).toEqual(placeholderPreview);
+  });
+
+  // ---- A list response with GraphQL errors and no list data -------------------------------
+
+  it("H6/H7/C1: shows the generic error line with keyboard-operable details, never the empty state", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockResolvedValue({ errors: COMPOSITE_ERRORS });
+    renderDataTab({ rawIntrospection: undefined });
+
+    expect(await screen.findByText("Failed to fetch data")).toBeInTheDocument();
+    expect(screen.getByText(GENERIC_LINE)).toHaveClass("mt-1", "max-w-md", "text-xs", "text-muted-foreground");
+    expect(screen.queryByText("No data found")).not.toBeInTheDocument();
+    expect(screen.queryByText("next-page")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show details" });
+    const details = detailsOf(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(details).not.toBeVisible();
+    expect(details.textContent).toBe(JSON.stringify(COMPOSITE_ERRORS));
+
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveTextContent("Hide details");
+    expect(details).toBeVisible();
+
+    await user.keyboard(" ");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(details).not.toBeVisible();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it.each([
+    ["data: null", { data: null, errors: COMPOSITE_ERRORS }],
+    ["getUsers: null", { data: { getUsers: null }, errors: COMPOSITE_ERRORS }],
+  ])("C2: treats %s with errors like a response without data", async (_label, body) => {
+    executeGraphQL.mockResolvedValue(body);
+    renderDataTab({ rawIntrospection: undefined });
+    expect(await screen.findByText(GENERIC_LINE)).toBeInTheDocument();
+    expect(screen.queryByText("No data found")).not.toBeInTheDocument();
+    expect(detailsOf(screen.getByRole("button", { name: "Show details" })).textContent).toBe(
+      JSON.stringify(COMPOSITE_ERRORS),
+    );
+  });
+
+  it("H8: shows the not-live message when the only error is the missing list field on Query", async () => {
+    const errors = [{ message: "Field `getUsers` does not exist on type `Query`." }];
+    executeGraphQL.mockResolvedValue({ errors });
+    renderDataTab({ rawIntrospection: undefined });
+    expect(
+      await screen.findByText("This schema isn't in the live version yet. Publish it, then refresh."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(GENERIC_LINE)).not.toBeInTheDocument();
+    expect(detailsOf(screen.getByRole("button", { name: "Show details" })).textContent).toBe(JSON.stringify(errors));
+  });
+
+  it("H9: lists each missing field and type once, in order", async () => {
+    const errors = [
+      { message: "Field `StartTimeUtc` does not exist on type `Attendance`." },
+      { message: "Field `Start` does not exist on type `AttendanceBreak`." },
+      { message: "Field `Start` does not exist on type `AttendanceBreak`." },
+    ];
+    executeGraphQL.mockResolvedValue({ data: { getUsers: null }, errors });
+    renderDataTab({ rawIntrospection: undefined });
+    expect(await screen.findByText("The live version doesn't have these fields yet:")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "StartTimeUtc (on Attendance)",
+      "Start (on AttendanceBreak)",
+    ]);
+    expect(screen.getByText("Publish the schema, then refresh.")).toBeInTheDocument();
+    expect(detailsOf(screen.getByRole("button", { name: "Show details" })).textContent).toBe(JSON.stringify(errors));
+  });
+
+  it("C3: a mixed error list in a 200 shows the generic line with details", async () => {
+    const errors = [{ message: "Field `X` does not exist on type `A`." }, { message: "Unexpected Execution Error" }];
+    executeGraphQL.mockResolvedValue({ errors });
+    renderDataTab({ rawIntrospection: undefined });
+    expect(await screen.findByText(GENERIC_LINE)).toBeInTheDocument();
+    expect(detailsOf(screen.getByRole("button", { name: "Show details" })).textContent).toBe(JSON.stringify(errors));
+    expect(screen.queryByText(errors[1].message)).not.toBeInTheDocument();
+  });
+
+  it("H10: shows the rows and the pagination when a 200 has both rows and errors", async () => {
+    executeGraphQL.mockResolvedValue({ ...rowsResponse([{ name: "Alice" }]), errors: [{ message: "x" }] });
+    renderDataTab({ rawIntrospection: undefined });
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(screen.getByText("next-page")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch data")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["no list data", { data: {} }],
+    ["empty errors", { data: {}, errors: [] }],
+    ["errors not an array", { errors: "x" }],
+    ["no body", null],
+  ])("C5: keeps the empty state for %s", async (_label, body) => {
+    executeGraphQL.mockResolvedValue(body);
+    renderDataTab({ rawIntrospection: undefined });
+    expect(await screen.findByText("No data found")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch data")).not.toBeInTheDocument();
+  });
+
+  it("C6: renders HTML-like gateway text literally", async () => {
+    const user = userEvent.setup();
+    const errors = [{ message: "Bad <b>x</b> query" }];
+    executeGraphQL.mockResolvedValue({ errors });
+    const { container } = renderDataTab({ rawIntrospection: undefined });
+    await screen.findByText(GENERIC_LINE);
+    await user.click(screen.getByRole("button", { name: "Show details" }));
+    expect(detailsOf(screen.getByRole("button", { name: "Hide details" })).textContent).toContain("<b>x</b>");
+    expect(container.querySelector("b")).toBeNull();
+  });
+
+  // ---- No loop, recovery, stale responses -------------------------------------------------
+
+  it("C7/H11: the error state sends nothing on its own; each user action sends exactly one query", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockResolvedValue({ errors: COMPOSITE_ERRORS });
+    const { rerender } = renderDataTab({ fields: accessFields, previewData: placeholderPreview, rawIntrospection: undefined });
+    await screen.findByText(GENERIC_LINE);
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+
+    rerender({ fields: [...accessFields], previewData: { ...placeholderPreview } });
+    await act(async () => {});
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+
+    // The pagination is hidden with the error (showPagination requires !error), so paging is not offered here.
+    expect(screen.queryByText("next-page")).not.toBeInTheDocument();
+    let calls = 1;
+    for (const action of ["apply-filter", "apply-projection", "apply-sort", "reset-all"]) {
+      await user.click(screen.getByText(action));
+      calls += 1;
+      await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(calls));
+      expect(await screen.findByText(GENERIC_LINE)).toBeInTheDocument();
+    }
+    await act(async () => {});
+    expect(executeGraphQL).toHaveBeenCalledTimes(calls);
+
+    executeGraphQL.mockResolvedValue(rowsResponse([{ name: "Alice" }]));
+    await user.click(screen.getByRole("button", { name: "Refresh data" }));
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(executeGraphQL).toHaveBeenCalledTimes(calls + 1);
+    expect(screen.queryByText("Failed to fetch data")).not.toBeInTheDocument();
+  });
+
+  it("C12: ignores an older request's 200 errors after a newer success", async () => {
+    const user = userEvent.setup();
+    const first = deferred<unknown>();
+    executeGraphQL.mockReturnValueOnce(first.promise).mockResolvedValueOnce(rowsResponse([{ name: "Newer" }]));
+    renderDataTab({ rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByText("apply-filter"));
+    expect(await screen.findByText("Newer")).toBeInTheDocument();
+
+    await act(async () => first.resolve({ errors: COMPOSITE_ERRORS }));
+    expect(screen.queryByText("Failed to fetch data")).not.toBeInTheDocument();
+    expect(screen.getByText("Newer")).toBeInTheDocument();
+  });
+
+  it("C12: ignores 200 errors that settle after a schema switch", async () => {
+    const first = deferred<unknown>();
+    executeGraphQL.mockReturnValueOnce(first.promise).mockReturnValueOnce(new Promise(() => {}));
+    const { rerender, container } = renderDataTab({ rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    rerender({ schemaName: "Account" });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(2));
+
+    await act(async () => first.resolve({ errors: COMPOSITE_ERRORS }));
+    expect(screen.queryByText("Failed to fetch data")).not.toBeInTheDocument();
+    expect(hasSkeleton(container)).toBe(true);
+  });
+
+  it("C12: ignores 200 errors that settle after unmount", async () => {
+    const first = deferred<unknown>();
+    executeGraphQL.mockReturnValueOnce(first.promise);
+    const consoleError = vi.spyOn(console, "error");
+    const { unmount } = renderDataTab({ rawIntrospection: undefined });
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalledTimes(1));
+    unmount();
+    await act(async () => first.resolve({ errors: COMPOSITE_ERRORS }));
+    expect(screen.queryByText("Failed to fetch data")).not.toBeInTheDocument();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  // ---- Row actions on rows loaded through the form-built query ---------------------------
+
+  it("H13/C11/C13: rows from the form-built query keep Edit disabled with its reason and Delete enabled, with no REST call", async () => {
+    const user = userEvent.setup();
+    executeGraphQL.mockResolvedValue(rowsResponse([ALICE, BOB]));
+    renderRecordTab({
+      fields: [...recordFields, ...accessFields.filter((f) => f.type === "OperationAccess")],
+      rawIntrospection: undefined,
+    });
+    await screen.findByText("Alice");
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+    for (const name of ACCESS_NAMES) expect(lastQuery()).toContain(accessBlock(name));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expectMenuState(user, { edit: false, del: true, reason: REASONS.unavailable });
+    expect(executeGraphQL).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SchemaDataTab Export data button (#346)", () => {
+  const exportButton = () => screen.getByRole("button", { name: "Export data" });
+
+  beforeEach(async () => {
+    executeGraphQL.mockReset();
+    exportSchemaData.mockReset();
+    // The button records the token's project, so the impersonation state must be known.
+    const { useImpersonateStore } = await import("@seliseblocks/genesis-os");
+    useImpersonateStore.setState({
+      isInitialized: true,
+      isImpersonated: true,
+      impersonatedTenantId: "p1",
+      originalTenantId: "root",
+      detachedReason: null,
+    });
+  });
+
+  it("is enabled once records loaded, immediately before Refresh, and sends nothing until clicked (H1, §5 a)", async () => {
+    executeGraphQL.mockResolvedValue({
+      data: { getUsers: { items: [{ name: "Alice" }], totalCount: 1 } },
+    });
+    renderTab();
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+
+    expect(exportButton()).toBeEnabled();
+    expect(exportButton()).toHaveAttribute("title", "Export data");
+    // #386 puts Import data between Export data and Refresh (spec #386 H1).
+    const importSlot = exportButton().nextElementSibling;
+    expect(importSlot).toContainElement(screen.getByRole("button", { name: "Import data" }));
+    expect(importSlot?.nextElementSibling).toBe(screen.getByRole("button", { name: "Refresh data" }));
+    expect(exportSchemaData).not.toHaveBeenCalled();
+  });
+
+  it("posts the schema's name when clicked (H2)", async () => {
+    executeGraphQL.mockResolvedValue({
+      data: { getUsers: { items: [{ name: "Alice" }], totalCount: 1 } },
+    });
+    exportSchemaData.mockResolvedValue({ isSuccess: false });
+    renderTab();
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+
+    await userEvent.click(exportButton());
+    expect(exportSchemaData).toHaveBeenCalledWith({
+      schemaName: "User",
+      messageCoRelationId: expect.any(String),
+    });
+  });
+
+  it("is disabled while the list is loading (C1)", async () => {
+    executeGraphQL.mockReturnValue(new Promise(() => {}));
+    renderTab();
+    await waitFor(() => expect(executeGraphQL).toHaveBeenCalled());
+    expect(exportButton()).toBeDisabled();
+  });
+
+  it("is disabled with 0 records, also when a filter matches nothing (C1)", async () => {
+    executeGraphQL.mockResolvedValue({ data: { getUsers: { items: [], totalCount: 0 } } });
+    renderTab();
+    expect(await screen.findByText("No data found")).toBeInTheDocument();
+    expect(exportButton()).toBeDisabled();
+  });
+
+  it("is disabled when the list shows an error (C1)", async () => {
+    executeGraphQL.mockRejectedValue(new Error("boom"));
+    renderTab();
+    expect(await screen.findByText("Failed to fetch data")).toBeInTheDocument();
+    expect(exportButton()).toBeDisabled();
+    await userEvent.click(exportButton());
+    expect(exportSchemaData).not.toHaveBeenCalled();
   });
 });

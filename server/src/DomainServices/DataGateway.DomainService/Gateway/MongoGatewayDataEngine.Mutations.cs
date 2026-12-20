@@ -541,16 +541,41 @@ public sealed partial class MongoGatewayDataEngine
         string operationLabel)
     {
         const int maxErrors = 50;
-        if (references is null || !references.HasReferences(schema)) return;
+        var errors = await CollectReferenceErrorsAsync(schema, inputs, references, maxErrors);
+        if (errors.Count == 0) return;
+
+        var isBatch = inputs.Count > 1;
+        var result = new DataValidationResult();
+        foreach (var error in errors)
+            result.AddError(error.Path, (isBatch ? $"Item {error.InputIndex}: " : string.Empty) + error.Message, error.ValidationType);
+        _logger.LogWarning("Reference validation failed for {Op} on schema {SchemaName}: {Errors}",
+            operationLabel, schema.SchemaName, result.ErrorMessage);
+        GatewayValidationError.Throw(result);
+    }
+
+    /// <summary>One reference-rule error: the input it belongs to, the field path, the message (without any item prefix).</summary>
+    private readonly record struct ReferenceError(int InputIndex, string Path, string Message, string ValidationType);
+
+    /// <summary>
+    /// The reference-rule errors of <paramref name="inputs"/>, in the order <see cref="ValidateReferencesOrThrowAsync"/>
+    /// reports them, at most <paramref name="maxErrors"/> (null: all of them). The lookups are the same either way.
+    /// </summary>
+    private async Task<List<ReferenceError>> CollectReferenceErrorsAsync(
+        SchemaDefinitionExtended schema,
+        IReadOnlyList<Dictionary<string, object?>> inputs,
+        ReferenceTargets? references,
+        int? maxErrors)
+    {
+        var errors = new List<ReferenceError>();
+        if (references is null || !references.HasReferences(schema)) return errors;
         using var _ = GatewayOperationActivity.Measure(GatewayPhase.Validation);
 
         var values = ReferenceValueCollector.Collect(inputs, schema, references);
-        if (values.Count == 0) return;
+        if (values.Count == 0) return errors;
 
+        bool Room() => maxErrors is null || errors.Count < maxErrors;
         var batchRows = SuppliedRows(inputs);
-        var result = new DataValidationResult();
-        var isBatch = inputs.Count > 1;
-        var lookups = PlanReferenceLookups(values, value => AddUnchecked(result, value, isBatch, maxErrors));
+        var lookups = PlanReferenceLookups(values, value => AddUnchecked(errors, value, Room()));
 
         foreach (var group in lookups.GroupBy(l => (l.Value.Target.CollectionName, l.Value.Target.DbFieldName, l.Value.Target.IsSystemEntity, l.Key)))
         {
@@ -559,25 +584,20 @@ public sealed partial class MongoGatewayDataEngine
             var present = await PresentReferenceKeysOrNullAsync(group.Key.CollectionName, group.Key.DbFieldName, group.Key.IsSystemEntity, groupValues, condition);
             if (present is null)
             {
-                groupValues.ForEach(value => AddUnchecked(result, value, isBatch, maxErrors));
+                groupValues.ForEach(value => AddUnchecked(errors, value, Room()));
                 continue;
             }
             bool Exists(ReferenceValue v) => present.Contains(WriteRules.ReferenceKey(BsonValue.Create(v.Value)));
 
             var mustExist = groupValues.Where(v => v.Rule.Type == ValidationType.Reference);
-            AddReferenceErrors(result, schema, mustExist.Where(v => !Exists(v) && !IsSuppliedByBatch(schema, v, batchRows, condition)), isBatch, maxErrors);
+            foreach (var value in mustExist.Where(v => !Exists(v) && !IsSuppliedByBatch(schema, v, batchRows, condition)).TakeWhile(_ => Room()))
+                errors.Add(new ReferenceError(value.InputIndex, value.Path, WriteRules.ReferenceNotFoundMessage(schema.SchemaName, value), nameof(ValidationType.Reference)));
 
             var mustNotExist = groupValues.Where(v => v.Rule.Type == ValidationType.NotExistsIn);
-            foreach (var value in mustNotExist.Where(Exists).TakeWhile(_ => result.Errors.Count < maxErrors))
-                result.AddError(value.Path, ItemPrefix(value, isBatch) + WriteRules.ReferenceFoundMessage(schema.SchemaName, value), nameof(ValidationType.NotExistsIn));
+            foreach (var value in mustNotExist.Where(Exists).TakeWhile(_ => Room()))
+                errors.Add(new ReferenceError(value.InputIndex, value.Path, WriteRules.ReferenceFoundMessage(schema.SchemaName, value), nameof(ValidationType.NotExistsIn)));
         }
-
-        if (!result.IsValid)
-        {
-            _logger.LogWarning("Reference validation failed for {Op} on schema {SchemaName}: {Errors}",
-                operationLabel, schema.SchemaName, result.ErrorMessage);
-            GatewayValidationError.Throw(result);
-        }
+        return errors;
     }
 
     /// <summary>
@@ -621,25 +641,14 @@ public sealed partial class MongoGatewayDataEngine
         }
     }
 
-    /// <summary>A value whose rule could not be checked, up to <paramref name="maxErrors"/> errors in all.</summary>
-    private static void AddUnchecked(DataValidationResult result, ReferenceValue value, bool isBatch, int maxErrors)
+    /// <summary>A value whose rule could not be checked, while there is <paramref name="room"/> for another error.</summary>
+    private static void AddUnchecked(List<ReferenceError> errors, ReferenceValue value, bool room)
     {
-        if (result.Errors.Count >= maxErrors)
+        if (!room)
             return;
         var message = string.IsNullOrWhiteSpace(value.Rule.ErrorMessage) ? DataValidationHelper.ConditionNotChecked : value.Rule.ErrorMessage;
-        result.AddError(value.Path, ItemPrefix(value, isBatch) + message, value.Rule.Type.ToString());
+        errors.Add(new ReferenceError(value.InputIndex, value.Path, message, value.Rule.Type.ToString()));
     }
-
-    /// <summary>One error per missing value, up to <paramref name="maxErrors"/> in all; batches name the item.</summary>
-    private static void AddReferenceErrors(DataValidationResult result, SchemaDefinitionExtended schema, IEnumerable<ReferenceValue> missing, bool isBatch, int maxErrors)
-    {
-        foreach (var value in missing.TakeWhile(_ => result.Errors.Count < maxErrors))
-        {
-            result.AddError(value.Path, ItemPrefix(value, isBatch) + WriteRules.ReferenceNotFoundMessage(schema.SchemaName, value), nameof(ValidationType.Reference));
-        }
-    }
-
-    private static string ItemPrefix(ReferenceValue value, bool isBatch) => isBatch ? $"Item {value.InputIndex}: " : string.Empty;
 
     /// <summary>The rows the inputs supply themselves, by the ItemId they give (parsed input carries it as _id).</summary>
     private static Dictionary<string, List<Dictionary<string, object?>>> SuppliedRows(IReadOnlyList<Dictionary<string, object?>> inputs) =>

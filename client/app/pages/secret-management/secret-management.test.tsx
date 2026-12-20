@@ -32,6 +32,18 @@ vi.mock("@/cross-modules/webhooks/hooks/use-webhooks", () => ({
   useGetWebhooks: () => ({ data: h.webhooksData }),
 }));
 vi.mock("@/hooks/use-toast", () => ({ toast: (...a: unknown[]) => h.toast(...a) }));
+vi.mock(
+  "@/cross-modules/communication/notification/components/notification-config-transfer-actions",
+  () => ({
+    NotificationConfigTransferActions: () => <div data-testid="notification-config-transfer" />,
+  }),
+);
+vi.mock("@/cross-modules/webhooks/components/webhook-transfer-actions", () => ({
+  WebhookTransferActions: () => <div data-testid="webhook-transfer" />,
+}));
+vi.mock("@/cross-modules/actions/components/action-transfer-actions", () => ({
+  ActionTransferActions: () => <div data-testid="action-transfer" />,
+}));
 vi.mock("nuqs", () => {
   const parser = { withDefault: (d: unknown) => ({ defaultValue: d }) };
   return {
@@ -120,6 +132,13 @@ describe("SecretManagementLayout", () => {
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     expect(screen.getByText("Push")).toBeTruthy();
     expect(screen.getByText(ADD_NOTIFICATION)).toBeTruthy();
+    expect(screen.getByTestId("notification-config-transfer")).toBeTruthy();
+  });
+
+  it("shows Import and Export on the actions page", () => {
+    h.pathname = "/app/proj/secret-management/actions";
+    render(<SecretManagementLayout />);
+    expect(screen.getByTestId("action-transfer")).toBeTruthy();
   });
 
   it("hides the header Add webhook while the list is empty or loading", () => {
@@ -140,6 +159,7 @@ describe("SecretManagementLayout", () => {
     const { unmount } = render(<SecretManagementLayout />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Webhooks");
     expect(screen.getByText("Add webhook")).toBeTruthy();
+    expect(screen.getByTestId("webhook-transfer")).toBeTruthy();
     unmount();
 
     h.pathname = "/app/proj/secret-management/webhooks/wh-1";

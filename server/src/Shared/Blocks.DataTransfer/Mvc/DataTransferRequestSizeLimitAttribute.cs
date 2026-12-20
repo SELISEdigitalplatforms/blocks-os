@@ -8,17 +8,11 @@ namespace Blocks.DataTransfer.Mvc;
 
 /// <summary>
 /// Caps the request body at <c>DataTransfer:MaxImportFileBytes</c> (a resource filter, because the limit comes from
-/// configuration). <see cref="Multipart"/> adds 64 KiB for multipart framing on a file read endpoint, so a file exactly
-/// at the limit is accepted; <see cref="IDataTransferHelper.ReadUploadAsync"/> then checks the file exactly. A body
-/// over the limit fails the read with Kestrel's 413, which <see cref="DataTransferErrorFilterAttribute"/> answers.
+/// configuration). Import files go to Storage, never through the API, so a transfer body is small. A body over the limit fails the read with Kestrel's 413, which <see cref="DataTransferErrorFilterAttribute"/> answers.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class DataTransferRequestSizeLimitAttribute : Attribute, IResourceFilter
 {
-    public const long MultipartAllowanceBytes = 64 * 1024;
-
-    public bool Multipart { get; set; }
-
     public void OnResourceExecuting(ResourceExecutingContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -26,7 +20,7 @@ public sealed class DataTransferRequestSizeLimitAttribute : Attribute, IResource
         var feature = context.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (feature is { IsReadOnly: false })
         {
-            feature.MaxRequestBodySize = Limits(context.HttpContext).MaxImportFileBytes + (Multipart ? MultipartAllowanceBytes : 0);
+            feature.MaxRequestBodySize = Limits(context.HttpContext).MaxImportFileBytes;
         }
     }
 

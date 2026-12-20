@@ -21,8 +21,9 @@ Hosts per environment (the os host in the steps below is the one of that environ
 
 ## Database setup
 
-Two mongosh scripts in `db-scripts/`, run by someone with database access (details and the seed file formats:
-`db-scripts/README.md`):
+Two mongosh scripts, run by someone with database access. The scripts are internal and not in this repository: get them from the
+maintainers and put them in `db-scripts/` at the repository root (git-ignored). Details and the seed
+file formats are in their `db-scripts/README.md`.
 
 | Script | What |
 |---|---|
@@ -100,9 +101,6 @@ on the command line: that puts the credentials in the shell history and in the p
     If the team decides not to deploy it, the old logic pods stay a pre-existing source of false "No ping" incidents until
     step 7.2 stops them (`docs/compatibility.md`, "Known pre-existing behaviour").
 
-- [ ] **Sandbox runner smoke test in dev:** the function runner's Genesis went from 4.5.7 to 4.6.5 (a runtime change for a
-      deployed component). Deploy it to the dev VM (`sandbox/deploy.sh`) and run one function end to end from the dev
-      console (build, run, read its logs) before relying on it.
 - [ ] **Heartbeat ping URLs known:** devops reads the monitor's `AlertServiceUrl` per environment (the host the
       handed-out ping URLs `{AlertServiceUrl}/{id}` use) and today's os ingress for an `/api/Health` rule, and notes
       them for 3c. Every ping path form in the 3b table is moved in 3c and back in rollback step 2 whatever the answer;
@@ -325,3 +323,32 @@ no path is ever left without an owner. Do these in order.
   root's server).
 - The permission rows prepared so far are for organisation `default` only; tenants with other organisations get no
   `blocks-localization::*` rows for them.
+
+## Feature rollout: schema data export (#345, permission row and worker)
+
+`POST /api/data/schema-exchange/export-data` (the Data Gateway schema data export) is protected by a new permission,
+`blocks-data::schema-exchange::export-data`. No environment has its row yet, so **the endpoint answers 403 for everyone
+until the row is seeded there.** The step belongs to whoever deploys to that environment with database access, and is
+done once per environment (dev, stg, prod) before the feature is used there:
+
+1. **Read the roles.** In that environment, read the `blocks-data::schema-exchange::export-schemas` row of the
+   `Permissions` collection (the schema export's permission). The new row goes to exactly the same roles.
+2. **Write the row** into that environment's tenant-permissions seed file (`db-scripts/seed/<env>-tenant-permissions.json`,
+   not in git; format in `db-scripts/README.md`, "Tenant permissions seed"):
+   - `Resource` `"blocks-data::schema-exchange::export-data"`, `Type` `"Endpoint"`;
+   - `Roles`: the roles read in step 1;
+   - `OrganizationId`, `PermissionSeverity` and the other descriptive fields copied from the `export-schemas` row;
+   - a new `_id`/`ItemId`, and a `Name`/`Description` that name the schema data export.
+3. **Dry run, then apply** `seed-tenant-permissions.js` as `db-scripts/README.md` section 3 describes (first without
+   `APPLY`, then with `APPLY=true` and the `EXPECTED_*` guards). Keep the apply output in `db-scripts/output/`.
+   - If the tenants of that environment give `export-schemas` to different roles, split the run with `TENANT_IDS`, one
+     seed file per group of tenants.
+   - The script only inserts: a row that already exists is left as it is. A later change to the roles is made by an
+     admin, not by running the script again.
+4. **On dev only:** the test account of the `e2e/data` suite must hold one of those roles, or the post-merge E2E
+   (`schema-data-export-220.spec.ts`) reports "blocked: permission row not seeded (Rule 8)" instead of running.
+
+**Deploy the worker together with the Api.** The export runs as a job in the merged worker (`SchemaDataExportEvent` on
+`blocks_uds_import_export_listener`, heavy-job gate `SchemaDataExport`, at most `Worker:HeavyJobs:SchemaDataExport:Max`
+jobs at once per worker process, default 2). A worker without the new consumer drops the event: the user gets no file
+and no notification for exports started in that window.

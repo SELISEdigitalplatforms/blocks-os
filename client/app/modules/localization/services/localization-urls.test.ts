@@ -88,6 +88,22 @@ describe("localization call urls", () => {
     expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({ method: "POST" });
   });
 
+  it("AI models and settings (#375) use /api/localization/Assistant/Models and /Assistant/Settings", async () => {
+    const { languageManagerService } = await import("./language-manager.service");
+
+    await languageManagerService.getAiModels().catch(() => undefined);
+    expect(lastUrl().pathname).toBe("/api/localization/Assistant/Models");
+    expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({ method: "GET" });
+
+    await languageManagerService.getAiSettings().catch(() => undefined);
+    expect(lastUrl().pathname).toBe("/api/localization/Assistant/Settings");
+    expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({ method: "GET" });
+
+    await languageManagerService.saveAiSettings({ modelId: null }).catch(() => undefined);
+    expect(lastUrl().pathname).toBe("/api/localization/Assistant/Settings");
+    expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({ method: "POST", body: '{"modelId":null}' });
+  });
+
   it("every endpoint constant is a path below /Key, /Module, /Language, /Assistant, /Config or /Glossary, with no /api prefix", async () => {
     const endpoints = await import("../constants/endpoint.constant");
     const all = [

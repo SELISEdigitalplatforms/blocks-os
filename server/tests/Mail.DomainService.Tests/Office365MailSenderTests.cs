@@ -4,6 +4,7 @@ using Mail.DomainService.Entities;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Mails.Office365;
 using Mail.DomainService.Shared.Enums;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -20,19 +21,20 @@ namespace Mail.DomainService.Tests
             NullLogger<Office365GraphMailSender>.Instance);
 
         private readonly Mock<Office365SmtpClient> _smtp = new(NullLogger<Office365SmtpClient>.Instance);
+        private readonly LevelLogger<Office365MailSender> _log = new();
 
         public Office365MailSenderTests()
         {
             _graph
                 .Setup(g => g.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>(), It.IsAny<string>()))
-                .ReturnsAsync(true);
+                .ReturnsAsync(MailSendResult.Success());
             _smtp
                 .Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>()))
-                .ReturnsAsync(true);
+                .ReturnsAsync(MailSendResult.Success());
         }
 
         private Office365MailSender Sender() =>
-            new(_graph.Object, _smtp.Object, NullLogger<Office365MailSender>.Instance);
+            new(_graph.Object, _smtp.Object, _log);
 
         private static MailServerConfiguration OAuthConfig() => new()
         {
@@ -109,7 +111,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Sender().SendAsync(mail, ABody());
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _graph.Verify(g => g.SendAsync(mail, It.IsAny<MailBody>(), "blocks-tenant"), Times.Once);
             _smtp.Verify(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>()), Times.Never);
         }
@@ -122,7 +124,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Sender().SendAsync(mail, ABody());
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _smtp.Verify(s => s.SendAsync(mail, It.IsAny<MailBody>()), Times.Once);
             _graph.Verify(g => g.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>(), It.IsAny<string>()), Times.Never);
         }
@@ -133,9 +135,23 @@ namespace Mail.DomainService.Tests
             using var _ = TenantContext();
             _graph
                 .Setup(g => g.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>(), It.IsAny<string>()))
-                .ReturnsAsync(false);
+                .ReturnsAsync(MailSendResult.Failed(MailFailureCode.O365SmtpFailed, smtpTransport: true));
 
-            (await Sender().SendAsync(AMail(OAuthConfig()), ABody())).Should().BeFalse();
+            var result = await Sender().SendAsync(AMail(OAuthConfig()), ABody());
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(MailFailureCode.O365SmtpFailed);
+        }
+
+        /// <summary>#377 H2: the returned code is the one the attempt's log line carries.</summary>
+        private async Task ExpectConfigInvalid(MailToBeSent mail)
+        {
+            var result = await Sender().SendAsync(mail, ABody());
+
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(MailFailureCode.O365ConfigInvalid);
+            result.IsSmtpTransportFailure.Should().BeFalse();
+            _log.At(LogLevel.Error).Should().ContainSingle()
+                .Which.Should().Contain($"FailureCode={MailFailureCode.O365ConfigInvalid} ");
         }
 
         [Fact]
@@ -145,7 +161,7 @@ namespace Mail.DomainService.Tests
             var config = OAuthConfig();
             config.Port = 25;
 
-            (await Sender().SendAsync(AMail(config), ABody())).Should().BeFalse();
+            await ExpectConfigInvalid(AMail(config));
             VerifyNeitherTransport();
         }
 
@@ -156,7 +172,7 @@ namespace Mail.DomainService.Tests
             var config = OAuthConfig();
             config.MailboxAddress = null;
 
-            (await Sender().SendAsync(AMail(config), ABody())).Should().BeFalse();
+            await ExpectConfigInvalid(AMail(config));
             VerifyNeitherTransport();
         }
 
@@ -167,14 +183,14 @@ namespace Mail.DomainService.Tests
             var config = PasswordConfig();
             config.AccountPassword = "";
 
-            (await Sender().SendAsync(AMail(config), ABody())).Should().BeFalse();
+            await ExpectConfigInvalid(AMail(config));
             VerifyNeitherTransport();
         }
 
         [Fact]
         public async Task WithoutATenantContext_FailsBeforeEitherTransport()
         {
-            (await Sender().SendAsync(AMail(OAuthConfig()), ABody())).Should().BeFalse();
+            await ExpectConfigInvalid(AMail(OAuthConfig()));
             VerifyNeitherTransport();
         }
 
@@ -185,7 +201,7 @@ namespace Mail.DomainService.Tests
             var config = OAuthConfig();
             config.IsEnableSnsConfiguration = true;
 
-            (await Sender().SendAsync(AMail(config), ABody())).Should().BeFalse();
+            await ExpectConfigInvalid(AMail(config));
             VerifyNeitherTransport();
         }
     }

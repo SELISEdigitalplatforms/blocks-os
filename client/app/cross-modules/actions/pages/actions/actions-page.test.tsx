@@ -8,6 +8,7 @@ import { ACTIONS_ENDPOINTS } from "../../constants/endpoint.constant";
 import { makeAction, sampleActions } from "../../test-utils/__mocks__";
 
 const toasts = vi.hoisted(() => ({
+  toast: vi.fn(),
   showSuccessToast: vi.fn(),
   showErrorToast: vi.fn(),
   showInfoToast: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@/lib/http/http-client", () => mockHttpClientFactory());
 vi.mock("@/hooks/use-toast", () => toasts);
 
 import { ActionsPage } from "./actions-page";
+import { ActionTransferActions, actionTransferApi } from "../../components/action-transfer-actions";
 
 const USER_CREATED_NAME = "iam.user.created";
 const USER_CREATED = "User created";
@@ -27,6 +29,18 @@ const CHECKED = "true";
 const UNCHECKED = "false";
 
 const renderPage = () => render(<ActionsPage />, { wrapper: createWrapper() });
+
+/** The page with the header's Import and Export, which the Secrets & Configs layout shows above it. */
+const renderWithHeader = () =>
+  render(
+    <>
+      <ActionTransferActions />
+      <ActionsPage />
+    </>,
+    { wrapper: createWrapper() },
+  );
+
+const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
 
 const switchOf = (label: string, target: string) =>
   screen.getByRole("switch", { name: `${label} - ${target}` });
@@ -215,5 +229,65 @@ describe("ActionsPage", () => {
     await waitFor(() =>
       expect(switchOf(USER_CREATED, "Function").getAttribute(ARIA_CHECKED)).toBe(UNCHECKED),
     );
+  });
+
+  it("offers every switch for a function action: blocks-functions sends fn.* to Workflow, Function and Webhook", async () => {
+    vi.mocked(http.get).mockResolvedValue([
+      makeAction({
+        name: "fn.order.created",
+        label: "Order created",
+        service: "function",
+        webhook: true,
+      }),
+    ]);
+    renderPage();
+
+    const workflow = await screen.findByRole("switch", { name: "Order created - Workflow" });
+    expect(workflow.hasAttribute("disabled")).toBe(false);
+    expect(
+      screen.getByRole("switch", { name: "Order created - Function" }).hasAttribute("disabled"),
+    ).toBe(false);
+    const webhook = screen.getByRole("switch", { name: "Order created - Webhook" });
+    expect(webhook.hasAttribute("disabled")).toBe(false);
+    expect(webhook.getAttribute(ARIA_CHECKED)).not.toBe(UNCHECKED);
+  });
+
+  it("says that action data and sender are untrusted and access rules do not apply", async () => {
+    renderPage();
+
+    expect(await screen.findByText(/untrusted input/)).toBeTruthy();
+    expect(screen.getByText(/do not apply when an action runs it/)).toBeTruthy();
+  });
+
+  it("exports only the ticked actions by name and clears the ticks after the export starts", async () => {
+    const user = userEvent.setup();
+    const start = vi
+      .spyOn(actionTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" });
+    renderWithHeader();
+
+    await user.click(await screen.findByRole("checkbox", { name: `Select ${USER_CREATED}` }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+    expect(switchOf(USER_CREATED, WORKFLOW).getAttribute(ARIA_CHECKED)).toBe(UNCHECKED);
+
+    await user.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: [USER_CREATED_NAME] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+  });
+
+  it("ticks every action of a group from its header checkbox", async () => {
+    const user = userEvent.setup();
+    renderWithHeader();
+
+    const users = await screen.findByRole("region", { name: "Users" });
+    await user.click(within(users).getByRole("checkbox", { name: "Select all" }));
+
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Select Organization created" })
+        .getAttribute(ARIA_CHECKED),
+    ).toBe(UNCHECKED);
   });
 });

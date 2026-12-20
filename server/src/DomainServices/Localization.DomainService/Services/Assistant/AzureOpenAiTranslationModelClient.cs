@@ -5,7 +5,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Polly.CircuitBreaker;
 using System.Globalization;
-using System.Net;
 
 namespace Localization.DomainService.Services
 {
@@ -17,18 +16,7 @@ namespace Localization.DomainService.Services
     /// </summary>
     public sealed class AzureOpenAiTranslationModelClient : ITranslationModelClient
     {
-        public const string ContentFilterCode = "content_filter";
-
-        /// <summary>HTTP statuses retried as transient; any other non-200 status is final.</summary>
-        private static readonly HashSet<HttpStatusCode> _retryableStatuses = new()
-        {
-            HttpStatusCode.RequestTimeout,
-            HttpStatusCode.TooManyRequests,
-            HttpStatusCode.InternalServerError,
-            HttpStatusCode.BadGateway,
-            HttpStatusCode.ServiceUnavailable,
-            HttpStatusCode.GatewayTimeout
-        };
+        public const string ContentFilterCode = ChatCompletionResponseReader.ContentFilterCode;
 
         private readonly ILogger _logger;
         private readonly IConfiguration _configuration;
@@ -85,7 +73,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                return new ModelCompletion { Failure = IsRetryable(ex) ? ModelFailure.Retryable : ModelFailure.NonRetryable, Error = ex };
+                return ChatCompletionResponseReader.FromException(ex);
             }
         }
 
@@ -111,73 +99,11 @@ namespace Localization.DomainService.Services
                 }
         };
 
-        private static ModelCompletion Classify(RestResponse? httpResponse)
-        {
-            if (httpResponse == null)
-                return new ModelCompletion { Failure = ModelFailure.Retryable };
-
-            var status = httpResponse.HttpStatusCode;
-            var body = (string?)httpResponse.ResponseData;
-            if (status == HttpStatusCode.OK)
-                return ReadContent(body);
-
-            var throttled = status == HttpStatusCode.TooManyRequests;
-            if (_retryableStatuses.Contains(status))
-            {
-                return new ModelCompletion
-                {
-                    Failure = ModelFailure.Retryable,
-                    StatusCode = status,
-                    Throttled = throttled,
-                    RetryAfter = throttled ? httpResponse.RetryAfter : null
-                };
-            }
-
-            var errorCode = AssistantService.ReadErrorCode(body);
-            return new ModelCompletion
-            {
-                Failure = status == HttpStatusCode.BadRequest && errorCode == ContentFilterCode ? ModelFailure.ContentFiltered : ModelFailure.NonRetryable,
-                StatusCode = status,
-                ErrorCode = errorCode
-            };
-        }
-
-        /// <summary>
-        /// A 200: the first choice's content and finish reason. A <c>content_filter</c> finish is
-        /// <see cref="ModelFailure.ContentFiltered"/>; no content (null, a refusal or an unreadable body) is a null text.
-        /// </summary>
-        private static ModelCompletion ReadContent(string? body)
-        {
-            ChatGptAiCompletionRequestResponse? response = null;
-            try
-            {
-                response = string.IsNullOrWhiteSpace(body) ? null : JsonConvert.DeserializeObject<ChatGptAiCompletionRequestResponse>(body);
-            }
-            catch (JsonException)
-            {
-                // Unreadable body: handled below as "no content".
-            }
-
-            var choice = response?.choices?.FirstOrDefault();
-            var finishReason = choice?.finish_reason;
-            var filtered = string.Equals(finishReason, ContentFilterCode, StringComparison.OrdinalIgnoreCase);
-            return new ModelCompletion
-            {
-                Text = filtered ? null : choice?.message?.content,
-                FinishReason = finishReason,
-                PromptTokens = response?.usage?.prompt_tokens,
-                CompletionTokens = response?.usage?.completion_tokens,
-                Failure = filtered ? ModelFailure.ContentFiltered : null,
-                StatusCode = HttpStatusCode.OK
-            };
-        }
-
-        /// <summary>
-        /// Network failures (and an HttpClient timeout) are transient; configuration errors (secret, endpoint, key, salt,
-        /// temperature, decryption) and an open circuit are not.
-        /// </summary>
-        private static bool IsRetryable(Exception ex) =>
-            ex is HttpRequestException or IOException or OperationCanceledException;
+        /// <summary>No answer at all is retryable; an answer is classified by <see cref="ChatCompletionResponseReader"/>.</summary>
+        private static ModelCompletion Classify(RestResponse? httpResponse) =>
+            httpResponse == null
+                ? new ModelCompletion { Failure = ModelFailure.Retryable }
+                : ChatCompletionResponseReader.Classify(httpResponse.HttpStatusCode, (string?)httpResponse.ResponseData, httpResponse.RetryAfter);
 
         private static void TemperatureValidator(double temperature)
         {

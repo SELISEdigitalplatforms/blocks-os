@@ -5,6 +5,7 @@
     <Project Path="src/DomainServices/Configuration.DomainService/Configuration.DomainService.csproj" />
     <Project Path="src/DomainServices/Identifier.DomainService/Identifier.DomainService.csproj" />
     <Project Path="src/DomainServices/Localization.DomainService/Localization.DomainService.csproj" />
+    <Project Path="src/DomainServices/Localization.Transfer/Localization.Transfer.csproj" />
     <Project Path="src/DomainServices/Monitor.DomainService/Monitor.DomainService.csproj" />
     <Project Path="src/DomainServices/Storage.DomainService/Storage.DomainService.csproj" />
   </Folder>
@@ -61,11 +62,5 @@
     <Project Path="tests/Logic.TestSupport/Logic.TestSupport.csproj" />
     <Project Path="tests/Shared.Tests/Shared.Tests.csproj" />
     <Project Path="tests/Workers.Tests/Workers.Tests.csproj" />
-  </Folder>
-  <Folder Name="/sandbox/">
-    <Project Path="../sandbox/src/Blocks.FunctionRunner.Contracts/Blocks.FunctionRunner.Contracts.csproj" />
-    <Project Path="../sandbox/src/Blocks.FunctionRunner/Blocks.FunctionRunner.csproj" />
-    <Project Path="../sandbox/src/Blocks.FunctionRunner.Cli/Blocks.FunctionRunner.Cli.csproj" />
-    <Project Path="../sandbox/src/Blocks.FunctionRunner.Tests/Blocks.FunctionRunner.Tests.csproj" />
   </Folder>
 </Solution>

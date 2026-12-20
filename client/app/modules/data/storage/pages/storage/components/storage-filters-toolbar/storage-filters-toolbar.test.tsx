@@ -1,6 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+
+const recorded = vi.hoisted(() => ({ filters: [] as unknown[] }));
+
+// Record the filter definitions the toolbar hands to the real FilterToolbar.
+vi.mock("@/components/filter-toolbar", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/filter-toolbar")>();
+  const RecordingFilterToolbar = (props: React.ComponentProps<typeof actual.FilterToolbar>) => {
+    recorded.filters = props.filters as unknown[];
+    return <actual.FilterToolbar {...props} />;
+  };
+  return { ...actual, FilterToolbar: RecordingFilterToolbar };
+});
+
 import { StorageFiltersToolbar } from "@/modules/data/storage/pages/storage/components/storage-filters-toolbar/storage-filters-toolbar";
 
 function renderToolbar(overrides = {}) {
@@ -25,6 +38,19 @@ describe("StorageFiltersToolbar", () => {
   it("renders the provider multi-select label", () => {
     renderToolbar();
     expect(screen.getAllByText("Provider").length).toBeGreaterThan(0);
+  });
+
+  it("offers the four providers with helper labels and keys, and no Other option", () => {
+    renderToolbar();
+    const providerFilter = recorded.filters.find(
+      (filter) => (filter as { key: string }).key === "providers",
+    ) as { props: { options: { label: string; value: string }[] } };
+    expect(providerFilter.props.options).toEqual([
+      { label: "AWS", value: "aws" },
+      { label: "Azure", value: "azure" },
+      { label: "SFTP", value: "sftp" },
+      { label: "AWS S3 Compatible", value: "s3compatible" },
+    ]);
   });
 
   it("invokes onAddConfiguration from the Add menu", async () => {

@@ -20,8 +20,16 @@ namespace Workflow.DomainService.Actions
     }
 
     /// <inheritdoc cref="IActionWorkflowTriggerService"/>
+    /// <remarks>
+    /// Genesis completes a message even when its consumer throws (the Service Bus worker dead-letters it), so a read that
+    /// fails for a moment (Mongo, Redis) would lose the action. The reads and the start claim are tried again here a few
+    /// times; they change nothing, so a retry is safe.
+    /// </remarks>
     public sealed class ActionWorkflowTriggerService : IActionWorkflowTriggerService
     {
+        /// <summary>The waits before each retry of a read: 4 tries in at most about 4 seconds.</summary>
+        public static readonly TimeSpan[] RetryDelays = [TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)];
+
         /// <summary>The trigger node parameter that holds the action name (kept from the Blocks Event node).</summary>
         public const string ActionNameParameter = "eventName";
 
@@ -31,6 +39,7 @@ namespace Workflow.DomainService.Actions
         private readonly IActionsRepository _actions;
         private readonly IActionStartGuard _startGuard;
         private readonly ILogger<ActionWorkflowTriggerService> _logger;
+        private readonly TimeProvider _clock;
 
         public ActionWorkflowTriggerService(
             IWorkflowRepository workflowRepository,
@@ -38,7 +47,8 @@ namespace Workflow.DomainService.Actions
             IWorkflowExecutionService executionService,
             IActionsRepository actions,
             IActionStartGuard startGuard,
-            ILogger<ActionWorkflowTriggerService> logger)
+            ILogger<ActionWorkflowTriggerService> logger,
+            TimeProvider? clock = null)
         {
             _workflowRepository = workflowRepository;
             _workflowVersionRepository = workflowVersionRepository;
@@ -46,6 +56,7 @@ namespace Workflow.DomainService.Actions
             _actions = actions;
             _startGuard = startGuard;
             _logger = logger;
+            _clock = clock ?? TimeProvider.System;
         }
 
         public async Task StartAsync(BlocksAction action)
@@ -67,7 +78,7 @@ namespace Workflow.DomainService.Actions
             }
 
             // The switch may have been turned off after Genesis sent it.
-            var definition = await _actions.FindAsync(action.Action);
+            var definition = await RetryAsync(() => _actions.FindAsync(action.Action), action);
             if (definition is not { Workflow: true })
             {
                 _logger.LogInformation("Action {Action} ({EventId}) is not on for workflows in tenant {TenantId}; dropped",
@@ -75,7 +86,7 @@ namespace Workflow.DomainService.Actions
                 return;
             }
 
-            var workflows = await PublishedSnapshotsAsync(tenantId, action.Action);
+            var workflows = await RetryAsync(() => PublishedSnapshotsAsync(tenantId, action.Action), action);
             _logger.LogInformation("Found {Count} published workflows for action {Action} ({EventId})",
                 workflows.Count, action.Action, action.Id);
 
@@ -83,6 +94,23 @@ namespace Workflow.DomainService.Actions
             foreach (var workflow in workflows)
             {
                 await QueueAsync(workflow, action, triggerItems, tenantId);
+            }
+        }
+
+        /// <summary>Runs a read again after <see cref="RetryDelays"/> when it fails; the last failure is thrown.</summary>
+        private async Task<T> RetryAsync<T>(Func<Task<T>> read, BlocksAction action)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    return await read();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && attempt < RetryDelays.Length)
+                {
+                    _logger.LogWarning(ex, "Action {Action} ({EventId}): a read failed (try {Try}); trying again", action.Action, action.Id, attempt + 1);
+                    await Task.Delay(RetryDelays[attempt], _clock);
+                }
             }
         }
 
@@ -111,7 +139,7 @@ namespace Workflow.DomainService.Actions
                     return;
                 }
 
-                await using var claim = await _startGuard.TryClaimAsync(tenantId, workflow.ItemId, action.Id);
+                await using var claim = await RetryAsync(() => _startGuard.TryClaimAsync(tenantId, workflow.ItemId, action.Id), action);
                 if (claim is null)
                 {
                     _logger.LogInformation("Skipped WorkflowId: {WorkflowId}: action event {EventId} already started it",

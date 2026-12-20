@@ -1,4 +1,7 @@
-import { IImportFile } from "@/modules/data/data-gateway/models/schema-import-export-notification";
+import {
+  IImportFile,
+  ISchemaDataExportPayload,
+} from "@/modules/data/data-gateway/models/schema-import-export-notification";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -28,6 +31,7 @@ import {
   configurationService,
 } from "@/modules/data/data-gateway/services/configuration.service";
 import { HttpError } from "@/modules/data/lib/http";
+import type { IDataImportPayload } from "@/modules/data/data-gateway/models/data-import";
 import { normalizeSchemaFields } from "@/modules/data/data-gateway/utils/schema-normalization";
 import { variableFieldsOf } from "@/modules/data/data-gateway/utils/variable-syntax";
 
@@ -792,6 +796,21 @@ export const useSchemaExport = () => {
   return useMutation({
     mutationFn: (payload: ISchemaExportPayload) =>
       configurationService.exportSchema(payload),
+  });
+};
+
+/** Starts a schema data export (`POST schema-exchange/export-data`). */
+export const useSchemaDataExport = () => {
+  return useMutation({
+    mutationFn: (payload: ISchemaDataExportPayload) =>
+      configurationService.exportSchemaData(payload),
+  });
+};
+
+/** Starts a data import from an uploaded file (`POST schema-exchange/import-data`). */
+export const useDataImport = () => {
+  return useMutation({
+    mutationFn: (payload: IDataImportPayload) => configurationService.importData(payload),
   });
 };
 

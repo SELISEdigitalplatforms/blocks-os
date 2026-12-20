@@ -26,20 +26,29 @@ public sealed class ActionsService : IActionsService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Prefix of function actions: the tenant's own functions declare them and blocks-functions registers them at
+    /// deploy (key <c>actions:fn.*</c>, service <c>function</c>). They are not in the root catalog.
+    /// </summary>
+    public const string FunctionActionPrefix = "fn.";
+
     public async Task<IReadOnlyList<ActionView>> GetsAsync(CancellationToken cancellationToken)
     {
         var catalog = await _repository.GetCatalogAsync(cancellationToken);
-        if (catalog is null)
-        {
-            return [];
-        }
-
-        var enabled = (await _repository.GetAllAsync(cancellationToken))
+        var entries = (await _repository.GetAllAsync(cancellationToken))
             .Where(d => d is not null && !string.IsNullOrEmpty(d.Name))
             .GroupBy(d => d.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        return [.. catalog.Where(d => d is not null).Select(d => ViewOf(d, enabled.GetValueOrDefault(d.Name)))];
+        var blocks = (catalog ?? []).Where(d => d is not null).Select(d => ViewOf(d, entries.GetValueOrDefault(d.Name)));
+        // Function actions come from the tenant's own entries (label, payload and flags as stored).
+        var functions = entries.Values
+            .Where(d => IsFunctionAction(d.Name))
+            .OrderBy(d => d.Name, StringComparer.Ordinal)
+            .Select(ActionView.From);
+        return [.. blocks, .. functions];
     }
+
+    private static bool IsFunctionAction(string? name) => name is not null && name.StartsWith(FunctionActionPrefix, StringComparison.Ordinal);
 
     // Label, service and payload come from the catalog; only the flags come from the tenant's item.
     private static ActionView ViewOf(ActionDefinition catalogEntry, ActionDefinition? tenantEntry) =>
@@ -69,25 +78,36 @@ public sealed class ActionsService : IActionsService
             return ServiceOutcome<bool>.BadRequest(ActionErrorCodes.ActionNotFound);
         }
 
-        var catalog = await _repository.GetCatalogAsync(cancellationToken);
-        if (catalog is null)
+        ActionDefinition? source;
+        if (IsFunctionAction(request.Name))
         {
-            return ServiceOutcome<bool>.BadRequest(ActionErrorCodes.ActionsNotSeeded);
+            // Only switches of a function action the tenant's deploy registered; never a new one from here.
+            source = await _repository.GetAsync(request.Name, cancellationToken);
+        }
+        else
+        {
+            var catalog = await _repository.GetCatalogAsync(cancellationToken);
+            if (catalog is null)
+            {
+                return ServiceOutcome<bool>.BadRequest(ActionErrorCodes.ActionsNotSeeded);
+            }
+
+            source = catalog.Find(d => d is not null && string.Equals(d.Name, request.Name, StringComparison.Ordinal));
         }
 
-        var catalogEntry = catalog.Find(d => d is not null && string.Equals(d.Name, request.Name, StringComparison.Ordinal));
-        if (catalogEntry is null)
+        if (source is null)
         {
             return ServiceOutcome<bool>.BadRequest(ActionErrorCodes.ActionNotFound);
         }
 
         if (request.Enabled)
         {
-            await _repository.EnableAsync(catalogEntry, flagField, cancellationToken);
+            await _repository.EnableAsync(source, flagField, cancellationToken);
         }
         else
         {
-            await _repository.DisableAsync(catalogEntry.Name, flagField, cancellationToken);
+            // A function action stays when every switch is off, so the next deploy keeps the admin's choice.
+            await _repository.DisableAsync(source.Name, flagField, keepWhenAllOff: IsFunctionAction(source.Name), cancellationToken);
         }
 
         _logger.LogInformation("Action {Action} target {Target} set to {Enabled}", LogSafe.Value(request.Name), flagField, request.Enabled);

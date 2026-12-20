@@ -2,8 +2,12 @@ using Blocks.Genesis;
 using EmailTemplate = Blocks.Genesis.Entities.Os.EmailTemplate;
 using FluentAssertions;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Dtos;
 using Mail.DomainService.Mails;
+using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Services;
+using Mail.DomainService.Shared.Enums;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Logic.Worker.Consumers.Mail;
@@ -35,7 +39,7 @@ namespace Workers.Tests.LogicHost
             _repository.Setup(r => r.GetEmailAdressOfUsers(It.IsAny<IEnumerable<string>>()))
                 .ReturnsAsync((IEnumerable<string> users) => users?.ToList() ?? []);
             ServeTemplateAndConfiguration();
-            _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(true);
+            _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(MailSendResult.Success());
         }
 
         public void Dispose() => BlocksContext.ClearContext();
@@ -111,6 +115,68 @@ namespace Workers.Tests.LogicHost
 
             response.IsSuccess.Should().BeFalse();
             _sender.Verify(s => s.ReportRejectedAsync(It.IsAny<MailToBeSent>(), It.IsAny<string>()), Times.Never);
+        }
+
+        /// <summary>
+        /// #377 C16: the real send pipeline behind the consumer, with a sender or an attachment
+        /// download that throws. The consumer returns normally, so the message is acknowledged
+        /// rather than dead-lettered or nacked, and the failure goes out on the status event.
+        /// </summary>
+        [Theory]
+        [InlineData("sender")]
+        [InlineData("attachment")]
+        public async Task C16_QueueConsumer_AThrownSend_IsReportedAndTheMessageCompletes(string failingStep)
+        {
+            _repository.Setup(r => r.GetMailServerConfigurationForSendAsync(It.IsAny<string?>(), It.IsAny<string>()))
+                .ReturnsAsync(new MailServerConfigurationChoice(
+                    new MailServerConfiguration { ItemId = "c1", Provider = MailServiceProvider.Zoho, AccountPassword = "pass" },
+                    MailConfigurationSource.Template));
+            var sender = new Mock<IOutboundMailSender>();
+            sender.SetupGet(s => s.Provider).Returns(MailServiceProvider.Zoho);
+            sender.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>()))
+                .ThrowsAsync(new MimeKit.ParseException("bad address", 0, 0));
+            var attachments = new Mock<IMailAttachmentResolver>();
+            var resolve = attachments.Setup(a => a.ResolveAsync(It.IsAny<IEnumerable<string>?>(), It.IsAny<CancellationToken>()));
+            if (failingStep == "attachment") resolve.ThrowsAsync(new TaskCanceledException("download timed out"));
+            else resolve.ReturnsAsync([]);
+            var messages = new Mock<IMessageClient>();
+            var sendService = new SendMailService(
+                NullLogger<SendMailService>.Instance,
+                _repository.Object,
+                new OutboundMailSenderRegistry([sender.Object]),
+                new MailSendResolvers(attachments.Object, MailSecretsTestDoubles.PasswordResolver()),
+                messages.Object,
+                Options.Create(new MailStatusEventOptions()));
+            var service = new MailService(
+                new EmailValidator(new CommonEmailValidator(_repository.Object), Options.Create(new MailAttachmentOptions { ValidateAttachmentsExist = false })),
+                Mock.Of<IMessageClient>(),
+                _repository.Object,
+                sendService,
+                _logger);
+            var request = Send();
+            request.Attachments = ["file-1"];
+
+            var consume = () => new SendConsumer(service).Consume(request);
+
+            await consume.Should().NotThrowAsync();
+            var published = messages.Invocations
+                .Select(i => i.Arguments.FirstOrDefault())
+                .OfType<ConsumerMessage<MailSentEvent>>()
+                .Should().ContainSingle().Subject.Payload;
+            published.IsSuccess.Should().BeFalse();
+            published.FailureCode.Should().Be(failingStep == "attachment" ? MailFailureCode.AttachmentFailed : MailFailureCode.MessageInvalid);
+        }
+
+        [Fact]
+        public async Task H10_QueuedRejection_ReturnsTheSameFieldErrorsAsBefore_WithNoCode()
+        {
+            // D23: only the status event gains a code; the (discarded) queued response is unchanged.
+            _template = Template(null, "<p>Hello</p>");
+
+            var response = await Service().ProcessQueuedMailAsync(Send());
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().Equal(new Dictionary<string, string> { ["TemplateSubject"] = NoSubject });
         }
 
         [Fact]

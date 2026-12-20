@@ -58,6 +58,22 @@ Also accepted (no client can see it): the SES receiver (`POST logic/SesEvents/Re
 (`[RequestSizeLimit]`), where the old MailBoxSyncService took Kestrel's 30,000,000-byte default; SNS caps a message at
 256 KiB.
 
+## Mail list paging (story #373)
+
+1. `GET /api/os/Mail/GetTemplates` and `GET /api/os/Mail/GetMailBoxMails` page from 1. A `pageNumber` /
+   `PageNumber` of 0 or below returns 400 with
+   `{ "isSuccess": false, "errors": { "PageNumber": "PageNumber must be 1 or greater." } }`, and an omitted page
+   returns page 1. The bare os-host paths `/api/Mail/GetTemplates` and `/api/Mail/GetMailBoxMails` are served by
+   the same os actions and follow the same 1-based rule.
+2. The logic area's routes `/api/logic/Mail/GetMailBoxMails` and `/api/logic/Template/Gets` (also bare
+   `/api/Template/Gets`, which has no os twin) keep 0-based paging (story #373 D18), and `Notifier/GetNotifications`
+   is unchanged (D27).
+3. In-group callers change in the same release with no deprecation window: the web console (this change),
+   blocks-studio and blocks-agents' MCP catalog (D29, released by its own owner). The break for outside callers was
+   signed off by Anubis308 (D7).
+4. Minimum CLI for `blocks pull`: the first `@seliseblocks/cli-os` release after 0.12.0 whose CHANGELOG lists the 1-based mail template pull (story #373).
+   An older CLI's `blocks pull` sends page 0 and gets 400 once this change is live.
+
 ## Unchanged behaviour (not a difference)
 
 - **Logic webhook body over 40 MiB answers 400, not 413**, the same as the old logic service. The body is

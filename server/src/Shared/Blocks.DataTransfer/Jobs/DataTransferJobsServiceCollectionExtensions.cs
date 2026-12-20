@@ -16,6 +16,7 @@ public static class DataTransferJobsServiceCollectionExtensions
         services.AddHttpClient(TransferFileStore.HttpClientName);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<TransferHandlerRegistry>();
+        services.TryAddSingleton<Areas.TransferAreaRegistry>();
         services.TryAddScoped<IDataTransferJobStore, DataTransferJobStore>();
         services.TryAddScoped<IDataTransferJobService, DataTransferJobService>();
         services.TryAddScoped<ITransferFileStore, TransferFileStore>();

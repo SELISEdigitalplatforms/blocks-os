@@ -46,4 +46,18 @@ describe("OidcTemplatePreview", () => {
       DEFAULT_OIDC_UI_TEMPLATE.theme.dark.background,
     );
   });
+
+  it("#414 H12: renders the Email first page", () => {
+    render(
+      <OidcTemplatePreview
+        template={DEFAULT_OIDC_UI_TEMPLATE}
+        selectedPage="emailFirst"
+        previewMode="light"
+        onPreviewModeChange={vi.fn()}
+        showAuto
+      />,
+    );
+    expect(screen.getByLabelText("Email first page preview")).toBeTruthy();
+    expect(screen.getByText("Taking you to Contoso\u2026")).toBeTruthy();
+  });
 });

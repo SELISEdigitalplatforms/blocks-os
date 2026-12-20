@@ -45,6 +45,7 @@ public class DataTransferJobConsumerTests
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton(Mock.Of<IBuiltInNotificationSender>());
         services.AddSingleton(Mock.Of<ITransferFileStore>());
+        services.AddSingleton(Mock.Of<Blocks.DataTransfer.IDataTransferHelper>());
         services.AddScoped<IDataTransferJobStore>(_ => new ScopedStore(created));
         services.AddDataTransferJobs();
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

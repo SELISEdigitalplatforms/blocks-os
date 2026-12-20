@@ -26,7 +26,6 @@ import { UploadDmsFileModal } from "@/modules/data/storage/components/upload-dms
 const baseProps = {
   open: true,
   onOpenChange: vi.fn(),
-  configurationName: "cfg",
   name: "cfg-name",
   parentId: "parent-1",
   dmsWorkspaceId: "ws-1",
@@ -98,6 +97,8 @@ describe("UploadDmsFileModal", () => {
     expect(presignedMutate).toHaveBeenCalledWith(
       expect.objectContaining({ name: "doc.txt", projectKey: "tenant-1" }),
     );
+    // H13: the configuration is named by the `name` prop, the configuration's name.
+    expect(presignedMutate.mock.calls[0][0].configurationName).toBe("cfg-name");
     expect(showSuccessToast).toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onUploadSuccess).toHaveBeenCalled();

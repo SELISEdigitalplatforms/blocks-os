@@ -36,7 +36,7 @@ namespace Identifier.DomainService.Tests.Integration
             var encoding = new Mock<IEncodingService>();
             encoding.Setup(e => e.EncodeToBase26Async(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
                     .ReturnsAsync("abcde");
-            return new ProjectRepository(_fixture.DbContextProvider, config, secret.Object, encoding.Object, Mock.Of<IDataGatewayRootProvisioner>(), new Blocks.TestSupport.PassThroughBlocksDataAccess(), Mock.Of<IStorageConfigurationSeedCopier>(), _mailSeedCopier.Object);
+            return new ProjectRepository(_fixture.DbContextProvider, config, secret.Object, encoding.Object, Mock.Of<IDataGatewayRootProvisioner>(), new Blocks.TestSupport.PassThroughBlocksDataAccess(), Mock.Of<IStorageConfigurationSeedCopier>(), _mailSeedCopier.Object, Blocks.TestSupport.TestTenantDbKeys.NoKey());
         }
 
         private static Tenant NewProject(string suffix)

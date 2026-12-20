@@ -54,9 +54,8 @@ namespace Scheduler.DomainService.Transfer
         private async Task<TransferExportOutcome> RunCheckedAsync(TransferExportContext context, CancellationToken ct)
         {
             var parameters = ScheduleExportParameters.From(context.Parameters);
-            var max = _helper.Limits.MaxImportItems;
             var ids = parameters.All ? null : (parameters.ItemIds ?? []).Distinct(StringComparer.Ordinal).ToList();
-            var read = await _schedules.GetApplicationForExportAsync(ids, max).ConfigureAwait(false);
+            var read = await _schedules.GetApplicationForExportAsync(ids).ConfigureAwait(false);
 
             var order = Enumerable.Range(0, read.Stored.Count).ToList();
             if (ids is not null)
@@ -68,10 +67,6 @@ namespace Scheduler.DomainService.Transfer
             else if (order.Count == 0)
             {
                 throw new DataTransferException(DataTransferCodes.ExportNoItems, Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest);
-            }
-            else if (order.Count > max)
-            {
-                throw ScheduleTransferService.TooMany(order.Count, max);
             }
 
             var items = new List<ScheduleTransferItem>(order.Count);

@@ -25,7 +25,7 @@ public sealed class DataTransferJobServiceTests : IDisposable
 
     public void Dispose() => BlocksContext.ClearContext();
 
-    private DataTransferJobService Sut() => new(_store, _bus.Object, Time());
+    private DataTransferJobService Sut() => new(_store, _bus.Object, TestAreas(), Time());
 
     [Fact]
     public async Task StartExport_inserts_a_queued_row_from_the_context_and_sends_only_the_job_id()
@@ -43,7 +43,6 @@ public sealed class DataTransferJobServiceTests : IDisposable
         row.ParametersJson.Should().Be("""{"itemIds":["a","b"]}""");
         row.RequestedCount.Should().Be(2);
         row.CreatedAt.Should().Be(Now);
-        row.ExpiresAt.Should().Be(Now.AddDays(7));
 
         _sent.Should().ContainSingle();
         _sent[0].ConsumerName.Should().Be("blocks_logic_data_transfer_listener");
@@ -52,24 +51,32 @@ public sealed class DataTransferJobServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task StartImport_stores_items_masked_values_version_and_choices_as_json()
+    public async Task StartImport_stores_the_file_its_hash_and_the_choices_never_the_items()
     {
         var started = await Sut().StartImportAsync(new StartImportJob(TransferAreas.Workflow, "blocks.workflow",
-            [new JsonObject { ["name"] = "a" }], [], 3, [new ImportRowChoice { Key = "a", Action = ImportRowChoice.ActionCreate }]), default);
+            "file-9", "hash-9", [new ImportRowChoice { Key = "a", Action = ImportRowChoice.ActionCreate }]), default);
 
         var row = _store.Rows[started.JobId];
         row.Kind.Should().Be(TransferKinds.Import);
         row.ImportFormat.Should().Be("blocks.workflow");
-        JsonNode.Parse(row.ImportItemsJson!)!["sourceVersion"]!.GetValue<int>().Should().Be(3);
-        JsonNode.Parse(row.ImportItemsJson!)!["items"]!.AsArray().Should().HaveCount(1);
+        row.ImportFileId.Should().Be("file-9");
+        row.ContentHash.Should().Be("hash-9");
         JsonNode.Parse(row.ImportChoicesJson!)!.AsArray()[0]!["action"]!.GetValue<string>().Should().Be("create");
+    }
+
+    [Fact]
+    public async Task A_job_goes_to_its_areas_queue()
+    {
+        await Sut().StartExportAsync(new StartExportJob(OtherArea, [], null), default);
+
+        _sent.Single().ConsumerName.Should().Be(OtherQueue);
     }
 
     [Fact]
     public async Task Each_start_is_a_new_job()
     {
-        var a = await Sut().StartExportAsync(new StartExportJob(TransferAreas.Logs, [], null), default);
-        var b = await Sut().StartExportAsync(new StartExportJob(TransferAreas.Logs, [], null), default);
+        var a = await Sut().StartExportAsync(new StartExportJob(TransferAreas.Scheduler, [], null), default);
+        var b = await Sut().StartExportAsync(new StartExportJob(TransferAreas.Scheduler, [], null), default);
 
         a.JobId.Should().NotBe(b.JobId);
         _store.Rows.Should().HaveCount(2);
@@ -80,7 +87,7 @@ public sealed class DataTransferJobServiceTests : IDisposable
     {
         _bus.Setup(b => b.SendToConsumerAsync(It.IsAny<ConsumerMessage<DataTransferJobMessage>>())).ThrowsAsync(new TimeoutException("bus down"));
 
-        var act = () => Sut().StartImportAsync(new StartImportJob(TransferAreas.Workflow, "f", [], [], 1, []), default);
+        var act = () => Sut().StartImportAsync(new StartImportJob(TransferAreas.Workflow, "f", "file-1", "h", []), default);
 
         await act.Should().ThrowAsync<TimeoutException>();
         var row = _store.Rows.Values.Single();
@@ -95,7 +102,7 @@ public sealed class DataTransferJobServiceTests : IDisposable
         await Sut().Invoking(s => s.StartExportAsync(new StartExportJob("proxy", [], null), default)).Should().ThrowAsync<ArgumentException>();
 
         SetContext(authenticated: false);
-        await Sut().Invoking(s => s.StartExportAsync(new StartExportJob(TransferAreas.Logs, [], null), default)).Should().ThrowAsync<InvalidOperationException>();
+        await Sut().Invoking(s => s.StartExportAsync(new StartExportJob(TransferAreas.Scheduler, [], null), default)).Should().ThrowAsync<InvalidOperationException>();
 
         _store.Rows.Should().BeEmpty();
         _sent.Should().BeEmpty();

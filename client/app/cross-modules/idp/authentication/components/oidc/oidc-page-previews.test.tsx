@@ -1,9 +1,10 @@
 import type { ComponentType } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { IOidcUiTemplate } from "@blocks-idp/authentication/models/auth.oidc.model";
 import { OidcAccountSelectorPreview } from "./oidc-account-selector-preview";
 import { OidcActivationPreview } from "./oidc-activation-preview";
+import { OidcEmailFirstPreview } from "./oidc-email-first-preview";
 import { OidcForgotPasswordPreview } from "./oidc-forgot-password-preview";
 import { OidcMfaPreview } from "./oidc-mfa-preview";
 import type { OidcPagePreviewProps } from "./oidc-preview-shared";
@@ -124,6 +125,27 @@ const cases: Array<{
       template.pages.accountSelector.heading = "Choose an Acme account";
     },
   },
+  {
+    // #414 H12: the email step's four states; "{provider}" shows as the first sample entry.
+    label: "Email first",
+    Component: OidcEmailFirstPreview,
+    copy: () => {
+      const page = DEFAULT_OIDC_UI_TEMPLATE.pages.emailFirst;
+      return [
+        page.heading,
+        page.emailLabel,
+        page.continueButton,
+        page.providerChoiceHeading,
+        "Taking you to Contoso\u2026",
+        page.signInAnotherWayLink,
+        page.useDifferentEmailLink,
+        page.noMatchMessage,
+      ];
+    },
+    update: (template) => {
+      template.pages.emailFirst.heading = "Sign in to Acme";
+    },
+  },
 ];
 
 const props = (mode: "light" | "dark"): OidcPagePreviewProps => ({
@@ -224,5 +246,79 @@ describe("optional page preview copy", () => {
     input.template.pages.accountSelector.subheading = null;
     render(<OidcAccountSelectorPreview {...input} />);
     expect(screen.queryByText("Select Account")).toBeNull();
+  });
+});
+
+// #414 §4.3, H12, C13: the Email first preview's four captioned blocks.
+describe("Email first preview (#414)", () => {
+  const renderEmailFirst = (edit?: (template: OidcPagePreviewProps["template"]) => void) => {
+    const input = props("light");
+    edit?.(input.template);
+    return render(<OidcEmailFirstPreview {...input} />);
+  };
+
+  it("H12: shows the four captioned blocks in order", () => {
+    renderEmailFirst();
+    const blocks = screen.getAllByRole("region").map((block) => block.getAttribute("aria-label"));
+    expect(blocks).toEqual([
+      "Email step",
+      "Several matches",
+      "One match",
+      "No match, password off",
+    ]);
+  });
+
+  it("H12: the email step has the email field, the continue button and the Login page's sign-up prompt", () => {
+    renderEmailFirst();
+    const step = screen.getByRole("region", { name: "Email step" });
+    expect(within(step).getByText("Sign in")).toBeTruthy();
+    expect(within(step).getByText("Email")).toBeTruthy();
+    expect(within(step).getByRole("button", { name: "Continue" })).toBeTruthy();
+    expect(step.textContent).toContain(DEFAULT_OIDC_UI_TEMPLATE.pages.login.signupPrompt);
+    expect(step.textContent).toContain(DEFAULT_OIDC_UI_TEMPLATE.pages.login.signupLink);
+  });
+
+  it("H12: several matches lists Contoso and Fabrikam with decorative Microsoft icons", () => {
+    renderEmailFirst();
+    const step = screen.getByRole("region", { name: "Several matches" });
+    expect(within(step).getByText("Contoso")).toBeTruthy();
+    expect(within(step).getByText("Fabrikam")).toBeTruthy();
+    const icons = step.querySelectorAll("img");
+    expect(icons).toHaveLength(2);
+    for (const icon of icons) {
+      expect(icon.getAttribute("alt")).toBe("");
+      expect(icon.getAttribute("aria-hidden")).toBe("true");
+    }
+    expect(step.textContent).toContain("Sign in another way·Use a different email");
+  });
+
+  it("Ex 8: replaces every {provider} with the sample entry", () => {
+    renderEmailFirst((template) => {
+      template.pages.emailFirst.redirectingMessage = "Off to {provider} ({provider})";
+    });
+    expect(
+      within(screen.getByRole("region", { name: "One match" })).getByText(
+        "Off to Contoso (Contoso)",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("C13: shows markup-like texts as plain text", () => {
+    const { container } = renderEmailFirst((template) => {
+      template.pages.emailFirst.heading = "<b>Hi</b>";
+      template.pages.emailFirst.noMatchMessage = "<script>alert(1)</script>";
+      template.pages.emailFirst.redirectingMessage = "<i>{provider}</i>";
+    });
+    expect(screen.getByText("<b>Hi</b>")).toBeTruthy();
+    expect(screen.getByText("<script>alert(1)</script>")).toBeTruthy();
+    expect(screen.getByText("<i>Contoso</i>")).toBeTruthy();
+    expect(container.querySelector("b, i, script")).toBeNull();
+  });
+
+  it("H12: renders in dark mode with the dark palette", () => {
+    render(<OidcEmailFirstPreview {...props("dark")} />);
+    expect(screen.getByLabelText("Email first page preview").getAttribute("data-theme")).toBe(
+      "dark",
+    );
   });
 });

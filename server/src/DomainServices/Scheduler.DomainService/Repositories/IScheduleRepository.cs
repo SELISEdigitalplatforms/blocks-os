@@ -17,11 +17,10 @@ namespace Scheduler.DomainService.Repositories
         Task<(List<Schedule>? Items, long TotalCount)> GetAllAsync(string searchKey, int pageNumber, int pageSize, ScheduleKind? scheduleKind = null);
 
         /// <summary>
-        /// The Application schedules the caller may read (all, or those of <paramref name="itemIds"/>), at most
-        /// <paramref name="limit"/> + 1: as stored (<see cref="ScheduleExportRead.Stored"/>) and as the caller may view them
+        /// The Application schedules the caller may read (all, or those of <paramref name="itemIds"/>): as stored (<see cref="ScheduleExportRead.Stored"/>) and as the caller may view them
         /// (<see cref="ScheduleExportRead.View"/>, same order). Denied reads are empty.
         /// </summary>
-        Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds, int limit);
+        Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds);
 
         /// <summary>Which of <paramref name="names"/> an Application schedule the caller may read already has.</summary>
         Task<IReadOnlySet<string>> GetApplicationNamesAsync(IReadOnlyCollection<string> names);

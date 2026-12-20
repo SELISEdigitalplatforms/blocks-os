@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 import { Switch } from "@/components/ui-kits/switch/switch";
 import {
   Table,
@@ -13,12 +15,16 @@ import {
 import { ACTIONS_I18N_MODULE } from "../constants/actions.constant";
 import { ACTION_TARGETS, type ActionTarget, type IAction } from "../models/actions.model";
 import { buildPayloadExample } from "../utils/action-groups";
+import { isTargetSupported } from "../utils/action-targets";
 
 interface ActionGroupTableProps {
   title: string;
   actions: IAction[];
   expanded: ReadonlySet<string>;
   busy: ReadonlySet<string>;
+  /** The action names ticked for Export. */
+  selectedIds: ReadonlySet<string>;
+  onSelectedIdsChange: (ids: Set<string>) => void;
   onToggleExpanded: (name: string) => void;
   onTurnOn: (action: IAction, target: ActionTarget) => void;
   onTurnOff: (action: IAction, target: ActionTarget) => void;
@@ -31,6 +37,8 @@ export function ActionGroupTable({
   actions,
   expanded,
   busy,
+  selectedIds,
+  onSelectedIdsChange,
   onToggleExpanded,
   onTurnOn,
   onTurnOff,
@@ -49,6 +57,13 @@ export function ActionGroupTable({
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-10">
+                <TransferSelectAll
+                  shownIds={actions.map((action) => action.name)}
+                  selectedIds={selectedIds}
+                  onChange={onSelectedIdsChange}
+                />
+              </TableHead>
               <TableHead>{t("ACTIONS_PAGE.ACTION")}</TableHead>
               {ACTION_TARGETS.map((target) => (
                 <TableHead key={target} className="w-28 text-center">
@@ -69,6 +84,14 @@ export function ActionGroupTable({
                   isOpen={isOpen}
                   panelId={panelId}
                   busy={busy}
+                  select={
+                    <TransferSelectRow
+                      id={action.name}
+                      name={action.label}
+                      selectedIds={selectedIds}
+                      onChange={onSelectedIdsChange}
+                    />
+                  }
                   targetLabels={targetLabels}
                   onToggleExpanded={onToggleExpanded}
                   onTurnOn={onTurnOn}
@@ -88,6 +111,7 @@ interface ActionRowsProps {
   isOpen: boolean;
   panelId: string;
   busy: ReadonlySet<string>;
+  select: ReactNode;
   targetLabels: Record<ActionTarget, string>;
   onToggleExpanded: (name: string) => void;
   onTurnOn: (action: IAction, target: ActionTarget) => void;
@@ -99,6 +123,7 @@ function ActionRows({
   isOpen,
   panelId,
   busy,
+  select,
   targetLabels,
   onToggleExpanded,
   onTurnOn,
@@ -110,17 +135,20 @@ function ActionRows({
   return (
     <>
       <TableRow>
+        <TableCell>{select}</TableCell>
         <TableCell>
           <div className="text-sm font-medium text-high-emphasis">{action.label}</div>
           <code className="text-xs text-muted-foreground">{action.name}</code>
         </TableCell>
         {ACTION_TARGETS.map((target) => (
           <TableCell key={target} className="text-center">
-            <Switch
-              checked={action[target]}
-              disabled={busy.has(switchKey(action.name, target))}
-              aria-label={`${action.label} - ${targetLabels[target]}`}
-              onCheckedChange={(on) => (on ? onTurnOn : onTurnOff)(action, target)}
+            <TargetSwitch
+              action={action}
+              target={target}
+              busy={busy.has(switchKey(action.name, target))}
+              label={`${action.label} - ${targetLabels[target]}`}
+              onTurnOn={onTurnOn}
+              onTurnOff={onTurnOff}
             />
           </TableCell>
         ))}
@@ -140,7 +168,7 @@ function ActionRows({
       </TableRow>
       {isOpen && (
         <TableRow id={panelId}>
-          <TableCell colSpan={5} className="bg-muted/30">
+          <TableCell colSpan={6} className="bg-muted/30">
             <p className="mb-2 text-xs text-muted-foreground">{t("ACTIONS_PAGE.PAYLOAD_HINT")}</p>
             <pre className="overflow-x-auto rounded-sm border border-border bg-background p-3 text-xs">
               <code>{buildPayloadExample(action)}</code>
@@ -149,5 +177,42 @@ function ActionRows({
         </TableRow>
       )}
     </>
+  );
+}
+
+interface TargetSwitchProps {
+  action: IAction;
+  target: ActionTarget;
+  busy: boolean;
+  label: string;
+  onTurnOn: (action: IAction, target: ActionTarget) => void;
+  onTurnOff: (action: IAction, target: ActionTarget) => void;
+}
+
+/** One switch; a target a function action cannot reach is shown off and disabled, with the reason as its tooltip. */
+function TargetSwitch({
+  action,
+  target,
+  busy,
+  label,
+  onTurnOn,
+  onTurnOff,
+}: Readonly<TargetSwitchProps>) {
+  const { t } = useT(ACTIONS_I18N_MODULE);
+  if (!isTargetSupported(action, target)) {
+    const reason = t("ACTIONS_PAGE.NOT_FOR_FUNCTION_ACTIONS");
+    return (
+      <span title={reason} className="inline-flex">
+        <Switch checked={false} disabled aria-label={`${label} (${reason})`} />
+      </span>
+    );
+  }
+  return (
+    <Switch
+      checked={action[target]}
+      disabled={busy}
+      aria-label={label}
+      onCheckedChange={(on) => (on ? onTurnOn : onTurnOff)(action, target)}
+    />
   );
 }

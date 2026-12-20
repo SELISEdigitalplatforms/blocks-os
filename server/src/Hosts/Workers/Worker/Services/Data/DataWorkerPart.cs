@@ -10,14 +10,15 @@ using DataGateway.DomainService.Entities;
 using DataGateway.DomainService.Models.Constants;
 using DataGateway.DomainService.Models.Events;
 using DataGateway.DomainService.Services;
+using DataGateway.Rest;
 using Storage.DomainService.Storage;
 using Storage.DomainService.Utilities;
 
 namespace Data.Worker;
 
 /// <summary>
-/// The data worker's share of a worker process: the schema export and import consumers and the default-directory
-/// consumer, and the two off-by-default migration jobs. <c>MigrationCompletionEvent</c> is not consumed: the old worker
+/// The data worker's share of a worker process: the schema export and import consumers, the data import consumer and
+/// the default-directory consumer, and the two off-by-default migration jobs. <c>MigrationCompletionEvent</c> is not consumed: the old worker
 /// registered a consumer for it but bound neither queue it is sent on, so it never ran (the os worker owns that message).
 /// </summary>
 public sealed class DataWorkerPart : IWorkerPart
@@ -71,5 +72,9 @@ public sealed class DataWorkerPart : IWorkerPart
         services.AddSingleton(_cloudBuildSecret ?? new CloudBuildSecret());
         services.AddStorageDomainServices();
         services.RegisterSchemaServices();
+        // The data import job (#385): the gateway engine, its transactions and after-write queue (a hosted service), the
+        // entity models and the REST limits. The published-schema stores are added once (TryAdd in both registrations).
+        services.RegisterGatewayServices();
+        services.AddDataGatewayRest(areaConfiguration);
     }
 }

@@ -7,10 +7,9 @@ import type { ImportPreview, UnwrappedEnvelope } from "@/components/import-revie
 
 const svc = vi.hoisted(() => ({
   startExport: vi.fn(),
-  readImportFile: vi.fn(),
-  previewImport: vi.fn(),
-  applyImport: vi.fn(),
+  imports: { upload: vi.fn(), preview: vi.fn(), apply: vi.fn() },
 }));
+const imp = svc.imports;
 vi.mock("@/modules/logic/scheduler/services/schedule.service", () => ({ scheduleService: svc }));
 
 const toast = vi.hoisted(() => vi.fn());
@@ -76,6 +75,15 @@ const preview = (): ImportPreview => ({
   secrets: { missing: ["apiToken"], duplicates: [], unavailable: false },
 });
 
+/** The preview of the stored file: its envelope, the rows and the fingerprint to apply with. */
+const answer = (p: ImportPreview = preview(), e: UnwrappedEnvelope = envelope()) => ({
+  ...e,
+  ...p,
+  fileId: "f1",
+  contentHash: "h1",
+  rowChoice: "updateCopySkip",
+});
+
 const refused = (code: string, values?: Record<string, unknown>) => ({ errors: { code, values } });
 
 const wrap = (ui: ReactElement) =>
@@ -109,8 +117,8 @@ const detail = () => screen.getByTestId("schedule-import-row");
 
 beforeEach(() => {
   vi.clearAllMocks();
-  svc.readImportFile.mockResolvedValue(envelope());
-  svc.previewImport.mockResolvedValue(preview());
+  imp.upload.mockResolvedValue({ fileId: "f1", fileVersionId: "v1" });
+  imp.preview.mockResolvedValue(answer());
 });
 
 describe("ScheduleImportDialog", () => {
@@ -126,12 +134,8 @@ describe("ScheduleImportDialog", () => {
   it("H6/H7: reads the file once, previews it and shows the summary, notes, warnings, secrets and Create", async () => {
     await reviewed();
 
-    expect(svc.readImportFile).toHaveBeenCalledTimes(1);
-    expect(svc.previewImport.mock.calls[0][0]).toEqual({
-      items: envelope().items,
-      maskedValues: envelope().maskedValues,
-      sourceVersion: 1,
-    });
+    expect(imp.upload).toHaveBeenCalledTimes(1);
+    expect(imp.preview.mock.calls[0][0]).toEqual({ fileId: "f1", fileVersionId: "v1" });
     expect(screen.getByText("schedules.json")).toBeTruthy();
     expect(screen.getByText(/From Shop \(dev\)/)).toBeTruthy();
     expect(screen.getByRole("tab", { name: "All 2" })).toBeTruthy();
@@ -185,7 +189,7 @@ describe("ScheduleImportDialog", () => {
   });
 
   it("C6: a refused file shows the code's text in an alert and stays on Choose file", async () => {
-    svc.readImportFile.mockRejectedValue(
+    imp.upload.mockRejectedValue(
       refused("WRONG_FORMAT", { expected: "blocks.logic.schedule-export" }),
     );
     await setup();
@@ -193,13 +197,13 @@ describe("ScheduleImportDialog", () => {
     expect(alert.textContent).toContain(
       "This file is not a blocks.logic.schedule-export export file.",
     );
-    expect(svc.previewImport).not.toHaveBeenCalled();
+    expect(imp.preview).not.toHaveBeenCalled();
     expect(screen.queryByTestId("schedule-import-review")).toBeNull();
     expect(screen.getByTestId("import-drop-zone")).toBeTruthy();
   });
 
   it("H9: sends create with the user's changed values only, and skip for the blocked row", async () => {
-    svc.applyImport.mockResolvedValue({ jobId: "i1", status: "Queued" });
+    imp.apply.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
     const row = detail();
 
@@ -226,11 +230,10 @@ describe("ScheduleImportDialog", () => {
     ).toBeNull();
     await user.click(importButton());
 
-    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
-    expect(svc.applyImport.mock.calls[0][0]).toEqual({
-      items: envelope().items,
-      maskedValues: envelope().maskedValues,
-      sourceVersion: 1,
+    await waitFor(() => expect(imp.apply).toHaveBeenCalledTimes(1));
+    expect(imp.apply.mock.calls[0][0]).toEqual({
+      fileId: "f1",
+      contentHash: "h1",
       rows: [
         {
           key: "0",
@@ -261,7 +264,7 @@ describe("ScheduleImportDialog", () => {
 
   it("H8: Import stays disabled and the dialog open until apply answers, then it closes", async () => {
     let answer: (value: unknown) => void = () => {};
-    svc.applyImport.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    imp.apply.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { user, onOpenChange } = await reviewed();
 
     await user.click(importButton());
@@ -279,7 +282,7 @@ describe("ScheduleImportDialog", () => {
   });
 
   it("a refused apply shows an alert, keeps the review and enables Import again", async () => {
-    svc.applyImport.mockRejectedValueOnce(refused("INVALID_CHOICES"));
+    imp.apply.mockRejectedValueOnce(refused("INVALID_CHOICES"));
     const { user, onOpenChange } = await reviewed();
 
     await user.click(importButton());
@@ -299,26 +302,28 @@ describe("ScheduleImportDialog", () => {
   });
 
   it("a changed schedule shows a split diff of here now and after import and is updated with the preview hash", async () => {
-    svc.previewImport.mockResolvedValue({
-      mode: "createOrUpdate",
-      rows: [
-        {
-          key: "0",
-          name: "Nightly sync",
-          status: "changed",
-          targetId: "s-1",
-          currentHash: "h-here",
-          warnings: [],
-          requires: [],
-          fields: [],
-          changes: [{ field: "cronExpression", mine: "0 9 * * *", incoming: "30 1 * * *" }],
-          current: { name: "Nightly sync", cronExpression: "0 9 * * *", timeZone: "UTC" },
-          incoming: { name: "Nightly sync", cronExpression: "30 1 * * *", timeZone: "UTC" },
-        },
-      ],
-      secrets: { missing: [], duplicates: [], unavailable: false },
-    });
-    svc.applyImport.mockResolvedValue({ jobId: "i1", status: "Queued" });
+    imp.preview.mockResolvedValue(
+      answer({
+        mode: "createOrUpdate",
+        rows: [
+          {
+            key: "0",
+            name: "Nightly sync",
+            status: "changed",
+            targetId: "s-1",
+            currentHash: "h-here",
+            warnings: [],
+            requires: [],
+            fields: [],
+            changes: [{ field: "cronExpression", mine: "0 9 * * *", incoming: "30 1 * * *" }],
+            current: { name: "Nightly sync", cronExpression: "0 9 * * *", timeZone: "UTC" },
+            incoming: { name: "Nightly sync", cronExpression: "30 1 * * *", timeZone: "UTC" },
+          },
+        ],
+        secrets: { missing: [], duplicates: [], unavailable: false },
+      }),
+    );
+    imp.apply.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
 
     const diff = screen.getByTestId("schedule-file-diff");
@@ -339,14 +344,14 @@ describe("ScheduleImportDialog", () => {
     ).toContain("Update the one here");
 
     await user.click(importButton());
-    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
-    expect(svc.applyImport.mock.calls[0][0].rows).toEqual([
+    await waitFor(() => expect(imp.apply).toHaveBeenCalledTimes(1));
+    expect(imp.apply.mock.calls[0][0].rows).toEqual([
       { key: "0", action: "update", currentHash: "h-here", fields: undefined },
     ]);
   });
 
   it("Use file value drops the edit, so the file value is sent", async () => {
-    svc.applyImport.mockResolvedValue({ jobId: "i1", status: "Queued" });
+    imp.apply.mockResolvedValue({ jobId: "i1", status: "Queued" });
     const { user } = await reviewed();
     const row = detail();
     await user.click(within(row).getByRole("button", { name: "Edit url" }));
@@ -358,32 +363,34 @@ describe("ScheduleImportDialog", () => {
     expect(within(row).queryByText("edited")).toBeNull();
 
     await user.click(importButton());
-    await waitFor(() => expect(svc.applyImport).toHaveBeenCalledTimes(1));
-    expect(svc.applyImport.mock.calls[0][0].rows[0].fields).toBeUndefined();
+    await waitFor(() => expect(imp.apply).toHaveBeenCalledTimes(1));
+    expect(imp.apply.mock.calls[0][0].rows[0].fields).toBeUndefined();
   });
 
   it("Unified shows the old line above the new one", async () => {
-    svc.previewImport.mockResolvedValue({
-      mode: "createOrUpdate",
-      rows: [
-        {
-          key: "0",
-          name: "Nightly sync",
-          status: "changed",
-          targetId: "s-1",
-          currentHash: "h-here",
-          warnings: [],
-          requires: [],
-          fields: [],
-          changes: [
-            { field: "webhook.url", mine: "https://a.example", incoming: "https://b.example" },
-          ],
-          current: { name: "Nightly sync", webhook: { url: "https://a.example" } },
-          incoming: { name: "Nightly sync", webhook: { url: "https://b.example" } },
-        },
-      ],
-      secrets: { missing: [], duplicates: [], unavailable: false },
-    });
+    imp.preview.mockResolvedValue(
+      answer({
+        mode: "createOrUpdate",
+        rows: [
+          {
+            key: "0",
+            name: "Nightly sync",
+            status: "changed",
+            targetId: "s-1",
+            currentHash: "h-here",
+            warnings: [],
+            requires: [],
+            fields: [],
+            changes: [
+              { field: "webhook.url", mine: "https://a.example", incoming: "https://b.example" },
+            ],
+            current: { name: "Nightly sync", webhook: { url: "https://a.example" } },
+            incoming: { name: "Nightly sync", webhook: { url: "https://b.example" } },
+          },
+        ],
+        secrets: { missing: [], duplicates: [], unavailable: false },
+      }),
+    );
     const { user } = await reviewed();
     await user.click(screen.getByRole("button", { name: "Unified" }));
     const diff = screen.getByTestId("schedule-file-diff");
@@ -396,7 +403,7 @@ describe("ScheduleImportDialog", () => {
     const { user, onOpenChange } = await reviewed();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(svc.applyImport).not.toHaveBeenCalled();
+    expect(imp.apply).not.toHaveBeenCalled();
   });
 
   it("C13: closing on Choose file calls nothing", async () => {
@@ -405,16 +412,16 @@ describe("ScheduleImportDialog", () => {
     wrap(<ScheduleImportDialog open onOpenChange={onOpenChange} />);
     await user.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(svc.readImportFile).not.toHaveBeenCalled();
-    expect(svc.applyImport).not.toHaveBeenCalled();
+    expect(imp.upload).not.toHaveBeenCalled();
+    expect(imp.apply).not.toHaveBeenCalled();
   });
 
   it("a failed preview shows a Retry that previews the same items without reading the file again", async () => {
-    svc.previewImport.mockRejectedValueOnce(new Error("network"));
+    imp.preview.mockRejectedValueOnce(new Error("network"));
     const { user } = await setup();
     await user.click(await screen.findByRole("button", { name: "Retry" }));
     await screen.findByTestId("schedule-import-review");
-    expect(svc.readImportFile).toHaveBeenCalledTimes(1);
-    expect(svc.previewImport).toHaveBeenCalledTimes(2);
+    expect(imp.upload).toHaveBeenCalledTimes(1);
+    expect(imp.preview).toHaveBeenCalledTimes(2);
   });
 });

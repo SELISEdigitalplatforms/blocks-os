@@ -48,7 +48,7 @@ namespace Scheduler.DomainService.Transfer
 
             if (candidates.Count == 0) return matched;
             var ids = candidates.Values.Distinct(StringComparer.Ordinal).ToList();
-            var read = await _schedules.GetApplicationForExportAsync(ids, ids.Count).ConfigureAwait(false);
+            var read = await _schedules.GetApplicationForExportAsync(ids).ConfigureAwait(false);
             var views = new Dictionary<string, Schedule>(StringComparer.Ordinal);
             var stored = new Dictionary<string, Schedule>(StringComparer.Ordinal);
             for (var i = 0; i < read.View.Count && i < read.Stored.Count; i++)

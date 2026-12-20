@@ -64,7 +64,7 @@ namespace Scheduler.DomainService.Transfer
         }
 
         /// <summary>The item in S1's wire JSON (camelCase, nulls left out).</summary>
-        public JsonObject ToJson() => JsonSerializer.SerializeToNode(this, DataTransferJson.Options)!.AsObject();
+        public JsonObject ToJson() => DataTransferJson.ToObject(this);
     }
 
     public sealed class ScheduleTransferWebhook

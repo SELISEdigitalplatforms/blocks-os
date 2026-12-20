@@ -14,6 +14,7 @@ import { NotificationPageHeader } from "./notification-page-header";
 import { PushGuideDialog } from "./push-guide-dialog";
 import { PushKeyFields } from "./push-key-fields";
 import { PushPlatformsCard } from "./push-platforms-card";
+import { PushSettingsTransferActions } from "./push-settings-transfer-actions";
 import { PushTestResultDialog } from "./push-test-result-dialog";
 import { PushWebConfigPanel } from "./push-web-config-panel";
 
@@ -39,6 +40,7 @@ function PushSettingsForm({ settings, onClose, onViewDevices }: Readonly<PushSet
       <NotificationPageHeader
         title={PUSH_TEXT.title}
         description={PUSH_TEXT.subtitle}
+        actions={<PushSettingsTransferActions canExport={settings.hasKey} />}
         onBack={onClose}
       />
       <Card className="max-w-[880px]">

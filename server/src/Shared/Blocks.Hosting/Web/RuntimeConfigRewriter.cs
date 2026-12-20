@@ -57,6 +57,8 @@ public static class RuntimeConfigRewriter
         "BLOCKS_MONITOR_CLIENT_ID",
         "BLOCKS_RELEASE_CLIENT_ID",
         "BLOCKS_STUDIO_CLIENT_ID",
+        // the blocks-functions user API host the console calls directly (/api/fn)
+        "BLOCKS_FUNCTIONS_BASE_URL",
         "BLOCKS_CNAME_BASE_URL",
         "BLOCKS_ALLOWED_SERVICES",
         "BLOCKS_ROLLBAR_CLIENT_TOKEN",

@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
@@ -50,6 +51,7 @@ const errorToast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({
   showSuccessToast: (...a: unknown[]) => successToast(...a),
   showErrorToast: (...a: unknown[]) => errorToast(...a),
+  toast: vi.fn(),
 }));
 
 // ArchiveAction now previews the archive's blast radius. These list tests are about the list, not
@@ -98,6 +100,11 @@ vi.mock("@/components/filter-toolbar", () => ({
 }));
 
 import { PermissionsList } from "./permissions-list";
+import {
+  clearIamTransferSelection,
+  IamTransferActions,
+  iamTransferApi,
+} from "@blocks-idp/iam/components/iam-transfer-actions";
 import { grant, resetGrant } from "@/test-utils/__mocks__/grant-scope.mock";
 import { IPermission, PermissionSeverityLevel } from "@blocks-idp/iam/models/permission";
 
@@ -394,5 +401,48 @@ describe("PermissionsList archive action", () => {
     render(<PermissionsList permissions={[]} isLoading={false} />);
     expect(screen.getByText("No permission found. Please create new permission.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Archive permission/ })).toBeNull();
+  });
+});
+
+/** The list under the layout header's Import and Export, as the Identity & Access layout shows them. */
+const renderWithHeader = (list: React.ReactNode) =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IamTransferActions />
+      {list}
+    </QueryClientProvider>,
+  );
+
+const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
+
+describe("PermissionsList export selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetGrant();
+    clearIamTransferSelection();
+  });
+
+  it("exports only the ticked permissions by itemId and clears the ticks after the export starts", async () => {
+    const user = userEvent.setup();
+    const start = vi
+      .spyOn(iamTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" } as never);
+    renderWithHeader(
+      <PermissionsList permissions={[customPermission, builtInPermission]} isLoading={false} />,
+    );
+
+    // Built-in permissions are never exported, so they have no checkbox.
+    expect(screen.queryByRole("checkbox", { name: "Select Read Users" })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Select Manage Billing" }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+
+    await user.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["perm-custom"] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+    expect(
+      screen.getByRole("checkbox", { name: "Select Manage Billing" }).getAttribute("aria-checked"),
+    ).toBe("false");
   });
 });

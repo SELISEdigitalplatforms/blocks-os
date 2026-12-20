@@ -59,7 +59,10 @@ import {
   TooltipTrigger,
 } from "@/modules/localization/components/shared/tooltip/tooltip";
 import useIsMobile from "@/modules/localization/hooks/use-is-mobile";
-import { useGetGlossaries, useGetLanguages } from "@/modules/localization/hooks/use-language-manager";
+import {
+  useGetGlossaries,
+  useGetLanguages,
+} from "@/modules/localization/hooks/use-language-manager";
 import {
   GLOSSARY_STATUSES,
   GLOSSARY_TYPE_OPTIONS,
@@ -93,6 +96,7 @@ import {
   stripRuleMarker,
 } from "@/modules/localization/utils/glossary-rule-marker";
 import DeleteGlossary from "@/modules/localization/components/modals/glossary/delete-glossary";
+import { GlossaryTransferActions } from "@/modules/localization/components/localization-transfer/localization-transfer-actions";
 
 const LOCALIZATION_GLOSSARY_MODULE = "localization.glossary";
 
@@ -402,7 +406,12 @@ const buildGlossaryColumns = ({
     accessorKey: "name",
     enableHiding: false,
     header: () => (
-      <SortHeader label={t("GLOSSARY_TABLE.COLUMN_NAME")} sortBy="name" sort={sort} onSort={onSort} />
+      <SortHeader
+        label={t("GLOSSARY_TABLE.COLUMN_NAME")}
+        sortBy="name"
+        sort={sort}
+        onSort={onSort}
+      />
     ),
     cell: ({ row }) => (
       <div className="min-w-[150px] max-w-[240px] break-words font-medium text-high-emphasis">
@@ -886,20 +895,27 @@ const GlossaryTable = () => {
     <div>
       <div className="flex items-end justify-between">
         <h1 className="text-2xl font-semibold">{t("GLOSSARY_TABLE.TITLE")}</h1>
-        <GlossaryEditorSheet
-          open={addModalOpen}
-          onOpenChange={setAddModalOpen}
-          trigger={
-            <Button
-              size="sm"
-              variant="default"
-              className="h-10 bg-primary text-sm text-primary-foreground"
-            >
-              <Plus className="mr-2 h-5 w-5" />
-              <span className="sr-only sm:not-sr-only">{t("GLOSSARY_TABLE.NEW_GLOSSARY")}</span>
-            </Button>
-          }
-        />
+        <div className="flex items-center gap-2">
+          <GlossaryTransferActions
+            selectedIds={[...selectedIds]}
+            canExport={!isLoading && (data?.totalCount ?? 0) > 0}
+            onExported={() => setSelectedIds(new Set())}
+          />
+          <GlossaryEditorSheet
+            open={addModalOpen}
+            onOpenChange={setAddModalOpen}
+            trigger={
+              <Button
+                size="sm"
+                variant="default"
+                className="h-10 bg-primary text-sm text-primary-foreground"
+              >
+                <Plus className="mr-2 h-5 w-5" />
+                <span className="sr-only sm:not-sr-only">{t("GLOSSARY_TABLE.NEW_GLOSSARY")}</span>
+              </Button>
+            }
+          />
+        </div>
       </div>
 
       <Card className="mt-6 rounded-sm border border-border shadow-none">
@@ -923,7 +939,10 @@ const GlossaryTable = () => {
               value={ruleFilter ?? ALL_FILTER}
               onValueChange={selectFilter<GlossaryRuleDto>(setRuleFilter)}
             >
-              <SelectTrigger aria-label={t("GLOSSARY_TABLE.COLUMN_RULE")} className="h-9 w-full lg:w-[140px]">
+              <SelectTrigger
+                aria-label={t("GLOSSARY_TABLE.COLUMN_RULE")}
+                className="h-9 w-full lg:w-[140px]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -939,7 +958,10 @@ const GlossaryTable = () => {
               value={statusFilter ?? ALL_FILTER}
               onValueChange={selectFilter<GlossaryStatus>(setStatusFilter)}
             >
-              <SelectTrigger aria-label={t("GLOSSARY_TABLE.COLUMN_STATUS")} className="h-9 w-full lg:w-[140px]">
+              <SelectTrigger
+                aria-label={t("GLOSSARY_TABLE.COLUMN_STATUS")}
+                className="h-9 w-full lg:w-[140px]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -955,7 +977,10 @@ const GlossaryTable = () => {
               value={languageFilter ?? ALL_FILTER}
               onValueChange={selectFilter<string>(setLanguageFilter)}
             >
-              <SelectTrigger aria-label={t("GLOSSARY_TABLE.COLUMN_LANGUAGE")} className="h-9 w-full lg:w-[150px]">
+              <SelectTrigger
+                aria-label={t("GLOSSARY_TABLE.COLUMN_LANGUAGE")}
+                className="h-9 w-full lg:w-[150px]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -971,7 +996,10 @@ const GlossaryTable = () => {
               value={typeFilter ?? ALL_FILTER}
               onValueChange={selectFilter<string>(setTypeFilter)}
             >
-              <SelectTrigger aria-label={t("GLOSSARY_TABLE.COLUMN_TYPE")} className="h-9 w-full lg:w-[140px]">
+              <SelectTrigger
+                aria-label={t("GLOSSARY_TABLE.COLUMN_TYPE")}
+                className="h-9 w-full lg:w-[140px]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -987,7 +1015,10 @@ const GlossaryTable = () => {
               value={scopeFilter ?? ALL_FILTER}
               onValueChange={selectFilter<GlossaryScopeFilter>(setScopeFilter)}
             >
-              <SelectTrigger aria-label={t("GLOSSARY_TABLE.FILTER_SCOPE")} className="h-9 w-full lg:w-[160px]">
+              <SelectTrigger
+                aria-label={t("GLOSSARY_TABLE.FILTER_SCOPE")}
+                className="h-9 w-full lg:w-[160px]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

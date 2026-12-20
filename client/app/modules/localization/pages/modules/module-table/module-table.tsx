@@ -2,8 +2,10 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { Plus, Pencil, Tag, Trash, EllipsisVertical } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
+import { LocalizationTransferActions } from "@/modules/localization/components/localization-transfer/localization-transfer-actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
+import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import {
   Table,
@@ -85,6 +87,8 @@ interface RenderModuleRowsParams {
   navigate: (path: string) => void | Promise<void>;
   searchText: string;
   t: TFunction;
+  selectedIds: ReadonlySet<string>;
+  onToggleModule: (itemId: string, checked: boolean) => void;
   onEditModule: (module: IModuleGets) => void;
   onTagGlossaryModule: (module: IModuleGets) => void;
   onDeleteModule: (module: IModuleGets) => void;
@@ -100,6 +104,8 @@ function renderModuleRows({
   navigate,
   searchText,
   t,
+  selectedIds,
+  onToggleModule,
   onEditModule,
   onTagGlossaryModule,
   onDeleteModule,
@@ -108,7 +114,7 @@ function renderModuleRows({
   if (modules.length === 0) {
     return (
       <TableRow>
-        <TableCell colSpan={4} className="h-24 text-center">
+        <TableCell colSpan={5} className="h-24 text-center">
           {searchText ? t("MODULE_TABLE.NO_MATCH") : t("MODULE_TABLE.EMPTY")}
         </TableCell>
       </TableRow>
@@ -120,8 +126,17 @@ function renderModuleRows({
       key={module.itemId}
       isHoverable
       className="font-normal text-medium-emphasis"
+      data-state={selectedIds.has(module.itemId) ? "selected" : undefined}
       onClick={() => navigate(scoped(`services/modules/${module.itemId}`))}
     >
+      {/* A click in the select cell only toggles its checkbox; it never opens the module. */}
+      <TableCell onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          aria-label={t("MODULE_TABLE.SELECT_ROW_ARIA", { name: module.moduleName })}
+          checked={selectedIds.has(module.itemId)}
+          onCheckedChange={(value) => onToggleModule(module.itemId, value === true)}
+        />
+      </TableCell>
       <TableCell className="truncate">
         <span
           className={cn(
@@ -305,6 +320,37 @@ export function ModuleTable() {
     !isModulesLoading && searchValue.length === 0 && (modulesData?.length ?? 0) === 0;
   const pageSizeOptions = useMemo(() => getPageSizeOptions(totalCount), [totalCount]);
 
+  // Ticked modules are exported instead of all; they stay ticked across search and paging, and a module
+  // that is gone is dropped.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const exportIds = useMemo(() => {
+    const moduleIds = new Set((modulesData ?? []).map((module) => module.itemId));
+    return [...selectedIds].filter((id) => moduleIds.has(id));
+  }, [modulesData, selectedIds]);
+
+  const toggleModule = (itemId: string, checked: boolean) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(itemId);
+      else next.delete(itemId);
+      return next;
+    });
+  };
+
+  const shownSelected = paginatedModules.filter((module) => selectedIds.has(module.itemId)).length;
+  const allShownSelected = paginatedModules.length > 0 && shownSelected === paginatedModules.length;
+
+  const handleSelectAll = (checked: boolean | "indeterminate") => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const module of paginatedModules) {
+        if (checked === true) next.add(module.itemId);
+        else next.delete(module.itemId);
+      }
+      return next;
+    });
+  };
+
   const handleNewModuleClick = () => {
     setIsNewModuleDialogOpen(true);
   };
@@ -317,6 +363,10 @@ export function ModuleTable() {
             <h3 className="text-2xl font-bold tracking-tight">{t("MODULE_TABLE.TITLE")}</h3>
           </div>
           <div className="flex items-center gap-2">
+            <LocalizationTransferActions
+              selectedIds={exportIds}
+              onExported={() => setSelectedIds(new Set())}
+            />
             <Button
               size="default"
               variant="default"
@@ -351,6 +401,14 @@ export function ModuleTable() {
               <Table className="min-w-[720px] table-fixed text-sm lg:min-w-0">
                 <TableHeader>
                   <TableRow className="border-none hover:bg-transparent">
+                    <TableHead className="w-[48px]">
+                      <Checkbox
+                        aria-label={t("MODULE_TABLE.SELECT_ALL_ARIA")}
+                        checked={allShownSelected || (shownSelected > 0 && "indeterminate")}
+                        disabled={isModulesLoading || paginatedModules.length === 0}
+                        onCheckedChange={handleSelectAll}
+                      />
+                    </TableHead>
                     <TableHead className="w-[220px] font-bold text-medium-emphasis">
                       {t("MODULE_TABLE.COLUMN_MODULE_NAME")}
                     </TableHead>
@@ -369,7 +427,7 @@ export function ModuleTable() {
                   {isModulesLoading
                     ? Array.from({ length: pageSize }).map((_, index) => (
                         <TableRow key={index}>
-                          {[1, 2, 3, 4].map((_, colIndex) => (
+                          {[1, 2, 3, 4, 5].map((_, colIndex) => (
                             <TableCell key={colIndex}>
                               <Skeleton className="h-6 w-full rounded" />
                             </TableCell>
@@ -385,6 +443,8 @@ export function ModuleTable() {
                         navigate,
                         searchText: searchValue,
                         t,
+                        selectedIds,
+                        onToggleModule: toggleModule,
                         onEditModule: setEditTarget,
                         onTagGlossaryModule: setTagTarget,
                         onDeleteModule: setDeleteTarget,

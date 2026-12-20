@@ -132,29 +132,43 @@ describe("workflowService", () => {
     );
   });
 
-  it("6.9: the transfer calls post to Workflow/Export, ImportRead (multipart), ImportPreview and ImportApply", async () => {
+  it("6.9: export posts to Workflow/Export; import puts the file in storage, then previews and applies by file id", async () => {
     await workflowService.startExport({ workflowIds: ["w1"] });
     expect(http.logicService.post).toHaveBeenLastCalledWith(
       expect.stringMatching(/\/Workflow\/Export$/),
       { workflowIds: ["w1"] },
     );
 
+    http.logicService.post.mockResolvedValueOnce({
+      fileId: "f1",
+      uploadUrl: "https://storage.example/u",
+      headers: { "x-ms-blob-type": "BlockBlob" },
+      fileVersionId: "v1",
+    });
     const file = new File(["{}"], "wf.json", { type: "application/json" });
-    await workflowService.readImportFile(file);
-    const [readUrl, form] = http.logicService.post.mock.calls.at(-1) as [string, FormData];
-    expect(readUrl).toMatch(/\/Workflow\/ImportRead$/);
-    expect(form.get("file")).toBeInstanceOf(File);
+    const stored = await workflowService.imports.upload(file);
+    expect(http.logicService.post).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/Workflow\/ImportUploadUrl$/),
+      { fileName: "wf.json", size: 2 },
+    );
+    expect(http.logicService.put).toHaveBeenLastCalledWith(
+      "https://storage.example/u",
+      file,
+      { "Content-Type": "application/json", "x-ms-blob-type": "BlockBlob" },
+      { skipBlocksKey: true, absoluteUrl: true, withCredentials: false },
+    );
+    expect(stored).toEqual({ fileId: "f1", fileVersionId: "v1" });
 
-    const request = { items: [], maskedValues: [], sourceVersion: 1 };
-    await workflowService.previewImport(request);
+    await workflowService.imports.preview(stored);
     expect(http.logicService.post).toHaveBeenLastCalledWith(
       expect.stringMatching(/\/Workflow\/ImportPreview$/),
-      request,
+      stored,
     );
-    await workflowService.applyImport({ ...request, rows: [] });
+    const apply = { fileId: "f1", contentHash: "h1", rows: [] };
+    await workflowService.imports.apply(apply);
     expect(http.logicService.post).toHaveBeenLastCalledWith(
       expect.stringMatching(/\/Workflow\/ImportApply$/),
-      { ...request, rows: [] },
+      apply,
     );
   });
 
@@ -193,6 +207,14 @@ describe("emailService", () => {
   it("fetches email templates", async () => {
     await emailService.fetchEmailTemplates(0, 10, "", "Name", false, "", "");
     expect(http.logicService.get).toHaveBeenCalledWith(expect.stringContaining("pageSize=10"));
+  });
+
+  it("keeps page 0 as the first page of the legacy logic template list", async () => {
+    // Story #373 Phase 3 H9: the workflow node's logic route stays 0-based; only the os routes page from 1.
+    await emailService.fetchEmailTemplates(0, 100, "", "Name", false, "", "");
+    expect(http.logicService.get).toHaveBeenCalledWith(
+      expect.stringMatching(/\/template\/gets\?pageNumber=0&pageSize=100&/),
+    );
   });
 });
 

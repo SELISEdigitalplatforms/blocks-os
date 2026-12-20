@@ -8,15 +8,13 @@ import { useWorkflowExport } from "@/modules/logic/workflow/hooks/use-workflow-t
 type Props = {
   /** The workflows selected on this page. */
   selectedIds: string[];
-  /** False when the list is empty. */
-  canExportAll: boolean;
 };
 
 /**
  * The list header's transfer buttons, with an icon and a label: Import, and Export, which exports the
- * selected workflows, or all of them when none is selected.
+ * selected workflows and is disabled while none is selected.
  */
-export const WorkflowTransferActions = ({ selectedIds, canExportAll }: Props) => {
+export const WorkflowTransferActions = ({ selectedIds }: Props) => {
   const { t } = useT("logic.workflow");
   const [importOpen, setImportOpen] = useState(false);
   const { startExport, pendingSelection } = useWorkflowExport();
@@ -34,7 +32,7 @@ export const WorkflowTransferActions = ({ selectedIds, canExportAll }: Props) =>
         label={
           count
             ? t("WORKFLOW_TRANSFER.EXPORT_SELECTED", { count })
-            : t("WORKFLOW_TRANSFER.EXPORT_ALL")
+            : t("WORKFLOW_TRANSFER.SELECT_TO_EXPORT")
         }
         icon={
           pendingSelection ? (
@@ -45,8 +43,8 @@ export const WorkflowTransferActions = ({ selectedIds, canExportAll }: Props) =>
         }
         text={t("WORKFLOW_TRANSFER.EXPORT")}
         count={count}
-        disabled={(!count && !canExportAll) || !!pendingSelection}
-        onClick={() => void startExport(count ? { workflowIds: selectedIds } : { all: true })}
+        disabled={!count || !!pendingSelection}
+        onClick={() => void startExport({ workflowIds: selectedIds })}
       />
       <WorkflowImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </>

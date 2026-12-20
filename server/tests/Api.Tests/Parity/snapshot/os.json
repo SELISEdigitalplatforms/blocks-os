@@ -1259,5 +1259,264 @@
     "template": "swagger/v1/swagger.json",
     "anonymous": true,
     "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-os/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ActionTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ActionTransferController.cs (ActionTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ActionTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ActionTransferController.cs (ActionTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ActionTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ActionTransferController.cs (ActionTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ActionTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ActionTransferController.cs (ActionTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ApiEndpointSettingsTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiEndpointSettingsTransferController.cs (ApiEndpointSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ApiEndpointSettingsTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiEndpointSettingsTransferController.cs (ApiEndpointSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ApiEndpointSettingsTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiEndpointSettingsTransferController.cs (ApiEndpointSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ApiEndpointSettingsTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiEndpointSettingsTransferController.cs (ApiEndpointSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/IamTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/IamTransferController.cs (IamTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/IamTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/IamTransferController.cs (IamTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/IamTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/IamTransferController.cs (IamTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/IamTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/IamTransferController.cs (IamTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/MailTemplateTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/MailTemplateTransferController.cs (MailTemplateTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/MailTemplateTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/MailTemplateTransferController.cs (MailTemplateTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/MailTemplateTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/MailTemplateTransferController.cs (MailTemplateTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/MailTemplateTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/MailTemplateTransferController.cs (MailTemplateTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/NotificationConfigTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/NotificationConfigTransferController.cs (NotificationConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/NotificationConfigTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/NotificationConfigTransferController.cs (NotificationConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/NotificationConfigTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/NotificationConfigTransferController.cs (NotificationConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/NotificationConfigTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/NotificationConfigTransferController.cs (NotificationConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccessTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PlatformDataAccessTransferController.cs (PlatformDataAccessTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccessTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PlatformDataAccessTransferController.cs (PlatformDataAccessTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccessTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PlatformDataAccessTransferController.cs (PlatformDataAccessTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PlatformDataAccessTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PlatformDataAccessTransferController.cs (PlatformDataAccessTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PushSettingsTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PushSettingsTransferController.cs (PushSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PushSettingsTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PushSettingsTransferController.cs (PushSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PushSettingsTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PushSettingsTransferController.cs (PushSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/PushSettingsTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/PushSettingsTransferController.cs (PushSettingsTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/StorageConfigTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/StorageConfigTransferController.cs (StorageConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/StorageConfigTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/StorageConfigTransferController.cs (StorageConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/StorageConfigTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/StorageConfigTransferController.cs (StorageConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/StorageConfigTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/StorageConfigTransferController.cs (StorageConfigTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/WebhookTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/WebhookTransferController.cs (WebhookTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/WebhookTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/WebhookTransferController.cs (WebhookTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/WebhookTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/WebhookTransferController.cs (WebhookTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/WebhookTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/WebhookTransferController.cs (WebhookTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/IntegrationTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/IntegrationTransferController.cs (IntegrationTransferController, shared transfer #258)"
   }
 ]

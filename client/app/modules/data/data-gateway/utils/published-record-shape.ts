@@ -7,7 +7,7 @@
  * what an update may set, in published field order.
  */
 import { readonlyPropertyNames } from "@/modules/data/data-gateway/constants/input-restrictions";
-import type { ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
+import { BASE_FIELD_NAMES, type ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
 import type {
   IntrospectionType,
   TypeRef,
@@ -35,7 +35,7 @@ export type PublishedRecordShape =
       dateTimeFields: string[];
     };
 
-const UNAVAILABLE: PublishedRecordShape = { status: "unavailable" };
+const UNAVAILABLE = { status: "unavailable" } as const;
 
 /** Same cap as `entity-shape.ts`. */
 const MAX_DEPTH = 30;
@@ -112,7 +112,17 @@ function toShapeField(
   return shape;
 }
 
-function resolve(rawIntrospection: unknown, schemaName: string): PublishedRecordShape {
+type PublishedItemType =
+  | { status: "unavailable" }
+  | { status: "not-on-gateway" }
+  | {
+      status: "ok";
+      typeMap: Map<string, IntrospectionType>;
+      itemType: NonNullable<ReturnType<typeof findItemType>>;
+    };
+
+/** The schema's published item type, found through its `get<Schema>s` list query. */
+function publishedItemType(rawIntrospection: unknown, schemaName: string): PublishedItemType {
   const schema = readSchema(rawIntrospection);
   if (!schema || !schemaName) return UNAVAILABLE;
 
@@ -123,8 +133,14 @@ function resolve(rawIntrospection: unknown, schemaName: string): PublishedRecord
   if (!listField) return { status: "not-on-gateway" };
 
   const itemType = findItemType(listField, typeMap);
-  if (!itemType) return UNAVAILABLE;
-  const { itemTypeName, itemFields } = itemType;
+  return itemType ? { status: "ok", typeMap, itemType } : UNAVAILABLE;
+}
+
+function resolve(rawIntrospection: unknown, schemaName: string): PublishedRecordShape {
+  const published = publishedItemType(rawIntrospection, schemaName);
+  if (published.status !== "ok") return published;
+  const { typeMap } = published;
+  const { itemTypeName, itemFields } = published.itemType;
 
   const updateInput = inputFieldsOf(typeMap.get(`${itemTypeName}UpdateInput`));
   if (!updateInput) return UNAVAILABLE;
@@ -154,6 +170,41 @@ export function resolvePublishedRecordShape(
 ): PublishedRecordShape {
   try {
     return resolve(rawIntrospection, schemaName);
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+/** The fields an insert may set, as the published `<ItemType>InsertInput` lists them (data import sample, #386). */
+export type InsertableFields =
+  { status: "unavailable" } | { status: "not-on-gateway" } | { status: "ok"; fields: ShapeField[] };
+
+function resolveInsertable(rawIntrospection: unknown, schemaName: string): InsertableFields {
+  const published = publishedItemType(rawIntrospection, schemaName);
+  if (published.status !== "ok") return published;
+  const { typeMap } = published;
+  const { itemTypeName } = published.itemType;
+  const insertInput = inputFieldsOf(typeMap.get(`${itemTypeName}InsertInput`));
+  if (!insertInput) return UNAVAILABLE;
+
+  return {
+    status: "ok",
+    fields: insertInput
+      .filter((field) => !BASE_FIELD_NAMES.has(field.name))
+      .map((field) => toShapeField(field, typeMap, new Set([itemTypeName]), 1)),
+  };
+}
+
+/**
+ * The published insert fields of a schema, in published order and without the base entity's fields. Pure and never
+ * throws: any exception while reading the introspection gives `unavailable`.
+ */
+export function resolveInsertableFields(
+  rawIntrospection: unknown,
+  schemaName: string,
+): InsertableFields {
+  try {
+    return resolveInsertable(rawIntrospection, schemaName);
   } catch {
     return UNAVAILABLE;
   }

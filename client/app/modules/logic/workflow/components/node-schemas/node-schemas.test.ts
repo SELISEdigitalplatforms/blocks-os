@@ -136,8 +136,8 @@ describe("NodeSchemasDefinition registry", () => {
     }
     // 13 v1 keys, their 13 v2 aliases, logicswitchv2, logicfilterv2, transformsplitOutv2, transformmergev2,
     // triggerblocksEventv2, transformlimitv2, actionnotificationv2, triggererrorTriggerv2, actioniamUserv2 and
-    // triggermanualv2 (new types start at v2 with no v1).
-    expect(Object.keys(NodeSchemasDefinition)).toHaveLength(36);
+    // triggermanualv2 (new types start at v2 with no v1), and actionfunctionv3 (the function step's HTTP version).
+    expect(Object.keys(NodeSchemasDefinition)).toHaveLength(37);
     expect(NodeSchemasDefinition.triggermanualv1).toBeUndefined();
     expect(NodeSchemasDefinition.actioniamUserv2).toBe(NodeSchemaActionIamUserV2);
     expect(NodeSchemasDefinition.actioniamUserv1).toBeUndefined();

@@ -24,10 +24,11 @@ import {
 import { EmailOrganizationPicker } from "@blocks-communication/mail/components/email-service/email-organization-picker/email-organization-picker";
 import { DEFAULT_ORGANIZATION_ID } from "@blocks-communication/mail/constants/organization";
 import { useGetEmailTemplates } from "@blocks-communication/mail/hooks/use-email-template";
+import { MailTemplateTransferActions } from "@blocks-communication/mail/components/mail-template-transfer/mail-template-transfer-actions";
 import { useGetLanguages } from "@blocks-localization/hooks/use-language-manager";
 import { CirclePlus } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { useT } from "@seliseblocks/genesis-os";
 import { useEmailUsageFilterQueryParams } from "../email-usage/email-usage-filter-toolbar";
@@ -87,12 +88,15 @@ function EmailTabsBar({
   tabs,
   activeTab,
   showOrganizationPicker,
+  transferActions,
   onTabChange,
   onAddTemplate,
 }: Readonly<{
   tabs: { value: EmailTabKey; label: string }[];
   activeTab: EmailTabKey;
   showOrganizationPicker: boolean;
+  /** Import and Export of the templates; none for another organization than Default. */
+  transferActions?: ReactNode;
   onTabChange: (value: string) => void;
   onAddTemplate: () => void;
 }>) {
@@ -132,6 +136,7 @@ function EmailTabsBar({
       {activeTab === "Emailstemplates" ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {showOrganizationPicker ? <EmailOrganizationPicker /> : null}
+          {transferActions}
           <Button
             size="default"
             variant="default"
@@ -319,6 +324,9 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
     if (!data?.templates) return [];
     return data.templates;
   }, [data]);
+  // Templates ticked for Export; kept across pages and filters. Export is for the Default organization only.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const canSelect = organizationId === DEFAULT_ORGANIZATION_ID;
   const configs = Array.isArray(emailConfigsData) ? emailConfigsData : [];
   const languages = Array.isArray(languageListData) ? languageListData : [];
   return (
@@ -331,6 +339,15 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
             tabs={tabs}
             activeTab={activeTab}
             showOrganizationPicker={organization.isMultiOrgEnabled}
+            transferActions={
+              canSelect ? (
+                <MailTemplateTransferActions
+                  canExport={!isLoading && totalCount > 0}
+                  selectedIds={[...selectedIds]}
+                  onExported={() => setSelectedIds(new Set())}
+                />
+              ) : null
+            }
             onTabChange={handleTabChange}
             onAddTemplate={() => navigate(newTemplatePath())}
           />
@@ -368,6 +385,8 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
                       organizationName={organizationName}
                       isMultiOrgEnabled={organization.isMultiOrgEnabled}
                       onRowClick={handleRowClick}
+                      selectedIds={selectedIds}
+                      onSelectedIdsChange={canSelect ? setSelectedIds : undefined}
                     />
                   </TemplatesListBody>
                   <ScrollBar orientation="horizontal" />

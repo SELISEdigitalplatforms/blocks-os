@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, Plus, Webhook } from "lucide-react";
 import { parseAsBoolean, useQueryState } from "nuqs";
 import { Link, useNavigate } from "react-router";
@@ -15,7 +15,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui-kits/table/table";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 import { WebhookFormDialog } from "../../components/webhook-form-dialog";
+import { useWebhookExportSelection } from "../../components/webhook-transfer-actions";
 import { WebhookStatusBadges } from "../../components/webhook-status-badges";
 import { ADD_WEBHOOK_QUERY_KEY, WEBHOOKS_I18N_MODULE } from "../../constants/webhooks.constant";
 import { useGetWebhooks } from "../../hooks/use-webhooks";
@@ -38,6 +40,9 @@ export function WebhooksPage() {
   );
 
   const [search, setSearch] = useState("");
+  // Webhooks ticked for Export, kept across searches; the page header's Export reads them.
+  const { ids: selectedIds, setIds: setSelectedIds } = useWebhookExportSelection();
+  useEffect(() => () => setSelectedIds(new Set()), [setSelectedIds]);
 
   const openDetails = (id: string) => navigate(scoped(detailsPath(id)));
 
@@ -100,6 +105,13 @@ export function WebhooksPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <TransferSelectAll
+                    shownIds={visible.map((webhook) => webhook.id)}
+                    selectedIds={selectedIds}
+                    onChange={setSelectedIds}
+                  />
+                </TableHead>
                 <TableHead>{t("LIST.NAME")}</TableHead>
                 <TableHead>{t("LIST.ENDPOINT")}</TableHead>
                 <TableHead>{t("LIST.ACTIONS")}</TableHead>
@@ -108,7 +120,19 @@ export function WebhooksPage() {
             </TableHeader>
             <TableBody>
               {visible.map((webhook) => (
-                <WebhookRow key={webhook.id} webhook={webhook} onOpen={openDetails} />
+                <WebhookRow
+                  key={webhook.id}
+                  webhook={webhook}
+                  onOpen={openDetails}
+                  select={
+                    <TransferSelectRow
+                      id={webhook.id}
+                      name={webhook.name}
+                      selectedIds={selectedIds}
+                      onChange={setSelectedIds}
+                    />
+                  }
+                />
               ))}
             </TableBody>
           </Table>
@@ -122,7 +146,8 @@ export function WebhooksPage() {
 function WebhookRow({
   webhook,
   onOpen,
-}: Readonly<{ webhook: IWebhook; onOpen: (id: string) => void }>) {
+  select,
+}: Readonly<{ webhook: IWebhook; onOpen: (id: string) => void; select: ReactNode }>) {
   const { t } = useT(WEBHOOKS_I18N_MODULE);
   const scoped = useScopedPath();
   const shown = webhook.actions.slice(0, SHOWN_ACTION_NAMES).join(", ");
@@ -130,6 +155,7 @@ function WebhookRow({
 
   return (
     <TableRow className="cursor-pointer" onClick={() => onOpen(webhook.id)}>
+      <TableCell>{select}</TableCell>
       <TableCell className="font-medium">
         <Link
           to={scoped(detailsPath(webhook.id))}

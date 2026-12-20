@@ -109,7 +109,10 @@ describe("DataTransferProvider", () => {
   it("no list reload for a failed import, another project's import, or an export", () => {
     render(<DataTransferProvider />);
     notify("import-finished", payload({ area: "workflow", kind: "import", status: "Failed" }));
-    notify("import-finished", payload({ area: "workflow", kind: "import", status: "Done", projectKey: "p2" }));
+    notify(
+      "import-finished",
+      payload({ area: "workflow", kind: "import", status: "Done", projectKey: "p2" }),
+    );
     mockDownloadUrl.mockResolvedValue(null as unknown as IGetFileByFileIDResponse);
     notify("export-finished", payload({ area: "workflow" }));
     expect(mockInvalidate).not.toHaveBeenCalled();
@@ -176,6 +179,23 @@ describe("DataTransferProvider", () => {
     );
     notify("import-finished", payload({ kind: "import", status: "Done", fileId: "f1" }));
     expect(mockDownloadUrl).not.toHaveBeenCalled();
+  });
+
+  it("a repeated notification of the same job downloads and toasts once", async () => {
+    mockDownloadUrl.mockResolvedValue({
+      url: "https://files.test/s.json",
+      name: "s.json",
+    } as IGetFileByFileIDResponse);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<DataTransferProvider />);
+    for (let i = 0; i < 3; i++) notify("export-finished", payload({ fileId: "f1" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(mockDownloadUrl).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledTimes(1);
+
+    notify("export-finished", payload({ jobId: "j2", fileId: "f2" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
+    click.mockRestore();
   });
 
   it("ignores events that are not a transfer payload", () => {

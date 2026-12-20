@@ -60,7 +60,7 @@ namespace Mail.DomainService.Tests
                 Options.Create(new MailAttachmentOptions { ValidateAttachmentsExist = false }));
             _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>()))
                 .Callback<MailToBeSent>(m => _sent = m)
-                .ReturnsAsync(true);
+                .ReturnsAsync(MailSendResult.Success());
             _service = new MailService(validator, Mock.Of<IMessageClient>(), repository, _sender.Object, _logger);
 
             Users().InsertOne(new BsonDocument { { "_id", "u1" }, { "Email", Recipient } });

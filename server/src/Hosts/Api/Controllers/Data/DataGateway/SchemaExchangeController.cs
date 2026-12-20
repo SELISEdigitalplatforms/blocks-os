@@ -3,6 +3,7 @@ using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Import;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Services;
+using DataGateway.Rest.Import;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
@@ -46,6 +47,61 @@ namespace Api.Controllers.Data
         public async Task<IActionResult> ExportSchemas([FromBody] ExportSchemaRequest request)
         {
             var response = await _schemaExportService.InitiateExportAsync(request);
+            return StatusCode(response.HttpStatusCode, response);
+        }
+
+        /// <summary>
+        /// Initiates an async export of every record of one schema of the token's project as a JSON file, without the
+        /// values of PII fields. Returns immediately with the fileId; the job's result is delivered by the
+        /// <c>schema-export</c> notification (Kind <c>schema-data-export</c>) using MessageCoRelationId.
+        /// </summary>
+        /// <param name="request">SchemaName (a live, non-system entity) and MessageCoRelationId; a ProjectKey is ignored.</param>
+        /// <param name="schemaDataExportService">The schema data export service (from the action, so the controller's
+        /// constructor stays as the schema export and import use it).</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>Acknowledged=true and the fileId; 400 SCHEMA_NAME_REQUIRED; 404 SCHEMA_NOT_FOUND.</returns>
+        [HttpPost("export-data")]
+        [ProtectedEndPoint("blocks-data::schema-exchange::export-data")]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> ExportSchemaData(
+            [FromBody] ExportSchemaDataRequest request,
+            [FromServices] ISchemaDataExportService schemaDataExportService,
+            CancellationToken cancellationToken)
+        {
+            var response = await schemaDataExportService.InitiateExportAsync(request, cancellationToken);
+            return StatusCode(response.HttpStatusCode, response);
+        }
+
+        /// <summary>
+        /// Queues an all-or-nothing import of one JSON file of records (already uploaded to Storage) into one live schema
+        /// of the token's project (spec #385 §6.1). Only the console's impersonated project session may call it; it carries
+        /// no <c>ProtectedEndPoint</c> (anyone who can open the Data tab may import), so the service authenticates the
+        /// caller as the gateway does. The result is delivered by the <c>data-import</c> notification using
+        /// MessageCoRelationId.
+        /// </summary>
+        /// <remarks>The JSON body (SchemaName, FileId, MessageCoRelationId) is read by the service after the caller check,
+        /// so a malformed body never answers before 401/403 (spec §6.1 check order).</remarks>
+        /// <param name="dataImportService">The data import service (from the action, so the constructor stays unchanged).</param>
+        /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
+        /// <returns>Acknowledged=true and the fileId; 400 INVALID_REQUEST; 401 AUTH_NOT_AUTHENTICATED; 403 IMPORT_NOT_ALLOWED;
+        /// 404 SCHEMA_NOT_LIVE or FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 501 ATOMIC_NOT_SUPPORTED; 500 IMPORT_NOT_QUEUED.</returns>
+        [HttpPost("import-data")]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status413PayloadTooLarge)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status501NotImplemented)]
+        public async Task<IActionResult> ImportData(
+            [FromServices] IDataImportRequestService dataImportService,
+            CancellationToken cancellationToken)
+        {
+            var response = await dataImportService.QueueAsync(HttpContext, cancellationToken);
             return StatusCode(response.HttpStatusCode, response);
         }
 

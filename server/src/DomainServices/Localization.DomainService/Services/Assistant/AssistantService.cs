@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -73,15 +74,30 @@ namespace Localization.DomainService.Services
         private readonly TimeSpan _gateWaitLimit;
         private readonly ConcurrentDictionary<LegacyCacheKey, LegacyCacheEntry> _legacyGlossaries = new();
         private long _throttledUntilUtcTicks;
+        private readonly HttpClient _httpClient;
+        private readonly ITranslationModelResolver? _modelResolver;
+        private readonly bool _usesBlocksAgents;
+        private bool _modelClientSet;
+
+        /// <summary>
+        /// The model chosen for the current flow: by a job scope (<see cref="BeginModelScopeAsync"/>), or at the entry of a
+        /// suggestion or batch run. Every AI call of that flow uses it.
+        /// </summary>
+        private readonly AsyncLocal<ModelChoice?> _modelChoice = new();
 
         /// <summary>
         /// The model client every AI request goes through: the Azure OpenAI client unless a test sets another
         /// (null restores the Azure client). Not a constructor parameter, so the hosts keep building this service as before.
+        /// A client set here is used for every call, with no model resolution.
         /// </summary>
         internal ITranslationModelClient ModelClient
         {
             get => _modelClient;
-            set => _modelClient = value ?? _azureClient;
+            set
+            {
+                _modelClient = value ?? _azureClient;
+                _modelClientSet = value != null;
+            }
         }
 
         public int MaxConcurrency { get; }
@@ -90,6 +106,12 @@ namespace Localization.DomainService.Services
 
         /// <summary>Entries in the legacy-path glossary cache (tests).</summary>
         internal int LegacyGlossaryCacheCount => _legacyGlossaries.Count;
+
+        /// <summary>
+        /// <paramref name="modelResolver"/> (registered by <see cref="AssistantServiceRegistration.AddAssistantService"/>)
+        /// is used only when <c>Ai:Provider</c> is <c>BlocksAgents</c>; without it every call uses the Azure client.
+        /// </summary>
+        [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency, the optional ones filled by ActivatorUtilities.")]
         public AssistantService(
             ILogger<AssistantService> logger,
             IConfiguration configuration,
@@ -98,7 +120,8 @@ namespace Localization.DomainService.Services
             IGlossaryRepository glossaryRepository,
             IGlossaryMatcherCache? matcherCache = null,
             TimeProvider? timeProvider = null,
-            IAssistantConcurrencyGate? callGate = null
+            IAssistantConcurrencyGate? callGate = null,
+            ITranslationModelResolver? modelResolver = null
         )
         {
             _logger = logger;
@@ -115,6 +138,13 @@ namespace Localization.DomainService.Services
             // Not registered in DI: the hosts keep building this service as before and get the Azure client.
             _azureClient = new AzureOpenAiTranslationModelClient(logger, configuration, httpClient, localizationSecret, _timeProvider);
             _modelClient = _azureClient;
+            _httpClient = httpClient;
+            _modelResolver = modelResolver;
+
+            var aiSettings = configuration == null ? null : LocalizationAiSettings.Read(configuration);
+            _usesBlocksAgents = modelResolver != null && aiSettings?.UsesBlocksAgents == true;
+            if (aiSettings?.ProviderUnrecognised == true)
+                _logger.LogWarning("Localization AI: unrecognised provider setting {Provider}; every call uses the Azure path", SafeCode(aiSettings.Provider));
         }
 
         public async Task<SuggestionResult> SuggestTranslation(SuggestLanguageRequest query)
@@ -124,6 +154,10 @@ namespace Localization.DomainService.Services
             {
                 return new SuggestionResult();
             }
+
+            // One model for the whole suggestion, chosen before any slot or budget (unless a job or batch chose it).
+            if (await NewModelChoiceAsync() is { } choice)
+                _modelChoice.Value = choice;
 
             // Callers may start many suggestions at once (Translate All); the gate caps the calls in flight
             // across them. The time budget starts only once a slot is held, so queueing never uses it up.
@@ -1039,7 +1073,8 @@ namespace Localization.DomainService.Services
         /// </summary>
         public virtual async Task<string> AiCompletion(AiCompletionRequest request)
         {
-            var completion = await _modelClient.CompleteAsync(AiCompletionModel.SingleItemMessages(request.Message), request.Temperature, null,
+            var client = await CurrentModelClientAsync();
+            var completion = await client.CompleteAsync(AiCompletionModel.SingleItemMessages(request.Message), request.Temperature, null,
                 request.CancellationToken);
 
             if (completion.Error != null)
@@ -1079,6 +1114,114 @@ namespace Localization.DomainService.Services
             _logger.LogWarning("AiCompletion: Azure OpenAI answered {StatusCode} ({ErrorCode}); not retried",
                 completion.StatusCode, completion.ErrorCode ?? "none");
             return null!;
+        }
+
+        /// <summary>
+        /// Resolution is on: <c>Ai:Provider</c> is <c>BlocksAgents</c>, a resolver is registered and no test set
+        /// <see cref="ModelClient"/>. Otherwise every call uses <see cref="ModelClient"/>, exactly as before.
+        /// </summary>
+        private bool ResolvesModels => _usesBlocksAgents && !_modelClientSet;
+
+        /// <summary>
+        /// Resolves the model once for the current project and keeps it for every AI call of the caller's flow until the
+        /// returned scope is disposed (one Translate All run, one bulk-translate event, one translate-one-key event).
+        /// A no-op scope when resolution is off.
+        /// </summary>
+        public Task<IAsyncDisposable> BeginModelScopeAsync()
+        {
+            if (!ResolvesModels)
+                return Task.FromResult<IAsyncDisposable>(NoModelScope.Instance);
+
+            // Set here, before any await, so the change is made in the caller's flow and not only in an async method's.
+            var choice = new ModelChoice();
+            var scope = new ModelScope(_modelChoice, _modelChoice.Value);
+            _modelChoice.Value = choice;
+            return scope.OpenAsync(choice, ResolveModelClientAsync());
+        }
+
+        /// <summary>A new choice for a suggestion or batch run; null when resolution is off or the flow already has one.</summary>
+        private async Task<ModelChoice?> NewModelChoiceAsync()
+        {
+            if (!ResolvesModels || _modelChoice.Value?.Client != null)
+                return null;
+            return new ModelChoice { Client = await ResolveModelClientAsync() };
+        }
+
+        /// <summary>The client for one AI request: the flow's choice, else one resolved for this request alone.</summary>
+        private Task<ITranslationModelClient> CurrentModelClientAsync()
+        {
+            if (!ResolvesModels)
+                return Task.FromResult(_modelClient);
+            if (_modelChoice.Value?.Client is { } chosen)
+                return Task.FromResult(chosen);
+            return ResolveModelClientAsync();
+        }
+
+        /// <summary>
+        /// The project's resolved model, or the Azure client when it did not resolve. Either way each request logs one
+        /// Information line naming the path: never a key, a URL query or any text.
+        /// </summary>
+        private async Task<ITranslationModelClient> ResolveModelClientAsync()
+        {
+            TranslationModelResolution model;
+            try
+            {
+                model = await _modelResolver!.ResolveAsync(BlocksContext.GetContext()?.TenantId ?? "");
+            }
+            catch (Exception ex)
+            {
+                // The resolver does not throw; should one ever do, the call still goes to Azure (logged as such below).
+                model = TranslationModelResolution.Failure(TranslationModelCauses.StoreUnreachable, null, ex.GetType().Name);
+            }
+
+            if (!model.Succeeded)
+                return new LoggedModelClient(_azureClient,
+                    () => _logger.LogInformation("Localization AI call: path AzureFallback ({Cause})", model.Cause));
+
+            return new LoggedModelClient(new BlocksAgentsTranslationModelClient(_httpClient, model, _timeProvider),
+                () => _logger.LogInformation("Localization AI call: path BlocksAgents, provider {Provider}, model {ModelId} ({ModelName}), host {EndpointHost}",
+                    model.Provider, model.ModelId, model.ModelName, model.EndpointHost));
+        }
+
+        /// <summary>The model chosen for a flow; <see cref="Client"/> is null until the job scope's resolution has ended.</summary>
+        private sealed class ModelChoice
+        {
+            public ITranslationModelClient? Client { get; set; }
+        }
+
+        /// <summary>A job's model scope: restores the flow's earlier choice when disposed.</summary>
+        private sealed class ModelScope(AsyncLocal<ModelChoice?> slot, ModelChoice? previous) : IAsyncDisposable
+        {
+            public async Task<IAsyncDisposable> OpenAsync(ModelChoice choice, Task<ITranslationModelClient> client)
+            {
+                choice.Client = await client;
+                return this;
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                // Not async, so the caller's flow (where the scope was opened) gets the earlier choice back.
+                slot.Value = previous;
+                return ValueTask.CompletedTask;
+            }
+        }
+
+        private sealed class NoModelScope : IAsyncDisposable
+        {
+            public static readonly NoModelScope Instance = new();
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+
+        /// <summary>Logs the path line, then sends the request: one line per request, retries included.</summary>
+        private sealed class LoggedModelClient(ITranslationModelClient inner, Action logCall) : ITranslationModelClient
+        {
+            public Task<ModelCompletion> CompleteAsync(IReadOnlyList<ModelMessage> messages, double temperature, ModelJsonSchema? jsonSchema,
+                CancellationToken cancellationToken)
+            {
+                logCall();
+                return inner.CompleteAsync(messages, temperature, jsonSchema, cancellationToken);
+            }
         }
 
         /// <summary><c>error.code</c> of an Azure error body, or <c>none</c>; never any other part of the body.</summary>

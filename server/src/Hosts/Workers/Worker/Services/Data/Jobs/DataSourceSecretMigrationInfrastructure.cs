@@ -6,7 +6,10 @@ using StackExchange.Redis;
 
 namespace Data.Worker.Jobs;
 
-/// <summary>One row of <c>BlocksRootDb.Tenants</c> (disabled tenants too).</summary>
+/// <summary>
+/// One row of <c>BlocksRootDb.Tenants</c> (disabled tenants too). <see cref="DbConnectionString"/> is the stored value,
+/// which may be encrypted (<c>enc:v1:...</c>); only <see cref="IDscMigrationDatabases.TenantDb"/> turns it into a connection.
+/// </summary>
 public sealed record DscTenant(string TenantId, bool IsRootTenant, bool IsDisabled, string DbConnectionString, string DbName);
 
 /// <summary>Databases the DSC migration job reads and writes (fake in tests).</summary>
@@ -17,6 +20,7 @@ public interface IDscMigrationDatabases
     Task<IReadOnlyList<DscTenant>> GetTenantsAsync(CancellationToken cancellationToken);
 
     /// <summary>The tenant DB; for the root tenant this is the root DB.</summary>
+    /// <exception cref="TenantDbConnectionProtectionException">The stored connection string cannot be decrypted.</exception>
     IMongoDatabase TenantDb(DscTenant tenant);
 }
 
@@ -42,11 +46,13 @@ public sealed class DscMigrationDatabases : IDscMigrationDatabases
 {
     private readonly IDbContextProvider _dbContextProvider;
     private readonly IBlocksSecret _blocksSecret;
+    private readonly ITenantDbConnectionProtector _connectionProtector;
 
-    public DscMigrationDatabases(IDbContextProvider dbContextProvider, IBlocksSecret blocksSecret)
+    public DscMigrationDatabases(IDbContextProvider dbContextProvider, IBlocksSecret blocksSecret, ITenantDbConnectionProtector connectionProtector)
     {
         _dbContextProvider = dbContextProvider;
         _blocksSecret = blocksSecret;
+        _connectionProtector = connectionProtector;
     }
 
     public IMongoDatabase Root =>
@@ -70,7 +76,7 @@ public sealed class DscMigrationDatabases : IDscMigrationDatabases
     public IMongoDatabase TenantDb(DscTenant tenant) =>
         tenant.IsRootTenant
             ? Root
-            : _dbContextProvider.GetDatabase(tenant.DbConnectionString, tenant.DbName);
+            : _dbContextProvider.GetDatabase(_connectionProtector.Decrypt(tenant.TenantId, tenant.DbConnectionString), tenant.DbName);
 }
 
 public sealed class DscMigrationRedis : IDscMigrationRedis

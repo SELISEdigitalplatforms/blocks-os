@@ -135,10 +135,12 @@ describe("MailStatus enum", () => {
     expect(MailStatus.Complained).toBe("Complained");
     expect(MailStatus.Rejected).toBe("Rejected");
     expect(MailStatus.Received).toBe("Received");
+    // Story #373: a send attempt that failed, as the server stores and returns it.
+    expect(MailStatus.Failed).toBe("Failed");
   });
 
-  it("contains exactly the six known statuses", () => {
-    expect(Object.values(MailStatus)).toHaveLength(6);
+  it("contains exactly the seven known statuses", () => {
+    expect(Object.values(MailStatus)).toHaveLength(7);
   });
 });
 

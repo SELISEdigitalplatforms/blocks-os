@@ -65,6 +65,17 @@ describe("CreateDmsNewDirectory", () => {
     expect(p.onSuccess).toHaveBeenCalled();
   });
 
+  it("creates a root directory with the configuration name it is given", async () => {
+    const user = userEvent.setup();
+    render(<CreateDmsNewDirectory {...props()} parentId="" configurationName="My bucket" />);
+    await user.type(screen.getByPlaceholderText("Enter directory name"), "Reports");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(createDmsDirectoryMutate).toHaveBeenCalledTimes(1));
+    const payload = createDmsDirectoryMutate.mock.calls[0][0];
+    expect(payload.configurationName).toBe("My bucket");
+    expect(payload.parentDirectoryId).toBeUndefined();
+  });
+
   it("shows an error toast when the creation throws", async () => {
     createDmsDirectoryMutate.mockRejectedValue(new Error("boom"));
     const user = userEvent.setup();

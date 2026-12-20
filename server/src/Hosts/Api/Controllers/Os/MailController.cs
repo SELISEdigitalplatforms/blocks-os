@@ -162,11 +162,29 @@ namespace Api.Controllers.Os
             return Ok(result);
         }
 
+        /// <summary>
+        /// One page of templates. Pages start at 1 (story #373): an omitted page is page 1, and a page below 1 is
+        /// HTTP 400 with <c>{ isSuccess:false, errors:{ PageNumber } }</c> before any read.
+        /// </summary>
         [HttpGet]
         [ProtectedEndPoint("blocks-os::mail-template::gets")]
-        public async Task<GetAllMailTemplatesResponse> GetTemplates([FromQuery] GetAllMailTemplatesRequest request)
+        [ProducesResponseType(typeof(GetAllMailTemplatesResponse), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(BaseMutationResponse), StatusCodes.Status400BadRequest)]
+        public async Task<IActionResult> GetTemplates([FromQuery] GetAllMailTemplatesRequest request)
         {
-            return await _mailTemplateService!.GetAllTemplatesAsync(request);
+            if (request.PageNumber < 1)
+            {
+                return BadRequest(new BaseMutationResponse
+                {
+                    IsSuccess = false,
+                    Errors = new Dictionary<string, string>
+                    {
+                        { nameof(GetAllMailTemplatesRequest.PageNumber), MailboxService.PageNumberError }
+                    }
+                });
+            }
+
+            return Ok(await _mailTemplateService!.GetAllTemplatesAsync(request));
         }
 
         [HttpPost]

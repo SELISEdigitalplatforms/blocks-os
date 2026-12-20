@@ -3,16 +3,22 @@ using Blocks.DataTransfer;
 using Blocks.DataTransfer.Contracts;
 using Blocks.DataTransfer.Jobs;
 using FluentAssertions;
-using Moq;
 using Workflow.DomainService.Transfer;
 
 namespace Workflow.DomainService.Tests.Transfer;
 
-/// <summary>ImportRead of v0 (legacy) and v1 files (spec #284 6.2): conversion, masked values, unknown properties.</summary>
+/// <summary>Reading v0 (legacy) and v1 files through the workflow area (spec #284 6.2): conversion, masked values, unknown properties.</summary>
 public sealed class WorkflowLegacyReaderTests
 {
-    private static WorkflowImportPreviewService Service() =>
-        new(TransferTestKit.Helper(), new WorkflowImportFieldRules(new FakeTargetReader(), TransferTestKit.Helper()), Mock.Of<IDataTransferJobService>(MockBehavior.Strict));
+    /// <summary>What preview and apply do with the stored file: unwrap with the area's options, then the area's preparation.</summary>
+    private static UnwrappedEnvelope Read(string json)
+    {
+        var area = new WorkflowTransferArea();
+        var helper = TransferTestKit.Helper();
+        var envelope = helper.Unwrap(System.Text.Encoding.UTF8.GetBytes(json), area.ReadOptions);
+        area.Prepare(envelope, helper);
+        return envelope;
+    }
 
     private static JsonObject LegacyRoot()
     {
@@ -50,9 +56,9 @@ public sealed class WorkflowLegacyReaderTests
     public void ReadNotAV0RootIsNull(string json) => WorkflowLegacyReader.Read(JsonNode.Parse(json)!).Should().BeNull();
 
     [Fact]
-    public async Task ImportReadLegacyFileListsItsMaskedValuesAsync()
+    public void ImportReadLegacyFileListsItsMaskedValues()
     {
-        var envelope = await Service().ReadAsync(TransferTestKit.File(LegacyRoot().ToJsonString()), CancellationToken.None);
+        var envelope = Read(LegacyRoot().ToJsonString());
 
         envelope.IsLegacy.Should().BeTrue();
         envelope.Items.Should().ContainSingle();
@@ -60,7 +66,7 @@ public sealed class WorkflowLegacyReaderTests
     }
 
     [Fact]
-    public async Task ImportReadV1FileDropsUnknownItemPropertiesAsync()
+    public void ImportReadV1FileDropsUnknownItemProperties()
     {
         var item = TransferTestKit.Item("A", [TransferTestKit.Node("n1", "manual", category: "trigger")], sourceId: "w1");
         item["isPublished"] = true;
@@ -75,27 +81,30 @@ public sealed class WorkflowLegacyReaderTests
             ["maskedValues"] = new JsonArray(),
         };
 
-        var envelope = await Service().ReadAsync(TransferTestKit.File(file.ToJsonString()), CancellationToken.None);
+        var envelope = Read(file.ToJsonString());
 
         envelope.IsLegacy.Should().BeFalse();
         envelope.Items[0].Select(p => p.Key).Should().BeEquivalentTo("sourceId", "name", "description", "settings", "nodes", "edges");
     }
 
     [Fact]
-    public async Task ImportReadOtherFormatIsWrongFormatAsync()
+    public void ImportReadOtherFormatIsWrongFormat()
     {
         var file = new JsonObject { ["format"] = "blocks.other", ["schemaVersion"] = 1, ["items"] = new JsonArray(new JsonObject()) };
 
-        var act = () => Service().ReadAsync(TransferTestKit.File(file.ToJsonString()), CancellationToken.None);
+        var act = () => Read(file.ToJsonString());
 
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.WrongFormat);
+        act.Should().Throw<DataTransferException>().Which.Code.Should().Be(DataTransferCodes.WrongFormat);
     }
 
     [Fact]
-    public async Task ImportReadNoFileIsFileRequiredAsync()
+    public void TheAreaIsMatchedByIdWithUpdateCopySkipInTheWorkflowFolder()
     {
-        var act = () => Service().ReadAsync(null, CancellationToken.None);
+        var area = new WorkflowTransferArea();
 
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.FileRequired);
+        area.KeyKind.Should().Be(Blocks.DataTransfer.Areas.TransferKeyKind.Id);
+        area.RowChoice.Should().Be(Blocks.DataTransfer.Areas.TransferRowChoice.UpdateCopySkip);
+        area.StorageFolder.Should().Be("Workflow");
+        area.JobQueue.Should().Be(DataTransferQueues.Jobs);
     }
 }

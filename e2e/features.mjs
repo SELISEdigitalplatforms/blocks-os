@@ -140,6 +140,12 @@ export const OS_FEATURES = [
     spec: "os/tests/03-email-management/email-management-flow.spec.ts",
   },
   {
+    id: "email-failure-code",
+    name: "Email Management — a failed send returns a safe failure code (#373)",
+    enabled: true,
+    spec: "os/tests/03-email-management/mail-failure-code-373.spec.ts",
+  },
+  {
     id: "mail-template-subject",
     name: "Email Management — template subject required (#726)",
     enabled: true,
@@ -170,6 +176,12 @@ export const OS_FEATURES = [
     name: "Identity & Access — Settings",
     enabled: true,
     spec: "os/tests/04-identity-and-access/01-settings-flow.spec.ts",
+  },
+  {
+    id: "email-domain-sso",
+    name: "Secrets & Configs — Email-domain SSO routing, story AC16 (#409)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/19-email-domain-sso-409.spec.ts",
   },
   {
     id: "users",
@@ -296,6 +308,12 @@ export const OS_FEATURES = [
     name: "Platform banners — shown in the OS console",
     enabled: true,
     spec: "os/tests/07-platform-admin/platform-banners-display.spec.ts",
+  },
+  {
+    id: "instance-discovery",
+    name: "Instance discovery — /.well-known/blocks.json (#394)",
+    enabled: true,
+    spec: "os/tests/08-instance-discovery/instance-discovery-394.spec.ts",
   },
 ];
 

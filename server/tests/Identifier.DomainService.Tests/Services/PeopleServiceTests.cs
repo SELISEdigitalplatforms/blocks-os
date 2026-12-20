@@ -38,7 +38,7 @@ namespace Identifier.DomainService.Tests.Services
         private PeopleService Service() => new(
             _logger.Object, _peopleRepo.Object,
             new PeopleInvitationMessenger(Mock.Of<ILogger<PeopleInvitationMessenger>>(), _messageClient.Object, _configuration),
-            _cache.Object, _projectRepo.Object, _tenants.Object);
+            _cache.Object, _projectRepo.Object, _tenants.Object, Blocks.TestSupport.TestTenantDbKeys.NoKey());
 
         // ---------- GetPeoplesAsync ----------
 

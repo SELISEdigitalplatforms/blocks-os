@@ -11,7 +11,7 @@ namespace Identifier.DomainService.Shared
     // ConfigureDomainAsync, which stays as it is until this path replaces it.
     public partial class DomainManagementService
     {
-        private const string DefaultApiHostLabel = "blocksapi";
+        private const string PublicApiBaseUrlSetting = "FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL";
         private const string CnameTargetSetting = "FrontendRuntime:BLOCKS_CNAME_BASE_URL";
 
         // Hosts with a setup run in progress. The proxy is shared, so two overlapping runs for
@@ -32,11 +32,11 @@ namespace Identifier.DomainService.Shared
 
             var cnameTarget = NormalizeDomain(_configuration[CnameTargetSetting]);
             var apexIpAddress = await ResolveIpv4Async(cnameTarget);
-            var defaultApiBaseUrl = $"https://{DefaultApiHostLabel}{_configuration["KbtclIdentifier"]}";
+            var publicApiBaseUrl = (_configuration[PublicApiBaseUrlSetting] ?? string.Empty).Trim().TrimEnd('/');
 
             var applications = (tenant.Applications ?? new List<Applications>())
                 .Where(a => !string.IsNullOrWhiteSpace(a.Domain))
-                .Select(a => BuildSetupGuideItem(a, cnameTarget, apexIpAddress, defaultApiBaseUrl))
+                .Select(a => BuildSetupGuideItem(a, cnameTarget, apexIpAddress, publicApiBaseUrl))
                 .ToList();
 
             return new DomainSetupGuideResponse { IsSuccess = true, Applications = applications };
@@ -153,7 +153,7 @@ namespace Identifier.DomainService.Shared
             }
         }
 
-        private DomainSetupGuideItem BuildSetupGuideItem(Applications application, string cnameTarget, string? apexIpAddress, string defaultApiBaseUrl)
+        private DomainSetupGuideItem BuildSetupGuideItem(Applications application, string cnameTarget, string? apexIpAddress, string publicApiBaseUrl)
         {
             var host = NormalizeDomain(application.Domain);
             var domainType = application.DomainType == DomainType.Unspecified
@@ -170,7 +170,10 @@ namespace Identifier.DomainService.Shared
 
             if (item.IsPlatformDomain)
             {
-                item.ApiBaseUrl = defaultApiBaseUrl;
+                // A platform domain is served by the environment's own API, not by a CNAME
+                // the customer creates: show the configured public API base (empty when unset).
+                // Never derived from CnameRecordDomain, which is only the customer CNAME label.
+                item.ApiBaseUrl = publicApiBaseUrl;
                 return item;
             }
 

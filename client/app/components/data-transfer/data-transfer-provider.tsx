@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { toast } from "@/hooks/use-toast";
@@ -88,9 +88,20 @@ const downloadExportFile = async (fileId: string, projectKey: string): Promise<b
 };
 
 /** The list queries an area's import adds to; they are reloaded when an import of the open project is done. */
-const IMPORT_LIST_QUERY_KEYS: Partial<Record<TransferArea, readonly string[]>> = {
-  workflow: ["workflows"],
-  scheduler: ["schedules"],
+const IMPORT_LIST_QUERY_KEYS: Partial<Record<TransferArea, readonly (readonly string[])[]>> = {
+  workflow: [["workflows"]],
+  scheduler: [["schedules"]],
+  localization: [["get-languages"], ["get-language-modules"], ["language-modules"]],
+  glossary: [["get-glossaries"]],
+  "mail-template": [["email-templates"]],
+  "notification-config": [["notification-configs"]],
+  actions: [["actions", "gets"]],
+  webhooks: [["webhooks", "gets"]],
+  "push-settings": [["notification-push-settings"], ["notification-push-status"]],
+  "api-endpoint-settings": [["api-settings-endpoints"]],
+  "storage-config": [["storage", "configuration", "gets"]],
+  "platform-data-access": [["platform-data-access-schemas"], ["platform-data-access-policies"]],
+  iam: [["roles"], ["permissions"]],
 };
 
 /**
@@ -101,12 +112,18 @@ const IMPORT_LIST_QUERY_KEYS: Partial<Record<TransferArea, readonly string[]>> =
 export function DataTransferProvider() {
   const { t } = useT(DATA_TRANSFER_MODULE);
   const queryClient = useQueryClient();
+  // Jobs already handled: the same notification can be delivered more than once (genesis-os registered its socket
+  // handler again on every config refetch), and a repeat must not download or toast again.
+  const handledRef = useRef(new Set<string>());
 
   const onNotification = useCallback(
     (detail: unknown) => {
       const payload = readTransferNotification(detail);
       if (!payload) return;
-      const { projectKey, area, kind, status, reasonCode, fileId } = payload;
+      const { jobId, projectKey, area, kind, status, reasonCode, fileId } = payload;
+      const handledKey = `${kind}:${jobId}:${status}`;
+      if (handledRef.current.has(handledKey)) return;
+      handledRef.current.add(handledKey);
       const failed = status === "Failed";
       const isExport = kind === "export";
       const reason = failed ? transferJobReasonText(reasonCode) : t(`AREA.${area}`);
@@ -122,9 +139,10 @@ export function DataTransferProvider() {
         return;
       }
       toast({ title, description: reason, variant });
-      const listKey = IMPORT_LIST_QUERY_KEYS[area];
-      if (!isExport && status === "Done" && listKey) {
-        void queryClient.invalidateQueries({ queryKey: [...listKey] });
+      if (!isExport && status === "Done") {
+        for (const listKey of IMPORT_LIST_QUERY_KEYS[area] ?? []) {
+          void queryClient.invalidateQueries({ queryKey: [...listKey] });
+        }
       }
       if (isExport && status === "Ready" && fileId) {
         downloadExportFile(fileId, projectKey)

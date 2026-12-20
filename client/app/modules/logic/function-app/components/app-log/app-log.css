@@ -1,0 +1,127 @@
+/*
+  The app log panel (LOGS tab of the Functions workbench) and the dashboard card. Uses the `--vs-*` variables of the
+  chosen workbench theme, so light and dark follow it. Narrow screens: the toolbar wraps and a row wraps its message.
+*/
+.wal {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.wal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  flex: none;
+}
+.wal-bar select,
+.wal-bar input {
+  height: 24px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--vs-input-b);
+  border-radius: 4px;
+  background: var(--vs-input);
+  color: var(--vs-ui);
+}
+.wal-bar input {
+  flex: 1 1 140px;
+  max-width: 280px;
+}
+.wal-state {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--vs-ui2);
+  font-size: 11px;
+}
+.wal-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 6px;
+  font: 12px/1.55 var(--wb-mono);
+}
+.wal-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 0 10px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 20px;
+}
+.wal-row:hover {
+  background: var(--vs-hover);
+}
+.wal-row > span:not(.wal-msg) {
+  flex: none;
+  color: var(--vs-ui2);
+}
+.wal-fn {
+  min-width: 70px;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wal-msg {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.wal-row[data-level="error"] .wal-msg {
+  color: var(--vs-err);
+}
+.wal-row[data-level="warn"] .wal-msg {
+  color: var(--vs-warn);
+}
+.wal-row[data-kind="app"] {
+  font-style: italic;
+  border-left: 3px solid var(--vs-link);
+  padding-left: 7px;
+  background: var(--vs-widget);
+}
+.wal-row[data-kind="call"] .wal-msg {
+  color: var(--vs-ui);
+}
+.wal-call {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wal-call:hover,
+.wal-call:focus-visible {
+  text-decoration: underline;
+}
+.wal-cold {
+  color: var(--vs-warn);
+}
+.wal-limits {
+  margin-left: 8px;
+  color: var(--vs-link);
+  text-decoration: underline;
+}
+.wal-more {
+  margin: 4px 10px;
+}
+@media (max-width: 640px) {
+  .wal-fn {
+    display: none;
+  }
+  .wal-bar input {
+    max-width: none;
+  }
+}
+
+/* A normal service event (health check while starting or sleeping). */
+.wal-row[data-muted="true"] {
+  opacity: 0.6;
+}

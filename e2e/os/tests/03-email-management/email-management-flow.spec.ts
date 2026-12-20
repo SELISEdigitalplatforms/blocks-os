@@ -60,7 +60,8 @@ test.describe("Email Management flows", () => {
     });
 
     await test.step("Outgoing Mails", async () => {
-      await outgoingMailsFlow(page);
+      if (!created) throw new Error("Add Template created no template (no language options?)");
+      await outgoingMailsFlow(page, created.subject);
     });
 
     // Final sanity: still on Email Management when all four flows have finished.

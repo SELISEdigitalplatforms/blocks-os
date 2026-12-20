@@ -152,11 +152,56 @@ namespace Api.Tests.Logic.Controllers
             HasPlainAuthorize(method).Should().BeFalse();
         }
 
+        /// <summary>The Functions editor endpoints (2026-12): reads need function::read, every change function::manage.</summary>
+        private const string FunctionRead = "blocks-logic::function::read";
+        private const string FunctionManage = "blocks-logic::function::manage";
+
+        public static IEnumerable<object[]> FunctionEditorPermissions() => new[]
+        {
+            Row(typeof(FunctionAppChangesController), "Changes", FunctionManage),
+            Row(typeof(FunctionAppDraftController), "Update", FunctionManage),
+            Row(typeof(FunctionAppDraftController), "Conflict", FunctionRead),
+            Row(typeof(FunctionAppWorkspaceController), "Discard", FunctionManage),
+            Row(typeof(FunctionAppWorkspaceController), "DiffSummary", FunctionRead),
+            Row(typeof(FunctionAppCommitsController), "RestoreVersion", FunctionManage),
+            Row(typeof(FunctionAppConfigController), "Set", FunctionManage),
+            Row(typeof(FunctionAppConfigController), "Remove", FunctionManage),
+            Row(typeof(FunctionAppLockfileController), "Get", FunctionRead),
+            Row(typeof(FunctionAppLockfileController), "Set", FunctionManage),
+            Row(typeof(FunctionAppConfigController), "Status", FunctionRead),
+            Row(typeof(FunctionAppDeployController), "GetPlan", FunctionRead),
+            Row(typeof(FunctionAppDeployController), "SetPlan", FunctionManage),
+            Row(typeof(FunctionAppDeployController), "RecordLive", FunctionManage),
+            Row(typeof(FunctionAppAuditController), "Audit", FunctionRead),
+            // Project export (read) and import into the draft (manage).
+            Row(typeof(FunctionAppExportController), "Summary", FunctionRead),
+            Row(typeof(FunctionAppExportController), "Export", FunctionRead),
+            Row(typeof(FunctionAppImportController), "Zip", FunctionManage),
+            Row(typeof(FunctionAppImportReviewController), "GetFile", FunctionManage),
+            Row(typeof(FunctionAppImportReviewController), "Apply", FunctionManage),
+        };
+
+        [Theory]
+        [MemberData(nameof(FunctionEditorPermissions))]
+        public void FunctionEditorActionHasItsPermission(Type controller, string action, string expected)
+            => ActionHasItsNewLogicPermission(controller, action, expected);
+
         [Fact]
         public void NewLogicPermissionListIsComplete()
         {
             NewLogicPermissions().Should().HaveCount(61, "the Blocks Event Trigger catalog endpoints (5) were replaced by the two Actions reads, 2026-11-04, and Workflow/ManualRun was added (#164)");
             NewLogicPermissions().Select(r => (string)r[2]).Distinct().Should().HaveCount(16, "Actions/GetForFunction uses the seeded function::read, 2026-11-04");
+        }
+
+        [Theory]
+        [InlineData(typeof(global::Api.Controllers.Logic.FunctionAppCallerController), "RolePermissions")]
+        public void CallerRoutes_NeedASignedInCaller_ButNoNamedPermission(Type controller, string action)
+        {
+            // Asked by function code with its caller's token: the callers of a function are the project's users.
+            var method = controller.GetMethod(action, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
+            method.GetCustomAttribute<ProtectedEndPointAttribute>().Should().BeNull();
+            method.GetCustomAttributes<AuthorizeAttribute>().Should().ContainSingle();
+            method.GetCustomAttribute<Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute>().Should().BeNull();
         }
 
         // Open by design (data plane with its own check, or a public callback): no named permission, no [Authorize].
@@ -170,8 +215,6 @@ namespace Api.Tests.Logic.Controllers
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "WebhookByHeader", ""),
             Row(typeof(global::Api.Controllers.Logic.WorkflowController), "TestWebhookByHeader", ""),
             Row(typeof(global::Api.Controllers.Logic.SesEventsController), "Receive", ""),
-            Row(typeof(FunctionsController), "Invoke", ""),
-            Row(typeof(FunctionsController), "PollRunResult", ""),
             Row(typeof(global::Api.Controllers.Logic.ProxiesController), "Gateway", ""),
         };
 

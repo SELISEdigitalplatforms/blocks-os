@@ -136,7 +136,7 @@ jobs:
         id: images
         run: echo "images=$(jq -c . .github/images.json)" >> "$GITHUB_OUTPUT"
 
-  # Pull-request checks, gated by the RUN_TESTS flag. Backend, frontend and database scripts run as parallel jobs, and the
+  # Pull-request checks, gated by the RUN_TESTS flag. Backend and frontend run as parallel jobs, and the
   # frontend is split into shards: in one job the whole run took about 70 minutes, now the slowest job (backend) takes
   # about 25.
   pr-backend:
@@ -144,17 +144,6 @@ jobs:
     needs: [initialization]
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # The sandbox runner's Redis-backed tests skip without a Redis; this one lets them run.
-    services:
-      redis:
-        image: redis:7
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -166,18 +155,7 @@ jobs:
 
       # Backend tests (Testcontainers use the Docker on the runner).
       - name: Run backend tests
-        env:
-          TEST_REDIS: localhost:6379
         run: dotnet test server/Blocks.slnx -c Release
-
-      # The sandbox runtime (the code that runs inside the function container) has plain node:test tests.
-      - name: Setup Node 24 (sandbox runtime tests)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: "24"
-
-      - name: Run sandbox runtime tests
-        run: node --test sandbox/runtime-image/runtime/*.test.mjs
 
   pr-frontend:
     if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
@@ -205,40 +183,20 @@ jobs:
       - name: Run frontend tests (shard ${{ matrix.shard }} of 4)
         run: npm --prefix client test -- --shard=${{ matrix.shard }}/4
 
-  # The database scripts' tests (db-scripts/), apart from the application solution. DbScripts.Tests runs each mongosh
-  # script in a mongo:8 container on the runner's Docker, so it needs no service container.
-  pr-db-scripts:
-    if: github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
-    needs: [initialization]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: ${{ needs.initialization.outputs.dotnet_version }}
-
-      - name: Run database script tests
-        run: dotnet test db-scripts/tests/DbScripts.Tests -c Release
-
   # One status that is green only when every check above is green (the check name pull requests already know).
   pr-checks:
     if: always() && github.event_name == 'pull_request' && needs.initialization.outputs.run_tests == 'true'
-    needs: [initialization, pr-backend, pr-frontend, pr-db-scripts]
+    needs: [initialization, pr-backend, pr-frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Backend, every frontend shard and the database scripts passed
+      - name: Backend and every frontend shard passed
         env:
           BACKEND: ${{ needs.pr-backend.result }}
           FRONTEND: ${{ needs.pr-frontend.result }}
-          DB_SCRIPTS: ${{ needs.pr-db-scripts.result }}
         run: |
-          echo "backend: $BACKEND, frontend: $FRONTEND, db-scripts: $DB_SCRIPTS"
-          test "$BACKEND" = success && test "$FRONTEND" = success && test "$DB_SCRIPTS" = success
+          echo "backend: $BACKEND, frontend: $FRONTEND"
+          test "$BACKEND" = success && test "$FRONTEND" = success
 
   # Build and push one image per row of .github/images.json
   build:

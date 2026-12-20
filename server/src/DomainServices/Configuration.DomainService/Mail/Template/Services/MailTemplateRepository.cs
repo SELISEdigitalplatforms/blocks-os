@@ -96,10 +96,17 @@ namespace Configuration.DomainService.Mail.Template.Services
                 : Builders<EmailTemplate>.Sort.Ascending(sortProperty);
 
             var pageSize = request.PageSize <= 0 ? 10 : request.PageSize;
-            var pageNumber = request.PageNumber < 0 ? 0 : request.PageNumber;
+            // 1-based (story #373): page n skips n-1 pages. The Api refuses a page below 1, so one here is page 1.
+            var skip = ((long)Math.Max(request.PageNumber, 1) - 1) * pageSize;
+            if (skip > int.MaxValue)
+            {
+                // IFindFluent.Skip takes an int; a page this far out is past the end of any list, so it is empty.
+                return new GetAllMailTemplatesResponse { Templates = new List<EmailTemplate>(), TotalCount = totalCount };
+            }
+
             var templates = await scope.Apply(collection)
                 .Sort(sort)
-                .Skip(pageSize * pageNumber)
+                .Skip((int)skip)
                 .Limit(pageSize)
                 .ToListAsync();
 

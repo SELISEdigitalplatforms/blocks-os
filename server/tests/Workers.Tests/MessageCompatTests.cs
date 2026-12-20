@@ -31,6 +31,8 @@ public class MessageCompatTests
         typeof(UpdateResourceUsageCommand_Identifier), typeof(CreateUserByEmailPostEvent), typeof(MigrationCompletionEvent),
         typeof(BuiltInNotificationConfigurationChangedEvent), typeof(EmailTemplateCopyCommand), typeof(EmailTemplateDeleteCommand),
         typeof(BlocksAction), typeof(WebhookFanOutRetry), typeof(WebhookDeliveryJob),
+        // Story #258: the os part's transfer jobs (the Api sends the job id only).
+        typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage),
     }.ToDictionary(t => t.Name);
 
     private static readonly Dictionary<string, Type> LocalizationMessages = new[]
@@ -39,6 +41,8 @@ public class MessageCompatTests
         typeof(LocalizationEvents.TranslateBlocksLanguageKeysEvent), typeof(LocalizationEvents.UilmImportEvent), typeof(LocalizationEvents.UilmExportEvent),
         typeof(LocalizationEvents.EnvironmentDataMigrationEvent), typeof(LocalizationEvents.RecheckGlossaryViolationsEvent), typeof(PublishScheduleCommand),
         typeof(LocalizationEvents.UilmImportAnalysisEvent),
+        // Story #258: the localization part's transfer jobs (the Api sends the job id only).
+        typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage),
     }.ToDictionary(t => t.Name);
 
     private static Type MessageType(string name) =>

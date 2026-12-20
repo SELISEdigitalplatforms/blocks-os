@@ -6,6 +6,20 @@ export { DataTransferProvider } from "@/components/data-transfer/data-transfer-p
 export { TransferIconButton } from "@/components/data-transfer/transfer-icon-button";
 export { transferErrorBody } from "@/components/data-transfer/data-transfer.service";
 export {
+  createTransferAreaApi,
+  createTransferImportApi,
+  TRANSFER_REVIEW_AGAIN_CODES,
+} from "@/components/data-transfer/transfer-import";
+export { TransferActions } from "@/components/data-transfer/transfer-actions";
+export {
+  createTransferSelection,
+  TransferSelectAll,
+  TransferSelectRow,
+} from "@/components/data-transfer/transfer-selection";
+export { TransferImportDialog } from "@/components/data-transfer/transfer-import-dialog";
+export type * from "@/components/data-transfer/transfer-import";
+export { useTransferImport } from "@/components/data-transfer/use-transfer-import";
+export {
   DATA_TRANSFER_MODULE,
   transferJobReasonText,
 } from "@/components/data-transfer/transfer-job-reason-text";

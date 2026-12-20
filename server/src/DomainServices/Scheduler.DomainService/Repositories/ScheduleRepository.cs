@@ -18,6 +18,7 @@ namespace Scheduler.DomainService.Repositories
         private readonly IDbContextProvider _dbContextProvider;
         private readonly IBlocksSecret _blocksSecret;
         private readonly IBlocksDataAccess _dataAccess;
+        private readonly ITenantDbConnectionProtector _connectionProtector;
 
         private Task<ReadScope<Schedule>> ReadAsync(FilterDefinition<Schedule> filter, string callSite, string? tenantId = null) =>
             _dataAccess.ReadAsync(LogicSchemas.Schedule, filter, $"ScheduleRepository.{callSite}", tenantId);
@@ -25,9 +26,11 @@ namespace Scheduler.DomainService.Repositories
         public ScheduleRepository(ILogger<ScheduleRepository> logger,
                                  IDbContextProvider dbContextProvider,
                                  IBlocksSecret blocksSecret,
-                                 IBlocksDataAccess dataAccess)
+                                 IBlocksDataAccess dataAccess,
+                                 ITenantDbConnectionProtector connectionProtector)
         {
             _dataAccess = dataAccess;
+            _connectionProtector = connectionProtector;
             _dbContextProvider = dbContextProvider;
             _logger = logger;
             _blocksSecret = blocksSecret;
@@ -130,7 +133,7 @@ namespace Scheduler.DomainService.Repositories
             return new BsonDocumentProjectionDefinition<Schedule>(document);
         }
 
-        public async Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds, int limit)
+        public async Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds)
         {
             var filter = Builders<Schedule>.Filter.Eq(x => x.Kind, ScheduleKind.Application);
             if (itemIds is not null)
@@ -145,7 +148,6 @@ namespace Scheduler.DomainService.Repositories
             var projection = WithTransferFields(scope.Projection);
             var stored = await (projection is null ? find : find.Project<Schedule>(projection))
                 .SortBy(x => x.ItemId)
-                .Limit(limit + 1)
                 .ToListAsync().ConfigureAwait(false);
             return new ScheduleExportRead(stored, scope.ForView(stored));
         }
@@ -268,7 +270,9 @@ namespace Scheduler.DomainService.Repositories
                         if (string.IsNullOrWhiteSpace(tenant.TenantId) || string.IsNullOrWhiteSpace(tenant.DbConnectionString) || string.IsNullOrWhiteSpace(tenant.DBName))
                             throw new InvalidOperationException("Tenant database placement is incomplete.");
 
-                        var schedulesCollection = _dbContextProvider.GetDatabase(tenant.DbConnectionString, tenant.DBName)
+                        // The registry row may hold the encrypted form (enc:v1:...); a plain value passes through.
+                        var connectionString = _connectionProtector.Decrypt(tenant.TenantId, tenant.DbConnectionString);
+                        var schedulesCollection = _dbContextProvider.GetDatabase(connectionString, tenant.DBName)
                                                   .GetCollection<Schedule>(CollectionName);
 
                         var filter = Builders<Schedule>.Filter.Ne(x => x.IsActive, false);

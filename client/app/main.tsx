@@ -17,6 +17,7 @@ import { applyDocumentDirection, DocumentDirection } from "@/lib/document-direct
 import { getLanguageCode } from "@seliseblocks/genesis-os";
 import { PlatformBannerStack } from "@/components/platform-banner/platform-banner-stack";
 import { DataTransferProvider } from "@/components/data-transfer";
+import { SchemaDataExportListener } from "@/components/schema-data-export";
 
 // Before the router mounts: the guards redirect straight away and drop the query string.
 captureDeepLink(window.location);
@@ -42,6 +43,7 @@ createRoot(document.getElementById("root")!).render(
               >
                 <DocumentDirection />
                 <DataTransferProvider />
+                <SchemaDataExportListener />
                 <PlatformBannerStack />
                 <RouterProvider router={router} />
               </BlocksAppLayout>
