@@ -378,14 +378,14 @@
   background: transparent;
   color: var(--vs-tab-fg);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .se-segment[aria-pressed="true"] {
-  background: var(--vs-bg);
-  color: var(--vs-fg);
+  background: var(--vs-btn);
+  color: var(--vs-btn-fg);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--vs-border);
 }
 
 .se-count {
