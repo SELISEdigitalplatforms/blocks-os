@@ -293,6 +293,18 @@ namespace Workflow.DomainService.Transfer
             return paths;
         }
 
+        internal const string FormValueKey = "value";
+
+        /// <summary>
+        /// The field name of a form or multipart body row (<c>{"key": "name", "value": "…", "type": "…"}</c>), or null
+        /// when <paramref name="entry"/> is not one. The name is not a credential; the value is judged by the name.
+        /// </summary>
+        internal static string? FormFieldName(JsonObject entry) =>
+            entry.TryGetPropertyValue("key", out var name) && WorkflowTransferPaths.Text(name) is { } text
+            && entry.ContainsKey(FormValueKey) && entry.All(p => p.Key is "key" or FormValueKey or "type")
+                ? text
+                : null;
+
         private void BodyCredentials(string path, string? key, JsonNode? node, List<string> paths)
         {
             switch (node)
@@ -301,7 +313,19 @@ namespace Workflow.DomainService.Transfer
                     foreach (var (childKey, child) in obj) BodyCredentials(WorkflowTransferPaths.Child(path, childKey), childKey, child, paths);
                     break;
                 case JsonArray array:
-                    for (var i = 0; i < array.Count; i++) BodyCredentials($"{path}[{i}]", key, array[i], paths);
+                    for (var i = 0; i < array.Count; i++)
+                    {
+                        // A form or multipart row: the key is the field name, only the value can be a credential.
+                        if (array[i] is JsonObject row && FormFieldName(row) is { } fieldName)
+                        {
+                            BodyCredentials(WorkflowTransferPaths.Child($"{path}[{i}]", FormValueKey), fieldName, row[FormValueKey], paths);
+                        }
+                        else
+                        {
+                            BodyCredentials($"{path}[{i}]", key, array[i], paths);
+                        }
+                    }
+
                     break;
                 case JsonValue value when _helper.LooksLikeLiteralCredential(key, WorkflowTransferPaths.Text(value)):
                     paths.Add(path);

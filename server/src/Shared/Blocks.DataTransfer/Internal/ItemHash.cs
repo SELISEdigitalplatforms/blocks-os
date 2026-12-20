@@ -18,7 +18,7 @@ internal static class ItemHash
         {
             null => null,
             JsonNode json => json,
-            _ => JsonSerializer.SerializeToNode(item, item.GetType(), DataTransferJson.Options),
+            _ => DataTransferJson.ToNode(item, item.GetType()),
         };
         var skip = ignore is null ? null : new HashSet<string>(ignore, StringComparer.Ordinal);
         var text = new StringBuilder();

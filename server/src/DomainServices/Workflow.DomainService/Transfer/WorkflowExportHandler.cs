@@ -149,18 +149,28 @@ namespace Workflow.DomainService.Transfer
                 case JsonArray array:
                     for (var i = 0; i < array.Count; i++)
                     {
-                        MaskBody(array[i], $"{path}[{i}]", paths, helper);
+                        // A form or multipart row: the key is the field name, only the value can be a credential.
+                        if (array[i] is JsonObject row && WorkflowImportFieldRules.FormFieldName(row) is { } fieldName)
+                        {
+                            var valuePath = WorkflowTransferPaths.Child($"{path}[{i}]", WorkflowImportFieldRules.FormValueKey);
+                            MaskValue(row, WorkflowImportFieldRules.FormValueKey, row[WorkflowImportFieldRules.FormValueKey], valuePath, paths, helper, fieldName);
+                        }
+                        else
+                        {
+                            MaskBody(array[i], $"{path}[{i}]", paths, helper);
+                        }
                     }
 
                     break;
             }
         }
 
-        private static void MaskValue(JsonObject parent, string key, JsonNode? value, string path, List<string> paths, IDataTransferHelper helper)
+        /// <summary>Masks <paramref name="key"/>'s value, judged by <paramref name="name"/> (default: the key itself).</summary>
+        private static void MaskValue(JsonObject parent, string key, JsonNode? value, string path, List<string> paths, IDataTransferHelper helper, string? name = null)
         {
             var text = WorkflowTransferPaths.Text(value);
             if (text is null) return;
-            var shown = helper.MaskValue(key, text);
+            var shown = helper.MaskValue(name ?? key, text);
             if (string.Equals(shown, text, StringComparison.Ordinal)) return;
             parent[key] = shown;
             paths.Add(path);

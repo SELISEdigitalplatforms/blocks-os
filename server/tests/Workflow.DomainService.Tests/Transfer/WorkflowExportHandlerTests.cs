@@ -183,6 +183,55 @@ public sealed class WorkflowExportHandlerTests : IDisposable
             "nodes[n1].parameters.url", "nodes[n1].parameters.headers.Authorization", "nodes[n1].parameters.body.password");
     }
 
+    public static TheoryData<string, string> CasePairParameters() => new()
+    {
+        { "httpRequest", """{"httpMethod":"POST","url":"https://api.example.com/x","havebody":true,"haveBody":false,"bodyContentType":"json","body":{"Name":"A","name":"b"}}""" },
+        { "httpRequest", """{"httpMethod":"GET","url":"https://api.example.com/x","headers":{"Accept":"json","accept":"xml"},"queryParameters":{"Q":"1","q":"2"}}""" },
+        { "proxy", """{"proxyId":"p1","havebody":true,"haveBody":true,"headers":{"Accept":"json","accept":"xml"},"body":{"a":1}}""" },
+        { "function", """{"functionId":"f1","headers":{"X-Trace":"1","x-trace":"2"},"queryParameters":{"q":"1"}}""" },
+        { "dataAction", """{"operation":"get","schemaName":"Orders","filter":{"Status":"open","status":"x"},"restQueryParams":{"Page":"1","page":"2"}}""" },
+        { "sendMail", """{"Template":"welcome","BodyDataContext":{"FirstName":"{{ $json.f }}","firstName":"x"}}""" },
+        { "iamUser", """{"operation":"create","payload":{"Email":"a@b.c","email":"d@e.f"}}""" },
+        { "notification", """{"OrganizationId":"o1","Payload":{"Title":"a","title":"b"}}""" },
+    };
+
+    [Theory]
+    [MemberData(nameof(CasePairParameters))]
+    public async Task KeysThatDifferOnlyInLetterCaseAreExportedAsStoredAsync(string type, string parametersJson)
+    {
+        Visible(Workflow("w1", "A", Node("n1", type, BsonDocument.Parse(parametersJson))));
+        using var output = new MemoryStream();
+
+        await Handler().RunAsync(Context(output, "w1"), CancellationToken.None);
+
+        var exported = Read(output)["items"]![0]!["nodes"]![0]!["parameters"]!;
+        JsonNode.DeepEquals(exported, JsonNode.Parse(parametersJson)).Should().BeTrue(exported.ToJsonString());
+    }
+
+    [Fact]
+    public async Task FormAndMultipartFieldNamesAreKeptOnlyValuesUnderSensitiveNamesMaskedAsync()
+    {
+        var form = """[{"key":"a","value":"1"},{"key":"token","value":"abc"},{"key":"apiKey","value":"{{$VAR.k}}"}]""";
+        var multipart = """[{"key":"f","type":"file","value":"{{ $binary.data }}"},{"key":"password","type":"text","value":"hunter22"}]""";
+        Visible(Workflow("w1", "A",
+            Node("n1", "httpRequest", BsonDocument.Parse($$"""{"havebody":true,"bodyContentType":"form","body":{{form}}}""")),
+            Node("n2", "httpRequest", BsonDocument.Parse($$"""{"havebody":true,"bodyContentType":"multipart","body":{{multipart}}}"""))));
+        using var output = new MemoryStream();
+
+        await Handler().RunAsync(Context(output, "w1"), CancellationToken.None);
+
+        var file = Read(output);
+        var nodes = file["items"]![0]!["nodes"]!.AsArray();
+        var formBody = nodes[0]!["parameters"]!["body"]!.AsArray();
+        var multipartBody = nodes[1]!["parameters"]!["body"]!.AsArray();
+        formBody.Select(r => r!["key"]!.GetValue<string>()).Should().Equal("a", "token", "apiKey");
+        formBody.Select(r => r!["value"]!.GetValue<string>()).Should().Equal("1", "***", "{{$VAR.k}}");
+        multipartBody.Select(r => r!["key"]!.GetValue<string>()).Should().Equal("f", "password");
+        multipartBody.Select(r => r!["value"]!.GetValue<string>()).Should().Equal("{{ $binary.data }}", "***");
+        file["maskedValues"]!.AsArray().Select(m => m!["field"]!.GetValue<string>()).Should().BeEquivalentTo(
+            "nodes[n1].parameters.body[1].value", "nodes[n2].parameters.body[1].value");
+    }
+
     [Fact]
     public async Task TooLargeThrowsAndWritesNothingAsync()
     {

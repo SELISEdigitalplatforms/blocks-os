@@ -65,7 +65,7 @@ namespace Workflow.DomainService.Transfer
         }
 
         /// <summary>The item as the JSON object the file holds.</summary>
-        public JsonObject ToJson() => JsonSerializer.SerializeToNode(this, DataTransferJson.Options)!.AsObject();
+        public JsonObject ToJson() => DataTransferJson.ToObject(this);
     }
 
     public sealed class WorkflowTransferSettings
