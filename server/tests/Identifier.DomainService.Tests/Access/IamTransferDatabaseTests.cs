@@ -42,7 +42,7 @@ public sealed class IamTransferDatabaseTests : IDisposable
         BlocksContext.SetContext(BlocksContext.Create(
             tenantId: "tenant-1", roles: [], userId: "user-1", isAuthenticated: true, requestUri: "https://console.test",
             organizationId: organizationId, expireOn: DateTime.UtcNow.AddHours(1), email: "a@b.c", permissions: [],
-            userName: "a@b.c", phoneNumber: string.Empty, displayName: "A", oauthToken: string.Empty));
+            userName: "a@b.c", phoneNumber: string.Empty, displayName: "A", oauthToken: string.Empty, originalTenantId: "tenant-1"));
 
     /// <summary>Each find on Roles answers the next list (the last one again after that).</summary>
     private void RolesFound(params List<Role>[] answers) => Found(_roles, answers);
@@ -55,6 +55,9 @@ public sealed class IamTransferDatabaseTests : IDisposable
         var last = queue.Last();
         collection.Setup(c => c.FindAsync(It.IsAny<FilterDefinition<T>>(), It.IsAny<FindOptions<T, T>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Cursor(queue.Count > 0 ? queue.Dequeue() : last));
+        // AnyAsync reads a projection of the found documents.
+        collection.Setup(c => c.FindAsync(It.IsAny<FilterDefinition<T>>(), It.IsAny<FindOptions<T, MongoDB.Bson.BsonDocument>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Cursor((queue.Count > 0 ? queue.Dequeue() : last).Select(_ => new MongoDB.Bson.BsonDocument())));
     }
 
     private static IAsyncCursor<T> Cursor<T>(IEnumerable<T> items)
