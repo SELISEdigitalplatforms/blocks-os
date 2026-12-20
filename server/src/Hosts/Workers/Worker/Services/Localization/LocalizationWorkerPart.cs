@@ -75,7 +75,6 @@ public sealed class LocalizationWorkerPart : IWorkerPart
         // Languages and modules import and export (story #258), on this part's transfer job queue.
         services.AddTransferJobs<LocalizationWorkerPart>(areaConfiguration);
         services.AddLocalizationTransfer();
-        services.AddLocalizationKeysMigration();
         services.AddGlossaryTransfer();
     }
 }
