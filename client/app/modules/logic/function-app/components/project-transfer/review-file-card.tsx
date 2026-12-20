@@ -11,7 +11,7 @@ import type {
 } from "@/modules/logic/function-app/components/project-transfer/transfer.types";
 
 export const STATUS_TAG: Record<string, string> = {
-  new: "bg-emerald-50 text-success",
+  new: "bg-success/10 text-success",
   changed: "bg-warning-50 text-warning-800",
   onlyHere: "bg-muted text-medium-emphasis",
   conflict: "bg-red-600 text-white",
@@ -93,14 +93,14 @@ export const ReviewFileCard = (props: Readonly<IReviewFileCardProps>) => {
     <article
       id={`import-file-${file.path}`}
       className={cn(
-        "overflow-hidden rounded-md border bg-background",
-        file.conflict && "border-red-400",
+        "shrink-0 overflow-hidden rounded-md border bg-background",
+        file.conflict && "border-error",
       )}
     >
       <header
         className={cn(
           "flex flex-wrap items-center gap-2.5 border-b bg-muted/40 px-3 py-2 text-xs",
-          file.conflict && "bg-red-50",
+          file.conflict && "bg-error/10",
         )}
       >
         <button

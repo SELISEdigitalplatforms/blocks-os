@@ -106,7 +106,7 @@ const SummaryBar = ({ preview, viewed }: Readonly<{ preview: IImportPreview; vie
         <span className="font-semibold text-success">{`+${counts.additions}`}</span>{" "}
         <span className="font-semibold text-error">{`−${counts.deletions}`}</span>
       </span>
-      <span className="rounded-full bg-emerald-50 px-2 py-px text-[11px] font-semibold text-success">
+      <span className="rounded-full bg-success/10 px-2 py-px text-[11px] font-semibold text-success">
         {t("TRANSFER.CHIP_NEW", { count: counts.added })}
       </span>
       <span className="rounded-full bg-warning-50 px-2 py-px text-[11px] font-semibold text-warning-800">
@@ -312,7 +312,7 @@ export const ImportReviewStep = ({
             active={tab === "names"}
             label={t("TRANSFER.TAB_NAMES")}
             count={t("TRANSFER.MISSING_COUNT", { count: missing })}
-            tone="bg-red-50 text-red-700"
+            tone="bg-error/10 text-error"
             onClick={setTab}
           />
           <TabButton
@@ -337,7 +337,7 @@ export const ImportReviewStep = ({
         />
         <div
           role="tabpanel"
-          className="flex min-h-0 min-w-0 flex-col gap-4 overflow-auto px-6 py-4"
+          className="flex min-h-0 min-w-0 flex-col gap-4 overflow-auto px-6 py-4 [&>*]:shrink-0"
         >
           {body()}
         </div>

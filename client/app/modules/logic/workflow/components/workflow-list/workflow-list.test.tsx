@@ -279,34 +279,28 @@ describe("WorkflowList", () => {
 describe("WorkflowTransferActions", () => {
   it("H13: Export selected (n) exports exactly the selected workflows", async () => {
     const user = userEvent.setup();
-    wrap(<WorkflowTransferActions selectedIds={["a", "b"]} canExportAll />);
+    wrap(<WorkflowTransferActions selectedIds={["a", "b"]} />);
     await user.click(screen.getByRole("button", { name: "Export selected (2)" }));
     expect(exportHook.startExport).toHaveBeenCalledWith({ workflowIds: ["a", "b"] });
   });
 
-  it("H13: Export reads Export all with nothing selected, and is disabled when the list is empty", () => {
-    wrap(<WorkflowTransferActions selectedIds={[]} canExportAll={false} />);
-    expect(screen.getByRole("button", { name: "Export all" })).toHaveProperty("disabled", true);
+  it("H13: Export is disabled with nothing selected", () => {
+    wrap(<WorkflowTransferActions selectedIds={[]} />);
+    expect(screen.getByRole("button", { name: "Select workflows to export" })).toHaveProperty("disabled", true);
     expect(screen.queryByRole("button", { name: /Export selected/ })).toBeNull();
+    expect(exportHook.startExport).not.toHaveBeenCalled();
   });
 
   it("Import is an icon button that opens the import dialog", async () => {
     const user = userEvent.setup();
-    wrap(<WorkflowTransferActions selectedIds={[]} canExportAll />);
+    wrap(<WorkflowTransferActions selectedIds={[]} />);
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
-  it("H1: Export all exports every workflow", async () => {
-    const user = userEvent.setup();
-    wrap(<WorkflowTransferActions selectedIds={[]} canExportAll />);
-    await user.click(screen.getByRole("button", { name: "Export all" }));
-    expect(exportHook.startExport).toHaveBeenCalledWith({ all: true });
-  });
-
   it("disables Export while its request runs", () => {
     exportHook.pendingSelection = { all: true };
-    wrap(<WorkflowTransferActions selectedIds={["a"]} canExportAll />);
+    wrap(<WorkflowTransferActions selectedIds={["a"]} />);
     expect(screen.getByRole("button", { name: "Export selected (1)" })).toHaveProperty("disabled", true);
   });
 });

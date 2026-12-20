@@ -11,9 +11,9 @@ import type {
 } from "@/modules/logic/function-app/components/project-transfer/transfer.types";
 
 const KIND_TAG: Record<string, string> = {
-  add: "bg-emerald-50 text-success",
+  add: "bg-success/10 text-success",
   update: "bg-warning-50 text-warning-800",
-  older: "bg-red-50 text-red-700",
+  older: "bg-error/10 text-error",
 };
 
 const Card = ({
@@ -92,7 +92,7 @@ export const SettingsPanel = ({ preview }: Readonly<{ preview: IImportPreview }>
         <li key={entry.functionId} className="flex flex-wrap items-center gap-3 px-3 py-2">
           <span className="font-mono font-semibold">{entry.functionId}</span>
           {entry.isNew && (
-            <span className="rounded-full bg-emerald-50 px-2 py-px text-[11px] font-semibold text-success">
+            <span className="rounded-full bg-success/10 px-2 py-px text-[11px] font-semibold text-success">
               {t("TRANSFER.STATUS_NEW")}
             </span>
           )}
