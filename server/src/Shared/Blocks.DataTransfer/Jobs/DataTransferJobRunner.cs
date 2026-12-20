@@ -202,17 +202,28 @@ public sealed partial class DataTransferJobRunner(
         }
     }
 
-    /// <summary>Ids only: no URL, file name, count or text. <c>fileId</c> lets the client download a Ready export.</summary>
-    internal static Dictionary<string, object?> NotificationPayload(DataTransferJob job) => new(StringComparer.Ordinal)
+    /// <summary>
+    /// Ids, plus the fixed <c>title</c>, <c>description</c> and <c>isSuccess</c> the notification list shows (as every
+    /// other built-in notification has); no URL, file name, item name or error message. <c>fileId</c> lets the client
+    /// download a Ready export.
+    /// </summary>
+    internal static Dictionary<string, object?> NotificationPayload(DataTransferJob job)
     {
-        ["jobId"] = job.JobId,
-        ["projectKey"] = job.TenantId,
-        ["area"] = job.Area,
-        ["kind"] = job.Kind,
-        ["status"] = job.Status,
-        ["reasonCode"] = job.ReasonCode,
-        ["fileId"] = job.FileId,
-    };
+        var failed = job.Status == TransferStatuses.Failed;
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["jobId"] = job.JobId,
+            ["projectKey"] = job.TenantId,
+            ["area"] = job.Area,
+            ["kind"] = job.Kind,
+            ["status"] = job.Status,
+            ["reasonCode"] = job.ReasonCode,
+            ["fileId"] = job.FileId,
+            ["title"] = TransferNotificationText.Title(job.Kind, failed),
+            ["description"] = TransferNotificationText.Description(job, failed),
+            ["isSuccess"] = !failed,
+        };
+    }
 
     private BsonDocument Audit(DataTransferJob job)
     {
