@@ -6,8 +6,9 @@ import type { IActiveDeploy } from "@/modules/logic/function-app/types/function-
 
 /**
  * The blocks-functions user API, called straight from the console (OS BE never calls it):
- * `<BLOCKS_FUNCTIONS_BASE_URL or this origin>/api/fn/manage/...`, with `x-blocks-key` = the
- * selected project and the console's own sign-in (the session cookie; the console never holds the token in script).
+ * `<BLOCKS_FUNCTIONS_BASE_URL or this origin>/api/fn/manage/...`, like every other console call: `x-blocks-key` =
+ * the root key and the console's own sign-in (the session cookie holding the impersonation token of the selected
+ * project; the console never holds the token in script). The service takes the project from that token.
  */
 export const FN_SERVICE_PREFIX = "/api/fn";
 
@@ -99,17 +100,17 @@ interface IFnFetchOptions {
 }
 
 /**
- * One call with the project key and the session. A 401 renews the session once and asks again (the console's
+ * One call with the root key and the session (the project comes from the impersonation token). A 401 renews the session once and asks again (the console's
  * token may just have expired); a second 401 is the caller's error. No answer at all is a status 0 error.
  */
 export const fnFetch = async (path: string, options: IFnFetchOptions = {}): Promise<Response> => {
-  const tenantId = currentTenant();
-  const url = `${tenantBase(tenantId)}${path}`;
+  const url = `${tenantBase()}${path}`;
+  const rootKey = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY") || "";
   const send = () =>
     fetch(url, {
       method: options.method ?? "GET",
       headers: {
-        [TENANT_KEY_NAME]: tenantId,
+        [TENANT_KEY_NAME]: rootKey,
         ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
         ...options.headers,
       },
