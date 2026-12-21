@@ -32,7 +32,9 @@ const configureTypeScript = (monaco: Monaco) => {
     noSyntaxValidation: false,
     noSemanticValidation: false,
     // 2307 / 7016 / 2792: imports of `@lib/…` and npm packages resolve in the build, not in the browser.
-    diagnosticCodesToIgnore: [2307, 7016, 2792],
+    // 2580 / 2591 / 2503: Node globals (`Buffer`, `process`, the `NodeJS` namespace). The build checks with the Node types;
+    // the browser has none, so these would be false errors (e.g. migrated code in lib/migrated).
+    diagnosticCodesToIgnore: [2307, 7016, 2792, 2580, 2591, 2503],
   });
   // The worker knows every project file model (not only the ones an editor shows): definitions, references and rename cross files.
   typescript.typescriptDefaults.setEagerModelSync(true);

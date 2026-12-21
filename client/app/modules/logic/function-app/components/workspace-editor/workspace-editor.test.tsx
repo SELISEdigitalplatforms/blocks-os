@@ -87,6 +87,10 @@ describe("WorkspaceEditor formatting setup", () => {
     expect(defaults.setCompilerOptions).toHaveBeenCalledWith(
       expect.objectContaining({ baseUrl: "file:///", paths: { "@lib/*": ["lib/*"] } }),
     );
+    // Node globals (Buffer, process, NodeJS.*) are typed in the build, not in the browser: no false errors in the editor
+    expect(defaults.setDiagnosticsOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ diagnosticCodesToIgnore: expect.arrayContaining([2580, 2591, 2503]) }),
+    );
     expect(defaults.setEagerModelSync).toHaveBeenCalledWith(true);
     expect(monaco.editor.registerEditorOpener).toHaveBeenCalledTimes(1);
     expect(monaco.languages.registerRenameProvider).toHaveBeenCalledWith(
