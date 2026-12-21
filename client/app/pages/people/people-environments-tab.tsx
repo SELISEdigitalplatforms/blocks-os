@@ -3,19 +3,19 @@
 import { useState, useMemo, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import { CircleMinus, Plus } from "lucide-react";
-import { User } from "@blocks-idp/iam/models/user";
 import { useRemoveEnvironmentAccess, useInvitePeople } from "@/hooks/use-people";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
-import { PeopleGroupedByEnvironments } from "@/models/people";
+import type { PeopleDetails, PeopleGroupedByEnvironments } from "@/models/people";
 import { IProjectGroup } from "@/models/project.model";
 import { environmentOptions } from "@/constants/environment-options";
 import { useProjectStore, useT, tStatic } from "@seliseblocks/genesis-os";
 import { buildInvitePeoplePayload } from "./invite-people-utils";
 
 interface PeopleEnvironmentsTabProps {
-  user?: User;
+  /** The selected row's details: the console cannot read the IAM user at project level. */
+  member?: PeopleDetails;
   /** The exact People/Gets row selected by the detail page. */
   person?: PeopleGroupedByEnvironments;
   peopleData?: PeopleGroupedByEnvironments[];
@@ -34,7 +34,7 @@ type PendingAction = {
 } | null;
 
 export const PeopleEnvironmentsTab = ({
-  user,
+  member,
   person,
   peopleData,
   environmentList,
@@ -47,12 +47,14 @@ export const PeopleEnvironmentsTab = ({
   const userEnvironmentData =
     person ??
     peopleData?.find(
-      (candidate) => candidate.peopleDetails?.userId?.toLowerCase() === user?.itemId?.toLowerCase(),
+      (candidate) =>
+        !!member?.userId &&
+        candidate.peopleDetails?.userId?.toLowerCase() === member.userId.toLowerCase(),
     ) ??
     peopleData?.find(
       (candidate) =>
-        !!user?.email &&
-        candidate.peopleDetails?.email?.trim().toLowerCase() === user.email.trim().toLowerCase(),
+        !!member?.email &&
+        candidate.peopleDetails?.email?.trim().toLowerCase() === member.email.trim().toLowerCase(),
     ) ??
     (peopleData?.length === 1 ? peopleData[0] : undefined);
   const sharedEnvironments = useMemo(
@@ -120,7 +122,7 @@ export const PeopleEnvironmentsTab = ({
   }, []);
 
   const handleConfirm = useCallback(async () => {
-    if (!pendingAction || !user) return;
+    if (!pendingAction || !member) return;
     const { type, envValue } = pendingAction;
     const projectId = getProjectIdForEnvironment(envValue);
     const groupId =
@@ -128,9 +130,9 @@ export const PeopleEnvironmentsTab = ({
 
     try {
       if (type === "add") {
-        if (!user.email || !projectId) return;
+        if (!member.email || !projectId) return;
         const res = await inviteAsync(
-          buildInvitePeoplePayload({ [user.email]: [projectId] }, groupId),
+          buildInvitePeoplePayload({ [member.email]: [projectId] }, groupId),
         );
         if (!res?.isSuccess) {
           throw new Error(
@@ -145,9 +147,9 @@ export const PeopleEnvironmentsTab = ({
           }),
         });
       } else {
-        if (!user.email || !projectId) return;
+        if (!member.email || !projectId) return;
         const res = await removeEnvAsync({
-          email: user.email,
+          email: member.email,
           tenantIds: [projectId],
           groupId,
         });
@@ -175,7 +177,7 @@ export const PeopleEnvironmentsTab = ({
     }
   }, [
     pendingAction,
-    user,
+    member,
     environmentList,
     inviteAsync,
     removeEnvAsync,
@@ -184,7 +186,7 @@ export const PeopleEnvironmentsTab = ({
     t,
   ]);
 
-  if (!user) {
+  if (!member) {
     return (
       <Card>
         <CardContent className="py-8">
@@ -304,11 +306,11 @@ export const PeopleEnvironmentsTab = ({
               dialogSubtitle:
                 pendingAction.type === "add"
                   ? t("PEOPLE_ENVIRONMENTS_TAB.ARE_YOU_SURE_YOU_WANT", {
-                      email: user.email,
+                      email: member.email,
                       pendingEnvLabel,
                     })
                   : t("PEOPLE_ENVIRONMENTS_TAB.ARE_YOU_SURE_YOU_WANT_2", {
-                      email: user.email,
+                      email: member.email,
                       pendingEnvLabel,
                     }),
               confirmButton:

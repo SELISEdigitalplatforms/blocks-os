@@ -1,4 +1,4 @@
-import { User } from "@blocks-idp/iam/models/user";
+import type { PeopleDetails } from "@/models/people";
 import { Card } from "@/components/ui-kits/card/card";
 import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button";
 import { checkValidDate, formatFullDate } from "@/lib/utils";
@@ -6,14 +6,15 @@ import { getUserDisplayName, getUserInitials } from "@blocks-idp/iam/utils/user-
 import { useT } from "@seliseblocks/genesis-os";
 
 export const PeopleDetailsTab = ({
-  user,
+  member,
   projectRole,
 }: {
-  user?: User;
+  /** The People/Gets row's details: the console cannot read the IAM user at project level. */
+  member?: PeopleDetails;
   projectRole?: "Owner" | "Contributor";
 }) => {
   const { t } = useT("os.people");
-  const fullName = getUserDisplayName(user);
+  const fullName = getUserDisplayName(member);
 
   return (
     <Card className="overflow-hidden p-0">
@@ -21,9 +22,9 @@ export const PeopleDetailsTab = ({
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-[minmax(0,1.5fr)_minmax(11rem,1fr)_minmax(11rem,1fr)] md:items-center">
           <div className="flex min-w-0 items-center gap-4 sm:col-span-2 md:col-span-1">
             <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-background bg-blocks-primary-100 text-xl font-semibold text-blocks-primary-700 shadow-xs">
-              {user?.profileImageUrl ? (
+              {member?.profileImageUrl ? (
                 <img
-                  src={user.profileImageUrl}
+                  src={member.profileImageUrl}
                   alt={t("PEOPLE_DETAILS_TAB.PROFILE", {
                     fullName: fullName || t("PEOPLE_DETAILS_TAB.MEMBER"),
                   })}
@@ -31,15 +32,15 @@ export const PeopleDetailsTab = ({
                 />
               ) : (
                 <span aria-label={t("PEOPLE_DETAILS_TAB.PROFILE_INITIALS")}>
-                  {getUserInitials(user)}
+                  {getUserInitials(member)}
                 </span>
               )}
             </div>
             <div className="min-w-0">
-              {user?.email ? (
-                <CopyToClipboardButton textToCopy={user.email}>
+              {member?.email ? (
+                <CopyToClipboardButton textToCopy={member.email}>
                   <span className="truncate text-sm font-medium text-high-emphasis">
-                    {user.email}
+                    {member.email}
                   </span>
                 </CopyToClipboardButton>
               ) : (
@@ -63,8 +64,8 @@ export const PeopleDetailsTab = ({
               {t("PEOPLE_DETAILS_TAB.LATEST_LOGIN")}
             </p>
             <p className="mt-1.5 text-sm font-medium text-high-emphasis">
-              {user?.lastLoggedInTime && checkValidDate(user.lastLoggedInTime)
-                ? formatFullDate(new Date(user.lastLoggedInTime))
+              {member?.lastLoggedInTime && checkValidDate(member.lastLoggedInTime)
+                ? formatFullDate(new Date(member.lastLoggedInTime))
                 : "-"}
             </p>
           </div>
@@ -73,8 +74,8 @@ export const PeopleDetailsTab = ({
               {t("PEOPLE_DETAILS_TAB.JOINED")}
             </p>
             <p className="mt-1.5 text-sm font-medium text-high-emphasis">
-              {user?.createdDate && checkValidDate(user.createdDate)
-                ? formatFullDate(new Date(user.createdDate))
+              {member?.createdDate && checkValidDate(member.createdDate)
+                ? formatFullDate(new Date(member.createdDate))
                 : "-"}
             </p>
           </div>
