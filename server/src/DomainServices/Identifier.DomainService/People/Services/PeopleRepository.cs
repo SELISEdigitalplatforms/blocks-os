@@ -88,6 +88,12 @@ namespace Identifier.DomainService.People
                 projectPeopleFilter &= Builders<ProjectPeople>.Filter.Eq(x => x.IsInvitationConfirmed, request.IsInvitationConfirmed.Value);
             }
 
+            // One person's rows, still inside this group's environments: an id outside the group matches nothing.
+            if (!string.IsNullOrWhiteSpace(request.UserId))
+            {
+                projectPeopleFilter &= Builders<ProjectPeople>.Filter.Eq(x => x.UserId, request.UserId.Trim());
+            }
+
             var searchTerm = request?.Filter?.Trim() ?? string.Empty;
 
             // Require a minimum length so short, over-broad terms don't scan the whole collection. Enforced
@@ -207,6 +213,9 @@ namespace Identifier.DomainService.People
             details.IsActive = !isDeactivated;
             // A deactivated account cannot be re-invited; only an administrator can turn it back on.
             details.AllowResendActivation = !isDeactivated && (!user.Active || !user.IsVerified);
+            // Unset dates are stored as DateTime.MinValue; null lets the page show "-".
+            details.LastLoggedInTime = user.LastLoggedInTime == default ? null : user.LastLoggedInTime;
+            details.CreatedDate = user.CreatedDate == default ? null : user.CreatedDate;
         }
 
         public async Task<Tenant> GetProjectByIdAsync(string tenantId)
