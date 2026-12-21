@@ -7,7 +7,7 @@ vi.mock("@seliseblocks/genesis-os", () => ({
 }));
 const session = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("@/lib/http-client", () => ({
-  getRuntimeEnv: (key: string) => (key === "BLOCKS_FUNCTIONS_BASE_URL" ? "https://blocks.test/" : ""),
+  getRuntimeEnv: (key: string) => ({ BLOCKS_FUNCTIONS_BASE_URL: "https://blocks.test/", BLOCKS_X_BLOCKS_KEY: "ROOTKEY" })[key] ?? "",
   api: { logic: { withSessionLock: (fn: () => Promise<void>) => fn(), refreshWithinSessionLock: () => session.refresh() } },
 }));
 
@@ -28,7 +28,7 @@ describe("fn-service client", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("CallsTheProjectPath_WithTheProjectKeyAndTheSession", async () => {
+  it("CallsTheManagePath_WithTheRootKeyAndTheSession_LikeEveryConsoleCall", async () => {
     fetchMock.mockResolvedValue(json(202, { deployId: "d1" }));
 
     const answer = await fnRequest<{ deployId: string }>("/deploys", { method: "POST", body: { commitId: "c1" } });
@@ -38,7 +38,7 @@ describe("fn-service client", () => {
     expect(url).toBe("https://blocks.test/api/fn/manage/deploys");
     expect(init?.method).toBe("POST");
     expect(init?.credentials).toBe("include");
-    expect((init?.headers as Record<string, string>)["x-blocks-key"]).toBe("PROJ1");
+    expect((init?.headers as Record<string, string>)["x-blocks-key"]).toBe("ROOTKEY");
     expect(init?.body).toBe(JSON.stringify({ commitId: "c1" }));
   });
 
