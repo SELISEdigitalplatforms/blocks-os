@@ -86,7 +86,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             WorkspacePathRules.Require(path);
             content ??= string.Empty;
             var size = WorkspacePathRules.SizeOf(content);
-            if (size > WorkspacePathRules.MaxFileBytes) throw new FunctionAppException(413, FunctionAppCodes.TooLarge, "A file is at most 512 KiB.");
+            if (size > WorkspacePathRules.MaxFileBytes) throw new FunctionAppException(413, FunctionAppCodes.TooLarge, WorkspacePathRules.FileTooLargeMessage);
             var settingsProblem = WorkspaceSettings.Problem(path, content);
             if (settingsProblem is not null) throw FunctionAppException.BadRequest(settingsProblem);
 

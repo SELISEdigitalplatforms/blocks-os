@@ -246,7 +246,7 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             var big = new string('a', WorkspacePathRules.MaxFileBytes + 1);
 
-            ReadRefused(Zip(Export(new() { [Orders] = big }))).Message.Should().Contain("larger than 512 KiB");
+            ReadRefused(Zip(Export(new() { [Orders] = big }))).Message.Should().Contain("larger than 2048 KiB");
         }
 
         [Fact]
