@@ -11,7 +11,8 @@ namespace Functions.DomainService.TenantApp.Workspace
     public static partial class WorkspacePathRules
     {
         public const int MaxFiles = 2000;
-        public const int MaxFileBytes = 512 * 1024;
+        public const int MaxFileBytes = 2 * 1024 * 1024;
+        public static readonly string FileTooLargeMessage = $"A file is at most {MaxFileBytes / (1024 * 1024)} MiB.";
         public const long MaxTotalBytes = 10L * 1024 * 1024;
         public const int MaxPathLength = 200;
         public const string PackageJson = "package.json";

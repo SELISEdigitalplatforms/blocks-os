@@ -52,7 +52,7 @@ export const FALLBACK_RULES: IFnRules = {
   },
   workspace: {
     maxFiles: 2000,
-    maxFileBytes: 512 * 1024,
+    maxFileBytes: 2 * 1024 * 1024,
     maxTotalBytes: 10 * 1024 * 1024,
     maxPathLength: 200,
     maxSegmentLength: 100,
