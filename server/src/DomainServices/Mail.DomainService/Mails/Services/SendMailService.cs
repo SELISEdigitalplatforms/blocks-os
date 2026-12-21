@@ -183,18 +183,6 @@ namespace Mail.DomainService.Mails
                 mailToBeSent.CredentialTenantId = effective.CredentialTenantId;
             }
 
-            // A project's copy of the platform record carries no transport or credential: the root tenant's record
-            // stands in for it, with its credential read in the root tenant. Before the provider is chosen, because
-            // the provider is the root record's too.
-            // Always assigned here, so a value that arrived with the request or a queue message is never used.
-            mailToBeSent.CredentialTenantId = null;
-            if (_platform is not null)
-            {
-                var effective = await _platform.ResolveAsync(mailToBeSent.MailServerConfiguration).ConfigureAwait(false);
-                mailToBeSent.MailServerConfiguration = effective.Configuration;
-                mailToBeSent.CredentialTenantId = effective.CredentialTenantId;
-            }
-
             // Provider first, before any transport is resolved. An unregistered provider is a
             // controlled failure here rather than a null reference escaping this method: the
             // resolver used to hand back null and the send dereferenced it, which took down the
