@@ -389,7 +389,7 @@ namespace Workflow.DomainService.Transfer
             "iamUser" => [("clientId", _checkClientCredential)],
             "sendMail" => [("Template", _checkMailTemplate), ("Attachments", _checkFile)],
             "notification" => [("ConfigurationName", _checkNotificationConfig), ("OrganizationId", _checkOrganization), ("UserIds", _checkUser)],
-            "function" => [("functionId", _checkFunction), ("route", _checkFunctionRoute)],
+            "function" => [("clientId", _checkClientCredential), ("functionId", _checkFunction), ("route", _checkFunctionRoute)],
             "proxy" => [("proxyId", _checkProxy), ("slug", _checkProxySlug)],
             LogicConstants.ActionTriggerNodeType => [("eventName", _checkAction)],
             "code" => [("script", _checkNone)],

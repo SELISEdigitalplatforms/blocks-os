@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const { getClientCredentials } = vi.hoisted(() => ({ getClientCredentials: vi.fn() }));
+vi.mock("@/modules/logic/workflow/services/iam.service", () => ({
+  authClientService: { clients: { getClientCredentials } },
+}));
 
 import {
+  CLIENT_CREDENTIAL_AUTH,
   NodeSchemaActionFunction,
   buildFunctionOptions,
   buildRouteOptions,
@@ -44,7 +50,31 @@ describe("NodeSchemaActionFunction (v3)", () => {
       method: "POST",
       inputMode: "item",
       timeoutSeconds: 60,
+      authenticationType: "",
+      clientId: "",
     });
+  });
+
+  it("calls as the run's user by default and offers a client credential for runs without a user", () => {
+    const options = field("authenticationType").options as { value: string }[];
+    expect(options.map((option) => option.value)).toEqual(["", CLIENT_CREDENTIAL_AUTH]);
+    expect(field("clientId").dependsOn).toEqual({ key: "authenticationType", value: CLIENT_CREDENTIAL_AUTH, operator: "equals" });
+  });
+
+  it("offers only active clients", async () => {
+    getClientCredentials.mockResolvedValue([
+      { itemId: "c1", name: "Nightly jobs", isActive: true },
+      { itemId: "c2", name: "Old client", isActive: false },
+    ]);
+    const options = field("clientId").options as (data: Record<string, unknown>, config: unknown) => Promise<unknown>;
+    await expect(options({}, {})).resolves.toEqual([{ value: "c1", label: "Nightly jobs" }]);
+  });
+
+  it("does not warn about a run without a user when the step calls as a client", () => {
+    const data = { functionId: "orders", authenticationType: CLIENT_CREDENTIAL_AUTH };
+    const details = buildWarningDetails([fn()], data, [trigger("schedule")]);
+    expect(details.tone).toBeUndefined();
+    expect(field("functionWarnings").detailsDependencies).toContain("authenticationType");
   });
 
   it("offers no header field that could carry the project key or token: the info says Blocks sets them", () => {

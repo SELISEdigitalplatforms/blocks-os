@@ -129,6 +129,9 @@ Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot),
   `x-blocks-key`, `Authorization`, cookies, `x-fn-*`, `proxy-*` or framing headers (the step fails, nothing is sent).
 - Bearer token = the delegated token of the user who started the run (`IWorkflowAuthService`); runs without a signed-in
   user (schedule, Action, email, anonymous webhook) send none. The token is never logged.
+- `authenticationType: "clientCredential"` + `clientId` (same model as the Data and HTTP steps): the step sends a token
+  of that IAM client instead, asked once per step run (and again on 401 `FN_ACCESS_CHANGED`). No client, or no token
+  (client missing or inactive, IAM refused): the step fails and sends nothing. Import checks `clientId` like other steps.
 - **Loop limit:** a run started by a function's `ctx.send.workflow` carries the send depth in Genesis `Baggage`
   `fn.hop` (every message of the run keeps it). The step sends it as `x-fn-event-hop` (not signed); the pod starts the
   function's run at that depth and refuses the fifth send, so a function → workflow → function loop stops. A forged

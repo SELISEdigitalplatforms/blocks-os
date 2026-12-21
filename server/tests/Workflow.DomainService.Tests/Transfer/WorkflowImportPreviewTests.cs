@@ -206,6 +206,17 @@ public sealed class WorkflowImportPreviewTests
     }
 
     [Fact]
+    public async Task FunctionStepClientCredentialIsCheckedLikeTheDataStepAsync()
+    {
+        _reader.Functions["f1"] = ["GET /orders"];
+        var item = Item("A", [Node("n1", "function", new JsonObject { ["functionId"] = "f1", ["clientId"] = "c9" })]);
+
+        var row = await RowOfAsync(item);
+
+        row.Warning(DataTransferCodes.ValueDoesNotFit, "nodes[n1].parameters.clientId").Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task ReferenceLookupsAreBatchedOnePerKindAsync()
     {
         var items = Enumerable.Range(0, 5).Select(i => Item($"W{i}", [Node("n1", "proxy", new JsonObject { ["proxyId"] = $"p{i}" })])).ToList();

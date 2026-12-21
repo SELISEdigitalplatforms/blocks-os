@@ -8,6 +8,7 @@ import {
   IDeployedFunction,
   loadDeployedFunctions,
 } from "@/modules/logic/workflow/services/deployed-functions.service";
+import { authClientService } from "@/modules/logic/workflow/services/iam.service";
 import { functionStepWarningText } from "@/modules/logic/workflow/utils/function-step-warning-text";
 import {
   functionIdOf,
@@ -28,6 +29,9 @@ const code = (text: string) => React.createElement("code", { className: CODE_CLA
 /** "Wait up to": the function runtime answers 504 after 120 s. */
 export const DEFAULT_TIMEOUT_SECONDS = 60;
 export const MAX_TIMEOUT_SECONDS = 120;
+
+/** `authenticationType` value: the call sends a token of the chosen client (runs with no user). "" = the run's user. */
+export const CLIENT_CREDENTIAL_AUTH = "clientCredential";
 
 export const FUNCTION_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const;
 
@@ -94,6 +98,12 @@ const firstRoute = (functionId: string): string => {
   return route ? routeValue(route.method, route.path) : "";
 };
 
+/** The active client credentials as options (the server refuses an inactive one too). */
+export const loadClientOptions = (): Promise<SelectOption[]> =>
+  authClientService.clients
+    .getClientCredentials()
+    .then((clients) => clients.filter((client) => client.isActive).map((client) => ({ value: client.itemId, label: client.name })));
+
 /** Why the "Wait up to" value cannot be used, or "" (empty = the default). The server refuses the same values. */
 export const timeoutProblem = (value: unknown): string => {
   if (value === null || value === undefined || value === "") return "";
@@ -112,7 +122,11 @@ export const buildWarningDetails = (
   data: Record<string, unknown>,
   nodes: readonly WorkflowNode[],
 ): ReadonlyDetails => {
-  const message = [functionStepWarningText(functionStepWarnings(functionIdOf(data), functions, nodes)), timeoutProblem(data.timeoutSeconds)]
+  // A client token goes on every run, so "a run without a user gets 401" does not apply.
+  const warnings = functionStepWarnings(functionIdOf(data), functions, nodes).filter(
+    (warning) => warning.kind !== "needsSignedInCaller" || data.authenticationType !== CLIENT_CREDENTIAL_AUTH,
+  );
+  const message = [functionStepWarningText(warnings), timeoutProblem(data.timeoutSeconds)]
     .filter(Boolean)
     .join(" ");
   if (message) return { fields: [], message, tone: "warning" };
@@ -147,7 +161,7 @@ export const NodeSchemaActionFunction: NodeSchemaDefinition = {
         key: "functionWarnings",
         // Display only: nothing is saved on the node.
         transient: true,
-        detailsDependencies: ["functionId", "timeoutSeconds"],
+        detailsDependencies: ["functionId", "timeoutSeconds", "authenticationType"],
         details: (data, config) =>
           loadFunctions().then((functions) =>
             buildWarningDetails(functions, data, Object.values(config.store.getState().nodesMap)),
@@ -181,6 +195,29 @@ export const NodeSchemaActionFunction: NodeSchemaDefinition = {
         dependsOn: { key: "route", value: "", operator: "notEquals" },
         fixedKeysDependencies: ["route"],
         fixedKeys: (data) => Promise.resolve(routeParameterNames(data.route)),
+      },
+      {
+        id: "authenticationType",
+        type: "select",
+        get label() { return t("AUTHENTICATION"); },
+        get info() { return t("AUTHENTICATION_INFO"); },
+        key: "authenticationType",
+        required: false,
+        options: [
+          { get label() { return t("RUN_USER"); }, value: "" },
+          { get label() { return t("CLIENT_CREDENTIAL"); }, value: CLIENT_CREDENTIAL_AUTH },
+        ],
+      },
+      {
+        id: "clientCredential",
+        type: "select",
+        get label() { return t("CLIENT_CREDENTIAL"); },
+        get info() { return t("CLIENT_CREDENTIAL_INFO"); },
+        key: "clientId",
+        required: true,
+        searchable: true,
+        options: () => loadClientOptions(),
+        dependsOn: { key: "authenticationType", value: CLIENT_CREDENTIAL_AUTH, operator: "equals" },
       },
       {
         id: "queryParameters",
@@ -257,6 +294,8 @@ export const NodeSchemaActionFunction: NodeSchemaDefinition = {
       inputMode: "item",
       inputExpression: "",
       timeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
+      authenticationType: "",
+      clientId: "",
     },
     settings: {},
   },
