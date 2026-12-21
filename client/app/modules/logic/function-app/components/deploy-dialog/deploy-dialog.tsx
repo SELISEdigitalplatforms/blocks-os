@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Dialog, DialogContent } from "@/components/ui-kits/dialog/dialog";
+import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { DeployReview } from "@/modules/logic/function-app/components/deploy-dialog/deploy-review";
 import { DeployProgress } from "@/modules/logic/function-app/components/deploy-dialog/deploy-progress";
@@ -107,7 +108,7 @@ export const DeployDialog = ({ commitId = null, previousLive, runningDeployId = 
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl grid-cols-[minmax(0,1fr)]">
+      <DialogContent className={cn("max-w-xl grid-cols-[minmax(0,1fr)]", showProgress && "flex max-h-[85vh] flex-col overflow-y-auto")}>
         {showProgress ? (
           <DeployProgress
             commitId={picked}

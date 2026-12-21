@@ -87,7 +87,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             if (op.Op == PutOp)
             {
                 var content = op.Content ?? string.Empty;
-                if (WorkspacePathRules.SizeOf(content) > WorkspacePathRules.MaxFileBytes) return "A file is at most 512 KiB.";
+                if (WorkspacePathRules.SizeOf(content) > WorkspacePathRules.MaxFileBytes) return WorkspacePathRules.FileTooLargeMessage;
                 return WorkspaceSettings.Problem(op.Path!, content);
             }
             if (op.Op == MoveOp)
