@@ -36,5 +36,11 @@ namespace Identifier.DomainService.Dtos
         /// is not shown as deactivated.
         /// </summary>
         public bool IsActive { get; set; } = true;
+
+        /// <summary>The account's last sign-in. Null when it has never signed in or was not found.</summary>
+        public DateTime? LastLoggedInTime { get; set; }
+
+        /// <summary>When the account was created. Null when it was not found.</summary>
+        public DateTime? CreatedDate { get; set; }
     }
 }
