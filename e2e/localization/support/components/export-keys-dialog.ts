@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect } from "@playwright/test";
 
-export type ExportFormat = "JSON" | "XLSX" | "CSV";
+export type ExportFormat = "JSON" | "XLSX" | "CSV" | "XLF";
 
 /**
  * The "Export keys" dialog (SPEC24): Modules, then Languages, then File. Each step has an "All / Selected" choice,
