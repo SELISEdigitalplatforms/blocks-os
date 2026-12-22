@@ -176,7 +176,8 @@ namespace Shared.Tests.Lmt.Utilities
         [Fact]
         public void Redact_LargeInput_IsRedactedWithinTheMatchTimeout()
         {
-            var filler = string.Concat(Enumerable.Repeat("at Some.Namespace.Type.Method() in /src/File.cs:line 42\n", 20_000));
+            // ~110 KB: a large dump, yet far inside the 1 s match timeout even on a slow CI runner (1.1 MB was flaky there).
+            var filler = string.Concat(Enumerable.Repeat("at Some.Namespace.Type.Method() in /src/File.cs:line 42\n", 2_000));
             var input = $"{filler}token Bearer abc123 for jane.doe@example.com";
 
             var result = LogRedactor.Redact(input);

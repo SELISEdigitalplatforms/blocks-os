@@ -63,7 +63,7 @@ public sealed class SchedulerStorageTests
 
         // Other test classes run alongside and create their own throwaway databases (db_*, blocks_os_it_*, os_it_*,
         // and MailBoxSyncTestSupport's mbs_*).
-        string[] otherTests = ["db_", "blocks_os_it_", "os_it_", "mbs_"];
+        string[] otherTests = ["db_", "blocks_os_it_", "os_it_", "mbs_", "edm_it_"];
         client.ListDatabaseNames().ToList().Except(databasesBefore)
             .Where(name => !otherTests.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
             .Should().Equal(world.HangfireDatabase);
