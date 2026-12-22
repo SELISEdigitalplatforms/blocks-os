@@ -19,6 +19,8 @@ existed; deserializes as false). UilmExportEvent.json carries FileName and Reque
 UilmExportEvent.legacy.json is the cut-off body without them (an export queued before the deploy).
 UilmImportEvent.json carries ReviewId and ContentHash (SPEC20); UilmImportEvent.legacy.json is
 the cut-off body without them (deserializes as null: the direct import).
+UilmImportAnalysisEvent.json (#305, as the Api sends it) carries XlfLanguage, XlfModuleId and XlfNewModuleName (#416);
+UilmImportAnalysisEvent.legacy.json is the body from before them (an analysis queued before the deploy; all null).
 
 MonitorConfigurationUpdateQueue.json: the one message blocks-monitor-worker consumes, written by hand from the cut-off
 type (import/blocks-monitor a01fd4f6, DomainService.Shared.Entity.MonitorConfigurationUpdateQueue: MonitorId only);

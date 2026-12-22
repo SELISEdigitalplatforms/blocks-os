@@ -54,9 +54,11 @@ public class MessageCompatTests
 
     /// <summary>
     /// Localization.Worker's 10 messages (JSON written by the cut-off types; the review analysis event as the Api sends it, #305), the body from before ForceUpload existed, the export
-    /// body from before FileName and RequestedAt existed (SPEC23) and the import body from before ReviewId and ContentHash existed (SPEC20).
+    /// body from before FileName and RequestedAt existed (SPEC23), the import body from before ReviewId and ContentHash existed (SPEC20)
+    /// and the review analysis body from before the XLF settings existed (#416).
     /// </summary>
-    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy", "UilmExportEvent.legacy", "UilmImportEvent.legacy"]);
+    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy", "UilmExportEvent.legacy", "UilmImportEvent.legacy",
+        "UilmImportAnalysisEvent.legacy"]);
 
     private static string TypeName(string key) => key.Split('.')[0];
 
@@ -116,6 +118,7 @@ public class MessageCompatTests
         fixtures.Should().Contain("GenerateUilmFilesEvent.legacy");
         fixtures.Should().Contain("UilmExportEvent.legacy");
         fixtures.Should().Contain("UilmImportEvent.legacy");
+        fixtures.Should().Contain("UilmImportAnalysisEvent.legacy");
     }
 
     [Fact]
@@ -165,7 +168,17 @@ public class MessageCompatTests
         {
             ReviewId = "value-ReviewId", FileId = "value-FileId", ProjectKey = "value-ProjectKey",
             CreatedBy = "value-CreatedBy", MessageCoRelationId = "value-MessageCoRelationId",
+            XlfLanguage = "value-XlfLanguage", XlfModuleId = "value-XlfModuleId", XlfNewModuleName = "value-XlfNewModuleName",
         });
+    }
+
+    [Fact]
+    public async Task Issue416_an_analysis_event_queued_before_the_xlf_settings_has_none()
+    {
+        var legacy = (LocalizationEvents.UilmImportAnalysisEvent)await DeliverAsync("UilmImportAnalysisEvent.legacy");
+
+        legacy.ReviewId.Should().Be("value-ReviewId");
+        (legacy.XlfLanguage, legacy.XlfModuleId, legacy.XlfNewModuleName).Should().Be((null, null, null));
     }
 
     [Fact]
