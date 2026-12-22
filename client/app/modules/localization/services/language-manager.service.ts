@@ -32,6 +32,7 @@ import {
   IGetTimelineByOperationIdResponse,
   IGetTimelineResponse,
   IImportFile,
+  ILanguageImportPreviewRequest,
   ILanguageImportReviewKeysRequest,
   ILanguageImportReviewState,
   ILanguageImportReviewKeysResponse,
@@ -352,7 +353,9 @@ export class LanguageManagerService {
   };
 
   /** Starts the background review of an uploaded file; answers `analysing` (#305 §6.3). */
-  previewLanguageImport = (payload: { fileId: string }): Promise<ILanguageImportReviewState> =>
+  previewLanguageImport = (
+    payload: ILanguageImportPreviewRequest,
+  ): Promise<ILanguageImportReviewState> =>
     this.httpClient.post(LANGUAGE_KEY_ENDPOINTS.UILM_IMPORT_PREVIEW, payload);
 
   /** The status of one of the caller's reviews; 404 when it is gone (#305 §6.3). */

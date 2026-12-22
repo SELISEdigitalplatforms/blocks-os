@@ -335,66 +335,6 @@ namespace Localization.DomainService.Tests
             VerifyNoWrites();
         }
 
-        // ---- ImportXlfFile (private) ----
-
-        private const string BaseXlf = @"<?xml version=""1.0"" encoding=""utf-8""?>
-<xliff version=""1.2"" xmlns=""urn:oasis:names:tc:xliff:document:1.2"">
-  <file source-language=""en"" original=""auth"">
-    <body>
-      <trans-unit id=""1"">
-        <source>Hello</source>
-      </trans-unit>
-    </body>
-  </file>
-</xliff>";
-
-        [Fact]
-        public async Task ImportXlfFile_ValidBaseFile_ImportsAndReturnsTrue()
-        {
-            _languageServiceMock.Setup(s => s.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
-            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
-                .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
-                    It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-            _keyRepositoryMock.Setup(r => r.UpsertResourceKeysWithMergeAsync(
-                    It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()))
-                .ReturnsAsync((1L, 0L));
-
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(BaseXlf));
-            var result = await InvokeImport("ImportXlfFile", stream, File("messages.xlf"));
-
-            result.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.UpsertResourceKeysWithMergeAsync(
-                It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task ImportXlfFile_InvalidFileName_ReturnsFalse()
-        {
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(BaseXlf));
-            var result = await InvokeImport("ImportXlfFile", stream, File("random.xlf"));
-
-            result.Should().BeFalse();
-            _keyRepositoryMock.Verify(r => r.UpsertResourceKeysWithMergeAsync(
-                It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task ImportXlfFile_UnmappedLanguage_ReturnsFalse()
-        {
-            _languageServiceMock.Setup(s => s.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
-
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(BaseXlf));
-            var result = await InvokeImport("ImportXlfFile", stream, File("messages.zz.xlf"));
-
-            result.Should().BeFalse();
-        }
-
         // ---- Import write order: modules before keys, key counts last ----
 
         private List<string> RecordImportWriteOrder()
@@ -456,27 +396,6 @@ namespace Localization.DomainService.Tests
 
             using var stream = BuildXlsx();
             var result = await InvokeImport("ImportExcelFile", stream, File("uilm.xlsx"));
-
-            result.Should().BeTrue();
-            calls.Should().Equal("modules", "keys", "counts");
-        }
-
-        [Fact]
-        public async Task ImportXlfFile_NewModule_SavesModuleBeforeKeysAndCountsLast()
-        {
-            var calls = RecordImportWriteOrder();
-            _languageServiceMock.Setup(s => s.GetLanguagesAsync())
-                .ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English" } });
-            _keyRepositoryMock.Setup(r => r.GetUilmApplications<BlocksLanguageModule>(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageModule, bool>>>()))
-                .ReturnsAsync(new List<BlocksLanguageModule>());
-            _keyRepositoryMock.Setup(r => r.GetUilmResourceKeys(
-                    It.IsAny<System.Linq.Expressions.Expression<Func<BlocksLanguageKey, bool>>>(),
-                    It.IsAny<string>()))
-                .ReturnsAsync(new List<BlocksLanguageKey>());
-
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(BaseXlf));
-            var result = await InvokeImport("ImportXlfFile", stream, File("messages.xlf"));
 
             result.Should().BeTrue();
             calls.Should().Equal("modules", "keys", "counts");
@@ -599,11 +518,11 @@ namespace Localization.DomainService.Tests
 
         private static string LanguageXlf => @"<?xml version=""1.0"" encoding=""utf-8""?>
 <xliff version=""1.2"" xmlns=""urn:oasis:names:tc:xliff:document:1.2"">
-  <file source-language=""en"" target-language=""de"" original=""auth"">
+  <file source-language=""en-US"" target-language=""en-GB"" original=""auth"">
     <body>
-      <trans-unit id=""1"">
+      <trans-unit id=""Hello"">
         <source>Hello</source>
-        <target>Hallo</target>
+        <target>Hello there</target>
       </trans-unit>
     </body>
   </file>
@@ -652,20 +571,15 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task Spec7_H8_an_upper_case_xlf_extension_is_imported_by_the_xlf_parser()
+        public async Task C9_an_upper_case_xlf_extension_without_a_review_is_refused_and_nothing_is_written()
         {
             ArrangeEmptyTenant();
-            IEnumerable<BlocksLanguageKey>? upserted = null;
-            _keyRepositoryMock.Setup(r => r.UpsertResourceKeysWithMergeAsync(It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()))
-                .Callback<IEnumerable<BlocksLanguageKey>, string?>((keys, _) => upserted = keys.ToList())
-                .ReturnsAsync((1L, 0L));
-            ArrangeDownload("messages.de.XLF", LanguageXlf);
+            ArrangeDownload("messages.en-GB.XLF", LanguageXlf);
 
-            (await _service.ImportUilmFile(ImportRequest())).Should().BeTrue();
+            var result = await _service.ImportUilmFileWithResultAsync(ImportRequest());
 
-            var key = upserted.Should().ContainSingle().Subject;
-            key.KeyName.Should().Be("Hello");
-            key.Resources.Should().Contain(r => r.Culture == "de-DE" && r.Value == "Hallo");
+            result.ErrorCode.Should().Be("XLF_REVIEW_REQUIRED");
+            _keyRepositoryMock.Verify(r => r.UpsertResourceKeysWithMergeAsync(It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string?>()), Times.Never);
         }
 
         [Fact]
@@ -815,18 +729,6 @@ namespace Localization.DomainService.Tests
             var error = Logs().Should().ContainSingle(l => l.Level == LogLevel.Error).Subject;
             error.Message.Should().Contain("Stage: Parse").And.Contain("nothing was written");
             error.Exception!.Message.Should().Contain(missing);
-        }
-
-        [Fact]
-        public async Task Spec7_C10_an_xlf_that_cannot_be_parsed_writes_nothing()
-        {
-            ArrangeEmptyTenant();
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes("<xliff><broken"));
-
-            (await InvokeImport("ImportXlfFile", stream, File("messages.xlf"))).Should().BeFalse();
-
-            VerifyNoWrites();
-            Logs().Should().ContainSingle(l => l.Level == LogLevel.Error).Which.Message.Should().Contain("Stage: Parse");
         }
 
         [Fact]

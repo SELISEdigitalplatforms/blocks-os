@@ -203,15 +203,15 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         }
 
         [Fact]
-        public async Task A_direct_xlf_import_keeps_its_own_path()
+        public async Task C9_a_direct_xlf_import_ends_with_xlf_review_required_and_writes_nothing()
         {
             const string xlf = "<?xml version=\"1.0\" encoding=\"utf-8\"?><xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\">" +
-                               "<file source-language=\"en\" target-language=\"de\" original=\"web\"><body><trans-unit id=\"1\"><source>Hello</source><target>Hallo</target></trans-unit></body></file></xliff>";
+                               "<file source-language=\"en-US\" target-language=\"en-GB\" original=\"web\"><body><trans-unit id=\"Hello\"><source>Hello</source><target>Hello there</target></trans-unit></body></file></xliff>";
 
-            var result = await Import("messages.de.xlf", xlf);
+            var result = await Import("messages.en-GB.xlf", xlf);
 
-            result.ErrorCode.Should().BeNull();
-            (await Keys.CountDocumentsAsync(k => k.KeyName == "Hello")).Should().Be(1);
+            result.ErrorCode.Should().Be("XLF_REVIEW_REQUIRED");
+            (await Keys.CountDocumentsAsync(k => k.KeyName == "Hello")).Should().Be(0);
         }
     }
 

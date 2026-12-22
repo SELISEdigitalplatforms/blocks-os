@@ -20,14 +20,20 @@ import {
 } from "@/modules/localization/components/shared/file-uploader/file-uploader";
 import { renderRichText } from "../../utils/rich-text-slots";
 import { toLimitMb } from "./import-keys-errors";
+import {
+  ImportKeysXlfSettings,
+  type XlfFieldErrors,
+  type XlfSettingsValue,
+} from "./import-keys-xlf-settings";
 
 const MODULE = "localization.tools";
 
 export type TemplateFormat = "xlsx" | "csv" | "json";
 
 /**
- * One JSON, CSV or XLSX file; the server checks the content (SPEC21 §4). The dialog checks the size
- * itself against the project's limit and says why inline (#305 §4 Step 1), so the dropzone has none.
+ * One JSON, CSV, XLSX or XLF file; the server checks the content (SPEC21 §4, spec #416 §4). The dialog
+ * checks the size itself against the project's limit and says why inline (#305 §4 Step 1), so the
+ * dropzone has none.
  */
 export const IMPORT_KEYS_DROPZONE = {
   maxFiles: 1,
@@ -36,6 +42,8 @@ export const IMPORT_KEYS_DROPZONE = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
     "text/csv": [".csv"],
     "application/json": [".json"],
+    "application/x-xliff+xml": [".xlf"],
+    "application/xml": [".xlf"],
   },
 };
 
@@ -43,7 +51,7 @@ const primaryBold = (children: ReactNode) => (
   <span className="font-semibold text-primary">{children}</span>
 );
 
-const ACCEPTED_FORMATS = ["JSON", "CSV", "XLSX"];
+const ACCEPTED_FORMATS = ["JSON", "CSV", "XLSX", "XLF"];
 
 /**
  * The drop area, shown while no file is chosen: a clearly bordered target that turns primary while a
@@ -227,6 +235,15 @@ export const ImportKeysErrorBox = ({
   </div>
 );
 
+/** The XLF settings of a chosen `.xlf` (spec #416 §4); null for other files, which have none. */
+export interface ImportKeysXlfProps {
+  value: XlfSettingsValue;
+  onChange: (value: XlfSettingsValue) => void;
+  languages: Parameters<typeof ImportKeysXlfSettings>[0]["languages"];
+  modules: Parameters<typeof ImportKeysXlfSettings>[0]["modules"];
+  errors: XlfFieldErrors;
+}
+
 type Props = {
   files: File[] | null;
   onFilesChange: (files: File[] | null) => void;
@@ -235,6 +252,7 @@ type Props = {
   disabled: boolean;
   /** The largest file the project takes (#305 H10). */
   maxBytes: number;
+  xlf?: ImportKeysXlfProps | null;
 };
 
 /**
@@ -248,6 +266,7 @@ export const ImportKeysFileStep = ({
   error,
   disabled,
   maxBytes,
+  xlf,
 }: Props) => {
   const { t } = useT(MODULE);
   const formatKey = format.toUpperCase();
@@ -288,6 +307,17 @@ export const ImportKeysFileStep = ({
       )}
 
       {error && <ImportKeysErrorBox error={error} testId="import-file-error" />}
+
+      {file && xlf && (
+        <ImportKeysXlfSettings
+          value={xlf.value}
+          onChange={xlf.onChange}
+          languages={xlf.languages}
+          modules={xlf.modules}
+          errors={xlf.errors}
+          disabled={disabled}
+        />
+      )}
     </>
   );
 };

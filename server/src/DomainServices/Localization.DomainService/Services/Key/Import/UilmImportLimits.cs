@@ -28,6 +28,15 @@ namespace Localization.DomainService.Services.Import
         //                               2117 MiB (rerun 2392 MiB); preview 1771-2252 ms across the 15 workloads.
         // So MaxKeyRows = 50,000 (largest passing count) and MaxFileBytes = 49 MB (the largest passing file, M-C, 49.5 MiB,
         // rounded down to whole MB; the 100,000-key near-50 MB workloads do not all pass).
+        //
+        // XLF (#416 §5; 2026-12-22, bot host, Release, 2 imports at once, median of 3, the same thresholds). A translation
+        // file (source and one target) into one module; preview / status / analysis / apply / worker ms, peak MiB:
+        //   L-20k  (2.1 MiB):  353 / 2 / 1051 / 213 / 1972, 384 MiB.     L-50k (5.2 MiB):  895 / 1 / 2434 / 537 / 4456, 562 MiB.
+        //   L-M    (48.7 MiB, 50,000 long units): 898 / 1 / 3531 / 477 / 5788, 898 MiB.
+        //   L-I-20k (inline elements in 10% of the units): 349 / 1 / 952 / 197 / 1604, 367 MiB.
+        //   L-R-20k (the unchanged file again; nothing to write): 328 / 1 / 1251 / 324 / -, 415 MiB. All pass.
+        // The generated XLF export, 20,000 keys x 5 languages (UilmXlfExportBenchmarkTests, median of 3 warm runs):
+        // 581 ms before #416 (dev d6ea36db), 431-499 ms after; the budget is 120% of before.
         /// <summary>The largest import file: 49 MB.</summary>
         public const long MaxFileBytes = 49 * 1024 * 1024;
 
@@ -48,6 +57,9 @@ namespace Localization.DomainService.Services.Import
 
         /// <summary>A file id is 1 to 128 characters after trimming.</summary>
         public const int MaxFileIdLength = 128;
+
+        /// <summary>The longest new module name an XLF import takes after trimming, as the New module dialog (spec #416 §6.1).</summary>
+        public const int MaxModuleNameLength = 50;
 
         /// <summary>How long a review can be applied or paged: counted from when it became ready (or failed, or was applied).</summary>
         public static readonly TimeSpan ReviewLifetime = TimeSpan.FromMinutes(60);

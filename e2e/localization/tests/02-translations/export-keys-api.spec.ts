@@ -175,17 +175,18 @@ test.describe("Key export API (SPEC23)", () => {
     page,
   }) => {
     await LocalizationApi.capture(page);
+    // #416 (A8): XLF of the default language alone is a valid export now, so a missing reference file
+    // makes the failed export instead of NO_TARGET_LANGUAGES.
     const started = await startExport(api, {
       outputType: 5,
       appIds: [moduleId],
       languages: [defaultLanguage],
+      referenceFileId: crypto.randomUUID(),
     });
     const failed = await api.waitForUilmExport(started.fileId!);
     expect(failed.status).toBe("Failed");
-    expect(failed.errorCode).toBe("NO_TARGET_LANGUAGES");
-    expect(failed.errorMessage).toBe(
-      "XLF needs at least one language besides the default language.",
-    );
+    expect(failed.errorCode).toBe("REFERENCE_FILE_NOT_FOUND");
+    expect(failed.errorMessage).toBe("The XLF reference file could not be read.");
 
     const ids = async (statuses?: string[]) =>
       (

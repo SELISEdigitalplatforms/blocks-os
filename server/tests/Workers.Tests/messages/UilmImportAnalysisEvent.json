@@ -3,5 +3,8 @@
   "FileId": "value-FileId",
   "ProjectKey": "value-ProjectKey",
   "CreatedBy": "value-CreatedBy",
-  "MessageCoRelationId": "value-MessageCoRelationId"
+  "MessageCoRelationId": "value-MessageCoRelationId",
+  "XlfLanguage": "value-XlfLanguage",
+  "XlfModuleId": "value-XlfModuleId",
+  "XlfNewModuleName": "value-XlfNewModuleName"
 }
