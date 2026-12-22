@@ -571,12 +571,9 @@ namespace Localization.DomainService.Services
             {
                 fileElement.SetAttributeValue("target-language", targetLanguage);
 
-                // Units may be nested inside <group> elements.
+                // Units may be nested inside <group> elements. They are listed first: filling one adds its <target>.
                 var units = fileElement.Element(ns + "body")?.Descendants(ns + "trans-unit").ToList() ?? new List<XElement>();
-                foreach (var unit in units)
-                {
-                    if (FillTemplateUnit(unit, ns, resourceKeyValueMap)) matchedCount++;
-                }
+                matchedCount += units.Count(unit => FillTemplateUnit(unit, ns, resourceKeyValueMap));
             }
 
             var outputStream = new MemoryStream();
