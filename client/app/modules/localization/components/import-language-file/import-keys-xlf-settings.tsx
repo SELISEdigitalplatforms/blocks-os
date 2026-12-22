@@ -81,10 +81,9 @@ export const ImportKeysXlfSettings = ({
   }, []);
 
   return (
-    <div
-      role="group"
+    <fieldset
       aria-labelledby={headingId}
-      className="flex flex-col gap-3 rounded-md border border-border bg-card p-3"
+      className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-card p-3"
       data-testid="import-xlf-settings"
     >
       <p id={headingId} className="text-sm font-semibold text-high-emphasis">
@@ -204,6 +203,6 @@ export const ImportKeysXlfSettings = ({
           )}
         </div>
       )}
-    </div>
+    </fieldset>
   );
 };

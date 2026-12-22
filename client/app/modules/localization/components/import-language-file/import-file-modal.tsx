@@ -401,9 +401,7 @@ export default function ImportKeysDialog({
     void detectXlfLanguage(chosenFile, xlfLanguages).then((found) => {
       if (!live || !found) return;
       setXlfSettings((current) =>
-        current && current.language === null
-          ? { ...current, language: found.languageCode }
-          : current,
+        current?.language === null ? { ...current, language: found.languageCode } : current,
       );
     });
     return () => {
