@@ -49,6 +49,9 @@ namespace Localization.DomainService.Services.Import
         /// <summary>A file id is 1 to 128 characters after trimming.</summary>
         public const int MaxFileIdLength = 128;
 
+        /// <summary>The longest new module name an XLF import takes after trimming, as the New module dialog (spec #416 §6.1).</summary>
+        public const int MaxModuleNameLength = 50;
+
         /// <summary>How long a review can be applied or paged: counted from when it became ready (or failed, or was applied).</summary>
         public static readonly TimeSpan ReviewLifetime = TimeSpan.FromMinutes(60);
 

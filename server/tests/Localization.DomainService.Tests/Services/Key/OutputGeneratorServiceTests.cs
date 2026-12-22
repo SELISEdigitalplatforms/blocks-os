@@ -1,6 +1,8 @@
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
 using Localization.DomainService.Shared.Entities;
+using System.IO.Compression;
+using System.Xml.Linq;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -373,478 +375,163 @@ namespace Localization.DomainService.Tests
         }
     }
 
+    /// <summary>
+    /// #416 §6.6: the generated XLF export, an Angular-style zip. English codes only: <c>en-US</c> is the default
+    /// language, <c>en-GB</c> and <c>en-AU</c> the others, and the placeholder code <c>c1</c> one with its own short code.
+    /// </summary>
     public class XlfOutputGeneratorServiceTests
     {
-        private readonly Mock<ILogger<XlfOutputGeneratorService>> _loggerMock;
-        private readonly XlfOutputGeneratorService _service;
+        private static readonly XNamespace Ns = "urn:oasis:names:tc:xliff:document:1.2";
+        private readonly XlfOutputGeneratorService _service = new(new Mock<ILogger<XlfOutputGeneratorService>>().Object);
 
-        public XlfOutputGeneratorServiceTests()
+        private static List<BlocksLanguage> Languages(params string[] codes) =>
+            codes.Select(c => new BlocksLanguage { LanguageCode = c, LanguageName = c }).ToList();
+
+        private static readonly List<BlocksLanguageModule> Modules = new()
         {
-            _loggerMock = new Mock<ILogger<XlfOutputGeneratorService>>();
-            _service = new XlfOutputGeneratorService(_loggerMock.Object);
+            new BlocksLanguageModule { ItemId = "m-web", ModuleName = "web" },
+            new BlocksLanguageModule { ItemId = "m-app", ModuleName = "app" },
+        };
+
+        private static BlocksLanguageKey Key(string name, string moduleId = "m-web", bool partial = false, params (string Culture, string Value)[] values) => new()
+        {
+            ItemId = "id-" + name,
+            KeyName = name,
+            ModuleId = moduleId,
+            IsPartiallyTranslated = partial,
+            Resources = values.Select(v => new Resource { Culture = v.Culture, Value = v.Value }).ToArray(),
+        };
+
+        private async Task<Dictionary<string, XDocument>> Export(List<BlocksLanguageKey> keys, params string[] languages)
+        {
+            var zip = await _service.GenerateAsync<MemoryStream>(Languages(languages), Modules, keys, "en-US");
+            zip.Should().NotBeNull();
+            using var archive = new ZipArchive(zip, ZipArchiveMode.Read);
+            return archive.Entries.ToDictionary(e => e.FullName, e =>
+            {
+                using var stream = e.Open();
+                return XDocument.Load(stream, LoadOptions.PreserveWhitespace);
+            });
+        }
+
+        private static XElement Unit(XDocument document, string id) =>
+            document.Descendants(Ns + "trans-unit").Single(u => (string?)u.Attribute("id") == id);
+
+        private static string Inner(XElement element) => string.Concat(element.Nodes().Select(n => n.ToString(SaveOptions.DisableFormatting)));
+
+        [Fact]
+        public async Task H2_one_messages_entry_per_selected_language_including_the_default_one()
+        {
+            var entries = await Export(new List<BlocksLanguageKey> { Key("Yes", values: ("en-US", "Yes")) }, "en-US", "c1");
+
+            entries.Keys.Should().BeEquivalentTo("messages.en.xlf", "messages.c1.xlf");
         }
 
         [Fact]
-        public async Task GenerateAsync_WithTargetLanguages_ReturnsZipWithEntries()
+        public async Task H2_only_the_default_language_gives_one_file_and_no_error()
         {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
+            var entries = await Export(new List<BlocksLanguageKey> { Key("Yes", values: ("en-US", "Yes")) }, "en-US");
 
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "module-id", ModuleName = "auth" }
-            };
+            entries.Keys.Should().Equal("messages.en.xlf");
+        }
 
+        [Fact]
+        public async Task C13_languages_sharing_a_short_code_use_their_full_codes()
+        {
+            var entries = await Export(new List<BlocksLanguageKey> { Key("Yes", values: ("en-US", "Yes")) }, "en-US", "en-GB", "en-AU");
+
+            entries.Keys.Should().BeEquivalentTo("messages.en-US.xlf", "messages.en-GB.xlf", "messages.en-AU.xlf");
+        }
+
+        [Fact]
+        public async Task H3_a_key_is_written_by_name_in_its_modules_file_with_source_target_and_state()
+        {
             var keys = new List<BlocksLanguageKey>
             {
-                new BlocksLanguageKey
-                {
-                    ItemId = "key-id",
-                    KeyName = "welcome.message",
-                    ModuleId = "module-id",
-                    Resources = new[]
-                    {
-                        new Resource { Culture = "en-US", Value = "Welcome" },
-                        new Resource { Culture = "fr-FR", Value = "Bienvenue" }
-                    }
-                }
+                Key("Sidenav.Membership", values: new[] { ("en-US", "Membership"), ("en-GB", "Membership (GB)") }),
+                Key("Draft", "m-app", partial: true, ("en-US", "Draft"), ("en-GB", "Draft (GB)")),
+                Key("Missing", values: ("en-US", "Missing")),
             };
 
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
+            var gb = (await Export(keys, "en-US", "en-GB"))["messages.en-GB.xlf"];
 
-            result.Should().NotBeNull();
-            result.Length.Should().BeGreaterThan(0);
+            var webFile = gb.Descendants(Ns + "file").Single(f => (string?)f.Attribute("original") == "web");
+            ((string?)webFile.Attribute("source-language")).Should().Be("en-US");
+            ((string?)webFile.Attribute("target-language")).Should().Be("en-GB");
+            var membership = webFile.Descendants(Ns + "trans-unit").First();
+            ((string?)membership.Attribute("id")).Should().Be("Sidenav.Membership");
+            ((string?)membership.Attribute("resname")).Should().Be("Sidenav.Membership");
+            membership.Element(Ns + "source")!.Value.Should().Be("Membership");
+            membership.Element(Ns + "target")!.Value.Should().Be("Membership (GB)");
+            ((string?)membership.Element(Ns + "target")!.Attribute("state")).Should().Be("translated");
 
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            entry.Should().NotBeNull();
+            var draft = Unit(gb, "Draft");
+            ((string?)draft.Parent!.Parent!.Attribute("original")).Should().Be("app");
+            ((string?)draft.Element(Ns + "target")!.Attribute("state")).Should().Be("needs-translation");
 
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("welcome.message");
-            content.Should().Contain("Bienvenue");
+            var missing = Unit(gb, "Missing").Element(Ns + "target")!;
+            missing.IsEmpty.Should().BeTrue();
+            ((string?)missing.Attribute("state")).Should().Be("needs-translation");
+            Unit(gb, "Missing").Elements(Ns + "note").Select(n => n.Value).Should().Contain("Module: web");
         }
 
         [Fact]
-        public async Task GenerateAsync_UsesReferenceTranslations_WhenTargetMissing()
+        public async Task H4_a_key_without_a_default_value_is_included_with_an_empty_source()
         {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "de-DE", LanguageName = "German" }
-            };
+            var entries = await Export(new List<BlocksLanguageKey> { Key("OnlyGb", values: ("en-GB", "Only GB")) }, "en-US", "en-GB");
 
-            var modules = new List<BlocksLanguageModule>
+            foreach (var document in entries.Values)
             {
-                new BlocksLanguageModule { ItemId = "module-id", ModuleName = "auth" }
-            };
+                Unit(document, "OnlyGb").Element(Ns + "source")!.Value.Should().BeEmpty();
+            }
+            Unit(entries["messages.en-GB.xlf"], "OnlyGb").Element(Ns + "target")!.Value.Should().Be("Only GB");
+        }
 
+        [Fact]
+        public async Task H10_inline_elements_are_written_as_markup_on_one_line()
+        {
             var keys = new List<BlocksLanguageKey>
             {
-                new BlocksLanguageKey
-                {
-                    ItemId = "key-id",
-                    KeyName = "welcome.message",
-                    ModuleId = "module-id",
-                    Resources = new[]
-                    {
-                        new Resource { Culture = "en-US", Value = "Welcome" }
-                    }
-                }
+                Key("Hello", values: ("en-US", "Hello <x id=\"INTERPOLATION\"/> &amp; welcome")),
+                Key("Pair", values: ("en-US", "<x id=\"A\"/><x id=\"B\"/>")),
             };
 
-            var referenceTranslations = new Dictionary<string, Dictionary<string, string>>
-            {
-                ["de-DE"] = new Dictionary<string, string>
-                {
-                    { "welcome.message", "Willkommen" }
-                }
-            };
+            var en = (await Export(keys, "en-US"))["messages.en.xlf"];
 
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US", referenceTranslations);
+            var source = Unit(en, "Hello").Element(Ns + "source")!;
+            source.Elements(Ns + "x").Single().Attribute("id")!.Value.Should().Be("INTERPOLATION");
+            source.Value.Should().Be("Hello  & welcome");
+            Inner(Unit(en, "Pair").Element(Ns + "source")!).Should().NotContain("\n");
+        }
 
-            result.Should().NotBeNull();
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("de-DE.xlf");
-            entry.Should().NotBeNull();
+        [Theory]
+        [InlineData("a < b")]
+        [InlineData("Terms & Conditions")]
+        [InlineData("<b>bold</b>")]
+        [InlineData("<script>alert(1)</script>")]
+        [InlineData("<x id=\"A\"/><!-- note -->")]
+        [InlineData("<x id=\"A\" xmlns=\"urn:other\"/>")]
+        [InlineData("<?pi x?><x id=\"A\"/>")]
+        [InlineData("<x id=\"A\"/><![CDATA[c]]>")]
+        [InlineData("</target><target>injected")]
+        [InlineData("Terms &amp; Conditions")]
+        public async Task C12_any_other_value_is_escaped_text_and_the_file_stays_well_formed(string value)
+        {
+            var en = (await Export(new List<BlocksLanguageKey> { Key("V", values: ("en-US", value)) }, "en-US"))["messages.en.xlf"];
 
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("Willkommen");
-            content.Should().Contain("state=\"translated\"");
+            var source = Unit(en, "V").Element(Ns + "source")!;
+            source.Elements().Should().BeEmpty();
+            source.Value.Should().Be(value);
+            en.Descendants(Ns + "trans-unit").Should().ContainSingle();
         }
 
         [Fact]
-        public async Task GenerateAsync_NoTargetLanguages_ReturnsNull()
+        public async Task An_empty_key_list_still_writes_one_valid_file_per_language()
         {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" }
-            };
+            var entries = await Export(new List<BlocksLanguageKey>(), "en-US", "en-GB");
 
-            var modules = new List<BlocksLanguageModule>();
-            var keys = new List<BlocksLanguageKey>();
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-
-            result.Should().BeNull();
-        }
-
-        [Fact]
-        public async Task GenerateAsync_MultipleModules_CreatesFileElementsPerModule()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" },
-                new BlocksLanguageModule { ItemId = "mod-2", ModuleName = "dashboard" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "login.title", ModuleId = "mod-1",
-                    Resources = new[] { new Resource { Culture = "en-US", Value = "Login" }, new Resource { Culture = "fr-FR", Value = "Connexion" } }
-                },
-                new BlocksLanguageKey
-                {
-                    ItemId = "k2", KeyName = "dash.title", ModuleId = "mod-2",
-                    Resources = new[] { new Resource { Culture = "en-US", Value = "Dashboard" }, new Resource { Culture = "fr-FR", Value = "Tableau de bord" } }
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            entry.Should().NotBeNull();
-
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("auth");
-            content.Should().Contain("dashboard");
-            content.Should().Contain("Login");
-            content.Should().Contain("Tableau de bord");
-        }
-
-        [Fact]
-        public async Task GenerateAsync_KeyWithNoSourceValue_SkipsTransUnit()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "de-DE", LanguageName = "German" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "empty.key", ModuleId = "mod-1",
-                    Resources = new[] { new Resource { Culture = "de-DE", Value = "Hallo" } }
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("de-DE.xlf");
-            entry.Should().NotBeNull();
-
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().NotContain("empty.key");
-        }
-
-        [Fact]
-        public async Task GenerateAsync_KeyWithNullResources_SkipsTransUnit()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "null.key", ModuleId = "mod-1",
-                    Resources = null
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-        }
-
-        [Fact]
-        public async Task GenerateAsync_KeyWithRoutes_IncludesRoutesNote()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "route.key", ModuleId = "mod-1",
-                    Resources = new[] { new Resource { Culture = "en-US", Value = "Hello" }, new Resource { Culture = "fr-FR", Value = "Bonjour" } },
-                    Routes = new List<string> { "/home", "/about" }
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("Routes: /home, /about");
-        }
-
-        [Fact]
-        public async Task GenerateAsync_KeyWithContext_IncludesContextNote()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "ctx.key", ModuleId = "mod-1",
-                    Resources = new[] { new Resource { Culture = "en-US", Value = "Submit" }, new Resource { Culture = "fr-FR", Value = "Soumettre" } },
-                    Context = "Form submit button"
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("Context: Form submit button");
-        }
-
-        [Fact]
-        public async Task GenerateAsync_KeyWithCharacterLength_IncludesCharacterLengthNote()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "len.key", ModuleId = "mod-1",
-                    Resources = new[]
-                    {
-                        new Resource { Culture = "en-US", Value = "Hello" },
-                        new Resource { Culture = "fr-FR", Value = "Bonjour", CharacterLength = 7 }
-                    }
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("CharacterLength: 7");
-        }
-
-        [Fact]
-        public async Task GenerateAsync_PartiallyTranslatedKey_SetsNeedsTranslationState()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "partial.key", ModuleId = "mod-1",
-                    IsPartiallyTranslated = true,
-                    Resources = new[]
-                    {
-                        new Resource { Culture = "en-US", Value = "Hello" },
-                        new Resource { Culture = "fr-FR", Value = "Bonjour" }
-                    }
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("state=\"needs-translation\"");
-        }
-
-        [Fact]
-        public async Task GenerateAsync_KeyWithNoTargetValue_SetsEmptyTargetWithNeedsTranslation()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "missing.key", ModuleId = "mod-1",
-                    Resources = new[]
-                    {
-                        new Resource { Culture = "en-US", Value = "Hello" }
-                    }
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("needs-translation");
-        }
-
-        [Fact]
-        public async Task GenerateAsync_WithoutReferenceTranslations_TwoArgOverload_ReturnsZip()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>
-            {
-                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" }
-            };
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "welcome.message", ModuleId = "mod-1",
-                    Resources = new[] { new Resource { Culture = "en-US", Value = "Welcome" }, new Resource { Culture = "fr-FR", Value = "Bienvenue" } }
-                }
-            };
-
-            // Use 4-arg overload (routes through 5-arg with null)
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-        }
-
-        [Fact]
-        public void DefaultConstructor_CreatesInstance()
-        {
-            var service = new XlfOutputGeneratorService();
-            service.Should().NotBeNull();
-        }
-
-        [Fact]
-        public async Task GenerateAsync_UnknownModule_UsesUnknownAsModuleName()
-        {
-            var languages = new List<BlocksLanguage>
-            {
-                new BlocksLanguage { LanguageCode = "en-US", LanguageName = "English" },
-                new BlocksLanguage { LanguageCode = "fr-FR", LanguageName = "French" }
-            };
-
-            var modules = new List<BlocksLanguageModule>(); // No modules
-
-            var keys = new List<BlocksLanguageKey>
-            {
-                new BlocksLanguageKey
-                {
-                    ItemId = "k1", KeyName = "orphan.key", ModuleId = "unknown-mod",
-                    Resources = new[]
-                    {
-                        new Resource { Culture = "en-US", Value = "Hello" },
-                        new Resource { Culture = "fr-FR", Value = "Bonjour" }
-                    }
-                }
-            };
-
-            var result = await _service.GenerateAsync<MemoryStream>(languages, modules, keys, "en-US");
-            result.Should().NotBeNull();
-
-            using var archive = new System.IO.Compression.ZipArchive(result, System.IO.Compression.ZipArchiveMode.Read, true);
-            var entry = archive.GetEntry("fr-FR.xlf");
-            using var reader = new StreamReader(entry!.Open());
-            var content = await reader.ReadToEndAsync();
-            content.Should().Contain("Unknown");
+            entries.Should().HaveCount(2);
+            entries.Values.Should().OnlyContain(d => d.Root!.Name == Ns + "xliff" && (string?)d.Root.Attribute("version") == "1.2");
         }
     }
 

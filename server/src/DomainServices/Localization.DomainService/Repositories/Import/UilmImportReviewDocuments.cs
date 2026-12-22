@@ -38,6 +38,15 @@ namespace Localization.DomainService.Repositories.Import
         /// <summary>The modules the import creates (fingerprint input, and what the worker inserts).</summary>
         [BsonIgnoreIfNull]
         public List<UilmImportReviewNewModuleDocument>? NewModules { get; set; }
+        /// <summary>An XLF review's language (spec #416 §6.2), in the project's spelling; null for other formats.</summary>
+        [BsonIgnoreIfNull]
+        public string? XlfLanguage { get; set; }
+        /// <summary>An XLF review's existing module; null for other formats and for a new module.</summary>
+        [BsonIgnoreIfNull]
+        public string? XlfModuleId { get; set; }
+        /// <summary>An XLF review's new module name, trimmed; null for other formats and for an existing module.</summary>
+        [BsonIgnoreIfNull]
+        public string? XlfNewModuleName { get; set; }
         public string CreatedBy { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
         [BsonIgnoreIfNull]
@@ -54,6 +63,12 @@ namespace Localization.DomainService.Repositories.Import
         /// <summary>True for a review the background analysis wrote: its rows carry what the worker writes.</summary>
         [BsonIgnore]
         public bool HasStoredRows => Status is not null;
+
+        /// <summary>The XLF settings of an XLF review, or null (other formats, and every review stored before #416).</summary>
+        [BsonIgnore]
+        public UilmImportXlfSettings? XlfSettings => string.IsNullOrEmpty(XlfLanguage)
+            ? null
+            : new UilmImportXlfSettings { Language = XlfLanguage, ModuleId = XlfModuleId, NewModuleName = XlfNewModuleName };
     }
 
     /// <summary>A module the import creates: the id it gets and its name.</summary>

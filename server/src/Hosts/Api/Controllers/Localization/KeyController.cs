@@ -497,7 +497,8 @@ namespace Api.Controllers.Localization
         /// MessageCoRelationId.
         /// </summary>
         /// <param name="request">The FileId and MessageCoRelationId, plus ReviewId, ContentHash and ReviewFingerprint of a review.</param>
-        /// <returns>200 when queued; 400 FILE_ID_REQUIRED for a blank FileId.</returns>
+        /// <returns>200 when queued; 400 FILE_ID_REQUIRED for a blank FileId; 400 XLF_REVIEW_REQUIRED for an <c>.xlf</c>
+        /// without ReviewId (XLF is imported through the review only).</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
         public async Task<IActionResult> UilmImport([FromBody] UilmImportRequest request)
@@ -519,20 +520,29 @@ namespace Api.Controllers.Localization
                 });
             }
 
+            // XLF needs the review (its language and module): refused before anything is queued (spec #416 §6.5).
+            var refusal = await _uilmImportReviewService.RefuseDirectImportAsync(request.FileId.Trim()).ConfigureAwait(false);
+            if (refusal is not null)
+            {
+                return StatusCode(refusal.StatusCode, refusal.Response);
+            }
+
             await _keyManagementService.SendUilmImportEvent(request);
             return Ok(new BaseMutationResponse { IsSuccess = true });
         }
 
         /// <summary>
-        /// Starts the review of an uploaded key file (JSON, CSV or XLSX): checks the request and the file's metadata, replaces
+        /// Starts the review of an uploaded key file (JSON, CSV, XLSX or XLF): checks the request and the file's metadata, replaces
         /// the caller's open reviews (analysing, ready or failed) and answers at once with the new review, <c>analysing</c>.
         /// The worker analyses the file against the project without writing any key, module or language, then sets the
         /// review <c>ready</c> (kept 60 minutes) or <c>failed</c>, and notifies the caller (<c>Kind: "review"</c>).
         /// </summary>
-        /// <param name="request">The FileId of the uploaded file.</param>
+        /// <param name="request">The FileId of the uploaded file; for an <c>.xlf</c> also XlfLanguage and one of XlfModuleId
+        /// and XlfNewModuleName (spec #416 §6.1).</param>
         /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
         /// <returns>The review (<c>reviewId</c>, <c>status: "analysing"</c>, <c>fileId</c>, <c>fileName</c>); 400 FILE_ID_REQUIRED or
-        /// UNSUPPORTED_FILE_TYPE; 404 FILE_NOT_FOUND; 413 FILE_TOO_LARGE.</returns>
+        /// UNSUPPORTED_FILE_TYPE; 404 FILE_NOT_FOUND; 413 FILE_TOO_LARGE; for an <c>.xlf</c> 400 XLF_LANGUAGE_REQUIRED,
+        /// XLF_LANGUAGE_UNKNOWN, XLF_MODULE_REQUIRED, XLF_MODULE_NOT_FOUND or INVALID_REQUEST.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::uilmimport")]
         [ActionName("UilmImportPreview")]

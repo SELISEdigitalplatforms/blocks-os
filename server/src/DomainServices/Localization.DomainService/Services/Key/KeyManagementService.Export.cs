@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using ClosedXML.Excel;
 using Localization.DomainService.Repositories;
+using Localization.DomainService.Services.Import;
 using Localization.DomainService.Shared.Entities;
 using Localization.DomainService.Shared.Events;
 using Localization.DomainService.Shared.Utilities;
@@ -465,11 +466,7 @@ namespace Localization.DomainService.Services
                 }
             }
 
-            // No reference file: one generated XLF per target language.
-            if (!UilmExportRows.LanguageCodes(languages).Any(code => code != defaultLanguage))
-            {
-                throw new UilmExportException(UilmExportErrorCodes.NoTargetLanguages);
-            }
+            // No reference file: one generated XLF per selected language, the default language included (A8).
             var generator = _serviceProvider.GetRequiredService<XlfOutputGeneratorService>();
             return await generator.GenerateAsync<MemoryStream>(languages, applications, resourceKeys, defaultLanguage, null!)
                 ?? throw new InvalidOperationException("The XLF export could not be written.");
@@ -507,67 +504,61 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>
-        /// One <c>messages.{short}.xlf</c> per language from the template. Two languages with the same short code fail
-        /// with <c>REFERENCE_LANGUAGE_COLLISION</c>; a template that cannot be read fails with <c>REFERENCE_FILE_INVALID</c>.
+        /// One XLF per language from the template (spec #416 §6.6), named as the generated export names them: a short
+        /// code, or the full code for languages that share one (A11). A template that cannot be read fails with
+        /// <c>REFERENCE_FILE_INVALID</c>.
         /// </summary>
         private async Task<Dictionary<string, MemoryStream>> GetLanguageStreamMapFromTemplate(List<string> languages, Stream referenceStream, List<BlocksLanguageKey> resourceKeys)
         {
             var exportStreamFileMap = new Dictionary<string, MemoryStream>(StringComparer.OrdinalIgnoreCase);
-            var languageByFileName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var language in languages)
+            var entryNames = UilmExportFileNames.XlfEntryNames(languages);
+            try
             {
-                // Use short language code for filename (e.g., "de" instead of "de-DE")
-                var shortLanguageCode = language.Contains('-', StringComparison.Ordinal) ? language.Split('-')[0] : language;
-                var xlfFileName = $"messages.{shortLanguageCode}.xlf";
-                if (languageByFileName.TryGetValue(xlfFileName, out var other))
+                foreach (var language in languages.Distinct(StringComparer.Ordinal))
                 {
-                    foreach (var written in exportStreamFileMap.Values)
+                    _logger.LogInformation("GetLanguageStreamMapFromTemplate: Processing language: {Language}", language);
+
+                    // The language's value per key name; a unit takes the value of the key named by its id (A10).
+                    var resourceKeyValueMap = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var dbResource in resourceKeys)
                     {
-                        written.Dispose();
+                        var resource = dbResource?.Resources?.FirstOrDefault(x => x != null && x.Culture == language);
+                        if (resource != null && !string.IsNullOrEmpty(dbResource?.KeyName))
+                        {
+                            resourceKeyValueMap.TryAdd(dbResource.KeyName, resource.Value);
+                        }
                     }
-                    throw new UilmExportException(UilmExportErrorCodes.ReferenceLanguageCollision,
-                        UilmExportErrorCodes.CollisionMessage(other, language, shortLanguageCode));
-                }
-                languageByFileName[xlfFileName] = language;
 
-                _logger.LogInformation("GetLanguageStreamMapFromTemplate: Processing language: {Language}", language);
-
-                // Build resource key-value map for this language from database
-                var resourceKeyValueMap = new Dictionary<string, string>();
-
-                foreach (var dbResource in resourceKeys)
-                {
-                    var resource = dbResource?.Resources?.FirstOrDefault(x => x != null && x.Culture == language);
-                    if (resource != null && !string.IsNullOrEmpty(dbResource?.KeyName))
-                    {
-                        resourceKeyValueMap.TryAdd(dbResource.KeyName, resource.Value);
-                    }
-                }
-
-                // Copy the reference stream for this language
-                using (MemoryStream copyStream = new MemoryStream())
-                {
+                    using var copyStream = new MemoryStream();
                     referenceStream.Position = 0;
                     await referenceStream.CopyToAsync(copyStream);
                     copyStream.Position = 0;
-
-                    // Write database values into the XLF template
-                    var exportStream = WriteToXlf(copyStream, resourceKeyValueMap, language);
-                    exportStreamFileMap.Add(xlfFileName, exportStream);
+                    exportStreamFileMap.Add(entryNames[language], WriteToXlf(copyStream, resourceKeyValueMap, language));
                 }
+            }
+            catch
+            {
+                foreach (var written in exportStreamFileMap.Values)
+                {
+                    written.Dispose();
+                }
+                throw;
             }
 
             return exportStreamFileMap;
         }
 
-        /// <summary>Writes the values into a copy of the XLF template; a template that is not XLIFF fails with <c>REFERENCE_FILE_INVALID</c>.</summary>
+        /// <summary>
+        /// Writes the values into a copy of the XLF template, read with the import's secure settings (no DTD, no
+        /// resolver) and its whitespace kept; a template that is not XLIFF fails with <c>REFERENCE_FILE_INVALID</c>.
+        /// </summary>
         private MemoryStream WriteToXlf(Stream templateStream, Dictionary<string, string> resourceKeyValueMap, string targetLanguage)
         {
             XDocument document;
             try
             {
-                document = XDocument.Load(templateStream);
+                using var reader = XmlReader.Create(templateStream, UilmImportStreamParser.XlfReaderSettings());
+                document = XDocument.Load(reader, System.Xml.Linq.LoadOptions.PreserveWhitespace);
             }
             catch (XmlException ex)
             {
@@ -576,7 +567,7 @@ namespace Localization.DomainService.Services
             }
 
             // Detect the namespace from the document root instead of hardcoding it
-            XNamespace ns = document.Root?.GetDefaultNamespace() ?? "urn:oasis:names:tc:xliff:document:1.2";
+            XNamespace ns = document.Root?.GetDefaultNamespace() ?? UilmImportStreamParser.XliffNamespace;
 
             var fileElements = document.Root?.Descendants(ns + "file").ToList();
             if (fileElements == null || fileElements.Count == 0)
@@ -586,8 +577,6 @@ namespace Localization.DomainService.Services
             }
 
             int matchedCount = 0;
-
-            // Update the target language attribute
             foreach (var fileElement in fileElements)
             {
                 fileElement.SetAttributeValue("target-language", targetLanguage);
@@ -595,34 +584,30 @@ namespace Localization.DomainService.Services
                 var body = fileElement.Element(ns + "body");
                 if (body == null) continue;
 
-                // Use Descendants to find trans-unit elements that may be nested inside <group> elements
-                var transUnits = body.Descendants(ns + "trans-unit");
-                foreach (var transUnit in transUnits)
+                // Units may be nested inside <group> elements.
+                foreach (var transUnit in body.Descendants(ns + "trans-unit"))
                 {
-                    var keyName = transUnit.Element(ns + "source")?.Value;
-
-                    if (string.IsNullOrEmpty(keyName)) continue;
-
-                    // If we have a value from database, update the target element
-                    if (resourceKeyValueMap.TryGetValue(keyName, out var value) && !string.IsNullOrEmpty(value))
+                    var keyName = transUnit.Attribute("id")?.Value.Trim();
+                    if (string.IsNullOrEmpty(keyName)
+                        || !resourceKeyValueMap.TryGetValue(keyName, out var value) || string.IsNullOrEmpty(value))
                     {
-                        var targetElement = transUnit.Element(ns + "target");
-                        if (targetElement != null)
-                        {
-                            targetElement.Value = value;
-                        }
-                        else
-                        {
-                            // Create target element if it doesn't exist
-                            var sourceElement = transUnit.Element(ns + "source");
-                            sourceElement?.AddAfterSelf(new XElement(ns + "target", value));
-                        }
-                        matchedCount++;
+                        // No key of that name, or no value: the unit stays as the template has it.
+                        continue;
                     }
+
+                    var targetElement = transUnit.Element(ns + "target");
+                    if (targetElement == null)
+                    {
+                        targetElement = new XElement(ns + "target");
+                        var sourceElement = transUnit.Element(ns + "source");
+                        if (sourceElement != null) sourceElement.AddAfterSelf(targetElement);
+                        else transUnit.AddFirst(targetElement);
+                    }
+                    UilmXlfInlineContent.SetContent(targetElement, value);
+                    matchedCount++;
                 }
             }
 
-            // Write the updated XML to a new stream
             var outputStream = new MemoryStream();
             document.Save(outputStream);
             outputStream.Position = 0;

@@ -107,7 +107,8 @@ namespace Localization.DomainService.Services.Import
                 return;
             }
 
-            var read = await UilmImportFileReader.ReadAsync(_httpClientFactory, metadata, _logger, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var xlf = await UilmImportProject.XlfOptionsAsync(review.XlfSettings, _languageService).ConfigureAwait(false);
+            var read = await UilmImportFileReader.ReadAsync(_httpClientFactory, metadata, _logger, cancellationToken: cancellationToken, xlf: xlf).ConfigureAwait(false);
             if (read.ErrorCode is not null)
             {
                 await FailAsync(review, read.ErrorCode, read.Problems, cancellationToken).ConfigureAwait(false);
