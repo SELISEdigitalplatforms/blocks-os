@@ -127,7 +127,7 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
       {outcome !== "failed" && <DeployWarnings record={record} onClose={onClose} />}
       {outcome === "succeeded" && <p className="text-xs text-medium-emphasis">{t("SCM.SUCCESS_NOTE")}</p>}
 
-      <DialogFooter className="items-center">
+      <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 items-center border-t bg-background px-6 pb-6 pt-3">
         {outcome === "running" && <CancelDeployButton record={record} inFooter />}
         {outcome !== "running" && id && (
           <button type="button" className="mr-auto text-xs font-semibold text-primary hover:underline" onClick={viewVersion}>
