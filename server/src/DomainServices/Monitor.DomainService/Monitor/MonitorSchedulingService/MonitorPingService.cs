@@ -75,7 +75,7 @@ namespace Monitor.DomainService.Monitor.Services
 
                 var (response, httpResponse) =
                     await _httpHelperServices.MakeHttpRequest<object>(
-                        clientName: "MonitorClient",
+                        clientName: MonitorOutboundGuard.HttpClientName,
                         url: config.Url,
                         method: method,
                         payload: payload,
