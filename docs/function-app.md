@@ -114,15 +114,15 @@ Names only; values come from the environment or the vault.
 | Key | Meaning |
 |---|---|
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
-| `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
 
-Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`. Removed 2026-12-11:
+The workflow function step's address is `FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL` (see below). Removed 2026-12-22:
+`Gateway:BaseUrl`. Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`. Removed 2026-12-11:
 `SenderSigningKey` (the user comes from the Genesis grant record; nothing is signed).
 
 ## Workflow function step (node type `function`, v3)
 
-- One HTTP call per input item to `<Gateway:BaseUrl>/api/fn/<id>` (call by id, method of the step, default POST) or
-  `/api/fn/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
+- One HTTP call per input item to `<BLOCKS_PUBLIC_API_BASE_URL host>/fn/v4/<id>` (call by id, method of the step,
+  default POST) or `/fn/v4/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
   value URL-encoded; `.`/`..` refused). Query, extra headers and the body (`inputMode` `item` | `expression` | `none`;
   GET/HEAD send none) take `{{…}}` values.
 - `x-blocks-key` is always the workflow's project (set by the engine after the step's headers). The step may not set
