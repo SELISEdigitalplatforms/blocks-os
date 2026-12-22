@@ -5,7 +5,7 @@ using FluentAssertions;
 using Functions.DomainService.Nodes;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Tenants;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
 using Moq;
 using Workflow.DomainService.Nodes;
@@ -39,8 +39,10 @@ namespace Functions.DomainService.Tests.TenantApp
         {
             var factory = new Mock<IHttpClientFactory>();
             factory.Setup(f => f.CreateClient(FunctionGatewayCall.HttpClientName)).Returns(() => new HttpClient(_handler));
-            var options = Options.Create(new FunctionAppOptions { Gateway = { BaseUrl = _gateway } });
-            return new ActionFunctionNode(factory.Object, _auth.Object, options, _tenants.Object, _clientTokens.Object, (time, _) =>
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { [ActionFunctionNode.PublicApiBaseUrlSetting] = _gateway })
+                .Build();
+            return new ActionFunctionNode(factory.Object, _auth.Object, configuration, _tenants.Object, _clientTokens.Object, (time, _) =>
             {
                 _pauses.Add(time);
                 return Task.CompletedTask;
@@ -127,7 +129,7 @@ namespace Functions.DomainService.Tests.TenantApp
             result.IsSuccess.Should().BeTrue();
             var sent = _handler.Requests.Single();
             sent.Method.Should().Be("POST");
-            sent.Url.Should().Be($"{Gateway}/api/fn/{FunctionId}");
+            sent.Url.Should().Be($"{Gateway}/fn/v4/{FunctionId}");
             BsonDocument.Parse(sent.Body!)["orderId"].AsInt32.Should().Be(7);
         }
 
@@ -147,7 +149,7 @@ namespace Functions.DomainService.Tests.TenantApp
 
             var sent = _handler.Requests.Single();
             sent.Method.Should().Be("GET");
-            sent.Url.Should().Be($"{Gateway}/api/fn/orders/a%20b%2F7?full=yes%20%26%20more");
+            sent.Url.Should().Be($"{Gateway}/fn/v4/orders/a%20b%2F7?full=yes%20%26%20more");
             sent.Body.Should().BeNull("GET sends no body");
         }
 
@@ -197,7 +199,7 @@ namespace Functions.DomainService.Tests.TenantApp
         [Fact]
         public void The_project_key_is_always_the_workflow_project_even_if_a_header_tries_to_change_it()
         {
-            var call = new FunctionCallRequest(new Uri(Gateway + "/api/fn/x"), "POST",
+            var call = new FunctionCallRequest(new Uri(Gateway + "/fn/v4/x"), "POST",
                 new Dictionary<string, string> { ["X-Blocks-Key"] = "OTHER", [FunctionCallRequestBuilder.AuthorizationHeader] = "Bearer stolen" }, null, null, Tenant, 60);
 
             using var request = FunctionGatewayCall.Build(call);
@@ -693,11 +695,11 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public void The_url_keeps_only_the_gateway_host()
+        public void The_url_is_the_public_api_host_plus_fn_v4()
         {
             var url = FunctionCallRequestBuilder.Url("http://fn-gateway.test/ignored/path", new FunctionCallTarget("POST", "/a"), string.Empty);
 
-            url.ToString().Should().Be("http://fn-gateway.test/api/fn/a");
+            url.ToString().Should().Be("http://fn-gateway.test/fn/v4/a");
         }
 
         [Fact]

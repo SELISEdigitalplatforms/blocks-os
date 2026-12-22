@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Diagnostics;
 using Functions.DomainService.TenantApp;
 using Functions.DomainService.TenantApp.Tenants;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
 using Blocks.Genesis.Entities.Logic;
 using Workflow.DomainService.Nodes.ActionHttpRequestV1;
 using Workflow.DomainService.Logging;
@@ -14,8 +14,9 @@ using Workflow.DomainService.Utils;
 namespace Functions.DomainService.Nodes
 {
     /// <summary>
-    /// The workflow "function" step (<c>NodeType "function"</c>): an HTTP call to the Function App Gateway
-    /// (<c>/api/fn/&lt;id&gt;</c> or <c>/api/fn/&lt;route path&gt;</c>), one call per input item.
+    /// The workflow "function" step (<c>NodeType "function"</c>): an HTTP call to the Function App Gateway through the
+    /// public API (<c>{FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL}/fn/v4/&lt;id or route path&gt;</c>, like the Data step's
+    /// <c>/data/v4</c>, so it works from every cluster), one call per input item.
     /// <list type="bullet">
     /// <item><c>x-blocks-key</c> is always the workflow's project (never a step value).</item>
     /// <item>The run's user token (when a signed-in user started it) goes as Bearer; otherwise no token. With
@@ -37,24 +38,26 @@ namespace Functions.DomainService.Nodes
         internal const string StepsOffMessage = "Workflow function steps are turned off for this project.";
         internal const string StepSwitchUnreadableMessage = "The function step setting of this project could not be read. Try again later.";
         internal const string ClientCredentialMode = "clientCredential";
+        /// <summary>The setting the Gateway address comes from (the same one the Data step uses).</summary>
+        internal const string PublicApiBaseUrlSetting = "FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL";
         internal const string NoClientMessage = "Choose a client credential for this function step.";
         internal const string NoClientTokenMessage = "The client credential could not get a token. Check that it exists and is active.";
 
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IWorkflowAuthService _auth;
-        private readonly IOptions<FunctionAppOptions> _options;
+        private readonly IConfiguration _configuration;
         private readonly IFunctionAppTenantRepository _tenants;
         private readonly IClientCredentialTokenService _clientTokens;
         private readonly Func<TimeSpan, CancellationToken, Task>? _delay;
 
-        public ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options,
+        public ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IConfiguration configuration,
             IFunctionAppTenantRepository tenants, IClientCredentialTokenService clientTokens)
-            : this(httpClientFactory, auth, options, tenants, clientTokens, null)
+            : this(httpClientFactory, auth, configuration, tenants, clientTokens, null)
         {
         }
 
         /// <summary>Tests pass their own pause between tries; the service container uses the public constructor.</summary>
-        internal ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IOptions<FunctionAppOptions> options,
+        internal ActionFunctionNode(IHttpClientFactory httpClientFactory, IWorkflowAuthService auth, IConfiguration configuration,
             IFunctionAppTenantRepository tenants, IClientCredentialTokenService clientTokens, Func<TimeSpan, CancellationToken, Task>? delay)
         {
             _delay = delay;
@@ -62,8 +65,11 @@ namespace Functions.DomainService.Nodes
             _clientTokens = clientTokens;
             _httpClientFactory = httpClientFactory;
             _auth = auth;
-            _options = options;
+            _configuration = configuration;
         }
+
+        /// <summary>The public API base (a server setting, never a step value); blank = the step fails with "not set up".</summary>
+        private string? GatewayBase => _configuration[PublicApiBaseUrlSetting];
 
         public override string NodeType => "function";
         /// <summary>The first version (as every type that began at v1); <see cref="Versions"/> lists all it runs.</summary>
@@ -79,7 +85,7 @@ namespace Functions.DomainService.Nodes
             {
                 timeoutSeconds = FunctionCallRequestBuilder.TimeoutOf(parameters.TimeoutSeconds);
                 // Checked once: no address means no item can be sent.
-                FunctionCallRequestBuilder.Url(_options.Value.Gateway.BaseUrl, new FunctionCallTarget("GET", "/x"), string.Empty);
+                FunctionCallRequestBuilder.Url(GatewayBase, new FunctionCallTarget("GET", "/x"), string.Empty);
             }
             catch (FunctionCallSetupException ex)
             {
@@ -211,7 +217,7 @@ namespace Functions.DomainService.Nodes
             var target = FunctionCallRequestBuilder.Target(
                 Fill(parameters.FunctionId, item, context), parameters.Route, parameters.Method, FillAll(parameters.PathParameters, item, context));
             var url = FunctionCallRequestBuilder.Url(
-                _options.Value.Gateway.BaseUrl, target, FunctionCallRequestBuilder.Query(FillAll(parameters.QueryParameters, item, context)));
+                GatewayBase, target, FunctionCallRequestBuilder.Query(FillAll(parameters.QueryParameters, item, context)));
             var headers = FunctionCallRequestBuilder.Headers(FillAll(parameters.Headers, item, context));
             var body = FunctionCallRequestBuilder.SendsBody(target.Method, parameters.InputMode) ? BodyOf(parameters, item, context) : null;
             var key = FunctionGatewayCall.IdempotencyKeyOf(context.WorkflowExecutionId, context.NodeId, itemIndex);
