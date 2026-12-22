@@ -50,7 +50,7 @@ namespace Localization.DomainService.Services.Import
         /// The secure reader settings for any XLF the service reads (an import, an export template): no DTD (a DOCTYPE
         /// fails the read), no resolver, so no entity is expanded and no external resource is fetched.
         /// </summary>
-        internal static XmlReaderSettings XlfReaderSettings(bool async = false) => new()
+        internal static XmlReaderSettings XlfReaderSettings(bool useAsync = false) => new()
         {
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
@@ -58,7 +58,7 @@ namespace Localization.DomainService.Services.Import
             IgnoreComments = true,
             IgnoreWhitespace = false,
             CloseInput = false,
-            Async = async,
+            Async = useAsync,
         };
 
         /// <summary>
@@ -77,7 +77,7 @@ namespace Localization.DomainService.Services.Import
 
             var rows = new List<ParsedImportRow>();
             var seenRoot = false;
-            using var reader = XmlReader.Create(stream, XlfReaderSettings(async: true));
+            using var reader = XmlReader.Create(stream, XlfReaderSettings(useAsync: true));
             try
             {
                 while (await reader.ReadAsync().ConfigureAwait(false))
@@ -88,40 +88,48 @@ namespace Localization.DomainService.Services.Import
                     }
 
                     RefuseDeepNesting(reader);
-                    if (!seenRoot)
+                    if (seenRoot)
                     {
-                        seenRoot = true;
-                        if (!IsXliff12Root(reader))
-                        {
-                            throw Invalid(null, XlfVersionMessage);
-                        }
+                        await ReadIfUnitAsync(reader, rows, options, cancellationToken).ConfigureAwait(false);
                         continue;
                     }
 
-                    if (reader.LocalName != "trans-unit" || reader.NamespaceURI != XliffNamespace)
+                    seenRoot = true;
+                    if (!IsXliff12Root(reader))
                     {
-                        continue;
+                        throw Invalid(null, XlfVersionMessage);
                     }
-
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (rows.Count == UilmImportLimits.MaxKeyRows)
-                    {
-                        throw TooManyKeys();
-                    }
-                    rows.Add(await ReadUnitAsync(reader, rows.Count + 1, options).ConfigureAwait(false));
                 }
-            }
-            catch (XmlException ex) when (!seenRoot && IsDtdRefusal(ex))
-            {
-                throw Invalid(null, XlfDoctypeMessage);
             }
             catch (XmlException ex)
             {
-                throw Invalid(null, string.Create(CultureInfo.InvariantCulture, $"The file is not valid XML (line {ex.LineNumber}, position {ex.LinePosition})."));
+                throw XmlRefusal(ex, seenRoot);
             }
 
             return rows;
         }
+
+        /// <summary>Reads the element the reader is on when it is a unit: <c>TOO_MANY_KEYS</c> at unit 50,001, before reading it.</summary>
+        private static async Task ReadIfUnitAsync(XmlReader reader, List<ParsedImportRow> rows, UilmImportXlfOptions options, CancellationToken cancellationToken)
+        {
+            if (reader.LocalName != "trans-unit" || reader.NamespaceURI != XliffNamespace)
+            {
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (rows.Count == UilmImportLimits.MaxKeyRows)
+            {
+                throw TooManyKeys();
+            }
+            rows.Add(await ReadUnitAsync(reader, rows.Count + 1, options).ConfigureAwait(false));
+        }
+
+        /// <summary>A DOCTYPE before the root, else malformed XML with its line and position (never a value of the file).</summary>
+        private static UilmImportException XmlRefusal(XmlException ex, bool seenRoot) =>
+            !seenRoot && IsDtdRefusal(ex)
+                ? Invalid(null, XlfDoctypeMessage)
+                : Invalid(null, string.Create(CultureInfo.InvariantCulture, $"The file is not valid XML (line {ex.LineNumber}, position {ex.LinePosition})."));
 
         /// <summary>A DOCTYPE is the only thing before the root that the prohibiting reader refuses with a DTD error.</summary>
         private static bool IsDtdRefusal(XmlException ex) => ex.Message.Contains("DTD", StringComparison.Ordinal);

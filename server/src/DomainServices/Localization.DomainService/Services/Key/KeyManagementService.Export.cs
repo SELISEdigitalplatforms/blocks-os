@@ -540,7 +540,7 @@ namespace Localization.DomainService.Services
             {
                 foreach (var written in exportStreamFileMap.Values)
                 {
-                    written.Dispose();
+                    await written.DisposeAsync();
                 }
                 throw;
             }
@@ -554,17 +554,7 @@ namespace Localization.DomainService.Services
         /// </summary>
         private MemoryStream WriteToXlf(Stream templateStream, Dictionary<string, string> resourceKeyValueMap, string targetLanguage)
         {
-            XDocument document;
-            try
-            {
-                using var reader = XmlReader.Create(templateStream, UilmImportStreamParser.XlfReaderSettings());
-                document = XDocument.Load(reader, System.Xml.Linq.LoadOptions.PreserveWhitespace);
-            }
-            catch (XmlException ex)
-            {
-                _logger.LogError(ex, "WriteToXlf: The XLF template could not be parsed");
-                throw new UilmExportException(UilmExportErrorCodes.ReferenceFileInvalid, ex);
-            }
+            var document = LoadXlfTemplate(templateStream);
 
             // Detect the namespace from the document root instead of hardcoding it
             XNamespace ns = document.Root?.GetDefaultNamespace() ?? UilmImportStreamParser.XliffNamespace;
@@ -576,35 +566,16 @@ namespace Localization.DomainService.Services
                 throw new UilmExportException(UilmExportErrorCodes.ReferenceFileInvalid);
             }
 
-            int matchedCount = 0;
+            var matchedCount = 0;
             foreach (var fileElement in fileElements)
             {
                 fileElement.SetAttributeValue("target-language", targetLanguage);
 
-                var body = fileElement.Element(ns + "body");
-                if (body == null) continue;
-
                 // Units may be nested inside <group> elements.
-                foreach (var transUnit in body.Descendants(ns + "trans-unit"))
+                var units = fileElement.Element(ns + "body")?.Descendants(ns + "trans-unit").ToList() ?? new List<XElement>();
+                foreach (var unit in units)
                 {
-                    var keyName = transUnit.Attribute("id")?.Value.Trim();
-                    if (string.IsNullOrEmpty(keyName)
-                        || !resourceKeyValueMap.TryGetValue(keyName, out var value) || string.IsNullOrEmpty(value))
-                    {
-                        // No key of that name, or no value: the unit stays as the template has it.
-                        continue;
-                    }
-
-                    var targetElement = transUnit.Element(ns + "target");
-                    if (targetElement == null)
-                    {
-                        targetElement = new XElement(ns + "target");
-                        var sourceElement = transUnit.Element(ns + "source");
-                        if (sourceElement != null) sourceElement.AddAfterSelf(targetElement);
-                        else transUnit.AddFirst(targetElement);
-                    }
-                    UilmXlfInlineContent.SetContent(targetElement, value);
-                    matchedCount++;
+                    if (FillTemplateUnit(unit, ns, resourceKeyValueMap)) matchedCount++;
                 }
             }
 
@@ -615,6 +586,45 @@ namespace Localization.DomainService.Services
             _logger.LogInformation("WriteToXlf: Successfully updated XLF for language: {Language} with {Count} matched keys out of {Total} available", targetLanguage, matchedCount, resourceKeyValueMap.Count);
 
             return outputStream;
+        }
+
+        /// <summary>The template, read with the import's secure settings (no DTD, no resolver) and its whitespace kept.</summary>
+        private XDocument LoadXlfTemplate(Stream templateStream)
+        {
+            try
+            {
+                using var reader = XmlReader.Create(templateStream, UilmImportStreamParser.XlfReaderSettings());
+                return XDocument.Load(reader, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+            }
+            catch (XmlException ex)
+            {
+                _logger.LogError(ex, "WriteToXlf: The XLF template could not be parsed");
+                throw new UilmExportException(UilmExportErrorCodes.ReferenceFileInvalid, ex);
+            }
+        }
+
+        /// <summary>
+        /// Fills one template unit with the value of the key its <c>id</c> names (A10); false, and the unit left as the
+        /// template has it, when there is no such key or no value.
+        /// </summary>
+        private static bool FillTemplateUnit(XElement transUnit, XNamespace ns, Dictionary<string, string> resourceKeyValueMap)
+        {
+            var keyName = transUnit.Attribute("id")?.Value.Trim();
+            if (string.IsNullOrEmpty(keyName) || !resourceKeyValueMap.TryGetValue(keyName, out var value) || string.IsNullOrEmpty(value))
+            {
+                return false;
+            }
+
+            var targetElement = transUnit.Element(ns + "target");
+            if (targetElement == null)
+            {
+                targetElement = new XElement(ns + "target");
+                var sourceElement = transUnit.Element(ns + "source");
+                if (sourceElement != null) sourceElement.AddAfterSelf(targetElement);
+                else transUnit.AddFirst(targetElement);
+            }
+            UilmXlfInlineContent.SetContent(targetElement, value);
+            return true;
         }
 
         private MemoryStream CreateZipStream(Dictionary<string, MemoryStream> fileStreamMap)
