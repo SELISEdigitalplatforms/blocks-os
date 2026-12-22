@@ -526,6 +526,20 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
+        public async Task H3_each_unit_keeps_its_module_routes_character_length_and_context_notes()
+        {
+            var key = Key("Noted", values: new[] { ("en-US", "Noted"), ("en-GB", "Noted (GB)") });
+            key.Routes = new List<string> { "/home", "/about" };
+            key.Context = "A button";
+            key.Resources.Single(r => r.Culture == "en-GB").CharacterLength = 12;
+
+            var gb = (await Export(new List<BlocksLanguageKey> { key }, "en-US", "en-GB"))["messages.en-GB.xlf"];
+
+            Unit(gb, "Noted").Elements(Ns + "note").Select(n => n.Value).Should().Equal(
+                "Module: web", "Routes: /home, /about", "CharacterLength: 12", "Context: A button");
+        }
+
+        [Fact]
         public async Task An_empty_key_list_still_writes_one_valid_file_per_language()
         {
             var entries = await Export(new List<BlocksLanguageKey>(), "en-US", "en-GB");
