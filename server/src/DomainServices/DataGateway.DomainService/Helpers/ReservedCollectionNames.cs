@@ -11,8 +11,9 @@ public static class ReservedCollectionNames
 {
     private static readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase)
     {
-        // Configuration and secrets
-        "KeyValueStores", "DataServiceConfigurations", "IdentityConfigurations", "StorageConfigurations",
+        // Configuration and secrets. "Secrets" is the older configuration collection that Genesis still falls back
+        // to when a key is not in KeyValueStores (KeyValueConfigurationOptions.DefaultFallbackCollectionName).
+        "KeyValueStores", "Secrets", "DataServiceConfigurations", "IdentityConfigurations", "StorageConfigurations",
         "NotificationConfigurations", "MailServerConfigurations", "MonitorConfigurations", "TenantConfigurations",
         "TenantCertificates", "TenantAssets", "Tenants", "SocialLoginCredentials", "ThirdPartyJWTClaims",
         "JwtThirdPartyProviders", "IntegrationSetups", "IntegrationRequests", "IntegrationTemplates",
