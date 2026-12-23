@@ -19,6 +19,15 @@ public class SchemaDefinitionFilterHelperTests
         filter[nameof(SchemaDefinition.SchemaName)].IsBsonRegularExpression.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("[", @"\[")]
+    [InlineData(".*", @"\.\*")]
+    public void GetFilter_Keyword_IsMatchedAsText(string typed, string pattern)
+    {
+        var filter = SchemaDefinitionFilterHelper.GetFilter(new GetSchemaDefinitionListRequest { Keyword = typed });
+        filter[nameof(SchemaDefinition.SchemaName)].AsBsonRegularExpression.Should().Be(new BsonRegularExpression(pattern, "i"));
+    }
+
     [Fact]
     public void GetFilter_SchemaName_ExactMatch()
     {

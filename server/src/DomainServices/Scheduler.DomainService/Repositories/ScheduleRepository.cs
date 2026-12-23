@@ -48,7 +48,7 @@ namespace Scheduler.DomainService.Repositories
         {
             FilterDefinition<Schedule> filter = string.IsNullOrEmpty(searchKey)
                 ? Builders<Schedule>.Filter.Empty
-                : Builders<Schedule>.Filter.Regex(x => x.Name, new MongoDB.Bson.BsonRegularExpression(searchKey, "i"));
+                : Builders<Schedule>.Filter.Regex(x => x.Name, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(searchKey), "i"));
             if (scheduleKind.HasValue)
             {
                 filter &= Builders<Schedule>.Filter.Eq(

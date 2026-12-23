@@ -253,6 +253,30 @@ namespace Shared.Tests.Lmt.Integration
             secondPage.Single().OperationName.Should().Be("middle");
         }
 
+        [Theory]
+        [InlineData("[", "GET /a[0]")]
+        [InlineData("(b)", "call (B) now")]
+        [InlineData("x.*y", "x.*y")]
+        public async Task TheRestoredSearches_MatchTheTypedTextLiterally(string search, string expected)
+        {
+            var requestId = Guid.NewGuid().ToString("N");
+            string[] texts = ["GET /a[0]", "call (B) now", "x.*y", "x and y"];
+            await SeedLogsAsync(requestId, [.. texts.Select(t => Log(requestId, Aug3, t))]);
+            await SeedTracesAsync(requestId, [.. texts.Select(t => Trace(requestId, Aug3, t))]);
+            var repository = NewRepository();
+            var logsRequest = LogsRequest(requestId);
+            logsRequest.Search = search;
+
+            var (logs, logCount) = await repository.GetRestoredLogsAsync(logsRequest);
+            var (traces, traceCount) = await repository.GetRestoredTracesAsync(
+                new GetRestoredTracesRequest { RequestId = requestId, Page = 0, PageSize = 20, Search = search });
+
+            logCount.Should().Be(1);
+            logs.Single().Message.Should().Be(expected);
+            traceCount.Should().Be(1);
+            traces.Single().OperationName.Should().Be(expected);
+        }
+
         /// <summary>
         /// A negative page can arrive from a hand-edited URL; it must read the first page rather
         /// than throw a negative skip at Mongo.
