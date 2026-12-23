@@ -75,7 +75,7 @@ namespace Mail.DomainService.Tests
             services.RegisterAllMailApplicationServices();
             services.RegisterAllMailApplicationServices();
             services.AddSingleton(Moq.Mock.Of<global::Mail.DomainService.Services.IMailRepository>()); // no database here
-            services.AddSingleton(Moq.Mock.Of<Blocks.Genesis.IDbContextProvider>()); // the attempt recorder's, unused here
+            services.AddSingleton(Moq.Mock.Of<Blocks.Genesis.IDbContextProvider>()); // the attempt recorder's and the platform record's database access, unused here
             services.AddSingleton(Moq.Mock.Of<Blocks.Genesis.IBlocksSecret>()); // the platform record's root database, unused here
 
             services.Where(d => d.ServiceType == typeof(MailSendResolvers)).Should().ContainSingle()
