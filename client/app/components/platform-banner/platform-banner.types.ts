@@ -33,5 +33,7 @@ export interface IPlatformBanner {
   type: PlatformBannerType;
   message: string;
   isClosable: boolean;
+  /** Hours until a closed banner shows again; empty: it stays closed until its version changes. */
+  reopenAfterHours?: number | null;
   details: IPlatformBannerDetails | null;
 }

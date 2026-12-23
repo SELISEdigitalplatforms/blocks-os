@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IPlatformBanner } from "@/components/platform-banner/platform-banner.types";
@@ -215,6 +215,25 @@ describe("PlatformBannerStack", () => {
     getActive.mockResolvedValue([{ ...a1, version: 4, message: "Edited." }, b2]);
     renderStack();
     expect(await screen.findByText("Edited.")).toBeInTheDocument();
+  });
+
+  it("brings a closed banner back after its hours, in a tab that stays open", async () => {
+    getActive.mockResolvedValue([{ ...a1, reopenAfterHours: 720 }, b2]);
+    renderStack();
+    await notices();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Close this notice" }));
+      expect(screen.queryByText(a1.message)).toBeNull();
+
+      // 30 days is past the longest browser timeout, so the wait takes two.
+      act(() => vi.advanceTimersByTime(720 * 3_600_000 - 1));
+      expect(screen.queryByText(a1.message)).toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByText(a1.message)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows a banner that is not closable whatever storage holds, without a close button (C8)", async () => {

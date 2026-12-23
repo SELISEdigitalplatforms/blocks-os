@@ -3,15 +3,21 @@ import type { IPlatformBanner } from "@/components/platform-banner/platform-bann
 /**
  * What this browser remembers about the banners, per banner id and version, in `localStorage`:
  * - `platform-banner:closed:{id}`: the version the user closed. A higher version (an admin's edit) shows it again.
+ * - `platform-banner:closed-at:{id}`: when they closed it (ms). With `reopenAfterHours`, it shows again once those
+ *   hours have passed. A record of its own, so `closed` stays the plain version that other readers expect.
  * - `platform-banner:opened:{id}`: the version whose window already opened by itself.
  *
  * Signing in or out keeps both. When storage is blocked or full, the same records are kept in memory, so closing
  * and opening by itself still last for the current page view.
  */
 const CLOSED_PREFIX = "platform-banner:closed:";
+const CLOSED_AT_PREFIX = "platform-banner:closed-at:";
 const OPENED_PREFIX = "platform-banner:opened:";
 
 type BannerVersion = Pick<IPlatformBanner, "id" | "version">;
+type ClosedBanner = BannerVersion & Pick<IPlatformBanner, "reopenAfterHours">;
+
+const HOUR_MS = 60 * 60 * 1000;
 
 const pageView = new Map<string, string>();
 
@@ -35,14 +41,29 @@ const write = (key: string, value: string) => {
 };
 
 export const closedStorageKey = (id: string) => `${CLOSED_PREFIX}${id}`;
+export const closedAtStorageKey = (id: string) => `${CLOSED_AT_PREFIX}${id}`;
 export const openedStorageKey = (id: string) => `${OPENED_PREFIX}${id}`;
 
-/** True when the user closed this banner at its current version. */
-export const isBannerClosed = (banner: BannerVersion) =>
-  read(closedStorageKey(banner.id)) === String(banner.version);
+/**
+ * How long this banner stays closed: 0 when it shows, Infinity when it waits for a new version. A close without a
+ * usable time (none stored, or one in the future because the clock moved) counts as over.
+ */
+export const msUntilBannerReopens = (banner: ClosedBanner): number => {
+  if (read(closedStorageKey(banner.id)) !== String(banner.version)) return 0;
+  if (!banner.reopenAfterHours) return Number.POSITIVE_INFINITY;
+  const closedAt = Number(read(closedAtStorageKey(banner.id)));
+  const now = Date.now();
+  if (!closedAt || closedAt > now) return 0;
+  return Math.max(0, closedAt + banner.reopenAfterHours * HOUR_MS - now);
+};
 
-export const rememberBannerClosed = (banner: BannerVersion) =>
+/** True when the user closed this banner at its current version and its reopen time has not come. */
+export const isBannerClosed = (banner: ClosedBanner) => msUntilBannerReopens(banner) > 0;
+
+export const rememberBannerClosed = (banner: BannerVersion) => {
+  write(closedAtStorageKey(banner.id), String(Date.now()));
   write(closedStorageKey(banner.id), String(banner.version));
+};
 
 /** True when this banner's window already opened by itself at its current version. */
 export const wasBannerAutoOpened = (banner: BannerVersion) =>

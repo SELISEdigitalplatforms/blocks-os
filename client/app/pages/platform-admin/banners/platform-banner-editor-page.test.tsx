@@ -187,6 +187,7 @@ describe("PlatformBannerEditorPage — new banner", () => {
       message: "Roles change",
       type: "Info",
       isClosable: true,
+      reopenAfterHours: 24,
       allApps: true,
       apps: [],
       startsAt: null,
@@ -198,6 +199,35 @@ describe("PlatformBannerEditorPage — new banner", () => {
       description: "Banner saved. Users do not see it.",
     });
     expect(await screen.findByText("banner list")).toBeTruthy();
+  });
+
+  it("takes 1 to 720 whole hours, or none, for showing a closed banner again", async () => {
+    renderEditor();
+    await fill("Name", "N");
+    await fill("Message", "M");
+    const label = "Show again after (hours)";
+    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe("24");
+    expect(screen.getByText("Yes, shows again after 24 h")).toBeTruthy();
+
+    for (const bad of ["0", "721", "1.5", "abc"]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: bad } });
+      await save();
+      expect(
+        await screen.findByText("Enter a whole number from 1 to 720, or leave it empty."),
+      ).toBeTruthy();
+    }
+    expect(h.saveBanner).not.toHaveBeenCalled();
+
+    await fill(label, "");
+    await save();
+    await waitFor(() => expect(h.saveBanner).toHaveBeenCalledTimes(1));
+    expect(lastRequest()).toMatchObject({ isClosable: true, reopenAfterHours: null });
+  });
+
+  it("hides the hours when users cannot close the banner", async () => {
+    renderEditor();
+    await userEvent.click(screen.getByRole("switch", { name: "Users can close it" }));
+    expect(screen.queryByLabelText("Show again after (hours)")).toBeNull();
   });
 
   it("sends picked apps, the type, the details window and Show to users", async () => {
@@ -224,6 +254,7 @@ describe("PlatformBannerEditorPage — new banner", () => {
     expect(lastRequest()).toMatchObject({
       type: "Critical",
       isClosable: false,
+      reopenAfterHours: null,
       allApps: false,
       apps: ["blocks-iam", "blocks-studio"],
       isEnabled: true,

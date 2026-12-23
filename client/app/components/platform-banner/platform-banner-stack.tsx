@@ -17,6 +17,7 @@ import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import { PlatformBannerStrip } from "@/components/platform-banner/platform-banner-strip";
 import {
   isBannerClosed,
+  msUntilBannerReopens,
   rememberBannerAutoOpened,
   rememberBannerClosed,
   wasBannerAutoOpened,
@@ -32,6 +33,9 @@ const I18N_MODULE = "os.shared";
 
 /** The client shows at most this many banners, even if more come back. */
 export const MAX_PLATFORM_BANNERS = 3;
+
+/** Browsers fire a timeout longer than this at once; 30 days is longer. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 interface IDialogProps {
   details: Pick<IPlatformBannerDetails, "title" | "content">;
@@ -67,7 +71,7 @@ class DialogLoadBoundary extends Component<
   }
 }
 
-/** The first 3 banners, without those the user closed at their current version. */
+/** The first 3 banners, without those the user closed at their current version and that are not due again. */
 const shownBanners = (data: IPlatformBanner[] | undefined) =>
   (data ?? [])
     .slice(0, MAX_PLATFORM_BANNERS)
@@ -86,8 +90,8 @@ export function PlatformBannerStack() {
   const { t } = useT(I18N_MODULE);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const { data } = useActivePlatformBanners();
-  // Closing writes to storage, which React cannot see; this re-renders after a close.
-  const [, recordClose] = useReducer((count: number) => count + 1, 0);
+  // Closing writes to storage, which React cannot see; this re-renders after a close and when one is over.
+  const [closeCount, recordClose] = useReducer((count: number) => count + 1, 0);
   // The open window keeps its own copy of the banner, so it stays open if the banner disappears (C7).
   const [openBanner, setOpenBanner] = useState<IPlatformBanner | null>(null);
   const [Dialog, setDialog] = useState(lazyDialog);
@@ -97,6 +101,18 @@ export function PlatformBannerStack() {
 
   const banners = isAuthenticated ? shownBanners(data) : [];
   const visible = banners.length > 0;
+
+  // A closed banner with `reopenAfterHours` comes back by itself, also in a tab that stays open.
+  useEffect(() => {
+    const waits = (data ?? [])
+      .slice(0, MAX_PLATFORM_BANNERS)
+      .filter((banner) => banner.isClosable)
+      .map(msUntilBannerReopens)
+      .filter((ms) => ms > 0 && Number.isFinite(ms));
+    if (waits.length === 0) return;
+    const timer = setTimeout(recordClose, Math.min(...waits, MAX_TIMEOUT_MS));
+    return () => clearTimeout(timer);
+  }, [data, closeCount]);
 
   // Opening by itself: one window at a time, in the stack's order, once per banner version. Closing a strip never
   // adds a candidate, so the query's data, the session and the open window are all it depends on.

@@ -31,6 +31,8 @@ export const BANNER_LIMITS = {
   linkText: 24,
   title: 100,
   content: 5000,
+  /** Hours until a closed banner shows again (30 days). */
+  reopenAfterHours: 720,
   /** Live banners each app shows at once. */
   shownPerApp: 3,
 } as const;

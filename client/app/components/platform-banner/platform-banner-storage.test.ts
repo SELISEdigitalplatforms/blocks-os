@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  closedAtStorageKey,
   closedStorageKey,
   isBannerClosed,
+  msUntilBannerReopens,
   openedStorageKey,
   rememberBannerAutoOpened,
   rememberBannerClosed,
@@ -38,6 +40,30 @@ describe("platform banner storage", () => {
     expect(wasBannerAutoOpened(a1)).toBe(true);
     expect(isBannerClosed({ id: "a1", version: 4 })).toBe(false);
     expect(wasBannerAutoOpened({ id: "a1", version: 4 })).toBe(false);
+  });
+
+  it("reopens a closed banner once its hours have passed", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const banner = { ...a1, reopenAfterHours: 2 };
+    expect(msUntilBannerReopens(banner)).toBe(0);
+    rememberBannerClosed(banner);
+    expect(localStorage.getItem(closedAtStorageKey("a1"))).toBe("1000000");
+    expect(localStorage.getItem("platform-banner:closed:a1")).toBe("3");
+
+    now.mockReturnValue(1_000_000 + 2 * 3_600_000 - 1);
+    expect(isBannerClosed(banner)).toBe(true);
+    expect(msUntilBannerReopens(banner)).toBe(1);
+    now.mockReturnValue(1_000_000 + 2 * 3_600_000);
+    expect(isBannerClosed(banner)).toBe(false);
+    // Without hours, the same record keeps it closed.
+    expect(isBannerClosed({ ...a1, reopenAfterHours: null })).toBe(true);
+  });
+
+  it("shows a banner with hours when the close has no usable time", () => {
+    localStorage.setItem("platform-banner:closed:a1", "3");
+    expect(isBannerClosed({ ...a1, reopenAfterHours: 24 })).toBe(false);
+    localStorage.setItem("platform-banner:closed-at:a1", String(Date.now() + 60_000));
+    expect(isBannerClosed({ ...a1, reopenAfterHours: 24 })).toBe(false);
   });
 
   it("stores the auto-opened version under platform-banner:opened:{id}", () => {

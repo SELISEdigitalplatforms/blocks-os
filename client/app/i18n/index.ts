@@ -43,7 +43,7 @@
  * - `os.invitation` (16 keys): pages/invitation
  * - `os.lmt` (403 keys): cross-modules/lmt, pages/lmt
  * - `os.people` (111 keys): pages/people, components/people
- * - `os.platform-admin` (192 keys): pages/platform-admin
+ * - `os.platform-admin` (196 keys): pages/platform-admin
  * - `os.repositories` (26 keys): pages/repositories
  * - `os.secret-management` (8 keys): pages/secret-management
  * - `os.secrets` (203 keys): cross-modules/secrets
@@ -53,7 +53,7 @@
  * - `os.subscription-usage` (41 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
  * - `os.webhooks` (104 keys): cross-modules/webhooks
- * Total: 5477 keys.
+ * Total: 5481 keys.
  */
 import { registerTranslations } from "@seliseblocks/genesis-os";
 import osActions from "./os.actions.en.json";
