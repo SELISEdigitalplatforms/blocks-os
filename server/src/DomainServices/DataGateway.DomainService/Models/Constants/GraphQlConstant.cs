@@ -59,6 +59,18 @@ public static class GraphQlConstant
     /// <summary>How deeply one operation may nest selections; a root field is at depth 1.</summary>
     public const int MaxSelectionDepth = 15;
 
+    /// <summary>
+    /// Stack-safety cap on how deep a validation or pre-validation walk may recurse through nested fields,
+    /// inline fragments and fragment spreads before the document is rejected. This is <b>not</b> a domain
+    /// limit (that is <see cref="MaxSelectionDepth"/>); it exists only so that a pathological document is
+    /// rejected rather than overflowing the thread stack. A chain of thousands of fragments, each spreading
+    /// the next (<c>fragment F0 on Query {{ ...F1 }}</c>, <c>F1</c> spreading <c>F2</c>, …), is flat to the
+    /// parser — so the parser's own recursion limit never fires — yet recurses once per link when any walk
+    /// follows it. Set far above any legitimate document (whose walk is a few dozen frames at most) and far
+    /// below the thread stack limit (overflow needs several thousand frames). See finding 1527.
+    /// </summary>
+    public const int MaxValidationRecursionDepth = 128;
+
     private const string DefaultProvider = "azure";
     private const string RabbitMqProvider = "rabbitmq";
 
