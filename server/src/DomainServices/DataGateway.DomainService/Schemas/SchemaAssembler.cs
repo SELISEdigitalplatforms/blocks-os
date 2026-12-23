@@ -122,7 +122,11 @@ public sealed class SchemaAssembler(IDbRepository repository)
     /// </summary>
     public static List<SchemaDefinitionExtended> Assemble(SchemaSource source)
     {
-        var data = source.SchemaDefinitions;
+        // A tenant Entity pointed at a platform collection (KeyValueStores and the like) is never served, even when
+        // it was saved or published before the name was reserved: it gets no type, so no query reaches the collection.
+        var data = source.SchemaDefinitions
+            .Where(s => !(s.SchemaType == SchemaType.Entity && ReservedCollectionNames.Contains(s.CollectionName)))
+            .ToList();
         if (data.Count == 0)
         {
             return [];
