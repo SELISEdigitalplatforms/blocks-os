@@ -62,7 +62,7 @@ public sealed class FileParentDirectoryReadTests : IDisposable
             Mock.Of<IValidator<LocalStorageUploadRequest>>(),
             Mock.Of<IValidator<UpdateFileRequest>>(),
             Mock.Of<IMessageClient>(),
-            Mock.Of<IObjectAccessResolver>(),
+            new ObjectAccessResolver(new ObjectAccessRepository(provider.Object)),
             Mock.Of<IObjectAccessRepository>(),
             Mock.Of<IUploadKeyRouter>(),
             Mock.Of<IUploadVerificationService>(),
