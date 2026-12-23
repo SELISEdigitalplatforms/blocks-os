@@ -1494,7 +1494,9 @@ namespace Storage.DomainService.Services
         }
 
         /// <summary>
-        /// Lists the files the caller may view; the total counts only those.
+        /// Lists the files the caller may view; the total counts only those. The stored <c>Url</c> is never returned:
+        /// it is the signed upload link of the first version, and its path alone can be enough to read the blob.
+        /// A download link comes from get-file, which checks the download permission.
         /// </summary>
         public async Task<GetFilesInfoResponse> GetFilesInfoAsync(GetFilesInfoRequest query)
         {
@@ -1512,6 +1514,7 @@ namespace Storage.DomainService.Services
                 foreach (var file in files)
                 {
                     file.ParentDirectoryID = FileParentDirectory.Resolve(file.StoredDirectoryId, file.ParentDirectoryID);
+                    file.Url = string.Empty;
                 }
             }
 

@@ -17,7 +17,7 @@ using File = Blocks.Genesis.Entities.Data.File;
 namespace Storage.DomainService.Tests;
 
 /// <summary>
-/// get-files-info lists only the files the caller may view, and counts only those.
+/// get-files-info lists only the files the caller may view, counts only those, and never returns the stored URL.
 /// Runs the real resolver and repositories against an ephemeral MongoDB, so the listing is held to the same
 /// decision as get-file.
 /// </summary>
@@ -195,6 +195,19 @@ public sealed class FilesInfoAccessTests : IDisposable
         total.Should().Be(2050);
         files.Should().HaveCount(50);
         files[^1].ItemId.Should().Be("f0051");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_stored_url_is_never_returned(bool impersonated)
+    {
+        await Store(NewFile("open"), NewFile("mine", createdBy: Caller));
+        if (impersonated) Impersonate();
+
+        var (files, _) = await List();
+
+        files.Should().HaveCount(2).And.OnlyContain(f => f.Url == string.Empty);
     }
 
     [Fact]
