@@ -229,11 +229,5 @@
   "USE_DOMAIN_SETUP.SETUP_FAILED": "Domain setup failed. Please try again.",
   "USE_PROJECT.YOUR_PROJECT_HAS_BEEN_CREATED": "Your project has been created.",
   "USE_TOAST.FAILED": "Failed",
-  "USE_TOAST.INFO": "Info",
-  "PLATFORM_BANNER.CLOSE": "Close",
-  "PLATFORM_BANNER.CLOSE_THIS_NOTICE": "Close this notice",
-  "PLATFORM_BANNER.LEARN_MORE": "Learn more",
-  "PLATFORM_BANNER.NOTE": "Note",
-  "PLATFORM_BANNER.NOTICES": "Notices",
-  "PLATFORM_BANNER.WARNING": "Warning"
+  "USE_TOAST.INFO": "Info"
 }

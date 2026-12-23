@@ -2,7 +2,7 @@ import { http } from "@/lib/http/http-client";
 import type {
   IPlatformBannerDetails,
   PlatformBannerType,
-} from "@/components/platform-banner/platform-banner.types";
+} from "@seliseblocks/genesis-os/components";
 
 const PLATFORM_ADMIN_SUBPATH = "/api/os/PlatformAdmin";
 const PLATFORM_ADMIN_TENANTS_SUBPATH = "/api/os/PlatformAdminTenants";

@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useT } from "@seliseblocks/genesis-os";
+import {
+  PLATFORM_BANNER_TYPES,
+  PlatformBannerDetails,
+  PlatformBannerMarkdown,
+  PlatformBannerStrip,
+  type PlatformBannerType,
+} from "@seliseblocks/genesis-os/components";
 import type { TFunction } from "@seliseblocks/genesis-os/i18n";
 import { Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header/page-header";
-import { PlatformBannerDetails } from "@/components/platform-banner/platform-banner-details";
-import { PlatformBannerStrip } from "@/components/platform-banner/platform-banner-strip";
-import { PLATFORM_BANNER_APPS } from "@/components/platform-banner/platform-banner-apps";
-import {
-  PLATFORM_BANNER_TYPES,
-  type PlatformBannerType,
-} from "@/components/platform-banner/platform-banner.types";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { Button } from "@/components/ui-kits/button/button";
@@ -28,7 +28,7 @@ import { showSuccessToast } from "@/hooks/use-toast";
 import { formatUiNumber } from "@/lib/ui-locale";
 import { cn } from "@/lib/utils";
 import { BannerMarkdownToolbar } from "@/pages/platform-admin/banners/banner-markdown-toolbar";
-import { PlatformBannerMarkdown } from "@/components/platform-banner/platform-banner-markdown";
+import { PLATFORM_BANNER_APPS } from "@/pages/platform-admin/banners/platform-banner-apps";
 import {
   BANNER_LIMITS,
   STATUS_BADGES,
@@ -77,13 +77,13 @@ export interface IBannerForm {
 
 const ALL_APP_IDS: string[] = PLATFORM_BANNER_APPS.map((app) => app.id);
 
-/** New banner defaults (§4): Info, closable (shown again after 24 hours), all apps, from now, no end, no details, not shown. */
+/** New banner defaults (§4): Info, closable (shown again after 2 hours), all apps, from now, no end, no details, not shown. */
 export const emptyBannerForm = (linkText: string): IBannerForm => ({
   name: "",
   message: "",
   type: "Info",
   isClosable: true,
-  reopenAfterHours: "24",
+  reopenAfterHours: "2",
   apps: [...ALL_APP_IDS],
   startMode: "now",
   start: "",

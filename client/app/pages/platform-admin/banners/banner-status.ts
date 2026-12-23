@@ -1,5 +1,5 @@
 import { formatUiDate } from "@/lib/ui-locale";
-import type { PlatformBannerType } from "@/components/platform-banner/platform-banner.types";
+import type { PlatformBannerType } from "@seliseblocks/genesis-os/components";
 import type { PlatformBannerStatus } from "@/pages/platform-admin/platform-admin.service";
 
 export const BANNER_STATUSES: PlatformBannerStatus[] = ["Live", "Scheduled", "Ended", "Off"];
@@ -22,6 +22,17 @@ export const TYPE_LABELS: Record<PlatformBannerType, string> = {
 export const httpStatusOf = (error: unknown): number | null => {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : null;
+};
+
+/** The ui-kit `Banner` colours of each type, for the list's badge. The banner itself comes from genesis-os. */
+export const PLATFORM_BANNER_VARIANTS: Record<
+  PlatformBannerType,
+  "info" | "warning" | "destructive" | "success"
+> = {
+  Info: "info",
+  Warning: "warning",
+  Critical: "destructive",
+  Success: "success",
 };
 
 /** Limits, the same as the server's (§6.2). Lengths are UTF-16 lengths, as on the server. */

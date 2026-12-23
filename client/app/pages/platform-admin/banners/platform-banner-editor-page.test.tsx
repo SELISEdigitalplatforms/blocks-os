@@ -187,7 +187,7 @@ describe("PlatformBannerEditorPage — new banner", () => {
       message: "Roles change",
       type: "Info",
       isClosable: true,
-      reopenAfterHours: 24,
+      reopenAfterHours: 2,
       allApps: true,
       apps: [],
       startsAt: null,
@@ -206,8 +206,8 @@ describe("PlatformBannerEditorPage — new banner", () => {
     await fill("Name", "N");
     await fill("Message", "M");
     const label = "Show again after (hours)";
-    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe("24");
-    expect(screen.getByText("Yes, shows again after 24 h")).toBeTruthy();
+    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe("2");
+    expect(screen.getByText("Yes, shows again after 2 h")).toBeTruthy();
 
     for (const bad of ["0", "721", "1.5", "abc"]) {
       fireEvent.change(screen.getByLabelText(label), { target: { value: bad } });
