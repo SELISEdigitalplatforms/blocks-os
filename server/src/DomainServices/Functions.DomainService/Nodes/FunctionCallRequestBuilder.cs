@@ -5,7 +5,7 @@ namespace Functions.DomainService.Nodes
     /// <summary>A setting of the function step that cannot be used. Nothing is sent; the step fails with this message.</summary>
     public sealed class FunctionCallSetupException(string message) : Exception(message);
 
-    /// <summary>Method and path of a call (the part after <c>/api/fn</c>, already URL-encoded).</summary>
+    /// <summary>Method and path of a call (the part after <c>/fn/v4</c>, already URL-encoded).</summary>
     public sealed record FunctionCallTarget(string Method, string Path);
 
     /// <summary>
@@ -20,7 +20,8 @@ namespace Functions.DomainService.Nodes
         public const string NoBody = "none";
         public const int DefaultTimeoutSeconds = 60;
         public const int MaxTimeoutSeconds = 120;
-        public const string ApiPrefix = "/api/fn";
+        /// <summary>Path of the Function App Gateway on the public API host (the edge maps it to the Gateway's <c>/api/fn</c>).</summary>
+        public const string ApiPrefix = "/fn/v4";
         public const string KeyHeader = "x-blocks-key";
         public const string AuthorizationHeader = "Authorization";
         public const string ContentTypeHeader = "Content-Type";
@@ -106,7 +107,7 @@ namespace Functions.DomainService.Nodes
             return result;
         }
 
-        /// <summary>The full URL: the Gateway base (config, not user input) + <c>/api/fn</c> + path + query.</summary>
+        /// <summary>The full URL: the public API host (config, not user input) + <c>/fn/v4</c> + path + query.</summary>
         public static Uri Url(string? baseUrl, FunctionCallTarget target, string query)
         {
             ArgumentNullException.ThrowIfNull(target);

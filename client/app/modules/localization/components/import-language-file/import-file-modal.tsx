@@ -26,6 +26,8 @@ import { cn } from "@/lib/utils";
 import {
   useCancelLanguageImportReview,
   useGetLanguageImportReview,
+  useGetLanguageModules,
+  useGetLanguages,
   useGetOpenLanguageImportReview,
   useImportLanguageFile,
   usePreviewLanguageImport,
@@ -33,6 +35,8 @@ import {
 import { isErrorWithErrors } from "@/modules/localization/lib/error";
 import type {
   IImportFile,
+  ILanguageConfig,
+  ILanguageImportPreviewRequest,
   ILanguageImportRequest,
   ILanguageImportReview,
   ILanguageImportReviewState,
@@ -59,6 +63,7 @@ import {
   placementOf,
   readImportKeysError,
   readReviewFailure,
+  readXlfFieldError,
   storageLimitErrorText,
   type ImportKeysError,
 } from "./import-keys-errors";
@@ -67,6 +72,18 @@ import { IMPORT_FIELD_FOCUS_CLASS, ImportKeysReviewStep } from "./import-keys-re
 import { parseImportReviewNotification } from "./import-review-notification";
 import { useImportKeysFileLimit } from "./use-import-keys-file-limit";
 import { useImportKeysReview } from "./use-import-keys-review";
+import {
+  EMPTY_XLF_SETTINGS,
+  isXlfModuleNameTooLong,
+  type XlfFieldErrors,
+  type XlfSettingsValue,
+} from "./import-keys-xlf-settings";
+import {
+  detectXlfLanguage,
+  isValidXlfModuleName,
+  isXlfFileName,
+  XLF_NEW_MODULE,
+} from "./xlf-import";
 
 const MODULE = "localization.tools";
 
@@ -90,6 +107,34 @@ const isReadyReview = (
   review: ILanguageImportReviewState | null,
 ): review is ILanguageImportReviewState & ILanguageImportReview =>
   !!review && (review.status ?? "ready") === "ready" && !!review.summary;
+
+/** One empty list while the project's languages load, so the detection effect does not run on every render. */
+const NO_LANGUAGES: ILanguageConfig[] = [];
+
+/** The XLF settings a review was started with, to show and reuse them (spec #416 H16, C18); null for others. */
+const xlfSettingsOf = (review: ILanguageImportReviewState): XlfSettingsValue | null => {
+  if (!review.xlfLanguage) return null;
+  let module: string | null = review.xlfModuleId ?? null;
+  if (!module && review.xlfNewModuleName) module = XLF_NEW_MODULE;
+  return { language: review.xlfLanguage, module, newModuleName: review.xlfNewModuleName ?? "" };
+};
+
+/** Whether the XLF settings let the file be reviewed: a language and a module, or a valid new name. */
+const isXlfComplete = (settings: XlfSettingsValue): boolean => {
+  if (!settings.language || !settings.module) return false;
+  return settings.module !== XLF_NEW_MODULE || isValidXlfModuleName(settings.newModuleName);
+};
+
+/** The preview body: the XLF settings only for an `.xlf` with complete settings (spec #416 §6.1, C16). */
+const previewRequest = (
+  fileId: string,
+  settings: XlfSettingsValue | null,
+): ILanguageImportPreviewRequest => {
+  if (!settings?.language || !settings.module) return { fileId };
+  return settings.module === XLF_NEW_MODULE
+    ? { fileId, xlfLanguage: settings.language, xlfNewModuleName: settings.newModuleName.trim() }
+    : { fileId, xlfLanguage: settings.language, xlfModuleId: settings.module };
+};
 
 /** The text of an upload or request failure for the generic error toast. */
 const toastErrors = (error: unknown): unknown => {
@@ -146,7 +191,14 @@ export default function ImportKeysDialog({
   const [isLoadingOpenReview, setIsLoadingOpenReview] = useState(true);
   // Set by the review's notification: read its status now instead of at the next poll (#305 §6.9).
   const [statusNudge, setStatusNudge] = useState<{ reviewId: string; count: number } | null>(null);
+  // The chosen `.xlf`'s language and module (spec #416 §4); null for any other file.
+  const [xlfSettings, setXlfSettings] = useState<XlfSettingsValue | null>(null);
+  const [xlfErrors, setXlfErrors] = useState<XlfFieldErrors>({});
   const limit = useImportKeysFileLimit();
+  const { data: projectLanguages } = useGetLanguages();
+  const { data: projectModules } = useGetLanguageModules();
+  const xlfLanguages = projectLanguages ?? NO_LANGUAGES;
+  const xlfModules = projectModules ?? languageModules ?? [];
 
   // Bumped whenever the file changes or the dialog goes away: an answer for an older file is dropped (C10).
   const ticket = useRef(0);
@@ -226,6 +278,9 @@ export default function ImportKeysDialog({
       uploaded.current = { file: placeholder, fileId: failed.fileId };
       setFiles([placeholder]);
     }
+    // The file step keeps the review's XLF settings with its reason (spec #416 C18).
+    const settings = xlfSettingsOf(failed);
+    if (settings) setXlfSettings(settings);
     setFileError(importKeysErrorText(readReviewFailure(failed)));
     setReviewError(null);
     showReview(null);
@@ -238,6 +293,8 @@ export default function ImportKeysDialog({
       showFailedReview(next);
       return;
     }
+    const settings = xlfSettingsOf(next);
+    if (settings) setXlfSettings(settings);
     showReview(next);
     setStep(1);
   };
@@ -330,6 +387,31 @@ export default function ImportKeysDialog({
     }
     setFiles(next);
     setFileError(null);
+    setXlfErrors({});
+    // An `.xlf` needs its language and module; any other file clears them (spec #416 C16).
+    setXlfSettings(file && isXlfFileName(file.name) ? EMPTY_XLF_SETTINGS : null);
+  };
+
+  // The chosen `.xlf`'s language, found in the browser (spec #416 §6.4) once the project's languages are
+  // in; it fills an empty Language only, so a choice the user made is kept.
+  const chosenFile = files?.[0] ?? null;
+  useEffect(() => {
+    if (!chosenFile || !isXlfFileName(chosenFile.name) || xlfLanguages.length === 0) return;
+    let live = true;
+    void detectXlfLanguage(chosenFile, xlfLanguages).then((found) => {
+      if (!live || !found) return;
+      setXlfSettings((current) =>
+        current?.language === null ? { ...current, language: found.languageCode } : current,
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [chosenFile, xlfLanguages]);
+
+  const handleXlfChange = (next: XlfSettingsValue) => {
+    setXlfSettings(next);
+    setXlfErrors({});
   };
 
   const downloadTemplate = async () => {
@@ -382,8 +464,8 @@ export default function ImportKeysDialog({
     return res.fileId;
   };
 
-  const runPreview = async (fileId: string) => {
-    const answer = await previewImport({ fileId });
+  const runPreview = async (fileId: string, settings: XlfSettingsValue | null) => {
+    const answer = await previewImport(previewRequest(fileId, settings));
     if (!answer?.reviewId) throw answer?.errors ? { status: 400, errors: answer.errors } : answer;
     return answer;
   };
@@ -399,6 +481,12 @@ export default function ImportKeysDialog({
 
   /** A refused upload or preview: inline on the file step when it is about the file, else a toast. */
   const showReviewRefusal = (error: unknown) => {
+    const xlfError = readXlfFieldError(error);
+    if (xlfError) {
+      // Inline on the XLF field it names (spec #416 §6.7); the file and the other choices are kept.
+      setXlfErrors({ [xlfError.field]: xlfError.message });
+      return;
+    }
     if (isStorageSizeRefusal(error)) {
       setFileError(storageLimitErrorText(limit.storageBytes));
       return;
@@ -425,7 +513,7 @@ export default function ImportKeysDialog({
     try {
       const fileId = await uploadOnce(file, mine);
       if (fileId === null) return;
-      const answer = await runPreview(fileId);
+      const answer = await runPreview(fileId, isXlfFileName(file.name) ? xlfSettings : null);
       if (mine !== ticket.current) return;
       setReviewError(null);
       showStartedReview(answer, file.name);
@@ -444,14 +532,24 @@ export default function ImportKeysDialog({
     const fileId = review?.fileId ?? uploaded.current?.fileId;
     if (!fileId) return;
     const fileName = review?.fileName ?? uploaded.current?.file.name ?? "";
+    // The same XLF settings again: the review's own, else the file step's (spec #416 §6.1).
+    const settings =
+      (review ? xlfSettingsOf(review) : null) ?? (isXlfFileName(fileName) ? xlfSettings : null);
     const mine = ticket.current;
     setIsRefreshing(true);
     try {
-      const answer = await runPreview(fileId);
+      const answer = await runPreview(fileId, settings);
       if (mine !== ticket.current) return;
       showStartedReview(answer, fileName);
     } catch (error) {
       if (mine !== ticket.current) return;
+      const xlfError = readXlfFieldError(error);
+      if (xlfError) {
+        setXlfErrors({ [xlfError.field]: xlfError.message });
+        showReview(null);
+        setStep(0);
+        return;
+      }
       const failure = readImportKeysError(error, "preview");
       if (failure && placementOf(failure.code, "preview") === "file-inline") {
         // The file itself is now refused: back to the file step with the reason.
@@ -626,6 +724,17 @@ export default function ImportKeysDialog({
           error={fileError}
           disabled={isChecking}
           maxBytes={limit.maxBytes}
+          xlf={
+            xlfSettings
+              ? {
+                  value: xlfSettings,
+                  onChange: handleXlfChange,
+                  languages: xlfLanguages,
+                  modules: xlfModules,
+                  errors: xlfErrors,
+                }
+              : null
+          }
         />
       )}
 
@@ -638,6 +747,7 @@ export default function ImportKeysDialog({
           error={reviewError}
           refreshing={isRefreshing}
           languageModules={languageModules}
+          languages={xlfLanguages}
         />
       )}
 
@@ -690,7 +800,15 @@ export default function ImportKeysDialog({
               <Button
                 size="sm"
                 onClick={handleReview}
-                disabled={!files || files.length === 0 || isChecking || isLoadingOpenReview}
+                disabled={
+                  !files ||
+                  files.length === 0 ||
+                  isChecking ||
+                  isLoadingOpenReview ||
+                  (!!xlfSettings &&
+                    (!isXlfComplete(xlfSettings) ||
+                      isXlfModuleNameTooLong(xlfSettings.newModuleName)))
+                }
               >
                 {isChecking && (
                   <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />

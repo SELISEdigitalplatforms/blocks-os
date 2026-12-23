@@ -30,6 +30,8 @@ namespace Localization.DomainService.Services.Import
     {
         public string Format { get; init; } = string.Empty;
         public List<ParsedImportRow> Rows { get; init; } = new();
+        /// <summary>The review settings an XLF file was read with (a fingerprint input); null for other formats.</summary>
+        public UilmImportXlfSettings? Xlf { get; init; }
     }
 
     /// <summary>A key of the file after folding repeated rows: what the import writes for it.</summary>
@@ -108,6 +110,7 @@ namespace Localization.DomainService.Services.Import
         public const string FormatJson = "json";
         public const string FormatCsv = "csv";
         public const string FormatXlsx = "xlsx";
+        public const string FormatXlf = "xlf";
 
         internal const string ItemIdColumn = "ItemId";
         internal const string ModuleIdColumn = "ModuleId";
@@ -123,6 +126,7 @@ namespace Localization.DomainService.Services.Import
             if (extension.Equals(".json", StringComparison.OrdinalIgnoreCase)) return FormatJson;
             if (extension.Equals(".csv", StringComparison.OrdinalIgnoreCase)) return FormatCsv;
             if (extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)) return FormatXlsx;
+            if (extension.Equals(".xlf", StringComparison.OrdinalIgnoreCase)) return FormatXlf;
             return null;
         }
 
@@ -167,7 +171,7 @@ namespace Localization.DomainService.Services.Import
                 Classify(identity);
             }
 
-            return Build(file.Format, state);
+            return Build(file.Format, state, file.Xlf);
         }
 
         /// <summary>What the comparison of one file collects while it reads the rows.</summary>
@@ -407,7 +411,7 @@ namespace Localization.DomainService.Services.Import
             identity.Status = changes.Count > 0 || flagChanged ? UilmImportKeyStatus.Changed : UilmImportKeyStatus.Unchanged;
         }
 
-        private static UilmImportAnalysis Build(string format, AnalysisState state)
+        private static UilmImportAnalysis Build(string format, AnalysisState state, UilmImportXlfSettings? xlf)
         {
             var identities = state.IdentityOrder;
             var blocked = state.Blocked;
@@ -538,7 +542,8 @@ namespace Localization.DomainService.Services.Import
                     projectLanguages,
                     existingModuleList.Select(m => (m.Module.ItemId, m.StoredName)),
                     newModuleList.Select(m => (m.DisplayName, (string?)null)),
-                    identities.Select(i => new UilmImportFingerprintKey(i.Module.GroupKey, i.Identity.KeyName, i.Identity.Existing?.ItemId, i.Identity.Existing?.LastUpdateDate))),
+                    identities.Select(i => new UilmImportFingerprintKey(i.Module.GroupKey, i.Identity.KeyName, i.Identity.Existing?.ItemId, i.Identity.Existing?.LastUpdateDate)),
+                    xlf),
                 Identities = identities.Select(i => i.Identity).ToList(),
                 NewModules = newModuleList.Select(m => m.Module).ToList(),
                 ExistingModules = existingModuleList.Where(m => usedExisting.Contains(m.Module.ItemId)).Select(m => m.Module).ToList(),

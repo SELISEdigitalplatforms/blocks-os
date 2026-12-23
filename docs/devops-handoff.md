@@ -526,9 +526,10 @@ blocks-functions repo (step 10, section `Functions:App`).
   writes none; delete leftovers), the tenant secrets `fn-app-redis-password` / `fn-app-mongo-password`, and the bus
   queue `blocks_logic_function_service_events` (OS consumes nothing from the Function BE; the queue can be deleted
   once the Function BE stops sending).
-- In git (appsettings of Api and Worker, per env): `Gateway:BaseUrl` (the cluster Gateway
-  that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
-  "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
+- The workflow "function" step calls `{FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL}/fn/v4/<id or route>` (the setting
+  the Data step uses), so it works from every cluster. The public API host of each environment must route `/fn/v4/*` to
+  the Function App Gateway's `/api/fn/*`. Unset = the step fails with "not set up". **Removed (2026-12-22):
+  `Gateway:BaseUrl`** (the in-cluster `fn-gateway-envoy` address only resolved on the cluster that runs the functions).
 - From the vault or environment (never in git): `Npm:RegistryUrl`.
 - **Removed (2026-12-12): `Functions:App:Redis:WriterConnectionString`** and its Redis writer login. OS writes nothing
   to the functions Redis any more: Blocks Actions for functions, the settings change signal and the Playground runs are

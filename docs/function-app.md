@@ -114,21 +114,24 @@ Names only; values come from the environment or the vault.
 | Key | Meaning |
 |---|---|
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
-| `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
 
-Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`. Removed 2026-12-11:
+The workflow function step's address is `FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL` (see below). Removed 2026-12-22:
+`Gateway:BaseUrl`. Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`. Removed 2026-12-11:
 `SenderSigningKey` (the user comes from the Genesis grant record; nothing is signed).
 
 ## Workflow function step (node type `function`, v3)
 
-- One HTTP call per input item to `<Gateway:BaseUrl>/api/fn/<id>` (call by id, method of the step, default POST) or
-  `/api/fn/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
+- One HTTP call per input item to `<BLOCKS_PUBLIC_API_BASE_URL host>/fn/v4/<id>` (call by id, method of the step,
+  default POST) or `/fn/v4/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
   value URL-encoded; `.`/`..` refused). Query, extra headers and the body (`inputMode` `item` | `expression` | `none`;
   GET/HEAD send none) take `{{…}}` values.
 - `x-blocks-key` is always the workflow's project (set by the engine after the step's headers). The step may not set
   `x-blocks-key`, `Authorization`, cookies, `x-fn-*`, `proxy-*` or framing headers (the step fails, nothing is sent).
 - Bearer token = the delegated token of the user who started the run (`IWorkflowAuthService`); runs without a signed-in
   user (schedule, Action, email, anonymous webhook) send none. The token is never logged.
+- `authenticationType: "clientCredential"` + `clientId` (same model as the Data and HTTP steps): the step sends a token
+  of that IAM client instead, asked once per step run (and again on 401 `FN_ACCESS_CHANGED`). No client, or no token
+  (client missing or inactive, IAM refused): the step fails and sends nothing. Import checks `clientId` like other steps.
 - **Loop limit:** a run started by a function's `ctx.send.workflow` carries the send depth in Genesis `Baggage`
   `fn.hop` (every message of the run keeps it). The step sends it as `x-fn-event-hop` (not signed); the pod starts the
   function's run at that depth and refuses the fifth send, so a function → workflow → function loop stops. A forged

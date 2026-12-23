@@ -432,18 +432,16 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         }
 
         [Fact]
-        public async Task C4_an_xlf_import_keeps_its_own_path_and_writes_no_no_change_row()
+        public async Task C9_a_direct_xlf_import_is_refused_and_writes_no_key_and_no_timeline_row()
         {
             const string xlf = "<?xml version=\"1.0\" encoding=\"utf-8\"?><xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\">" +
                                "<file source-language=\"en\" target-language=\"en\" original=\"web\"><body><trans-unit id=\"1\"><source>Hello</source><target>Hello</target></trans-unit></body></file></xliff>";
 
-            var first = await Import("messages.en.xlf", xlf);
-            var again = await Import("messages.en.xlf", xlf);
+            var result = await Import("messages.en.xlf", xlf);
 
-            first.ErrorCode.Should().BeNull();
-            again.ErrorCode.Should().BeNull();
-            _timeline.Should().NotContain(t => t.LogFrom == "UilmImport.NoChange");
-            _timeline.Should().HaveCount(2, "XLF still writes every key with a row, unchanged or not");
+            result.ErrorCode.Should().Be("XLF_REVIEW_REQUIRED");
+            _timeline.Should().BeEmpty();
+            (await Keys.CountDocumentsAsync(FilterDefinition<BlocksLanguageKey>.Empty)).Should().Be(0);
         }
 
         // ---------------------------------------------------------------- H9, H10, H11 (§5 counts)

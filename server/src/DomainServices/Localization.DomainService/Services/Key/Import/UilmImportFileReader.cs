@@ -161,11 +161,13 @@ namespace Localization.DomainService.Services.Import
         /// Downloads the file with the <see cref="HttpClientName"/> client and parses it as it arrives (spec #305 §6.8),
         /// hashing the bytes while reading; nothing holds the whole file. <c>FILE_TOO_LARGE</c> (413) when the declared,
         /// announced or read size passes <paramref name="maxBytes"/>; <c>FILE_DOWNLOAD_FAILED</c> (502) when the download
-        /// fails or passes its deadline (which covers the body); a refused file is its parse error with its problems.
+        /// fails or passes its deadline (which covers the body); a refused file is its parse error with its problems. An XLF
+        /// file is read with its review's <paramref name="xlf"/> options.
         /// </summary>
         public static async Task<UilmImportFile> ReadAsync(
             IHttpClientFactory httpClientFactory, FileResponse file, ILogger logger,
-            long maxBytes = UilmImportLimits.MaxFileBytes, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+            long maxBytes = UilmImportLimits.MaxFileBytes, TimeSpan? timeout = null, CancellationToken cancellationToken = default,
+            UilmImportXlfOptions? xlf = null)
         {
             ArgumentNullException.ThrowIfNull(file);
             if (file.SizeInBytes > maxBytes)
@@ -200,7 +202,7 @@ namespace Localization.DomainService.Services.Import
                 await using var bodyScope = body.ConfigureAwait(false);
                 var hashing = new UilmImportHashingStream(body, maxBytes, deadline.Token);
                 await using var hashingScope = hashing.ConfigureAwait(false);
-                var parsed = await UilmImportStreamParser.ParseAsync(hashing, file.Name, deadline.Token).ConfigureAwait(false);
+                var parsed = await UilmImportStreamParser.ParseAsync(hashing, file.Name, deadline.Token, xlf).ConfigureAwait(false);
                 var hash = await hashing.FinishAsync(deadline.Token).ConfigureAwait(false);
                 return new UilmImportFile { File = file, Parsed = parsed, Hash = hash };
             }
