@@ -31,6 +31,7 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly FakeHandler _handler = new();
         private readonly Mock<IWorkflowAuthService> _auth = new();
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
+        private readonly Mock<IClientCredentialTokenService> _clientTokens = new();
         private readonly List<TimeSpan> _pauses = [];
         private string _gateway = Gateway;
 
@@ -41,7 +42,7 @@ namespace Functions.DomainService.Tests.TenantApp
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { [ActionFunctionNode.PublicApiBaseUrlSetting] = _gateway })
                 .Build();
-            return new ActionFunctionNode(factory.Object, _auth.Object, configuration, _tenants.Object, (time, _) =>
+            return new ActionFunctionNode(factory.Object, _auth.Object, configuration, _tenants.Object, _clientTokens.Object, (time, _) =>
             {
                 _pauses.Add(time);
                 return Task.CompletedTask;
@@ -244,6 +245,86 @@ namespace Functions.DomainService.Tests.TenantApp
             await Node().RunAsync(Context(ById()));
 
             _handler.Requests.Single().Headers.Should().NotContainKey(FunctionCallRequestBuilder.AuthorizationHeader);
+        }
+
+        // ---- client credential (runs started by an event or a schedule) ----
+
+        private const string ClientId = "client-1";
+        private const string ClientToken = "client-token-value";
+
+        private static BsonDocument ByClient(string clientId = ClientId) => new()
+        {
+            { "functionId", FunctionId }, { "authenticationType", ActionFunctionNode.ClientCredentialMode }, { "clientId", clientId },
+        };
+
+        [Fact]
+        public async Task Client_mode_sends_the_client_token_for_every_item_and_asks_once()
+        {
+            SignedIn(null);
+            _clientTokens.Setup(c => c.GetTokenAsync(ClientId, Tenant)).ReturnsAsync(ClientToken);
+            _handler.Answers(Answer(HttpStatusCode.OK), Answer(HttpStatusCode.OK));
+            var one = Context(ByClient());
+            var two = new NodeExecutionContext
+            {
+                WorkflowExecutionId = "exec-1", NodeId = "node-1", TenantId = Tenant, Parameters = one.Parameters,
+                InputItems = [one.InputItems[0], one.InputItems[0]], IterationCount = 2, WorkflowContext = [],
+            };
+
+            (await Node().RunAsync(two)).IsSuccess.Should().BeTrue();
+
+            _handler.Requests.Select(r => r.Headers[FunctionCallRequestBuilder.AuthorizationHeader]).Should().Equal("Bearer " + ClientToken, "Bearer " + ClientToken);
+            _clientTokens.Verify(c => c.GetTokenAsync(ClientId, Tenant), Times.Once);
+        }
+
+        [Fact]
+        public async Task Client_mode_without_a_client_fails_and_sends_nothing()
+        {
+            SignedIn(UserToken);
+
+            var result = await Node().RunAsync(Context(ByClient(" ")));
+
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Be(ActionFunctionNode.NoClientMessage);
+            _handler.Requests.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Client_mode_without_a_token_fails_and_never_falls_back_to_no_token_or_the_user()
+        {
+            SignedIn(UserToken);
+            _clientTokens.Setup(c => c.GetTokenAsync(ClientId, Tenant)).ReturnsAsync((string?)null);
+
+            var result = await Node().RunAsync(Context(ByClient()));
+
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Be(ActionFunctionNode.NoClientTokenMessage);
+            _handler.Requests.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Client_mode_FN_ACCESS_CHANGED_retries_once_with_a_fresh_client_token()
+        {
+            _clientTokens.SetupSequence(c => c.GetTokenAsync(ClientId, Tenant)).ReturnsAsync(ClientToken).ReturnsAsync("fresh-client-token");
+            _handler.Answers(Answer(HttpStatusCode.Unauthorized, AccessChangedBody), Answer(HttpStatusCode.OK));
+
+            (await Node().RunAsync(Context(ByClient()))).IsSuccess.Should().BeTrue();
+
+            _auth.Verify(a => a.InvalidateDelegatedToken(), Times.Never);
+            _handler.Requests.Select(r => r.Headers[FunctionCallRequestBuilder.AuthorizationHeader]).Should().Equal("Bearer " + ClientToken, "Bearer fresh-client-token");
+        }
+
+        [Fact]
+        public async Task User_mode_never_asks_for_a_client_token()
+        {
+            SignedIn(UserToken);
+            _handler.Answer(HttpStatusCode.OK, "{}");
+            var parameters = ById();
+            parameters.Add("clientId", ClientId);
+
+            await Node().RunAsync(Context(parameters));
+
+            _handler.Requests.Single().Headers[FunctionCallRequestBuilder.AuthorizationHeader].Should().Be("Bearer " + UserToken);
+            _clientTokens.VerifyNoOtherCalls();
         }
 
         // ---- answers ----

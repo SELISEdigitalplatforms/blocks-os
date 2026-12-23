@@ -293,7 +293,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
 
         [Theory]
         [InlineData("notes.txt")]
-        [InlineData("messages.de.xlf")]
+        [InlineData("keys.xliff")] // #416: .xlf is a format now; XLIFF under another extension is not.
         public async Task C7_an_unsupported_file_is_refused_at_once_and_stores_no_review(string name)
         {
             Upload("f1", name, "{ broken");

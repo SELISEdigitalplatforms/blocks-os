@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Pagination } from "@/modules/localization/components/shared/pagination/pagination";
 import type {
+  ILanguageConfig,
   ILanguageImportReview,
   ILanguageImportReviewKey,
   ILanguageImportReviewWarning,
@@ -61,6 +62,39 @@ type Props = {
   refreshing: boolean;
   /** The tenant's modules, so a module's pill has the same colour as in the language table. */
   languageModules?: readonly IModuleGets[];
+  /** The project's languages, for an XLF review's language name (spec #416 §4). */
+  languages?: readonly ILanguageConfig[];
+};
+
+/**
+ * An XLF review's settings in one line (spec #416 §4): "XLF · Language: {name} ({code}) · Module: {name}",
+ * with "(new)" after a module the import creates. Null for other reviews.
+ */
+export const useXlfSummary = (
+  review: ILanguageImportReview,
+  languages: readonly ILanguageConfig[] | undefined,
+  languageModules: readonly IModuleGets[] | undefined,
+): string | null => {
+  const { t } = useT(MODULE);
+  if (review.format !== "xlf" || !review.xlfLanguage) return null;
+  const code = review.xlfLanguage;
+  const name = languages?.find((language) => language.languageCode === code)?.languageName ?? code;
+  const reviewed = review.modules.find(
+    (module) => !!review.xlfModuleId && module.moduleId === review.xlfModuleId,
+  );
+  const moduleName =
+    reviewed?.moduleName ??
+    languageModules?.find((module) => module.itemId === review.xlfModuleId)?.moduleName ??
+    review.modules.find((module) => module.moduleName)?.moduleName ??
+    review.xlfNewModuleName ??
+    "";
+  const isNew = review.modules.some((module) => module.moduleName === moduleName && module.isNew);
+  return t("IMPORT_KEYS_DIALOG.XLF_SUMMARY", {
+    language: t("IMPORT_KEYS_DIALOG.XLF_LANGUAGE_OPTION", { name, code }),
+    module: isNew
+      ? t("IMPORT_KEYS_DIALOG.XLF_SUMMARY_NEW_MODULE", { module: moduleName })
+      : moduleName,
+  });
 };
 
 /** A module the file would create has no colour yet: an outlined pill until it exists. */
@@ -172,8 +206,10 @@ export const ImportKeysReviewStep = ({
   error,
   refreshing,
   languageModules,
+  languages,
 }: Props) => {
   const { t } = useT(MODULE);
+  const xlfSummary = useXlfSummary(review, languages, languageModules);
   const statusId = useId();
   const moduleId = useId();
   const searchId = useId();
@@ -241,6 +277,12 @@ export const ImportKeysReviewStep = ({
       <p className="sr-only" aria-live="polite" data-testid="import-review-live">
         {liveText}
       </p>
+
+      {xlfSummary && (
+        <p className="text-xs text-medium-emphasis" data-testid="import-review-xlf-summary">
+          {xlfSummary}
+        </p>
+      )}
 
       <div className="flex min-w-0 items-start gap-3 rounded-md border border-border bg-muted/20 px-3 py-2.5">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">

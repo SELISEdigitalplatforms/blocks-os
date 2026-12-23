@@ -11,7 +11,8 @@ namespace Localization.DomainService.Services.Import
 
     /// <summary>
     /// The review fingerprint (SPEC20 §6.5, #305 §6.6): the sha256 of what a review depends on, one line each, sorted:
-    /// <c>L|languages</c>; <c>M|storedName|id</c> per existing module the file references; <c>M|name|-</c> per module the
+    /// <c>L|languages</c>; for an XLF review <c>XLF|language|moduleId-or-"-"|newModuleName-or-"-"</c>;
+    /// <c>M|storedName|id</c> per existing module the file references; <c>M|name|-</c> per module the
     /// import creates; <c>K|group|keyName|storedItemId-or-"-"|ticks-or-"-"</c> per reviewed (not blocked) key. The analysis
     /// computes it from the file; the apply check and the worker recompute it from the stored review rows and the project,
     /// without the file. Edits to keys outside the file never change it.
@@ -41,12 +42,19 @@ namespace Localization.DomainService.Services.Import
             IEnumerable<string> projectLanguages,
             IEnumerable<(string Id, string? CurrentName)> existingModules,
             IEnumerable<(string Name, string? TakenById)> newModules,
-            IEnumerable<UilmImportFingerprintKey> keys)
+            IEnumerable<UilmImportFingerprintKey> keys,
+            UilmImportXlfSettings? xlf = null)
         {
             var lines = new List<string>
             {
                 "L|" + string.Join(',', projectLanguages.OrderBy(l => l, StringComparer.Ordinal)),
             };
+            if (xlf is not null)
+            {
+                // An XLF review applies only with the language and module it was analysed with (spec #416 §6.2, C10).
+                // Other reviews have no such line, so their fingerprints are what they were (C20).
+                lines.Add($"XLF|{xlf.Language}|{xlf.ModuleId ?? "-"}|{xlf.NewModuleName ?? "-"}");
+            }
             // A deleted module gets a line no stored name can produce; a taken new name names its holder.
             lines.AddRange(existingModules.Select(m => m.CurrentName is null ? $"X|{m.Id}" : $"M|{m.CurrentName}|{m.Id}"));
             lines.AddRange(newModules.Select(m => $"M|{m.Name}|{m.TakenById ?? "-"}"));
@@ -108,7 +116,8 @@ namespace Localization.DomainService.Services.Import
                 ProjectLanguages(languages.Select(l => l?.LanguageCode)),
                 existingIds.Select(id => (id, byId.TryGetValue(id, out var m) ? m.ModuleName ?? string.Empty : (string?)null)),
                 newNames.Select(name => (name, byName.TryGetValue(name, out var m) ? m.ItemId : (string?)null)),
-                keys);
+                keys,
+                review.XlfSettings);
         }
 
         /// <summary>The referenced and created modules of a review (one query), by id and by name; the first of each wins.</summary>

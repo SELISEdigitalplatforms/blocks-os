@@ -201,6 +201,20 @@ export interface ILanguageImportReviewWarning {
   samples?: string[];
 }
 
+/** The formats a review reads; `xlf` is set on an XLF review in every status (spec #416 §6.2). */
+export type LanguageImportFormat = "json" | "csv" | "xlsx" | "xlf";
+
+/**
+ * `POST /Key/UilmImportPreview`. For an `.xlf` also the file's language and one of an existing module id
+ * and a new module name (spec #416 §6.1); other files send the file id only (C16).
+ */
+export interface ILanguageImportPreviewRequest {
+  fileId: string;
+  xlfLanguage?: string;
+  xlfModuleId?: string;
+  xlfNewModuleName?: string;
+}
+
 /** Where a background review is (#305 §6.2): analysed by the worker, ready to review, or refused. */
 export type LanguageImportReviewStatus = "analysing" | "ready" | "failed";
 
@@ -223,7 +237,11 @@ export interface ILanguageImportReview {
   createdAt?: string;
   expiresAt: string;
   fileName: string;
-  format: "json" | "csv" | "xlsx";
+  format: LanguageImportFormat;
+  /** An XLF review's settings (spec #416 §6.2), in every status. */
+  xlfLanguage?: string | null;
+  xlfModuleId?: string | null;
+  xlfNewModuleName?: string | null;
   contentHash: string;
   reviewFingerprint: string;
   summary: ILanguageImportReviewSummary;
@@ -323,8 +341,8 @@ export interface ITagGlossaryRequest {
   projectKey?: string;
 }
 
-/** The formats the console exports (SPEC24 §6.1); XLF stays hidden. */
-export type ExportOutputType = 0 | 3 | 4;
+/** The formats the console exports (SPEC24 §6.1): JSON, XLSX, CSV and XLF (spec #416 §4). */
+export type ExportOutputType = 0 | 3 | 4 | 5;
 
 /** POST Key/UilmExport. `appIds` is omitted for all modules; `languages: []` means all languages. */
 export interface IKeyUilmExport {

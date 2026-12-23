@@ -1,5 +1,6 @@
 using Monitor.DomainService.Shared.DataAccess;
 using Monitor.DomainService.Shared.Services;
+using Monitor.DomainService.Shared.Utilities;
 using Monitor.DomainService.Alert.Services;
 using Monitor.DomainService.AlertRecipients.Models;
 using Monitor.DomainService.AlertRecipients.Services;
@@ -37,6 +38,11 @@ namespace Monitor.DomainService
             services.AddSingleton<IMonitorIncidentRepoService, MonitorIncidentRepoService>();
             services.AddSingleton<IUptimeReportService, UptimeReportService>();
             services.AddSingleton<IHttpHelperServices, HttpHelperServices>();
+            // Monitor URLs come from users: the check client connects to public addresses only.
+            services.AddSingleton<IMonitorOutboundGuard>(_ => new MonitorOutboundGuard());
+            services.AddHttpClient(MonitorOutboundGuard.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(sp =>
+                    MonitorOutboundGuard.CreatePrimaryHandler(sp.GetRequiredService<IMonitorOutboundGuard>()));
             services.AddSingleton<NotificationAlertService>();
             services.AddSingleton<AlertRepoService>();
             services.AddSingleton<AlertMailPasswordResolver>();

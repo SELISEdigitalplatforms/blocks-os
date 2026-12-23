@@ -6,6 +6,15 @@ namespace Localization.DomainService.Services.Import
     public sealed class UilmImportPreviewRequest
     {
         public string? FileId { get; set; }
+
+        /// <summary>For an <c>.xlf</c> (required): the language of the file's translations, a project language code.</summary>
+        public string? XlfLanguage { get; set; }
+
+        /// <summary>For an <c>.xlf</c>: the existing module every key goes to. Exactly one of this and <see cref="XlfNewModuleName"/>.</summary>
+        public string? XlfModuleId { get; set; }
+
+        /// <summary>For an <c>.xlf</c>: the module to create, 1 to 50 characters after trimming (an existing module of that exact name is used).</summary>
+        public string? XlfNewModuleName { get; set; }
     }
 
     /// <summary>The body of <c>POST /Key/UilmImportReviewKeys</c>.</summary>
@@ -113,6 +122,12 @@ namespace Localization.DomainService.Services.Import
         public IReadOnlyList<UilmImportKeyChange> Changes { get; set; } = Array.Empty<UilmImportKeyChange>();
     }
 
+    /// <summary>A refused request with a sentence saying why, beside its code in <see cref="BaseMutationResponse.Errors"/>.</summary>
+    public sealed class UilmImportRefusalResponse : BaseMutationResponse
+    {
+        public string? Message { get; set; }
+    }
+
     /// <summary>
     /// A review: the preview's answer (<c>analysing</c>), a review's status (<c>analysing</c>, <c>ready</c> with the
     /// comparison, <c>failed</c> with <see cref="ErrorCode"/> and <see cref="Problems"/>), or a refusal in
@@ -127,7 +142,12 @@ namespace Localization.DomainService.Services.Import
         public string? ErrorCode { get; set; }
         public DateTime? ExpiresAt { get; set; }
         public string? FileName { get; set; }
+        /// <summary><c>json</c>, <c>csv</c> or <c>xlsx</c> once ready; <c>xlf</c> for an XLF review in every status.</summary>
         public string? Format { get; set; }
+        /// <summary>An XLF review's settings (spec #416 §6.2), in every status, so the console can show and reopen them.</summary>
+        public string? XlfLanguage { get; set; }
+        public string? XlfModuleId { get; set; }
+        public string? XlfNewModuleName { get; set; }
         public string? ContentHash { get; set; }
         public string? ReviewFingerprint { get; set; }
         public UilmImportReviewSummary? Summary { get; set; }

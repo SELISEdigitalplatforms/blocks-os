@@ -13,6 +13,8 @@ export const useGetPeople = (option: {
   pageSize: number;
   filter: string;
   searchField: "name" | "email";
+  /** Only this person's rows. The detail page reads one member this way. */
+  userId?: string;
   /** Skip the request without changing the cache key, for lookups that are only a fallback. */
   enabled?: boolean;
 }) => {

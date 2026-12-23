@@ -177,10 +177,10 @@ describe("ImportKeysDialog — choose file", () => {
     expect(screen.getByTestId("import-format-note")).toHaveTextContent("JSON format");
     expect(screen.getByText("JSON, CSV, XLSX · one file · max 49 MB")).toBeInTheDocument();
     expect(fileInput()).not.toHaveAttribute("multiple");
+    // #416 H5: XLF is accepted too (it was hidden before).
     expect(fileInput().accept.split(",")).toEqual(
-      expect.arrayContaining([".json", ".csv", ".xlsx"]),
+      expect.arrayContaining([".json", ".csv", ".xlsx", ".xlf"]),
     );
-    expect(fileInput().accept).not.toContain(".xlf");
     expect(screen.getByRole("combobox", { name: "Template format" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download template" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
@@ -189,11 +189,12 @@ describe("ImportKeysDialog — choose file", () => {
     expect(dialog()).not.toHaveClass("sm:max-w-[640px]");
   });
 
-  it("refuses an .xlf, two files, or a file over 49 MB without uploading (C1)", async () => {
+  it("refuses another file type, two files, or a file over 49 MB without uploading (C1)", async () => {
     await renderDialog();
+    // #416 H5: an .xlf is accepted now, so a plain text file stands for the refused type.
     fireEvent.change(fileInput(), {
       target: {
-        files: [new File(["<xliff/>"], "messages.de.xlf", { type: "application/x-xliff+xml" })],
+        files: [new File(["keys"], "keys.txt", { type: "text/plain" })],
       },
     });
     await waitFor(() =>

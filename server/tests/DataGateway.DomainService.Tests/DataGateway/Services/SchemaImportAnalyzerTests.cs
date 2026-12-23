@@ -681,6 +681,20 @@ public class SchemaImportAnalyzerTests
     }
 
     [Fact]
+    public async Task PlatformCollectionName_BlocksTheRow_AsReserved()
+    {
+        // KeyValueStores has no system-entity schema document; it is reserved through ReservedCollectionNames.
+        var doc = EntityDoc("Settings", ExportField("Key"));
+        doc.CollectionName = "KeyValueStores";
+
+        var row = (await AnalyzeAsync(V2(SchemaExportOption.Schema, doc))).Rows.Single();
+
+        row.Status.Should().Be(SchemaImportStatus.Blocked);
+        row.ReasonCode.Should().Be(SchemaImportReasonCode.ReservedCollectionName);
+        row.Reasons.Should().Equal("Document[0]: CollectionName 'KeyValueStores' is reserved by a system entity.");
+    }
+
+    [Fact]
     public async Task CollectionNameConflict_BlocksTheRow_WithTheValidatorMessage()
     {
         StoreEntity("Order", "o1", Field("email"));

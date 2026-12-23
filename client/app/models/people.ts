@@ -65,6 +65,10 @@ export interface PeopleDetails {
   allowResendActivation: boolean;
   /** False only for a deactivated user; a pending invitee is still true. Absent on older servers. */
   isActive?: boolean;
+  /** ISO date of the account's last sign-in; null when it never signed in. */
+  lastLoggedInTime?: string | null;
+  /** ISO date the account was created. */
+  createdDate?: string | null;
 }
 
 export interface PeopleGroupedByEnvironments {
