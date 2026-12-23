@@ -171,11 +171,12 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
 
             if (!string.IsNullOrEmpty(request.SearchText))
             {
+                var searchText = new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(request.SearchText), "i");
                 var orConditions = new BsonArray
                 {
-                    new BsonDocument(nameof(MailBoxEntityResponse.Subject), new BsonRegularExpression(request.SearchText, "i")),
-                    new BsonDocument(nameof(MailBoxEntityResponse.From), new BsonRegularExpression(request.SearchText, "i")),
-                    new BsonDocument(nameof(MailBoxEntityResponse.To), new BsonRegularExpression(request.SearchText, "i"))
+                    new BsonDocument(nameof(MailBoxEntityResponse.Subject), searchText),
+                    new BsonDocument(nameof(MailBoxEntityResponse.From), searchText),
+                    new BsonDocument(nameof(MailBoxEntityResponse.To), searchText)
                 };
                 match.Add("$or", orConditions);
             }

@@ -9,6 +9,8 @@ namespace Configuration.DomainService.Integration.Services;
 /// <summary>Forwards the current user's impersonated bearer token to IAM.</summary>
 public sealed class IamClient : IIamClient
 {
+    private const int _nameSearchPageSize = 100;
+
     private readonly IHttpService _http;
     private readonly IHttpContextAccessor _context;
     private readonly Lazy<string> _baseUrl;
@@ -40,7 +42,8 @@ public sealed class IamClient : IIamClient
         var roles = await GetRolesAsync(new { slugs = new[] { slug } }, cancellationToken);
         var found = roles.FirstOrDefault(r => string.Equals(r.Slug, slug, StringComparison.OrdinalIgnoreCase));
         if (found != null) return found;
-        return (await GetRolesAsync(new { search = $"^{System.Text.RegularExpressions.Regex.Escape(name.Trim())}$" }, cancellationToken))
+        // The search is plain text that matches part of a name or description, so the exact name is picked here.
+        return (await GetRolesAsync(new { search = name.Trim() }, cancellationToken, _nameSearchPageSize))
             .FirstOrDefault(r => string.Equals(r.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
@@ -102,9 +105,9 @@ public sealed class IamClient : IIamClient
         }
     }
 
-    private async Task<List<IamRole>> GetRolesAsync(object filter, CancellationToken cancellationToken)
+    private async Task<List<IamRole>> GetRolesAsync(object filter, CancellationToken cancellationToken, int pageSize = 10)
     {
-        var (response, _) = await _http.Post<RolesResponse>(new { page = 0, pageSize = 10, filter }, Url("iam/roles"), headers: Headers(), cancellationToken: cancellationToken);
+        var (response, _) = await _http.Post<RolesResponse>(new { page = 0, pageSize, filter }, Url("iam/roles"), headers: Headers(), cancellationToken: cancellationToken);
         return response?.Data?.Select(r => r.ToRole()).ToList() ?? [];
     }
 

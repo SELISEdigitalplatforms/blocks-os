@@ -257,7 +257,7 @@ public class DataValidationService : IDataValidationService
 
         if (!string.IsNullOrWhiteSpace(request.Keyword) && string.IsNullOrWhiteSpace(request.FieldName))
         {
-            filter.Add(nameof(DataValidation.FieldName), new BsonRegularExpression(request.Keyword, "i"));
+            filter.Add(nameof(DataValidation.FieldName), new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(request.Keyword), "i"));
         }
 
         return filter;

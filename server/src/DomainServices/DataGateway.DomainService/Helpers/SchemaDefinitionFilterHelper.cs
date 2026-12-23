@@ -16,7 +16,7 @@ public static class SchemaDefinitionFilterHelper
     {
         var filter = new BsonDocument();
         if (!string.IsNullOrWhiteSpace(request.Keyword))
-            filter.Add(nameof(SchemaDefinition.SchemaName), new BsonRegularExpression(request.Keyword, "i"));
+            filter.Add(nameof(SchemaDefinition.SchemaName), new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(request.Keyword), "i"));
         else if (!string.IsNullOrWhiteSpace(request.SchemaName))
             filter.Add(nameof(SchemaDefinition.SchemaName), request.SchemaName);
         else if (!string.IsNullOrWhiteSpace(request.CollectionName))

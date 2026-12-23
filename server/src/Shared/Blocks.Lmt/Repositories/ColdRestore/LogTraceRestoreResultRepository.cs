@@ -197,7 +197,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
 
             if (!string.IsNullOrWhiteSpace(request.Search))
             {
-                var regex = new BsonRegularExpression(request.Search, "i");
+                var regex = new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(request.Search), "i");
                 filter &= Builders<RestoreTraceResultRecord>.Filter.Or(
                     Builders<RestoreTraceResultRecord>.Filter.Regex(
                        "OperationName",
@@ -310,7 +310,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
             {
                 filter &= Builders<RestoreLogResultRecord>.Filter.Regex(
                     x => x.Message,
-                    new BsonRegularExpression(request.Search, "i"));
+                    new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(request.Search), "i"));
             }
 
             // A body that spells the list out as null overwrites the property initialiser, so the
