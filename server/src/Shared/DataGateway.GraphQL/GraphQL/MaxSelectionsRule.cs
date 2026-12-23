@@ -45,8 +45,25 @@ public sealed class MaxSelectionsRule : IDocumentValidatorRule
 
         foreach (var operation in document.Definitions.OfType<OperationDefinitionNode>())
         {
-            var shape = Measure(operation.SelectionSet, fragments, measured, new HashSet<string>(StringComparer.Ordinal));
             var kind = operation.Operation.ToString().ToLowerInvariant();
+
+            Shape shape;
+            try
+            {
+                shape = Measure(operation.SelectionSet, fragments, measured, new HashSet<string>(StringComparer.Ordinal), recursionDepth: 1);
+            }
+            catch (SelectionDepthExceededException)
+            {
+                // The walk hit the stack-safety cap before it could finish measuring — a fragment chain or
+                // similarly pathological nesting. Reject here rather than let the recursion overflow the
+                // stack. Such a document expands past MaxSelectionDepth, so "too deep" is the right verdict.
+                context.ReportError(ErrorBuilder.New()
+                    .SetMessage("The {0} nests selections too deeply; at most {1} levels are allowed.", kind, _maxDepth)
+                    .SetCode(GraphQlConstant.SelectionTooDeepErrorCode)
+                    .AddLocation(operation)
+                    .Build());
+                continue;
+            }
 
             if (shape.Fields > _maxFields)
             {
@@ -73,8 +90,17 @@ public sealed class MaxSelectionsRule : IDocumentValidatorRule
         SelectionSetNode selectionSet,
         IReadOnlyDictionary<string, FragmentDefinitionNode> fragments,
         Dictionary<string, Shape> measured,
-        HashSet<string> inProgress)
+        HashSet<string> inProgress,
+        int recursionDepth)
     {
+        // Stack-safety cap: a fragment chain is flat to the parser but recurses once per link here, so the
+        // parser's limit never caught it. Counts every recursive step (fields, inline fragments, spreads),
+        // independent of the logical Shape.Depth below — the chain's logical depth is tiny, the recursion is not.
+        if (recursionDepth > GraphQlConstant.MaxValidationRecursionDepth)
+        {
+            throw new SelectionDepthExceededException();
+        }
+
         long fields = 0;
         var depth = 0;
 
@@ -86,13 +112,13 @@ public sealed class MaxSelectionsRule : IDocumentValidatorRule
                 case FieldNode field:
                     inner = field.SelectionSet is null
                         ? new Shape(0, 0)
-                        : Measure(field.SelectionSet, fragments, measured, inProgress);
+                        : Measure(field.SelectionSet, fragments, measured, inProgress, recursionDepth + 1);
                     fields = Add(fields, Add(1, inner.Fields));
                     depth = Math.Max(depth, inner.Depth + 1);
                     break;
 
                 case InlineFragmentNode inlineFragment:
-                    inner = Measure(inlineFragment.SelectionSet, fragments, measured, inProgress);
+                    inner = Measure(inlineFragment.SelectionSet, fragments, measured, inProgress, recursionDepth + 1);
                     fields = Add(fields, inner.Fields);
                     depth = Math.Max(depth, inner.Depth);
                     break;
@@ -104,7 +130,7 @@ public sealed class MaxSelectionsRule : IDocumentValidatorRule
                         // An unknown fragment or a cycle is reported by HotChocolate's own rules; count nothing for it.
                         if (!fragments.TryGetValue(name, out var fragment) || !inProgress.Add(name))
                             break;
-                        inner = Measure(fragment.SelectionSet, fragments, measured, inProgress);
+                        inner = Measure(fragment.SelectionSet, fragments, measured, inProgress, recursionDepth + 1);
                         inProgress.Remove(name);
                         measured[name] = inner;
                     }
