@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   showErrorToast: vi.fn(),
   getPresignedUrl: vi.fn(),
   uploadFileMutate: vi.fn(),
+  completeUpload: vi.fn(),
   importSchemaFile: vi.fn(),
   previewSchemaImport: vi.fn(),
   getFileByFileId: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
 vi.mock("@/modules/data/storage/hooks/use-storage-file", () => ({
   useGetPreSignedUrlForUpload: () => ({ mutateAsync: mocks.getPresignedUrl, isPending: false }),
   useUploadFile: () => ({ mutateAsync: mocks.uploadFileMutate, isPending: false }),
+  useCompleteUpload: () => ({ mutateAsync: mocks.completeUpload, isPending: false }),
 }));
 
 vi.mock("@/modules/data/storage/services/storage.service", () => ({
@@ -218,9 +220,13 @@ describe("ImportSchemaModal", () => {
     await openReview(user);
 
     expect(mocks.getPresignedUrl).toHaveBeenCalledTimes(1);
+    expect(mocks.getPresignedUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "schema.json", accessModifier: "Private" }),
+    );
     expect(mocks.uploadFileMutate).toHaveBeenCalledWith(
       expect.objectContaining({ url: "u", headers: { "x-ms-blob-type": "BlockBlob" } }),
     );
+    expect(mocks.completeUpload).not.toHaveBeenCalled();
     expect(mocks.previewSchemaImport).toHaveBeenCalledTimes(1);
     expect(mocks.previewSchemaImport).toHaveBeenCalledWith({ fileId: "f1" });
     expect(mocks.importSchemaFile).not.toHaveBeenCalled();
@@ -662,6 +668,47 @@ describe("ImportSchemaModal", () => {
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByText("schema.json")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review changes" })).toBeEnabled();
+  });
+
+  it("completes the upload before the review when Storage requires it", async () => {
+    mocks.getPresignedUrl.mockResolvedValue({
+      isSuccess: true,
+      fileId: "f1",
+      fileVersionId: "v1",
+      uploadUrl: "u",
+      uploadCompletionRequired: true,
+    });
+    mocks.completeUpload.mockResolvedValue({ verificationStatus: "Verified" });
+    const user = userEvent.setup();
+    renderModal();
+    await openReview(user);
+
+    expect(mocks.completeUpload).toHaveBeenCalledWith({ fileId: "f1", fileVersionId: "v1" });
+    expect(mocks.completeUpload.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.previewSchemaImport.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("does not review a file Storage rejected on completion", async () => {
+    mocks.getPresignedUrl.mockResolvedValue({
+      isSuccess: true,
+      fileId: "f1",
+      fileVersionId: "v1",
+      uploadUrl: "u",
+      uploadCompletionRequired: true,
+    });
+    mocks.completeUpload.mockResolvedValue({ verificationStatus: "Rejected" });
+    const user = userEvent.setup();
+    renderModal();
+    await chooseFile(user);
+    await user.click(screen.getByRole("button", { name: "Review changes" }));
+
+    await waitFor(() =>
+      expect(mocks.showErrorToast).toHaveBeenCalledWith({
+        errors: "Something went wrong during upload",
+      }),
+    );
+    expect(mocks.previewSchemaImport).not.toHaveBeenCalled();
   });
 
   it("shows the generic toast when the upload fails", async () => {

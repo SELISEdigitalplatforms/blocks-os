@@ -380,7 +380,7 @@ describe("ImportKeysDialog — review", () => {
     await openReview(user);
 
     expect(mocks.getPresignedUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "keys.json", projectKey: "pk" }),
+      expect.objectContaining({ name: "keys.json", projectKey: "pk", accessModifier: "Private" }),
     );
     expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
     expect(calls.preview).toEqual([{ fileId: "file-1" }]);
