@@ -71,6 +71,19 @@ public class ReservedCollectionNameTests
     [InlineData("define", " secrets ")]
     [InlineData("define", "DataServiceConfigurations")]
     [InlineData("info", "ScheduleExecutions")]
+    [InlineData("define", "IdpAuthorizationCodes")]
+    [InlineData("info", "RepositoryTokens")]
+    [InlineData("define", "HostingProviders")]
+    [InlineData("info", "BlocksLLMModelConfigs")]
+    [InlineData("define", "CustomLLMModelConfigs")]
+    [InlineData("info", "ToolUserSecrets")]
+    [InlineData("define", "IntegrationCredentials")]
+    [InlineData("info", "PaymentProviders")]
+    [InlineData("define", "DriveConnections")]
+    [InlineData("info", "CaptchaConfigurations")]
+    [InlineData("define", "FirebaseConfiguration")]
+    [InlineData("info", "BlocksWebhooks")]
+    [InlineData("define", "SecretAuditLogs")]
     public async Task Create_OnAPlatformCollection_Returns400_AndWritesNothing(string endpoint, string collection)
     {
         var result = await CreateAsync(endpoint, collection);
@@ -144,6 +157,7 @@ public class ReservedCollectionNameTests
                 new SchemaDefinition { ItemId = "kvs2", SchemaName = "Leak2", CollectionName = " keyValueStores ", SchemaType = SchemaType.Entity, Fields = [new FieldDefinition { Name = "Key", Type = "String" }] },
                 new SchemaDefinition { ItemId = "sec", SchemaName = "Leak3", CollectionName = "Secrets", SchemaType = SchemaType.Entity, Fields = [new FieldDefinition { Name = "SecretKey", Type = "String" }] },
                 new SchemaDefinition { ItemId = "ten", SchemaName = "Leak4", CollectionName = "Tenants", SchemaType = SchemaType.Entity, Fields = [new FieldDefinition { Name = "Name", Type = "String" }] },
+                new SchemaDefinition { ItemId = "hook", SchemaName = "Leak5", CollectionName = "BlocksWebhooks", SchemaType = SchemaType.Entity, Fields = [new FieldDefinition { Name = "Url", Type = "String" }] },
                 new SchemaDefinition { ItemId = "ord", SchemaName = "Order", CollectionName = "sb_Orders", SchemaType = SchemaType.Entity, Fields = [new FieldDefinition { Name = "Name", Type = "String" }] },
                 new SchemaDefinition { ItemId = "dto", SchemaName = "Address", CollectionName = "", SchemaType = SchemaType.Dto, Fields = [new FieldDefinition { Name = "Street", Type = "String" }] },
             ],
