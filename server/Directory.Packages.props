@@ -77,7 +77,7 @@
     <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.7.3" />
     <PackageVersion Include="SeliseBlocks.Localization.OS" Version="4.0.2" />
     <PackageVersion Include="SeliseBlocks.MonitorDriver.OS" Version="4.1.0" />
-    <PackageVersion Include="SeliseBlocks.ReleaseDriver.OS" Version="4.0.7" />
+    <PackageVersion Include="SeliseBlocks.ReleaseDriver.OS" Version="4.0.8" />
     <PackageVersion Include="SeliseBlocks.Secrets.OS" Version="4.1.0" />
     <PackageVersion Include="SixLabors.Fonts" Version="2.1.2" />
     <PackageVersion Include="SSH.NET" Version="2026.0.0" />
