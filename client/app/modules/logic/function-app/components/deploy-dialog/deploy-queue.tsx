@@ -83,7 +83,7 @@ const stepText = (active: IActiveDeploy, record: IDeployRecord | null | undefine
 
 /**
  * The 409 of a second deploy: which deploy runs (version, step, started when and by whom), with a link that opens it.
- * The service knows the user id only; the name is shown when that user wrote the version, else "someone".
+ * The service knows the user id only (`user_id`, the version's `authorId` too); the name is shown when that user wrote the version, else "someone".
  */
 export const DeployBusyNotice = ({ active, onOpen }: Readonly<{ active: IActiveDeploy; onOpen: (active: IActiveDeploy) => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
