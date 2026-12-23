@@ -433,11 +433,11 @@ export default function ImportKeysDialog({
     }
   };
 
-  /** Uploads the file with the Storage sequence the dialog has always used, and returns its file id. */
+  /** Uploads the file to Storage as a Private file (the server reads it by its id), and returns its file id. */
   const uploadFile = async (file: File) => {
     const res = await getPresignedUrl({
       itemId: "",
-      accessModifier: "Public",
+      accessModifier: "Private",
       configurationName: "Default",
       name: file.name,
       projectKey,

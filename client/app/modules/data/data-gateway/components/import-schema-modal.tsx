@@ -43,6 +43,7 @@ import {
 import { showErrorToast } from "@/hooks/use-toast";
 import { isErrorWithErrors } from "@/lib/error";
 import {
+  useCompleteUpload,
   useGetPreSignedUrlForUpload,
   useUploadFile,
 } from "@/modules/data/storage/hooks/use-storage-file";
@@ -125,6 +126,7 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
 
   const { mutateAsync: getPresignedUrl } = useGetPreSignedUrlForUpload();
   const { mutateAsync: uploadFileMutate } = useUploadFile();
+  const { mutateAsync: completeUploadMutate } = useCompleteUpload();
   const { mutateAsync: importSchemaFile } = useImportSchemaFile({} as IImportFile);
   const { mutateAsync: previewSchemaImport } = usePreviewSchemaImport();
 
@@ -190,11 +192,11 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
     },
   };
 
-  /** Uploads the file to Storage as before the review existed, and returns its file id. */
+  /** Uploads the file to Storage as a Private file (the server reads it by its id), and returns its file id. */
   const uploadFile = async (file: File) => {
     const res = await getPresignedUrl({
       itemId: "",
-      accessModifier: "Public",
+      accessModifier: "Private",
       configurationName: "Default",
       name: file.name,
       projectKey,
@@ -213,6 +215,16 @@ export default function ImportSchemaModal({ projectKey, onClose }: IImportFilesM
       file,
       headers: res.requiredHeaders,
     });
+
+    if (res.uploadCompletionRequired) {
+      const completion = await completeUploadMutate({
+        fileId: res.fileId,
+        fileVersionId: res.fileVersionId ?? "",
+      });
+      if (completion.verificationStatus !== "Verified") {
+        throw new Error(completion.rejectionReason ?? "File failed verification");
+      }
+    }
 
     await storageService.file.getFileByFileId({
       itemId: res.fileId,
