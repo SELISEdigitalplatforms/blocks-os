@@ -118,22 +118,40 @@ namespace Api.Tests.Os.Controllers
         private LogController Controller() => new(_service.Object, _bs.Object);
 
         // NOTE: All LogController endpoints are gated behind "blocks-os::log::gets".
-        // GetLogs, GetLogsByDate and Live are disabled: they always answer 403 and never
-        // reach the log service.
+        // These tests assert delegation behavior only; the attribute is not
+        // exercised by direct controller invocation.
 
         [Fact]
-        public void GetLogs_ReturnsForbidden() => AssertForbidden(Controller().GetLogs());
-
-        [Fact]
-        public void GetLogsByDate_ReturnsForbidden() => AssertForbidden(Controller().GetLogsByDate());
-
-        [Fact]
-        public void Live_ReturnsForbidden() => AssertForbidden(Controller().Live());
-
-        private void AssertForbidden(IActionResult result)
+        public async Task GetLogs_ReturnsOk()
         {
-            result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(403);
-            _service.VerifyNoOtherCalls();
+            _service.Setup(s => s.GetLogsAsync(It.IsAny<GetLogsRequest>()))
+                    .ReturnsAsync(new GetLogsResponse { TotalCount = 2 });
+
+            var result = await Controller().GetLogs(new GetLogsRequest { ServiceName = "svc" });
+
+            result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task GetLogsByDate_DelegatesToService()
+        {
+            var expected = new GetLogsResponse { TotalCount = 5 };
+            _service.Setup(s => s.GetLogsByDateAsync(It.IsAny<LogsByDateRequest>())).ReturnsAsync(expected);
+
+            var response = await Controller().GetLogsByDate(new LogsByDateRequest { ServiceName = "svc" });
+
+            response.Should().BeSameAs(expected);
+        }
+
+        [Fact]
+        public async Task Live_ReturnsOk()
+        {
+            _service.Setup(s => s.GetLiveLogsAsync(It.IsAny<LiveLogRequest>()))
+                    .ReturnsAsync(new GetLogsResponse());
+
+            var result = await Controller().Live(new LiveLogRequest { Name = "svc" });
+
+            result.Should().BeOfType<OkObjectResult>();
         }
     }
 
@@ -143,17 +161,26 @@ namespace Api.Tests.Os.Controllers
         private readonly Mock<IBlocksServicesService> _bs = new();
         private TraceController Controller() => new(_service.Object, _bs.Object);
 
-        // GetTraces and GetTrace are disabled: they always answer 403 and never reach the trace service.
         [Fact]
-        public void GetTraces_ReturnsForbidden() => AssertForbidden(Controller().GetTraces());
-
-        [Fact]
-        public void GetTrace_ReturnsForbidden() => AssertForbidden(Controller().GetTrace());
-
-        private void AssertForbidden(IActionResult result)
+        public async Task GetTraces_DelegatesToService()
         {
-            result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(403);
-            _service.VerifyNoOtherCalls();
+            var expected = new BaseQueryListResponse<System.Linq.IQueryable<TraceProjection>>();
+            _service.Setup(s => s.GetTracesAsync(It.IsAny<GetTracesRequest>())).ReturnsAsync(expected);
+
+            var response = await Controller().GetTraces(new GetTracesRequest());
+
+            response.Should().BeSameAs(expected);
+        }
+
+        [Fact]
+        public async Task GetTrace_DelegatesToService()
+        {
+            var expected = new BaseQueryListResponse<System.Linq.IQueryable<SingleTraceProjection>>();
+            _service.Setup(s => s.GetTraceAsync(It.IsAny<GetTraceRequest>())).ReturnsAsync(expected);
+
+            var response = await Controller().GetTrace(new GetTraceRequest { TraceId = "t1" });
+
+            response.Should().BeSameAs(expected);
         }
 
         [Fact]

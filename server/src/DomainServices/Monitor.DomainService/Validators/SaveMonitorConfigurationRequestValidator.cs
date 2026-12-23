@@ -3,6 +3,7 @@ using System.Net;
 using Monitor.DomainService.Monitor.Models;
 using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Services;
+using Monitor.DomainService.Shared.Utilities;
 
 
 namespace Monitor.DomainService.Validators
@@ -11,7 +12,9 @@ namespace Monitor.DomainService.Validators
     {
         private readonly IMonitorConfigurationRepoService _monitorConfigurationRepoService;
 
-        public SaveMonitorConfigurationRequestValidator(IMonitorConfigurationRepoService monitorConfigurationRepoService)
+        public SaveMonitorConfigurationRequestValidator(
+            IMonitorConfigurationRepoService monitorConfigurationRepoService,
+            IMonitorOutboundGuard outboundGuard)
         {
             _monitorConfigurationRepoService = monitorConfigurationRepoService;
             ClassLevelCascadeMode = CascadeMode.Stop;
@@ -28,7 +31,8 @@ namespace Monitor.DomainService.Validators
             RuleFor(x => x.Url)
                 .NotEmpty().WithMessage("URL is required.")
                 .Must(IsValidUrl).WithMessage("URL is not valid or unreachable.")
-                .MustAsync(BeUniqueUrl).WithMessage("A monitor with this URL already exists.");
+                .MustAsync(BeUniqueUrl).WithMessage("A monitor with this URL already exists.")
+                .MustAsync((url, token) => outboundGuard.IsPublicDomainUrlAsync(url, token)).WithMessage(MonitorUrlMessages.NotPublic);
         }
 
         private static bool IsValidUrl(string url)
