@@ -156,6 +156,28 @@ namespace Configuration.DomainService.Tests.Integration
             filtered.Single().MessageId.Should().Be("c2-" + token);
         }
 
+        [Theory]
+        [InlineData("[")]
+        [InlineData("(q3)")]
+        [InlineData(".*")]
+        public async Task GetMailBoxAggregatedMailsAsync_MatchesTheTypedTextLiterally(string typed)
+        {
+            var token = "TKN" + Guid.NewGuid().ToString("N");
+            await SeedAsync(
+                Mail("hit-" + token, $"{token} [a] .* (Q3)", MailStatus.Sent, DateTime.UtcNow),
+                Mail("miss-" + token, $"{token} plain q3", MailStatus.Sent, DateTime.UtcNow));
+            var search = typed switch { "[" => $"{token} [", "(q3)" => ".* (q3)", _ => $"{token} [a] .*" };
+
+            var (mails, _) = await NewRepository().GetMailBoxAggregatedMailsAsync(new GetMailBoxMailsRequest
+            {
+                SearchText = search,
+                PageNumber = 1,
+                PageSize = 100
+            });
+
+            mails.Select(m => m.MessageId).Should().Contain("hit-" + token).And.NotContain("miss-" + token);
+        }
+
         /// <summary>25 outgoing mails, one row each, the newest first in the list (mail 00 is the newest).</summary>
         private async Task<string> SeedTwentyFiveAsync()
         {
