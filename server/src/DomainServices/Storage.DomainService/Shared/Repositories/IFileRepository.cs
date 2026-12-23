@@ -20,6 +20,16 @@ namespace Storage.DomainService.Services
         Task<File> GetFileByItemIdAsync(string itemId, string tenantId);
         (IEnumerable<BsonDocument>, FileResponse[]) GetRequiredFiles(IEnumerable<string> fileIds, long? version);
         Task<(IQueryable<T>?, long)> GetFilesInfoAsync<T, R>(R query) where R : BaseGetsRequest<GetFilesInfoFilter>;
+
+        /// <summary>
+        /// Every file matching the query's filter, in its sort order and ignoring its page, in batches. Only the
+        /// fields an access decision needs are loaded.
+        /// </summary>
+        IAsyncEnumerable<IReadOnlyList<File>> FindFilesForAccessCheckAsync(GetFilesInfoRequest query, CancellationToken cancellationToken = default);
+
+        /// <summary>The info rows of the given files, in no particular order.</summary>
+        Task<List<GetFile>> GetFilesInfoByIdsAsync(IReadOnlyCollection<string> itemIds, CancellationToken cancellationToken = default);
+
         Task<FileVersion> GetFileVersions(string fileStorageId);
         Task DeleteFilesAsync(IEnumerable<File> files);
 
