@@ -32,7 +32,8 @@ namespace Scheduler.DomainService.Tests
             _service = new ScheduleService(
                 _scheduleRepository.Object,
                 _messageClient.Object,
-                Mock.Of<ILogger<ScheduleService>>());
+                Mock.Of<ILogger<ScheduleService>>(),
+                webhookGuard: TestWebhookGuard.Create());
         }
 
         public void Dispose()
@@ -55,6 +56,50 @@ namespace Scheduler.DomainService.Tests
                 ? (webhook ?? new WebhookConfiguration { Url = url, Method = method })
                 : webhook,
         };
+
+        // ---------- Webhook address ----------
+
+        [Theory]
+        [InlineData("http://127.0.0.1:5000/hook")]
+        [InlineData("http://internal.test/hook")]
+        [InlineData("ftp://webhook.example.com/hook")]
+        public async Task Create_UrlWithoutAPublicAddress_IsRefusedAndWritesNothing(string url)
+        {
+            var result = await _service.CreateScheduleAsync(CreateWebhookRequest(url));
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().Equal(new Dictionary<string, string> { ["validation_failed"] = ScheduleWebhookGuard.NotAllowedMessage });
+            _scheduleRepository.Verify(r => r.CreateAsync(It.IsAny<Schedule>()), Times.Never);
+            _messageClient.VerifyNoOtherCalls();
+        }
+
+        [Theory]
+        [InlineData("https://webhook.example.com/hook", true, false)]
+        [InlineData("https://webhook.example.com/hook", false, false)]
+        [InlineData("http://127.0.0.1:5000/hook", true, false)]
+        [InlineData("http://127.0.0.1:5000/hook", false, true)]
+        public async Task Update_UrlWithoutAPublicAddress_OnlySwitchingOffAnUnchangedUrlIsSaved(string storedUrl, bool isActive, bool saved)
+        {
+            _scheduleRepository.Setup(r => r.GetByIdAsync("sched-1")).ReturnsAsync(new Schedule
+            {
+                ItemId = "sched-1",
+                Kind = ScheduleKind.Application,
+                Webhook = new WebhookConfiguration { Url = storedUrl, Method = "POST" },
+            });
+
+            var result = await _service.UpdateScheduleAsync(new UpdateScheduleRequestDto
+            {
+                ItemId = "sched-1",
+                Name = "Test",
+                Payload = "{}",
+                CronExpression = "0 9 * * *",
+                IsActive = isActive,
+                Webhook = new WebhookConfiguration { Url = "http://127.0.0.1:5000/hook", Method = "POST" },
+            });
+
+            result.IsSuccess.Should().Be(saved);
+            _scheduleRepository.Verify(r => r.UpdateAsync(It.IsAny<Schedule>()), saved ? Times.Once() : Times.Never());
+        }
 
         // ---------- Create ----------
 
@@ -657,7 +702,7 @@ namespace Scheduler.DomainService.Tests
         // ---------- Create fields and fixes (spec #285 6.1, D23) ----------
 
         private ScheduleService ServiceWith(IOrganizationReader? organizations) =>
-            new(_scheduleRepository.Object, _messageClient.Object, Mock.Of<ILogger<ScheduleService>>(), organizationReader: organizations);
+            new(_scheduleRepository.Object, _messageClient.Object, Mock.Of<ILogger<ScheduleService>>(), organizationReader: organizations, webhookGuard: TestWebhookGuard.Create());
 
         [Fact]
         public void EmptyJsonBindsCreateActiveAndUpdateInactive()

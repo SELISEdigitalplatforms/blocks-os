@@ -1493,10 +1493,19 @@ namespace Storage.DomainService.Services
             return true;
         }
 
+        /// <summary>
+        /// Lists the files the caller may view; the total counts only those. The stored <c>Url</c> is never returned:
+        /// it is the signed upload link of the first version, and its path alone can be enough to read the blob.
+        /// A download link comes from get-file, which checks the download permission.
+        /// </summary>
         public async Task<GetFilesInfoResponse> GetFilesInfoAsync(GetFilesInfoRequest query)
         {
+            ArgumentNullException.ThrowIfNull(query);
 
-            var (data, count) = await _fileRepository.GetFilesInfoAsync<GetFile, GetFilesInfoRequest>(query);
+            // An impersonated session may see every file, so the database can page and count directly.
+            var (data, count) = BlocksContext.GetContext()?.Impersonated == true
+                ? await _fileRepository.GetFilesInfoAsync<GetFile, GetFilesInfoRequest>(query).ConfigureAwait(false)
+                : await GetViewableFilesInfoAsync(query).ConfigureAwait(false);
 
             // DirectoryId is where every write path stores the parent; the legacy element is only a fallback.
             var files = data?.ToList();
@@ -1505,6 +1514,7 @@ namespace Storage.DomainService.Services
                 foreach (var file in files)
                 {
                     file.ParentDirectoryID = FileParentDirectory.Resolve(file.StoredDirectoryId, file.ParentDirectoryID);
+                    file.Url = string.Empty;
                 }
             }
 
@@ -1514,6 +1524,33 @@ namespace Storage.DomainService.Services
                 TotalCount = count
             };
         }
+
+        /// <summary>
+        /// One page of the files the caller may view, and how many there are. Access is decided in memory, so every
+        /// matching file is checked before paging; only the page's own rows are then loaded in full.
+        /// </summary>
+        private async Task<(IQueryable<GetFile>?, long)> GetViewableFilesInfoAsync(GetFilesInfoRequest query)
+        {
+            var skip = (long)query.Page * query.PageSize;
+            var pageIds = new List<string>();
+            long count = 0;
+
+            await foreach (var batch in _fileRepository.FindFilesForAccessCheckAsync(query).ConfigureAwait(false))
+            {
+                var viewable = await _accessResolver.FilterPermittedAsync(batch.Select(Describe).ToList(), ObjectPermission.View).ConfigureAwait(false);
+                foreach (var file in viewable)
+                {
+                    // A page size of 0 means no limit, as it does in the database query.
+                    if (count >= skip && (query.PageSize == 0 || pageIds.Count < query.PageSize)) pageIds.Add(file.ResourceId);
+                    count++;
+                }
+            }
+
+            var rowsById = (await _fileRepository.GetFilesInfoByIdsAsync(pageIds).ConfigureAwait(false)).ToDictionary(f => f.ItemId, StringComparer.Ordinal);
+            var rows = pageIds.Where(rowsById.ContainsKey).Select(id => rowsById[id]).ToList();
+            return (rows.AsQueryable(), count);
+        }
+
         public async Task<BaseMutationResponse> UpdateFileAsync(UpdateFileRequest command)
         {
 
@@ -1626,12 +1663,14 @@ namespace Storage.DomainService.Services
         }
 
         private Task<bool> AuthorizeFileAsync(File file, ObjectPermission permission, string action, CancellationToken cancellationToken) =>
-            AuthorizeAsync(new ObjectResourceDescriptor
-            {
-                ResourceId = file.ItemId, AncestorIds = file.AncestorIds ?? new(),
-                InheritsParentAccess = file.InheritsParentAccess, CreatedBy = file.CreatedBy,
-                OrganizationId = file.OrganizationId, ObjectAccessLevel = file.ObjectAccessLevel,
-            }, ObjectResourceType.File, permission, action, cancellationToken);
+            AuthorizeAsync(Describe(file), ObjectResourceType.File, permission, action, cancellationToken);
+
+        private static ObjectResourceDescriptor Describe(File file) => new()
+        {
+            ResourceId = file.ItemId, AncestorIds = file.AncestorIds ?? new(),
+            InheritsParentAccess = file.InheritsParentAccess, CreatedBy = file.CreatedBy,
+            OrganizationId = file.OrganizationId, ObjectAccessLevel = file.ObjectAccessLevel,
+        };
 
         private async Task<bool> AuthorizeAsync(ObjectResourceDescriptor resource, ObjectResourceType resourceType,
             ObjectPermission permission, string action, CancellationToken cancellationToken)

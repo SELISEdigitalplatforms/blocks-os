@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using DataGateway.DomainService.Models.Constants;
 using HotChocolate.Language;
 using Microsoft.AspNetCore.Http;
 
@@ -70,7 +71,7 @@ internal static class GraphQLIntrospectionHelper
         {
             if (definition is OperationDefinitionNode operation
                 && operation.Operation == OperationType.Query
-                && SelectionSetContainsIntrospection(operation.SelectionSet, fragments, visitedFragments))
+                && SelectionSetContainsIntrospection(operation.SelectionSet, fragments, visitedFragments, depth: 1))
             {
                 return true;
             }
@@ -82,11 +83,21 @@ internal static class GraphQLIntrospectionHelper
     private static bool SelectionSetContainsIntrospection(
         SelectionSetNode? selectionSet,
         IReadOnlyDictionary<string, FragmentDefinitionNode> fragments,
-        HashSet<string> visitedFragments)
+        HashSet<string> visitedFragments,
+        int depth)
     {
         if (selectionSet is null)
         {
             return false;
+        }
+
+        // Stack-safety cap. This runs before HotChocolate, on anonymous requests, so nothing else bounds it:
+        // a fragment chain is flat to the parser but recurses once per link here and would overflow the stack
+        // (finding 1527). A document too deep to walk safely is treated as a refusal — an anonymous caller has
+        // no legitimate reason to send one — so the anonymous-introspection gate rejects it either way.
+        if (depth > GraphQlConstant.MaxValidationRecursionDepth)
+        {
+            return true;
         }
 
         foreach (var selection in selectionSet.Selections)
@@ -99,7 +110,7 @@ internal static class GraphQLIntrospectionHelper
                         return true;
                     }
 
-                    if (SelectionSetContainsIntrospection(field.SelectionSet, fragments, visitedFragments))
+                    if (SelectionSetContainsIntrospection(field.SelectionSet, fragments, visitedFragments, depth + 1))
                     {
                         return true;
                     }
@@ -107,7 +118,7 @@ internal static class GraphQLIntrospectionHelper
                     break;
 
                 case InlineFragmentNode inlineFragment:
-                    if (SelectionSetContainsIntrospection(inlineFragment.SelectionSet, fragments, visitedFragments))
+                    if (SelectionSetContainsIntrospection(inlineFragment.SelectionSet, fragments, visitedFragments, depth + 1))
                     {
                         return true;
                     }
@@ -119,7 +130,7 @@ internal static class GraphQLIntrospectionHelper
                     // new to add: had it contained introspection, the walk would have returned.
                     if (visitedFragments.Add(fragmentSpread.Name.Value)
                         && fragments.TryGetValue(fragmentSpread.Name.Value, out var fragment)
-                        && SelectionSetContainsIntrospection(fragment.SelectionSet, fragments, visitedFragments))
+                        && SelectionSetContainsIntrospection(fragment.SelectionSet, fragments, visitedFragments, depth + 1))
                     {
                         return true;
                     }

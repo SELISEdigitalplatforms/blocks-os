@@ -50,8 +50,8 @@
     <PackageVersion Include="Hangfire.AspNetCore" Version="1.8.24" />
     <PackageVersion Include="Hangfire.MemoryStorage" Version="1.8.1.2" />
     <PackageVersion Include="Hangfire.Mongo" Version="1.16.1" />
-    <PackageVersion Include="HotChocolate.AspNetCore" Version="15.1.17" />
-    <PackageVersion Include="HotChocolate.Types" Version="15.1.17" />
+    <PackageVersion Include="HotChocolate.AspNetCore" Version="15.1.23" />
+    <PackageVersion Include="HotChocolate.Types" Version="15.1.23" />
     <PackageVersion Include="Jint" Version="4.15.3" />
     <PackageVersion Include="JUnitLogger" Version="1.0.1" />
     <PackageVersion Include="KubernetesClient" Version="17.0.14" />

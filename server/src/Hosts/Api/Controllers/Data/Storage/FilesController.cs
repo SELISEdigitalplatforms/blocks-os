@@ -58,7 +58,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>
-        /// Retrieves multiple files Information.
+        /// Lists information about the files the caller may view. <c>url</c> is always empty; use get-file for a download link.
         /// </summary>
         /// <param name="request">The request containing file details.</param>
         /// <returns>A response containing the file details or null if not found.</returns>

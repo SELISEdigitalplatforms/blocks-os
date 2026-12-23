@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Blocks.Genesis;
+using Configuration.DomainService.Webhooks;
 using Microsoft.Extensions.Logging;
 using Proxy.DomainService.Services;
 using Proxy.DomainService.Utils;
@@ -28,6 +29,7 @@ namespace Scheduler.DomainService.Services
         private readonly TimeProvider _timeProvider;
         private readonly HttpClient _httpClient;
         private readonly IProxyVariableResolver? _variableResolver;
+        private readonly ScheduleWebhookGuard _webhookGuard;
 
         public SchedulePublisherService(
             ILogger<SchedulePublisherService> logger,
@@ -36,7 +38,8 @@ namespace Scheduler.DomainService.Services
             ITenants tenants,
             IScheduleExecutionRecorder? recorder = null,
             TimeProvider? timeProvider = null,
-            IProxyVariableResolver? variableResolver = null)
+            IProxyVariableResolver? variableResolver = null,
+            ScheduleWebhookGuard? webhookGuard = null)
         {
             _logger = logger;
             _scheduleDataContext = scheduleDataContext;
@@ -45,12 +48,17 @@ namespace Scheduler.DomainService.Services
             _recorder = recorder ?? NullScheduleExecutionRecorder.Instance;
             _timeProvider = timeProvider ?? TimeProvider.System;
             _variableResolver = variableResolver;
+            _webhookGuard = webhookGuard ?? new ScheduleWebhookGuard();
             _httpClient = CreateHttpClient();
         }
 
         private static readonly Action<ILogger, string, int, Exception?> _logVariablesUnresolved =
             LoggerMessage.Define<string, int>(LogLevel.Warning, new EventId(0, "ScheduleVariablesUnresolved"),
                 "Schedule {ItemId} not sent: {Count} configuration variable(s) could not be resolved.");
+
+        private static readonly Action<ILogger, string, string, Exception?> _logWebhookNotAllowed =
+            LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(0, "ScheduleWebhookNotAllowed"),
+                "Webhook for schedule {ItemId} not sent: host {Host} does not have a public address.");
 
         private static readonly Action<ILogger, string, string, Exception?> _logVariableResolveFailed =
             LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(0, "ScheduleVariableResolveFailed"),
@@ -66,7 +74,8 @@ namespace Scheduler.DomainService.Services
         /// <summary>The webhook call's timeout; Hangfire's shutdown timeout must be longer.</summary>
         public static readonly TimeSpan WebhookTimeout = TimeSpan.FromSeconds(30);
 
-        protected virtual HttpClient CreateHttpClient() => new() { Timeout = WebhookTimeout };
+        protected virtual HttpClient CreateHttpClient() =>
+            new(_webhookGuard.CreateHandler(), disposeHandler: true) { Timeout = WebhookTimeout };
 
         protected virtual string BuildSnapshot(Schedule schedule) => ScheduleSnapshot.Build(schedule);
 
@@ -163,6 +172,12 @@ namespace Scheduler.DomainService.Services
                 status = (int)response.StatusCode;
                 body = await ReadBodyAsync(response);
                 LogWebhookResponse(schedule, webhook, response);
+            }
+            catch (HttpRequestException ex) when (ex.InnerException is WebhookAddressRejectedException)
+            {
+                _logWebhookNotAllowed(_logger, schedule.ItemId, WebhookHost(webhook.Url), null);
+                status = 422;
+                body = ScheduleWebhookGuard.NotAllowedMessage;
             }
             catch (HttpRequestException ex)
             {
