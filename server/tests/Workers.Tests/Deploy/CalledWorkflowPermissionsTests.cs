@@ -33,7 +33,7 @@ public sealed class CalledWorkflowPermissionsTests
     [Fact]
     public void The_ci_workflows_call_reusable_workflows()
     {
-        CallingJobs().Should().HaveCountGreaterThanOrEqualTo(6, "build and update-gitops in ci-dev, ci-stg and ci_prod");
+        CallingJobs().Should().HaveCountGreaterThanOrEqualTo(3, "build in ci-dev, ci-stg and ci_prod");
     }
 
     [Theory]
