@@ -55,7 +55,6 @@ namespace Api.Controllers.Os
             var result = await _logService.GetLiveLogsAsync(request);
             return Ok(result);
         }
-
         [HttpGet]
         [ProtectedEndPoint("blocks-os::log::gets")]
         public async Task<List<BlocksServiceItem>> GetBlocksServices()

@@ -1,4 +1,4 @@
-﻿using Blocks.Genesis;
+using Blocks.Genesis;
 using FluentAssertions;
 using Mail.DomainService.Dtos;
 using Mail.DomainService.Entities;
@@ -965,6 +965,57 @@ namespace Mail.DomainService.Tests
 
             tenants.Should().Equal("project-tenant");
             _smtp.Hosts.Should().Equal("smtp.example.com");
+        }
+
+        /// <summary>
+        /// Answers like <see cref="PlatformMailConfigurationSource"/>: the root record for a credential-less copy, the
+        /// record itself otherwise. Unlike <see cref="FixedPlatformSource"/>, a second lookup on the root record it
+        /// handed back answers "own record, caller's tenant", as the real source does.
+        /// </summary>
+        private sealed class CopyRulePlatformSource(MailServerConfiguration root) : IPlatformMailConfigurationSource
+        {
+            public List<string?> Calls { get; } = [];
+
+            public Task<EffectiveMailConfiguration> ResolveAsync(MailServerConfiguration chosen, CancellationToken cancellationToken = default)
+            {
+                Calls.Add(chosen.AccountPasswordReference ?? "<copy>");
+                return Task.FromResult(PlatformMailConfigurationSource.IsPlatformCopy(chosen)
+                    ? new EffectiveMailConfiguration(root, "root-tenant")
+                    : new EffectiveMailConfiguration(chosen, null));
+            }
+        }
+
+        /// <summary>
+        /// The stg-to-main merge of 2026-12-20 left the platform lookup in the send twice: the second pass saw the root
+        /// record, reset the credential tenant to the caller's, and every platform-copy send failed with
+        /// MAIL_CREDENTIAL_FAILED (SecretNotFoundException in the project's Blocks Secrets).
+        /// </summary>
+        [Fact]
+        public async Task PlatformCopy_IsResolvedOnce_AndItsPasswordIsReadInTheRootTenant()
+        {
+            var mail = AMail();
+            mail.MailServerConfiguration = new MailServerConfiguration { ItemId = "cfg-1", IsDefault = true, SenderName = "Project sender", SenderAddress = "no-reply@example.com" };
+            GivenMail(mail);
+            GivenAttachments();
+            var root = new MailServerConfiguration
+            {
+                ItemId = "cfg-1", IsDefault = true, Host = "root-smtp.example.com", Port = 587, SenderName = "Project sender",
+                SenderAddress = "platform@example.com", SenderUserName = "root-user", AccountPasswordReference = "root-ref",
+                IsEnableSnsConfiguration = false,
+            };
+            var platform = new CopyRulePlatformSource(root);
+            var (password, tenants) = RecordingPassword("root-pass");
+
+            using (new Blocks.TestSupport.BlocksTestContext(tenantId: "project-tenant"))
+            {
+                var result = await CreateService(password.Object, platform).ProcessSendMailAsync(_given!);
+                result.Succeeded.Should().BeTrue();
+            }
+
+            tenants.Should().Equal("root-tenant");
+            platform.Calls.Should().Equal(new string?[] { "<copy>" }, "the platform source is asked once per send");
+            _smtp.Hosts.Should().Equal("root-smtp.example.com");
+            _smtp.Credentials.Should().Equal(("root-user", "root-pass"));
         }
 
         /// <summary>
