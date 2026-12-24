@@ -88,6 +88,53 @@ namespace Shared.Tests.Lmt.Utilities
         }
 
         [Fact]
+        public void RedactAttributes_GatewayHeaders_AreMaskedAndTheOthersKept()
+        {
+            var attributes = new Dictionary<string, object?>
+            {
+                ["http.headers"] =
+                    "{\"Host\":\"app.test\",\"x-blocks-key\":\"tenant-1\",\"x-envoy-peer-metadata\":\"Q2x1c\\\"3Rlcg\"," +
+                    "\"X-Envoy-External-Address\":\"10.0.0.5\",\"X-Original-For\":\"10.0.0.6:54352\",\"x-azure-fdid\":\"fd-1\"," +
+                    "\"x-original-url\":\"/cb?state=1\\u0026code=hNO1j7\",\"x-request-id\":\"r-1\"}"
+            };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes["http.headers"].Should().Be(
+                "{\"Host\":\"app.test\",\"x-blocks-key\":\"tenant-1\",\"x-envoy-peer-metadata\":\"" + Placeholder + "\"," +
+                "\"X-Envoy-External-Address\":\"" + Placeholder + "\",\"X-Original-For\":\"" + Placeholder + "\",\"x-azure-fdid\":\"" + Placeholder + "\"," +
+                "\"x-original-url\":\"/cb?state=1\\u0026code=" + Placeholder + "\",\"x-request-id\":\"r-1\"}");
+        }
+
+        [Theory]
+        [InlineData("http.request.header.x-envoy-peer-metadata")]
+        [InlineData("http.request.header.x_original_for")]
+        [InlineData("http.request.header.x-azure-ref")]
+        public void RedactAttributes_GatewayHeaderAsItsOwnAttribute_IsMasked(string key)
+        {
+            var attributes = new Dictionary<string, object?> { [key] = "internal" };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes[key].Should().Be(Placeholder);
+        }
+
+        [Fact]
+        public void RedactAttributes_SignInCodeInTheQueryAttribute_IsMasked()
+        {
+            var attributes = new Dictionary<string, object?>
+            {
+                ["http.query"] = "{\"code\":\"hNO1j7\",\"state\":\"st1\"}",
+                ["error.body"] = "{\"code\":\"invalid_request\"}"
+            };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes["http.query"].Should().Be("{\"code\":\"" + Placeholder + "\",\"state\":\"st1\"}");
+            attributes["error.body"].Should().Be("{\"code\":\"invalid_request\"}");
+        }
+
+        [Fact]
         public void RedactAttributes_NonSensitiveNumericAndBooleanValues_AreUnchanged()
         {
             var attributes = new Dictionary<string, object?>
