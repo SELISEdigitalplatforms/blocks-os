@@ -114,12 +114,12 @@ internal sealed class WorkflowImportTargetReader : IWorkflowImportTargetReader
     public Task<IReadOnlySet<string>> ExistingMailTemplatesAsync(IReadOnlyCollection<string> names, CancellationToken ct) =>
         WhereAsync(names, async name =>
         {
-            // The search is a pattern: the name is escaped, then matched exactly.
+            // The search matches part of a name or subject, as text: only the exact name counts.
             var page = await _templates.GetAllTemplatesAsync(new GetAllTemplates
             {
                 PageNumber = 0,
                 PageSize = _templatePageSize,
-                SearchKey = System.Text.RegularExpressions.Regex.Escape(name),
+                SearchKey = name,
             }).ConfigureAwait(false);
             return page?.Templates?.Any(t => string.Equals(t.Name, name, StringComparison.Ordinal)) == true;
         });

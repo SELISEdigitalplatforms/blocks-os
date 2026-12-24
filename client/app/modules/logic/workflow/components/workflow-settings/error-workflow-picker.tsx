@@ -16,9 +16,6 @@ import { cn } from "@/lib/utils";
 import { useGetWorkflowById, useGetWorkflows } from "@/modules/logic/workflow/hooks/use-workflow-api";
 import { useT } from "@seliseblocks/genesis-os";
 
-// The list's `search` is a server-side regex: typed text must match itself only.
-const escapeRegex = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-
 type Props = {
   id?: string;
   /** The workflow whose settings are open; it can't handle its own failures, so it is left out. */
@@ -37,7 +34,7 @@ export const ErrorWorkflowPicker = ({ id, currentWorkflowId, value, onChange }: 
   const { data: list, isLoading } = useGetWorkflows({
     hasErrorTrigger: true,
     excludeItemId: currentWorkflowId,
-    search: debouncedSearch ? escapeRegex(debouncedSearch) : undefined,
+    search: debouncedSearch || undefined,
     pageNumber: 0,
     pageSize: 50,
   });
