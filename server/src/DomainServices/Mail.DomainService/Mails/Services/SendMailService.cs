@@ -219,7 +219,7 @@ namespace Mail.DomainService.Mails
                         configuration.ItemId,
                         resolved.FailureClass,
                         resolved.ExceptionType ?? MailLog.None);
-                    return await FailAsync(mailToBeSent, mailBody.Attachments.Count, MailSendResult.Failed(PasswordFailureCode(resolved.FailureClass)));
+                    return await FailAsync(mailToBeSent, mailBody.Attachments.Count, MailSendResult.Failed(VaultReadFailureCode(resolved.FailureClass)));
                 }
 
                 // In memory only, for this one send; put back below so the plaintext does not
@@ -287,7 +287,7 @@ namespace Mail.DomainService.Mails
             exception is MailAttachmentException ? exception.Message : exception.GetType().Name;
 
         /// <summary>The code of a password that could not be read, by its failure class.</summary>
-        private static string PasswordFailureCode(string? failureClass) =>
+        private static string VaultReadFailureCode(string? failureClass) =>
             failureClass == MailPasswordResult.VaultUnavailable ? MailFailureCode.VaultUnavailable : MailFailureCode.CredentialFailed;
 
         /// <summary>
