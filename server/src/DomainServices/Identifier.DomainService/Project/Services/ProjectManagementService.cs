@@ -38,6 +38,7 @@ namespace Identifier.DomainService.Projects
         private readonly IBuiltInNotificationSender? _notificationSender;
         private readonly ITenantDbConnectionProtector _connectionProtector;
         private readonly IRepositoryDomainUsage _repositoryDomainUsage;
+        private readonly ProviderLinkGuard _providerLinkGuard;
 
         private const string _tenantTokenPublicCertificateCachePrefix = "tetocertpublic::";
         private const string UpsertAction = "upsert";
@@ -62,8 +63,10 @@ namespace Identifier.DomainService.Projects
                                         IHttpClientFactory httpClientFactory,
                                         ITenantDbConnectionProtector connectionProtector,
                                         IRepositoryDomainUsage repositoryDomainUsage,
-                                        IBuiltInNotificationSender? notificationSender = null)
+                                        IBuiltInNotificationSender? notificationSender = null,
+                                        ProviderLinkGuard? providerLinkGuard = null)
         {
+            _providerLinkGuard = providerLinkGuard ?? new ProviderLinkGuard();
             _connectionProtector = connectionProtector;
             _repositoryDomainUsage = repositoryDomainUsage;
             _projectRepository = projectRepository;
@@ -1584,6 +1587,11 @@ namespace Identifier.DomainService.Projects
             }
 
             var isSymmetric = request.Algorithms[0].IsSymmetric();
+            if (!isSymmetric && !await IsKeySourceLinkAllowedAsync(request, existing))
+            {
+                return Failed(ProviderLinkGuard.NotAllowedCode, ProviderLinkGuard.NotAllowedMessage);
+            }
+
             var provider = existing ?? new ThirdPartyJwtProvider
             {
                 ItemId = Guid.NewGuid().ToString(),
@@ -1791,6 +1799,22 @@ namespace Identifier.DomainService.Projects
             }
         }
 
+        /// <summary>
+        /// Checks the one link the provider is configured with. A stored link that stays as it is does not stop a
+        /// provider from being switched off.
+        /// </summary>
+        private async Task<bool> IsKeySourceLinkAllowedAsync(
+            SaveThirdPartyJwtProviderRequest request,
+            ThirdPartyJwtProvider? existing)
+        {
+            var isCertificate = !string.IsNullOrWhiteSpace(request.PublicCertificatePath);
+            var link = (isCertificate ? request.PublicCertificatePath : request.JwksUrl)!.Trim();
+            var storedLink = isCertificate ? existing?.PublicCertificatePath : existing?.JwksUrl;
+
+            return (!request.IsActive && string.Equals(link, storedLink, StringComparison.Ordinal))
+                || await _providerLinkGuard.IsUrlAllowedAsync(link);
+        }
+
         // Returns the rejection when the uploaded certificate cannot be used, otherwise null.
         private async Task<SaveThirdPartyJwtProviderResponse?> ApplyAsymmetricKeySourceAsync(
             ThirdPartyJwtProvider provider,
@@ -1903,8 +1927,13 @@ namespace Identifier.DomainService.Projects
             try
             {
                 data = await _httpClientFactory
-                    .CreateClient()
+                    .CreateClient(ProviderLinkGuard.HttpClientName)
                     .GetByteArrayAsync(provider.PublicCertificatePath);
+            }
+            catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+            {
+                // Larger than any certificate the upload accepts, so it is refused below as unreadable.
+                data = [];
             }
             catch (Exception)
             {

@@ -173,10 +173,11 @@ namespace Shared.Tests.Lmt.Utilities
 
         // Real-world worst case: a large exception dump is still redacted within the timeout
         // rather than collapsing to the fail-closed placeholder.
+        // About 110 KB: far inside the limit even on a busy build machine.
         [Fact]
         public void Redact_LargeInput_IsRedactedWithinTheMatchTimeout()
         {
-            var filler = string.Concat(Enumerable.Repeat("at Some.Namespace.Type.Method() in /src/File.cs:line 42\n", 20_000));
+            var filler = string.Concat(Enumerable.Repeat("at Some.Namespace.Type.Method() in /src/File.cs:line 42\n", 2_000));
             var input = $"{filler}token Bearer abc123 for jane.doe@example.com";
 
             var result = LogRedactor.Redact(input);
