@@ -74,7 +74,8 @@ namespace Identifier.DomainService.Tests.Services
         private ProjectManagementService Service() => new(
             _repo.Object, _blocksSecret.Object, _messageClient.Object, _configuration,
             _storage.Object, _tenants.Object, _certManager.Object, _encoding.Object, _cache.Object,
-            _crypto, _http, Blocks.TestSupport.TestTenantDbKeys.NoKey(), new NoRepositoryDomainUsage());
+            _crypto, _http, Blocks.TestSupport.TestTenantDbKeys.NoKey(), new NoRepositoryDomainUsage(),
+            providerLinkGuard: new ProviderLinkGuard(new TableDnsResolver()));
 
         /// <summary>A self-signed certificate, in the encoding the upload would have stored.</summary>
         private static (byte[] Bytes, string Subject, string Thumbprint, DateTime NotAfter) SampleCertificate(
@@ -92,6 +93,42 @@ namespace Identifier.DomainService.Tests.Services
                 : certificate.Export(X509ContentType.Pkcs12, pkcs12Passphrase);
 
             return (bytes, certificate.Subject, certificate.Thumbprint, certificate.NotAfter.ToUniversalTime());
+        }
+
+        [Theory]
+        [InlineData("http://internal.test/key")]
+        [InlineData("http://127.0.0.1:5000/key")]
+        [InlineData("https://unknown.test/key")]
+        [InlineData("/etc/certificates/key.crt")]
+        public async Task Refuses_AKeySourceLinkWithoutAPublicAddress(string link)
+        {
+            using var _ = new BlocksTestContext(TenantId);
+            ExistingProviders();
+            _http = HttpFactoryStub.Serving(SampleCertificate().Bytes);
+
+            var certificate = await Service().SaveThirdPartyJwtProviderAsync(Request(jwksUrl: null, certificatePath: link));
+            var jwks = await Service().SaveThirdPartyJwtProviderAsync(Request(jwksUrl: link));
+
+            certificate.IsSuccess.Should().BeFalse();
+            certificate.Errors.Should().ContainKey(ProviderLinkGuard.NotAllowedCode);
+            jwks.Errors.Should().BeEquivalentTo(certificate.Errors);
+            _saved.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task StoredLinkWithoutAPublicAddress_OnlyAllowsSwitchingOff()
+        {
+            using var _ = new BlocksTestContext(TenantId);
+            const string link = "http://internal.test/key";
+            ExistingProviders(CertificateProvider(link, string.Empty));
+
+            var request = Request(jwksUrl: null, certificatePath: link);
+            request.ItemId = "p1";
+            (await Service().SaveThirdPartyJwtProviderAsync(request)).IsSuccess.Should().BeFalse();
+
+            request.IsActive = false;
+            (await Service().SaveThirdPartyJwtProviderAsync(request)).IsSuccess.Should().BeTrue();
+            _saved.Should().ContainSingle().Which.IsActive.Should().BeFalse();
         }
 
         private void ExistingProviders(params ThirdPartyJwtProvider[] providers) =>
