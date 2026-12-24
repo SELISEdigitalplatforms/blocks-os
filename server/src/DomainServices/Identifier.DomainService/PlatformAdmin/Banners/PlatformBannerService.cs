@@ -41,6 +41,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         internal const string TypeField = "Type";
         internal const string AppsField = "Apps";
         internal const string EndsAtField = "EndsAt";
+        internal const string ReopenAfterHoursField = "ReopenAfterHours";
         internal const string VersionField = "Version";
         internal const string BannersField = "Banners";
         internal const string LinkTextField = "Details.LinkText";
@@ -180,6 +181,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
                 .Set(b => b.Message, values.Message)
                 .Set(b => b.Type, values.Type)
                 .Set(b => b.IsClosable, values.IsClosable)
+                .Set(b => b.ReopenAfterHours, values.ReopenAfterHours)
                 .Set(b => b.AllApps, values.AllApps)
                 .Set(b => b.Apps, values.Apps)
                 .Set(b => b.StartsAt, values.StartsAt)
@@ -326,6 +328,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
             Message = banner.Message,
             Type = banner.Type.ToString(),
             IsClosable = banner.IsClosable,
+            ReopenAfterHours = banner.ReopenAfterHours,
             AllApps = banner.AllApps,
             Apps = banner.Apps,
             StartsAt = banner.StartsAt,
@@ -346,6 +349,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
             Message = banner.Message,
             Type = banner.Type.ToString(),
             IsClosable = banner.IsClosable,
+            ReopenAfterHours = banner.ReopenAfterHours,
             AllApps = banner.AllApps,
             Apps = banner.Apps,
             StartsAt = banner.StartsAt,
@@ -387,6 +391,11 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
             if (startsAt is not null && endsAt is not null && endsAt <= startsAt)
             {
                 errors[PlatformBannerService.EndsAtField] = "The end must be after the start.";
+            }
+
+            if (request.IsClosable && request.ReopenAfterHours is (< PlatformBannerLimits.MinReopenAfterHours or > PlatformBannerLimits.MaxReopenAfterHours))
+            {
+                errors[PlatformBannerService.ReopenAfterHoursField] = "Show again after must be 1 to 720 hours, or empty.";
             }
 
             if (request.Details is not null)
@@ -475,6 +484,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
                 Message = request.Message!.Trim(),
                 Type = type,
                 IsClosable = request.IsClosable,
+                ReopenAfterHours = request.IsClosable ? request.ReopenAfterHours : null,
                 AllApps = request.AllApps,
                 Apps = request.AllApps ? [] : [.. request.Apps!],
                 StartsAt = ToUtc(request.StartsAt),

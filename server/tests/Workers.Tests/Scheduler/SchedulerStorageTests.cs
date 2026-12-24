@@ -1,7 +1,10 @@
+using Blocks.Genesis.Entities.Logic;
 using FluentAssertions;
+using Hangfire;
 using Hangfire.Mongo;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Scheduler.DomainService.Services;
 using Scheduler.DomainService.Utils;
 
 namespace Workers.Tests.SchedulerHost;
@@ -52,23 +55,26 @@ public sealed class SchedulerStorageTests
     [Fact]
     public void Hangfire_writes_only_its_own_prefixed_collections_in_its_own_database()
     {
-        using var world = new SchedulerWorld();
-        var client = world.Mongo.Client;
-        world.Save(SchedulerWorld.Workflow(SchedulerWorld.NewScheduleId()));
+        // A mongod of its own: test classes running alongside create databases on the shared one.
+        using var server = EphemeralMongoServer.Start();
+        var client = new MongoClient(server.ConnectionString);
+        const string hangfireDatabase = "hf_test";
+        const string tenantId = "tenant-1";
+        var tenantDatabase = client.GetDatabase("tenant_test");
+        var scheduleId = SchedulerWorld.NewScheduleId();
+        tenantDatabase.GetCollection<Schedule>("Schedules").InsertOne(SchedulerWorld.Workflow(scheduleId));
         var databasesBefore = client.ListDatabaseNames().ToList();
-        var tenantCollectionsBefore = world.Mongo.Database.ListCollectionNames().ToList();
+        var tenantCollectionsBefore = tenantDatabase.ListCollectionNames().ToList();
 
-        var storage = world.NewStorage();
-        world.SeedJob(storage, SchedulerWorld.NewScheduleId());
+        var storage = SchedulerHangfireStorage.Create(server.ConnectionString, hangfireDatabase);
+        new RecurringJobManager(storage).AddOrUpdate<SchedulePublisherService>(
+            $"{scheduleId}-{tenantId}", p => p.Publish(scheduleId, tenantId), "0 1 * * *", new RecurringJobOptions());
 
-        // Other test classes run alongside and create their own throwaway databases (db_*, blocks_os_it_*, os_it_*,
-        // and MailBoxSyncTestSupport's mbs_*).
-        string[] otherTests = ["db_", "blocks_os_it_", "os_it_", "mbs_"];
-        client.ListDatabaseNames().ToList().Except(databasesBefore)
-            .Where(name => !otherTests.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
-            .Should().Equal(world.HangfireDatabase);
-        world.Mongo.Database.ListCollectionNames().ToList().Should().BeEquivalentTo(tenantCollectionsBefore);
-        client.GetDatabase(world.HangfireDatabase).ListCollectionNames().ToList()
+        // The server creates "config" by itself.
+        client.ListDatabaseNames().ToList().Except(databasesBefore).Where(name => name != "config")
+            .Should().Equal(hangfireDatabase);
+        tenantDatabase.ListCollectionNames().ToList().Should().BeEquivalentTo(tenantCollectionsBefore);
+        client.GetDatabase(hangfireDatabase).ListCollectionNames().ToList()
             .Should().NotBeEmpty().And.OnlyContain(name => name.StartsWith("hangfire.", StringComparison.Ordinal));
     }
 }

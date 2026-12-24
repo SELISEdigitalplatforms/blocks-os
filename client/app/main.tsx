@@ -15,7 +15,6 @@ import { RollbarProvider } from "@seliseblocks/genesis-os/observability";
 import { captureDeepLink } from "@/lib/deep-link";
 import { applyDocumentDirection, DocumentDirection } from "@/lib/document-direction";
 import { getLanguageCode } from "@seliseblocks/genesis-os";
-import { PlatformBannerStack } from "@/components/platform-banner/platform-banner-stack";
 import { DataTransferProvider } from "@/components/data-transfer";
 import { SchemaDataExportListener } from "@/components/schema-data-export";
 
@@ -35,6 +34,7 @@ createRoot(document.getElementById("root")!).render(
               <BlocksAppLayout
                 config={{
                   name: SERVICE_NAME,
+                  platformBanners: true,
                   appLogoUrl: {
                     dark: "/blocks-logos/os_dark_mode.svg",
                     light: "/blocks-logos/os_light_mode.svg",
@@ -44,7 +44,6 @@ createRoot(document.getElementById("root")!).render(
                 <DocumentDirection />
                 <DataTransferProvider />
                 <SchemaDataExportListener />
-                <PlatformBannerStack />
                 <RouterProvider router={router} />
               </BlocksAppLayout>
               <Toaster />

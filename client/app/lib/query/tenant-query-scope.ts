@@ -35,7 +35,7 @@ import { useImpersonateStore } from "@seliseblocks/genesis-os/store";
  * once per app load whatever the tenant: the answer comes from the user's own sign-in token, and
  * impersonation tokens never carry it, so a refetch per tenant would only repeat the request.
  *
- * `["platform-banners", ...]` is the live platform banners shown to every user (`PlatformBannerStack`). They are the
+ * `["platform-banners", ...]` is the live platform banners shown to every user (genesis-os `PlatformBannerStack`). They are the
  * same for every tenant (`GetActive` reads the root tenant and filters only by app), and a project switch, including
  * the first tenant change right after each page load, must neither refetch nor cancel them. Only that display query
  * starts with this prefix; the platform admin's banner keys start with "identifier" and stay tenant scoped.
