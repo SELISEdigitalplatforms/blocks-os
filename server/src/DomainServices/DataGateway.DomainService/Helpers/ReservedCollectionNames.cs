@@ -20,13 +20,19 @@ public static class ReservedCollectionNames
         "UilmStorageSettings", "LmtArchiveRestoreConfigurations", "FunctionEventSettings", "BlocksManagedServices",
         "ResourceLimits", "ProjectPeoples",
 
+        // Sign-in codes, provider credentials and settings kept by the other platform services (IAM, Release, Agents,
+        // Utilities, Localization, Logic)
+        "IdpAuthorizationCodes", "RepositoryTokens", "HostingProviders", "BlocksLLMModelConfigs",
+        "CustomLLMModelConfigs", "ToolUserSecrets", "IntegrationCredentials", "PaymentProviders", "DriveConnections",
+        "CaptchaConfigurations", "FirebaseConfiguration", "BlocksWebhooks",
+
         // Data gateway metadata
         "SchemaDefinitions", "SchemaChangeLogs", "SchemaPublishStates", "PublishedSchemaSnapshotChunks",
         "DataValidations", "DataAccessPolicys",
 
         // Access policies and audit
         "ObjectAccessPolicies", "ObjectAuditLogs", "ContentAccessPolicies", "ContentAuditLogs",
-        "DataTransferAuditLogs", "DataTransferJobs",
+        "DataTransferAuditLogs", "DataTransferJobs", "SecretAuditLogs",
 
         // Platform jobs, executions and trackers
         "ScheduleExecutions", "WorkflowItemExecutions", "WebhookDeliveries", "MigrationTrackers",
