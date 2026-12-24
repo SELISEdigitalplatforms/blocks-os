@@ -4,6 +4,7 @@ namespace Configuration.DomainService.Storage
     public static class StorageConfigurationMessages
     {
         public const string NameNotUnique = "Name should be unique";
+        public const string HostNotPublic = "Host must be a server with a public address.";
         public const string NotFound = "Storage configuration not found.";
     }
 }
