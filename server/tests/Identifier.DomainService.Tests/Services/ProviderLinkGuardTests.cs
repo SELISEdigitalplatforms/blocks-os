@@ -65,7 +65,6 @@ namespace Identifier.DomainService.Tests.Services
 
             await read.Should().ThrowAsync<Exception>();
             receiver.Connections.Should().Be(0);
-            client.Timeout.Should().Be(ProviderLinkGuard.Timeout);
             client.MaxResponseContentBufferSize.Should().Be(ProviderLinkGuard.MaxCertificateBytes);
         }
 

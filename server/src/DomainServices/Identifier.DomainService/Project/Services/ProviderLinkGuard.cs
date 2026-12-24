@@ -25,8 +25,6 @@ namespace Identifier.DomainService.Projects
         /// <summary>The size limit of a certificate upload; a larger answer is not a certificate.</summary>
         public const long MaxCertificateBytes = 2 * 1024 * 1024;
 
-        public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
-
         private readonly IWebhookDnsResolver _resolver;
         private readonly Func<IPAddress, bool> _isPublic;
 
@@ -54,10 +52,9 @@ namespace Identifier.DomainService.Projects
                 return false;
             }
 
-            using var timeout = new CancellationTokenSource(Timeout);
             try
             {
-                await ResolveCheckedAsync(uri.IdnHost, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+                await ResolveCheckedAsync(uri.IdnHost, CancellationToken.None).ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex) when (ex is WebhookAddressRejectedException or ArgumentException
@@ -65,7 +62,7 @@ namespace Identifier.DomainService.Projects
             {
                 return false;
             }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+            catch (SocketException)
             {
                 return true;
             }

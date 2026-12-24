@@ -44,10 +44,7 @@ namespace Identifier.DomainService.Shared
             services.AddSingleton<IProjectManagementService, ProjectManagementService>();
             services.AddSingleton(_ => new ProviderLinkGuard());
             services.AddHttpClient(ProviderLinkGuard.HttpClientName, client =>
-                {
-                    client.Timeout = ProviderLinkGuard.Timeout;
-                    client.MaxResponseContentBufferSize = ProviderLinkGuard.MaxCertificateBytes;
-                })
+                    client.MaxResponseContentBufferSize = ProviderLinkGuard.MaxCertificateBytes)
                 .ConfigurePrimaryHttpMessageHandler(provider => provider.GetRequiredService<ProviderLinkGuard>().CreateHandler());
             // The domain delete guard's lookup. The Api registers its Release adapter before calling this; a host
             // without the Release driver (the Worker, which never updates a project) keeps the no-op.
