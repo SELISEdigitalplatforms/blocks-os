@@ -2,7 +2,7 @@ import { http } from "@/lib/http/http-client";
 import type {
   IPlatformBannerDetails,
   PlatformBannerType,
-} from "@/components/platform-banner/platform-banner.types";
+} from "@seliseblocks/genesis-os/components";
 
 const PLATFORM_ADMIN_SUBPATH = "/api/os/PlatformAdmin";
 const PLATFORM_ADMIN_TENANTS_SUBPATH = "/api/os/PlatformAdminTenants";
@@ -109,6 +109,7 @@ export interface IPlatformBannerListItem {
   message: string;
   type: PlatformBannerType;
   isClosable: boolean;
+  reopenAfterHours?: number | null;
   allApps: boolean;
   apps: string[];
   /** UTC ISO 8601; null: as soon as it is on. */
@@ -137,6 +138,7 @@ export interface IPlatformBannerDetail {
   message: string;
   type: PlatformBannerType;
   isClosable: boolean;
+  reopenAfterHours?: number | null;
   allApps: boolean;
   apps: string[];
   startsAt?: string | null;
@@ -164,6 +166,8 @@ export interface ISavePlatformBannerRequest {
   message: string;
   type: PlatformBannerType;
   isClosable: boolean;
+  /** 1 to 720; null: a closed banner stays closed until it is edited. */
+  reopenAfterHours: number | null;
   allApps: boolean;
   apps: string[];
   startsAt: string | null;

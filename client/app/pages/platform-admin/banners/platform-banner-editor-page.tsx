@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useT } from "@seliseblocks/genesis-os";
+import {
+  PLATFORM_BANNER_TYPES,
+  PlatformBannerDetails,
+  PlatformBannerMarkdown,
+  PlatformBannerStrip,
+  type PlatformBannerType,
+} from "@seliseblocks/genesis-os/components";
 import type { TFunction } from "@seliseblocks/genesis-os/i18n";
 import { Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header/page-header";
-import { PlatformBannerDetails } from "@/components/platform-banner/platform-banner-details";
-import { PlatformBannerStrip } from "@/components/platform-banner/platform-banner-strip";
-import { PLATFORM_BANNER_APPS } from "@/components/platform-banner/platform-banner-apps";
-import {
-  PLATFORM_BANNER_TYPES,
-  type PlatformBannerType,
-} from "@/components/platform-banner/platform-banner.types";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Banner } from "@/components/ui-kits/banner/banner";
 import { Button } from "@/components/ui-kits/button/button";
@@ -28,7 +28,7 @@ import { showSuccessToast } from "@/hooks/use-toast";
 import { formatUiNumber } from "@/lib/ui-locale";
 import { cn } from "@/lib/utils";
 import { BannerMarkdownToolbar } from "@/pages/platform-admin/banners/banner-markdown-toolbar";
-import { PlatformBannerMarkdown } from "@/components/platform-banner/platform-banner-markdown";
+import { PLATFORM_BANNER_APPS } from "@/pages/platform-admin/banners/platform-banner-apps";
 import {
   BANNER_LIMITS,
   STATUS_BADGES,
@@ -59,6 +59,8 @@ export interface IBannerForm {
   message: string;
   type: PlatformBannerType;
   isClosable: boolean;
+  /** Whole hours as typed; empty: a closed banner stays closed until it is edited. */
+  reopenAfterHours: string;
   /** The ticked apps; all six ticked is "All apps" (which also covers apps added later). */
   apps: string[];
   startMode: "now" | "at";
@@ -75,12 +77,13 @@ export interface IBannerForm {
 
 const ALL_APP_IDS: string[] = PLATFORM_BANNER_APPS.map((app) => app.id);
 
-/** New banner defaults (§4): Info, closable, all apps, from now, no end, no details, not shown. */
+/** New banner defaults (§4): Info, closable (shown again after 2 hours), all apps, from now, no end, no details, not shown. */
 export const emptyBannerForm = (linkText: string): IBannerForm => ({
   name: "",
   message: "",
   type: "Info",
   isClosable: true,
+  reopenAfterHours: "2",
   apps: [...ALL_APP_IDS],
   startMode: "now",
   start: "",
@@ -99,6 +102,7 @@ export const formFromBanner = (banner: IPlatformBannerDetail, linkText: string):
   message: banner.message,
   type: banner.type,
   isClosable: banner.isClosable,
+  reopenAfterHours: banner.reopenAfterHours ? String(banner.reopenAfterHours) : "",
   apps: banner.allApps ? [...ALL_APP_IDS] : ALL_APP_IDS.filter((id) => banner.apps.includes(id)),
   startMode: banner.startsAt ? "at" : "now",
   start: banner.startsAt ? toLocalInputValue(banner.startsAt) : "",
@@ -111,6 +115,14 @@ export const formFromBanner = (banner: IPlatformBannerDetail, linkText: string):
   autoOpen: banner.details?.autoOpen ?? false,
   isEnabled: banner.isEnabled,
 });
+
+/** The typed hours: null when empty, NaN when not a whole number from 1 to 720. */
+const reopenHoursOf = (form: IBannerForm): number | null => {
+  const text = form.reopenAfterHours.trim();
+  if (!text) return null;
+  const hours = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  return hours >= 1 && hours <= BANNER_LIMITS.reopenAfterHours ? hours : Number.NaN;
+};
 
 const isAllApps = (form: IBannerForm) => ALL_APP_IDS.every((id) => form.apps.includes(id));
 
@@ -136,6 +148,7 @@ export const toSaveRequest = (
     message: form.message.trim(),
     type: form.type,
     isClosable: form.isClosable,
+    reopenAfterHours: form.isClosable ? reopenHoursOf(form) : null,
     allApps,
     apps: allApps ? [] : form.apps,
     startsAt: start ? toUtcIso(start) : null,
@@ -153,7 +166,15 @@ export const toSaveRequest = (
 };
 
 export type BannerField =
-  "name" | "message" | "apps" | "start" | "end" | "linkText" | "title" | "content";
+  | "name"
+  | "message"
+  | "reopenAfterHours"
+  | "apps"
+  | "start"
+  | "end"
+  | "linkText"
+  | "title"
+  | "content";
 
 /** Field errors as `os.platform-admin` keys, in form order. */
 export type BannerFieldErrors = Partial<Record<BannerField, string>>;
@@ -161,6 +182,7 @@ export type BannerFieldErrors = Partial<Record<BannerField, string>>;
 const FIELD_ORDER: BannerField[] = [
   "name",
   "message",
+  "reopenAfterHours",
   "apps",
   "start",
   "end",
@@ -220,6 +242,10 @@ export const validateBannerForm = (form: IBannerForm): BannerFieldErrors => {
       "PLATFORM_ADMIN.BANNER_ERROR_MESSAGE_REQUIRED",
       "PLATFORM_ADMIN.BANNER_ERROR_MESSAGE_TOO_LONG",
     ),
+    reopenAfterHours:
+      form.isClosable && Number.isNaN(reopenHoursOf(form))
+        ? "PLATFORM_ADMIN.BANNER_ERROR_REOPEN_AFTER"
+        : undefined,
     apps: form.apps.length === 0 ? "PLATFORM_ADMIN.BANNER_ERROR_APPS_REQUIRED" : undefined,
     ...dateErrors(form),
     ...detailsErrors(form),
@@ -241,6 +267,7 @@ export const fieldErrorsFromServer = (
   if (has("Name")) errors.name = local.name ?? "PLATFORM_ADMIN.BANNER_ERROR_NAME_TOO_LONG";
   if (has("Message"))
     errors.message = local.message ?? "PLATFORM_ADMIN.BANNER_ERROR_MESSAGE_REQUIRED";
+  if (has("ReopenAfterHours")) errors.reopenAfterHours = "PLATFORM_ADMIN.BANNER_ERROR_REOPEN_AFTER";
   if (has("Apps")) errors.apps = "PLATFORM_ADMIN.BANNER_ERROR_APPS_REQUIRED";
   if (has("EndsAt")) errors.end = "PLATFORM_ADMIN.BANNER_ERROR_END_BEFORE_START";
   if (has("Details.LinkText")) errors.linkText = "PLATFORM_ADMIN.BANNER_ERROR_LINK_TEXT_TOO_LONG";
@@ -256,6 +283,7 @@ type SaveProblem = "fields" | "cap" | "conflict" | "gone" | "failed";
 const FIELD_IDS: Record<BannerField, string> = {
   name: "banner-name",
   message: "banner-message",
+  reopenAfterHours: "banner-reopen-after",
   apps: "banner-apps",
   start: "banner-start",
   end: "banner-end",
@@ -472,6 +500,27 @@ function BannerSection({ form, update, errors, t }: Readonly<ISectionProps>) {
         checked={form.isClosable}
         onChange={(isClosable) => update({ isClosable })}
       />
+      {form.isClosable && (
+        <div>
+          <Label htmlFor={FIELD_IDS.reopenAfterHours} className="text-sm font-semibold">
+            {t("PLATFORM_ADMIN.BANNER_REOPEN_AFTER")}
+          </Label>
+          <Input
+            id={FIELD_IDS.reopenAfterHours}
+            // Not type="number": it reports text it cannot read as empty, which here means "stay closed".
+            inputMode="numeric"
+            autoComplete="off"
+            className={cn("mt-2 w-32", errors.reopenAfterHours && "border-destructive")}
+            value={form.reopenAfterHours}
+            onChange={(event) => update({ reopenAfterHours: event.target.value })}
+            {...invalidProps("reopenAfterHours", errors, "banner-reopen-after-hint")}
+          />
+          <p id="banner-reopen-after-hint" className="mt-1.5 text-xs text-muted-foreground">
+            {t("PLATFORM_ADMIN.BANNER_REOPEN_AFTER_HINT")}
+          </p>
+          <FieldError field="reopenAfterHours" errors={errors} t={t} />
+        </div>
+      )}
     </Section>
   );
 }
@@ -801,6 +850,13 @@ function PreviewPanel({ form, dirty, lastSaved, t }: Readonly<IPreviewProps>) {
     if (!mode) return t(unsetKey);
     return date ? formatBannerDate(date.toISOString()) : t("PLATFORM_ADMIN.BANNER_NOT_SET");
   };
+  const closableText = () => {
+    if (!form.isClosable) return t("PLATFORM_ADMIN.BANNER_NO");
+    const hours = reopenHoursOf(form);
+    return hours
+      ? t("PLATFORM_ADMIN.BANNER_YES_REOPENS", { hours: formatUiNumber(hours) })
+      : t("PLATFORM_ADMIN.BANNER_YES");
+  };
   let detailsText = t("PLATFORM_ADMIN.BANNER_NO");
   if (form.hasDetails) {
     detailsText = form.autoOpen
@@ -908,12 +964,7 @@ function PreviewPanel({ form, dirty, lastSaved, t }: Readonly<IPreviewProps>) {
               label={t("PLATFORM_ADMIN.BANNER_ENDS")}
               value={dateText(form.endMode === "at", end, "PLATFORM_ADMIN.BANNER_NO_END_DATE")}
             />
-            <Fact
-              label={t("PLATFORM_ADMIN.BANNER_USERS_CAN_CLOSE")}
-              value={
-                form.isClosable ? t("PLATFORM_ADMIN.BANNER_YES") : t("PLATFORM_ADMIN.BANNER_NO")
-              }
-            />
+            <Fact label={t("PLATFORM_ADMIN.BANNER_USERS_CAN_CLOSE")} value={closableText()} />
             <Fact label={t("PLATFORM_ADMIN.BANNER_DETAILS_WINDOW")} value={detailsText} />
             <Fact label={t("PLATFORM_ADMIN.BANNER_LAST_SAVED")} value={lastSaved} />
           </dl>
