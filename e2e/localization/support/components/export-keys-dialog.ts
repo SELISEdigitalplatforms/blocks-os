@@ -38,7 +38,11 @@ export class ExportKeysDialog {
   }
 
   item(name: string | RegExp): Locator {
-    return this.dialog.getByRole("checkbox", { name });
+    // A module name matches exactly: other specs' modules can contain it (e.g. "e2e-spec8-auth-…" vs "auth").
+    return this.dialog.getByRole(
+      "checkbox",
+      typeof name === "string" ? { name, exact: true } : { name },
+    );
   }
 
   async tick(name: string | RegExp) {

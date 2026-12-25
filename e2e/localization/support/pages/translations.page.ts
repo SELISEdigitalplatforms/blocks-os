@@ -72,6 +72,32 @@ const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$
  * Direct calls to the localization API with the headers the app itself sends, for creating and
  * removing per-run fixtures (keys, modules, glossaries) without driving every form.
  */
+/**
+ * The open project's tenant id, as the console sends it for Storage calls (ProjectKey).
+ *
+ * genesis-os's `useProjectStore` persists only the project list (`project-storage` in localStorage);
+ * `selectedProject` is per-tab state derived from the route and is never stored. So the tenant is
+ * looked up in that list by the route's project id (`/app/{itemId}/...`).
+ */
+export async function projectTenantId(page: Page): Promise<string> {
+  const tenantId = await page.evaluate(() => {
+    const routeId = /\/app\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? "";
+    try {
+      const parsed = JSON.parse(localStorage.getItem("project-storage") ?? "{}") as {
+        state?: { projects?: { itemId?: string; tenantId?: string }[] };
+      };
+      const project = (parsed.state?.projects ?? []).find(
+        (p) => p.itemId === routeId || p.tenantId === routeId,
+      );
+      return project?.tenantId ?? "";
+    } catch {
+      return "";
+    }
+  });
+  expect(tenantId, "the open project is in the console's project list").not.toBe("");
+  return tenantId;
+}
+
 export class LocalizationApi {
   private constructor(
     private readonly page: Page,
