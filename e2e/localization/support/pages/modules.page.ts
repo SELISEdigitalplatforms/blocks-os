@@ -209,7 +209,8 @@ export class ModulesPage {
   }
 
   async openModuleDetails(cellText: string) {
-    await this.page.getByRole("cell", { name: cellText }).first().click();
+    // exact: the row's first cell is the export checkbox "Select <name>" (c988f7ec).
+    await this.page.getByRole("cell", { name: cellText, exact: true }).first().click();
     await expect(this.page.getByRole("tab", { name: "Details" })).toBeVisible({ timeout: 15_000 });
   }
 
