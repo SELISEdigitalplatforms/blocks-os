@@ -8,6 +8,7 @@ import { ImportReviewApi, isPreviewRequest } from "../../support/import-review-a
 import { openTranslations } from "../../support/localization-helpers";
 import {
   LocalizationApi,
+  projectTenantId,
   TranslationsPage,
   type ApiKey,
 } from "../../support/pages/translations.page";
@@ -335,20 +336,8 @@ test.describe("Import and export keys as XLF (#416)", () => {
     // H2, H3, H10: the tracked export and its entries.
     const record = await api.waitForUilmExport(started.fileId);
     expect(record.status).toBe("Ready");
-    const tenantId = await page.evaluate(() => {
-      for (let i = 0; i < localStorage.length; i++) {
-        const raw = localStorage.getItem(localStorage.key(i) ?? "") ?? "";
-        if (!raw.includes("selectedProject")) continue;
-        try {
-          return (JSON.parse(raw) as { state?: { selectedProject?: { tenantId?: string } } }).state
-            ?.selectedProject?.tenantId;
-        } catch {
-          // not JSON
-        }
-      }
-      return undefined;
-    });
-    const zip = await page.request.get(await api.exportDownloadUrl(started.fileId, tenantId ?? ""));
+    const tenantId = await projectTenantId(page);
+    const zip = await page.request.get(await api.exportDownloadUrl(started.fileId, tenantId));
     expect(zip.status()).toBe(200);
     const entries = zipTextEntries(await zip.body());
     const names = entryNames([defaultLanguage.languageCode, other.code]);

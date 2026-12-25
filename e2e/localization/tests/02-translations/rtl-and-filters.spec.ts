@@ -3,10 +3,11 @@ import path from "node:path";
 import type { Page, Request } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
 import { BulkKeyApi } from "../../support/bulk-key-api";
+import { ImportReviewApi } from "../../support/import-review-api";
 import { openNewKey, openTranslations } from "../../support/localization-helpers";
 import { TranslationsPage } from "../../support/pages/translations.page";
 
-// SPEC13: Export History search + date range (issue 26), the import picker without .xlf
+// SPEC13: Export History search + date range (issue 26), the import picker with .xlf (#416)
 // (issue 27), and right-to-left translation editors and values (issue 28).
 
 const RTL_CODE = "ar-SA";
@@ -150,31 +151,32 @@ test.describe("Console filters, import picker and RTL editing", () => {
     await expect.poll(() => new URL(page.url()).searchParams.get("startDate") ?? "").toBe("");
   });
 
-  test("Import picker offers no .xlf and refuses a dropped one (issue 27)", async ({ page }) => {
+  // #416 (H5, C15) made .xlf an accepted import format: the picker lists it and a chosen file is accepted
+  // with its XLF settings, so the earlier "no .xlf" assertions of issue 27 are inverted here.
+  test("Import picker offers .xlf and accepts a chosen one (issue 27, #416 H5)", async ({
+    page,
+  }) => {
     const translations = new TranslationsPage(page);
+    // Import keys reopens the newest open review (D17): end any an earlier spec left, to get the file step.
+    await new ImportReviewApi(await BulkKeyApi.capture(page)).cancelOpenReviews();
     await openTranslations(page);
     await translations.openImportExportMenu();
     await translations.openImportKeysModal();
 
     const input = page.locator('input[type="file"]');
     const accept = (await input.getAttribute("accept")) ?? "";
-    expect(accept).not.toContain(".xlf");
-    expect(accept).not.toContain("xliff");
+    expect(accept).toContain(".xlf");
 
-    let storageRequests = 0;
-    page.on("request", (request) => {
-      if (/PreSignedUrl|GetPreSigned/i.test(request.url())) storageRequests += 1;
-    });
     await input.setInputFiles({
       name: "messages.de.xlf",
       mimeType: "application/x-xliff+xml",
       buffer: Buffer.from('<?xml version="1.0"?><xliff version="1.2"></xliff>'),
     });
-    await expect(page.getByText("Invalid file type")).toBeVisible();
-    await expect(page.getByText("messages.de.xlf")).toHaveCount(0);
-    expect(storageRequests).toBe(0);
+    await expect(page.getByText("Invalid file type")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "XLF settings" })).toBeVisible();
 
-    // H6: an accepted format is still listed.
+    // H6: an accepted format is still listed (the chosen file is removed first, as in #416 step 10).
+    await page.getByRole("button", { name: "Remove messages.de.xlf" }).click();
     await input.setInputFiles(TEMPLATE_JSON);
     await translations.expectUploadedFileNameVisible("Uilm_template.json");
   });
