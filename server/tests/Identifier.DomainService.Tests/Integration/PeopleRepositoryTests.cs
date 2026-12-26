@@ -488,5 +488,142 @@ namespace Identifier.DomainService.Tests.Integration
 
             provider.Drop();
         }
+
+        // ---------- SPEC36: environment grants ----------
+
+        private Task<MongoDB.Bson.BsonDocument> RawRowAsync(string itemId) =>
+            _fixture.Collection<MongoDB.Bson.BsonDocument>("ProjectPeoples")
+                .Find(Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_id", itemId)).FirstOrDefaultAsync();
+
+        [Fact]
+        public async Task InsertPeoplesAsync_ARowWithoutGrants_LeavesTheFieldAbsent_C6()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            var row = Person("u-" + suffix, "t-" + suffix, "a@x.com");
+
+            await NewRepository().InsertPeoplesAsync([row]);
+
+            (await RawRowAsync(row.ItemId)).Contains("FeatureGrants").Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task SaveGrantsAsync_WritesEachRow_InOneBulkWrite_AndKeepsWhatIsNull()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            var dev = Person("u-" + suffix, "dev-" + suffix, "a@x.com");
+            var prod = Person("u-" + suffix, "prod-" + suffix, "a@x.com");
+            dev.AccessPolicies = ["people::view"];
+            prod.FeatureGrants = ["secrets::view"];
+            await InsertPeopleAsync(dev, prod);
+            using var _ = new IntegrationContext(suffix, userId: "owner-" + suffix);
+
+            var saved = await NewRepository().SaveGrantsAsync(
+            [
+                new ProjectPeopleGrantUpdate(dev.ItemId, null, ["*"]),
+                new ProjectPeopleGrantUpdate(prod.ItemId, ["people::invite", "people::view"], null),
+                new ProjectPeopleGrantUpdate("nothing-to-do", null, null),
+            ]);
+
+            saved.Should().BeTrue();
+            var storedDev = await NewRepository().GetProjectPeopleAsync(dev.ItemId);
+            storedDev.FeatureGrants.Should().Equal("*");
+            storedDev.AccessPolicies.Should().Equal("people::view");
+            storedDev.LastUpdatedBy.Should().Be("owner-" + suffix);
+            var storedProd = await NewRepository().GetProjectPeopleAsync(prod.ItemId);
+            storedProd.FeatureGrants.Should().Equal("secrets::view");
+            storedProd.AccessPolicies.Should().Equal("people::invite", "people::view");
+        }
+
+        [Fact]
+        public async Task SaveGrantsAsync_WithNothingToWrite_WritesNothing()
+        {
+            (await NewRepository().SaveGrantsAsync([new ProjectPeopleGrantUpdate("x", null, null)])).Should().BeFalse();
+            (await NewRepository().SaveGrantsAsync([])).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task SaveGrantsAsync_AnEmptyList_IsStoredAsEmpty_NotRemoved()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            var row = Person("u-" + suffix, "t-" + suffix, "a@x.com");
+            await InsertPeopleAsync(row);
+
+            await NewRepository().SaveGrantsAsync([new ProjectPeopleGrantUpdate(row.ItemId, null, [])]);
+
+            var raw = await RawRowAsync(row.ItemId);
+            raw["FeatureGrants"].AsBsonArray.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task DemoteOwnerRowsAsync_TakesOwnership_AndLeavesFullAccess()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            var row = Person("u-" + suffix, "t-" + suffix, "a@x.com", creator: true);
+            await InsertPeopleAsync(row);
+
+            (await NewRepository().DemoteOwnerRowsAsync([row.ItemId])).Should().BeTrue();
+            (await NewRepository().DemoteOwnerRowsAsync([])).Should().BeFalse();
+
+            var stored = await NewRepository().GetProjectPeopleAsync(row.ItemId);
+            stored.IsCreator.Should().BeFalse();
+            stored.FeatureGrants.Should().Equal("*");
+            stored.IsInvitationConfirmed.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task GetOwnerUserIdAsync_FindsTheOwnerRow_OfTheGivenEnvironments()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            await InsertPeopleAsync(
+                Person("member-" + suffix, "t-" + suffix, "m@x.com"),
+                Person("owner-" + suffix, "t-" + suffix, "o@x.com", creator: true));
+
+            (await NewRepository().GetOwnerUserIdAsync(["t-" + suffix])).Should().Be("owner-" + suffix);
+            (await NewRepository().GetOwnerUserIdAsync(["other-" + suffix])).Should().BeNull();
+            (await NewRepository().GetOwnerUserIdAsync([])).Should().BeNull();
+        }
+
+        [Fact]
+        public async Task GetRootUserByIdAsync_ReadsTheRootTenantsUsers_WhateverTheTokensTenant_C18()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            var tenantDb = _fixture.Client.GetDatabase("tenantdb_" + suffix[..12]);
+            var provider = new Mock<IDbContextProvider>();
+            provider.Setup(p => p.GetDatabase(It.IsAny<string>(), "BlocksRootDb", It.IsAny<bool>())).Returns(_fixture.Database);
+            provider.Setup(p => p.GetDatabase("root-tenant")).Returns(_fixture.Database);
+            provider.Setup(p => p.GetCollection<User>("Users")).Returns(tenantDb.GetCollection<User>("Users"));
+            var configuration = new Mock<Microsoft.Extensions.Configuration.IConfiguration>();
+            configuration.Setup(c => c["RootTenantId"]).Returns("root-tenant");
+            var secret = new Mock<IBlocksSecret>();
+            secret.SetupGet(s => s.DatabaseConnectionString).Returns("mongodb://localhost:27017");
+            secret.SetupGet(s => s.RootDatabaseName).Returns("BlocksRootDb");
+            await InsertUsersAsync(NewUser("owner-" + suffix, "o@x.com", "Mira", "Castellan"));
+
+            var withRoot = new PeopleRepository(provider.Object, _tenants.Object, _projectRepo.Object, secret.Object, configuration.Object);
+            var withoutRoot = new PeopleRepository(provider.Object, _tenants.Object, _projectRepo.Object, secret.Object);
+
+            (await withRoot.GetRootUserByIdAsync("owner-" + suffix))!.FirstName.Should().Be("Mira");
+            (await withoutRoot.GetRootUserByIdAsync("owner-" + suffix)).Should().BeNull();
+            (await withRoot.GetRootUserByIdAsync(" ")).Should().BeNull();
+            await _fixture.Client.DropDatabaseAsync(tenantDb.DatabaseNamespace.DatabaseName);
+        }
+
+        [Fact]
+        public async Task GetPeoplesAsync_CarriesEachRowsGrants()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            var tenant = "t-" + suffix;
+            using var _ = new IntegrationContext(suffix, userId: "owner-" + suffix);
+            _projectRepo.Setup(r => r.GetProjectIdsByGroupId("grp-" + suffix)).ReturnsAsync(new List<string> { tenant });
+            var withGrants = Person("a-" + suffix, tenant, "a@x.com");
+            withGrants.FeatureGrants = ["secrets::view"];
+            await InsertPeopleAsync(withGrants, Person("b-" + suffix, tenant, "b@x.com"));
+
+            var (peoples, _, _, _) = await NewRepository().GetPeoplesAsync(new GetPeoplesRequest { ProjectGroupId = "grp-" + suffix, Page = 0, PageSize = 10 });
+
+            peoples.Single(p => p.ItemId == withGrants.ItemId).FeatureGrants.Should().Equal("secrets::view");
+            peoples.Single(p => p.ItemId != withGrants.ItemId).FeatureGrants.Should().BeNull();
+        }
+
     }
 }

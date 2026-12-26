@@ -5,29 +5,47 @@ using Identifier.DomainService.Projects;
 using Microsoft.AspNetCore.Http;
 using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Identifier.DomainService.Access.Services
 {
-    public class ProjectAccessService : IProjectAccessService
+    public partial class ProjectAccessService : IProjectAccessService
     {
         private readonly IProjectRepository _projectRepository;
         private readonly IPeopleRepository _peopleRepository;
         private readonly IKeyValueStore _store;
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly IBuiltInNotificationSender? _notificationSender;
+        private readonly ITenants? _tenants;
+        private readonly MemberAccessSettings? _memberAccessSettings;
+        private readonly ILogger _logger;
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public ProjectAccessService(IProjectRepository projectRepository,
                                     IPeopleRepository peopleRepository,
                                     IKeyValueStore store,
                                     IHttpContextAccessor httpContextAccessor,
-                                    IBuiltInNotificationSender? notificationSender = null)
+                                    IBuiltInNotificationSender? notificationSender = null,
+                                    ITenants? tenants = null,
+                                    MemberAccessSettings? memberAccessSettings = null,
+                                    ILogger<ProjectAccessService>? logger = null)
         {
             _projectRepository = projectRepository;
             _peopleRepository = peopleRepository;
             _store = store;
             _httpContextAccessor = httpContextAccessor;
             _notificationSender = notificationSender;
+            _tenants = tenants;
+            _memberAccessSettings = memberAccessSettings;
+            _logger = logger ?? (ILogger)NullLogger.Instance;
         }
+
+        /// <summary>
+        /// The member access check is <c>Off</c> (Genesis's default, also when no settings are registered): nothing is
+        /// checked per environment, so everyone holds everything there, as before.
+        /// </summary>
+        private bool MemberAccessIsOff => (_memberAccessSettings?.Mode ?? MemberAccessMode.Off) == MemberAccessMode.Off;
 
         // ── Resolution ──────────────────────────────────────────────────────────
 
@@ -165,6 +183,7 @@ namespace Identifier.DomainService.Access.Services
 
             var context = await ResolveAsync(projectGroupId, cancellationToken).ConfigureAwait(false);
             var catalog = await GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+            var rows = context.TenantIds.Count == 0 ? [] : await CallerRowsAsync(context);
 
             return new GetMyAccessResponse
             {
@@ -173,7 +192,9 @@ namespace Identifier.DomainService.Access.Services
                 Role = context.IsOwner ? ProjectRoles.Owner : ProjectRoles.Contributor,
                 // Owners already carry the whole catalog out of ResolveAsync.
                 Menus = ToMenuGrants(context.Policies, catalog),
-                Environments = context.TenantIds.Count == 0 ? [] : await MemberEnvironmentsAsync(context),
+                Environments = await MemberEnvironmentsAsync(rows),
+                EnvironmentAccess = EnvironmentAccessOf(rows, MemberAccessIsOff),
+                OwnerName = context.TenantIds.Count == 0 ? null : await OwnerNameAsync(context),
             };
         }
 
@@ -206,63 +227,24 @@ namespace Identifier.DomainService.Access.Services
             var (rows, targetError) = await ValidateGrantTargetAsync(request.UserId, tenantIds);
             if (targetError is not null)
             {
-                return targetError;
+                return new SaveAccessPolicyResponse { IsSuccess = false, Errors = targetError };
             }
 
             var catalog = await GetCatalogAsync(cancellationToken).ConfigureAwait(false);
             var known = ProjectAccessCatalog.Flatten(catalog).ToHashSet(StringComparer.Ordinal);
 
-            var submitted = (request.AccessPolicies ?? [])
-                .Where(policy => !string.IsNullOrWhiteSpace(policy))
-                .Select(policy => policy.Trim())
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-
-            var unknown = submitted.Where(policy => !known.Contains(policy)).ToList();
+            var (submitted, unknown) = NormalizeGrants(request.AccessPolicies, known.Contains);
             if (unknown.Count > 0)
             {
                 return Invalid<SaveAccessPolicyResponse>("unknown_policy", $"Not in the catalog: {string.Join(", ", unknown)}");
             }
-
-            // "view" is implied by any other action on the same menu. Applied on the way in as
-            // well as on the way out, so a policy that reaches the database is never one the
-            // reader has to repair.
-            foreach (var menu in submitted
-                         .Select(policy => ProjectAccessCatalog.TryParse(policy, out var m, out var a) && a != ProjectAccessCatalog.ViewAction ? m : null)
-                         .Where(menu => menu is not null)
-                         .Distinct(StringComparer.Ordinal)
-                         .ToList())
-            {
-                var view = ProjectAccessCatalog.Policy(menu!, ProjectAccessCatalog.ViewAction);
-                if (known.Contains(view) && !submitted.Contains(view, StringComparer.Ordinal))
-                {
-                    submitted.Add(view);
-                }
-            }
-
-            submitted.Sort(StringComparer.Ordinal);
 
             // Every row of that member in the group, in one write. Grants are group-wide while
             // the membership rows are per-environment, so a single-row write would leave the
             // rows disagreeing with each other.
             await _peopleRepository.UpdateAccessPoliciesAsync([.. rows.Select(row => row.ItemId)], submitted);
 
-            if (_notificationSender is not null)
-            {
-                await _notificationSender.SendAsync(new BuiltInNotification
-                {
-                    ConfigurationName = BuiltInNotificationNames.ProjectAccessChanged,
-                    Event = "project-access-changed",
-                    Title = "Your project access changed",
-                    Description = "What you can see and do in a project was updated.",
-                    Ids = new Dictionary<string, string?>
-                    {
-                        ["projectGroupId"] = request.ProjectGroupId,
-                        ["userId"] = request.UserId
-                    },
-                    UserIds = [request.UserId]
-                }, cancellationToken);
-            }
+            await NotifyAccessChangedAsync(request.ProjectGroupId, request.UserId, cancellationToken);
 
             return new SaveAccessPolicyResponse { IsSuccess = true, AccessPolicies = submitted };
         }
@@ -273,38 +255,135 @@ namespace Identifier.DomainService.Access.Services
         /// The member's rows in the group, or why grants may not be written for them: not a
         /// member, an owner (holds everything already), or a deactivated account.
         /// </summary>
-        private async Task<(List<ProjectPeople> rows, SaveAccessPolicyResponse? error)> ValidateGrantTargetAsync(string userId, List<string> tenantIds)
+        private async Task<(List<ProjectPeople> rows, Dictionary<string, string>? errors)> ValidateGrantTargetAsync(string userId, List<string> tenantIds)
         {
             var rows = await _peopleRepository.GetProjectPeoplesAsync(userId, tenantIds);
             if (rows.Count == 0)
             {
-                return (rows, Invalid<SaveAccessPolicyResponse>("not_a_member", "That person is not a member of this project."));
+                return (rows, Error("not_a_member", "That person is not a member of this project."));
             }
 
             // An owner already holds everything implicitly; writing grants onto their rows would
             // create a second, divergent answer to "what may they do".
             if (rows.Count(row => row.IsCreator) == tenantIds.Count)
             {
-                return (rows, Invalid<SaveAccessPolicyResponse>("owner_has_full_access", "Owners already have every menu; there is nothing to grant."));
+                return (rows, Error("owner_has_full_access", "Owners already have every menu; there is nothing to grant."));
             }
 
             // A deactivated account's access is frozen until an administrator turns it back on.
             var user = await _peopleRepository.GetUserByIdAsync(userId);
             if (UserAccountStatus.IsDeactivated(user))
             {
-                return (rows, Invalid<SaveAccessPolicyResponse>(UserAccountStatus.InactiveErrorCode, UserAccountStatus.InactiveMessage(user.Email)));
+                return (rows, Error(UserAccountStatus.InactiveErrorCode, UserAccountStatus.InactiveMessage(user.Email)));
             }
 
             return (rows, null);
         }
 
-        private async Task<List<string>> MemberEnvironmentsAsync(ProjectAccessContext context)
+        /// <summary>
+        /// Trims, removes blanks and duplicates, and sorts submitted grants; adds a feature's <c>view</c> when another
+        /// operation of it is present and <c>view</c> is known. Returns the values <paramref name="isKnown"/> refuses
+        /// separately; the normalized list is only meaningful when there are none.
+        /// </summary>
+        /// <remarks>
+        /// "view" is implied by any other action on the same menu. Applied on the way in as well as on the way out, so
+        /// a grant that reaches the database is never one the reader has to repair.
+        /// </remarks>
+        private static (List<string> normalized, List<string> unknown) NormalizeGrants(IEnumerable<string?>? values, Func<string, bool> isKnown)
+        {
+            var submitted = (values ?? [])
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value!.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var unknown = submitted.Where(value => !isKnown(value)).ToList();
+            if (unknown.Count > 0)
+            {
+                return (submitted, unknown);
+            }
+
+            foreach (var menu in submitted
+                         .Select(policy => ProjectAccessCatalog.TryParse(policy, out var m, out var a) && a != ProjectAccessCatalog.ViewAction ? m : null)
+                         .Where(menu => menu is not null)
+                         .Distinct(StringComparer.Ordinal)
+                         .ToList())
+            {
+                var view = ProjectAccessCatalog.Policy(menu!, ProjectAccessCatalog.ViewAction);
+                if (isKnown(view) && !submitted.Contains(view, StringComparer.Ordinal))
+                {
+                    submitted.Add(view);
+                }
+            }
+
+            submitted.Sort(StringComparer.Ordinal);
+            return (submitted, unknown);
+        }
+
+        /// <summary>The caller's rows in the group, read from the root database whatever session the call carries.</summary>
+        private async Task<List<ProjectPeople>> CallerRowsAsync(ProjectAccessContext context)
         {
             var userId = BlocksContext.GetContext()?.UserId ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(userId)) return [];
+            return string.IsNullOrWhiteSpace(userId)
+                ? []
+                : await _peopleRepository.GetProjectPeoplesAsync(userId, context.TenantIds);
+        }
 
-            var rows = await _peopleRepository.GetProjectPeoplesAsync(userId, context.TenantIds);
+        /// <summary>
+        /// Per environment where the caller is an accepted member (creator or confirmed invitation): <c>["*"]</c> for an
+        /// owner or a grant of <c>*</c>, otherwise the union of that environment's grants. Every value is <c>["*"]</c>
+        /// while the member access check is off.
+        /// </summary>
+        private static Dictionary<string, List<string>> EnvironmentAccessOf(List<ProjectPeople> rows, bool memberAccessIsOff)
+        {
+            var access = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var environment in rows
+                         .Where(row => (row.IsCreator || row.IsInvitationConfirmed) && !string.IsNullOrWhiteSpace(row.TenantId))
+                         .GroupBy(row => row.TenantId, StringComparer.Ordinal))
+            {
+                var grants = environment
+                    .SelectMany(row => row.FeatureGrants ?? [])
+                    .Where(grant => !string.IsNullOrWhiteSpace(grant))
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(grant => grant, StringComparer.Ordinal)
+                    .ToList();
 
+                var full = memberAccessIsOff || environment.Any(row => row.IsCreator) || grants.Contains(AllOperations);
+                access[environment.Key] = full ? [AllOperations] : grants;
+            }
+
+            return access;
+        }
+
+        /// <summary>
+        /// The display name of the group's owner, read by id from the root database (the owner's row, then the user), so
+        /// a root session and an environment session get the same answer. <c>null</c> when it cannot be found.
+        /// </summary>
+        private async Task<string?> OwnerNameAsync(ProjectAccessContext context)
+        {
+            try
+            {
+                var ownerId = context.IsOwner && !string.IsNullOrWhiteSpace(context.UserId)
+                    ? context.UserId
+                    : await _peopleRepository.GetOwnerUserIdAsync(context.TenantIds);
+                if (string.IsNullOrWhiteSpace(ownerId)) return null;
+
+                var owner = await _peopleRepository.GetRootUserByIdAsync(ownerId);
+                var name = string.Join(" ", new[] { owner?.FirstName, owner?.LastName }
+                    .Where(part => !string.IsNullOrWhiteSpace(part))
+                    .Select(part => part!.Trim()));
+                return name.Length == 0 ? null : name;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The name is for display only; a failed look-up must not take the caller's access answer with it.
+                _logger.LogWarning(ex, "The owner name of project group {ProjectGroupId} could not be read", context.ProjectGroupId);
+                return null;
+            }
+        }
+
+        private async Task<List<string>> MemberEnvironmentsAsync(List<ProjectPeople> rows)
+        {
             var environments = new List<string>();
             foreach (var row in rows)
             {
@@ -368,7 +447,9 @@ namespace Identifier.DomainService.Access.Services
 
         private static T Invalid<T>(string code, string message) where T : Blocks.Genesis.BaseResponse, new()
         {
-            return new T { IsSuccess = false, Errors = new Dictionary<string, string> { { code, message } } };
+            return new T { IsSuccess = false, Errors = Error(code, message) };
         }
+
+        private static Dictionary<string, string> Error(string code, string message) => new() { { code, message } };
     }
 }

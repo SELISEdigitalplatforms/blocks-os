@@ -1,4 +1,5 @@
 using Blocks.Genesis;
+using Blocks.TestSupport;
 using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Constants;
@@ -345,4 +346,30 @@ public sealed class DataImportRequestServiceTests : IDisposable
 
         ShouldFail(response, StatusCodes.Status400BadRequest, "INVALID_REQUEST");
     }
+
+    [Fact]
+    public async Task A_member_without_change_records_is_refused_with_IMPORT_NOT_ALLOWED_SPEC36_C9()
+    {
+        var http = ConsoleSession();
+        http.WithMemberAccess(MemberAccessTestSupport.Member(SchemaAccessGate.ReadRecordsOperation));
+
+        var response = await Service().QueueAsync(http, Body(), CancellationToken.None);
+
+        ShouldFail(response, StatusCodes.Status403Forbidden, DataImportCodes.ImportNotAllowed);
+        _files.VerifyNoOtherCalls();
+        NothingQueued();
+    }
+
+    [Fact]
+    public async Task A_member_with_change_records_queues_the_import_SPEC36_H11()
+    {
+        var http = ConsoleSession();
+        http.WithMemberAccess(MemberAccessTestSupport.Member(SchemaAccessGate.ChangeRecordsOperation));
+
+        var response = await Service().QueueAsync(http, Body(), CancellationToken.None);
+
+        response.HttpStatusCode.Should().Be(StatusCodes.Status200OK);
+        _queued.Should().ContainSingle();
+    }
+
 }

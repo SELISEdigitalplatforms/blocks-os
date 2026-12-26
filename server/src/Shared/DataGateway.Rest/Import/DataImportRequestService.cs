@@ -107,8 +107,16 @@ public sealed class DataImportRequestService(
         var entity = await models.GetAsync(caller.TenantId, schemaName);
         if (entity is null)
             return Error(StatusCodes.Status404NotFound, DataImportCodes.SchemaNotLive);
-        if (SchemaAccessGate.Check(http, entity.Schema.WriteAccessLevel) != SchemaAccessDecision.Allowed)
-            return Error(StatusCodes.Status401Unauthorized, DataImportCodes.NotAuthenticated);
+        switch (SchemaAccessGate.Check(http, entity.Schema.WriteAccessLevel, SchemaAccessIntent.Write))
+        {
+            case SchemaAccessDecision.Allowed:
+                break;
+            case SchemaAccessDecision.FeatureDenied:
+                // An environment member without "change records" (Enforce mode): the existing import refusal.
+                return Error(StatusCodes.Status403Forbidden, DataImportCodes.ImportNotAllowed);
+            default:
+                return Error(StatusCodes.Status401Unauthorized, DataImportCodes.NotAuthenticated);
+        }
 
         // 4. The file: its record only, never its content (P-a: the answer does not grow with the file).
         try

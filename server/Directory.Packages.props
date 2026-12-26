@@ -6,7 +6,10 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <!-- A single version per package, the highest in use across the five source repos (union minus unused).
-       SeliseBlocks.Genesis.OS 4.7.3 (4.7.3: the root tenant guard fails closed when the tenant lookup finds no tenant;
+       SeliseBlocks.Genesis.OS 4.7.5 (4.7.5: member access check for environment sessions, MemberAccessMode Off/Audit/Enforce,
+       Off by default, IMemberAccess and HttpContext.GetMemberAccess(); 4.7.4: 400 answers no longer echo System.Text.Json
+       exception messages, framework request/redirect logs raised to Warning;
+       4.7.3: the root tenant guard fails closed when the tenant lookup finds no tenant;
        4.7.2: root tenant guard middleware, RootTenantGuardMode Off/Audit/Enforce, Audit by
        default, [RootConsoleApi] opt-out; 4.7.1: MailBoxEntity send-attempt fields and MailStatus.Failed; 4.7.0 and
        4.6.9: Tenant.DbConnectionString encrypted at rest (enc:v1, ITenantDbConnectionProtector);
@@ -74,7 +77,7 @@
     <PackageVersion Include="Parquet.Net" Version="5.3.0" />
     <PackageVersion Include="PdfSharp" Version="6.2.4" />
     <PackageVersion Include="SeliseBlocks.ConfigurationDriver" Version="10.0.0-preview.1" />
-    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.7.3" />
+    <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.7.5" />
     <PackageVersion Include="SeliseBlocks.Localization.OS" Version="4.0.2" />
     <PackageVersion Include="SeliseBlocks.MonitorDriver.OS" Version="4.1.0" />
     <PackageVersion Include="SeliseBlocks.ReleaseDriver.OS" Version="4.0.8" />

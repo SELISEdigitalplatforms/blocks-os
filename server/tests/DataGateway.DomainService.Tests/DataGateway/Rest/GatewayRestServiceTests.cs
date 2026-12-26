@@ -1188,4 +1188,49 @@ public class GatewayRestServiceTests : IDisposable
 
         validate.Should().NotThrow();
     }
+
+    // ---- environment member access (SPEC36 §6.7) ----
+
+    [Fact]
+    public async Task Member_WithoutReadRecords_IsRefusedAGet_403_BeforeTheEngine()
+    {
+        // C10
+        var (service, engine) = MockedService();
+        var http = Request("GET", "/api/gateway/Person", impersonated: true);
+        Blocks.TestSupport.MemberAccessTestSupport.WithMemberAccess(http, Blocks.TestSupport.MemberAccessTestSupport.Member(SchemaAccessGate.ChangeRecordsOperation));
+
+        var result = await service.GetAsync(http, "Person", null);
+
+        ShouldBeProblem(result, 403, "FORBIDDEN");
+        Problem(result).Detail.Should().Be(SchemaAccessGate.FeatureAccessDenied);
+        engine.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Member_WithoutChangeRecords_IsRefusedAnInsert_403_BeforeTheEngine()
+    {
+        // C9
+        var (service, engine) = MockedService();
+        var http = Request("POST", "/api/gateway/Person", impersonated: true);
+        Blocks.TestSupport.MemberAccessTestSupport.WithMemberAccess(http, Blocks.TestSupport.MemberAccessTestSupport.Member(SchemaAccessGate.ReadRecordsOperation));
+
+        var result = await service.InsertAsync(http, "Person", Json("""{ "Name": "Ann" }"""));
+
+        ShouldBeProblem(result, 403, "FORBIDDEN");
+        engine.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Member_WithReadRecords_ReadsAsToday()
+    {
+        // H10
+        var service = await LockInServiceAsync();
+        var http = Request("GET", "/api/gateway/Note", impersonated: true);
+        Blocks.TestSupport.MemberAccessTestSupport.WithMemberAccess(http, Blocks.TestSupport.MemberAccessTestSupport.Member(SchemaAccessGate.ReadRecordsOperation));
+
+        var result = await service.GetAsync(http, "Note", null);
+
+        result.StatusCode.Should().Be(200);
+    }
+
 }
