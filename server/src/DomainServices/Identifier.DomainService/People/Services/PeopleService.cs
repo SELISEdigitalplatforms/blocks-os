@@ -1069,7 +1069,7 @@ namespace Identifier.DomainService.People
             // The ownership half of this check moved to [ProjectPolicy(OwnerOnly = true)] on the
             // endpoint. Refusing a transfer to yourself is a business rule, not authorization,
             // so it stays here.
-            if (NormalizeEmail(bc.UserName) == request.TransferToUserEmail)
+            if (user.ItemId == bc.UserId || NormalizeEmail(bc.UserName) == request.TransferToUserEmail)
             {
                 return new BaseResponse { Errors = new Dictionary<string, string> { { "own_project", "You are not allowed to transfer ownership of this projects" } } };
             }
