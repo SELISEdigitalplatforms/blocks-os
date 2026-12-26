@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { SchemaStructureHeader } from "@/modules/data/data-gateway/components/schema-structure/schema-structure-header";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 type Props = Parameters<typeof SchemaStructureHeader>[0];
 
@@ -97,5 +98,27 @@ describe("SchemaStructureHeader", () => {
   it("labels the bulk-action control 'Bulk actions'", () => {
     render(<SchemaStructureHeader {...baseProps({ isEditMode: true })} />);
     expect(screen.getAllByRole("button", { name: /Bulk actions/ }).length).toBeGreaterThan(0);
+  });
+});
+
+describe("SchemaStructureHeader access (SPEC37 H13, Appendix B)", () => {
+  it("view only: no Edit and no Data tab", () => {
+    render(
+      <WithGrants grants={["data-gateway::view"]}>
+        <SchemaStructureHeader {...baseProps()} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Data" })).not.toBeInTheDocument();
+  });
+
+  it("edit brings Edit; read-records brings the Data tab", () => {
+    render(
+      <WithGrants grants={["data-gateway::edit", "data-gateway::read-records"]}>
+        <SchemaStructureHeader {...baseProps()} />
+      </WithGrants>,
+    );
+    expect(screen.getAllByRole("button", { name: "Edit" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("tab", { name: "Data" }).length).toBeGreaterThan(0);
   });
 });

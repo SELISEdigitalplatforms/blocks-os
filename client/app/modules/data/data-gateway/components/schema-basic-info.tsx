@@ -26,13 +26,17 @@ import {
   useSchemaIndexes,
 } from "@/modules/data/data-gateway/hooks/use-configuration";
 import { useNarrowContainer } from "@/modules/data/data-gateway/hooks/use-narrow-container";
-import { SCHEMA_LIVE_STATE_LABELS, schemaLiveState } from "@/modules/data/data-gateway/utils/schema-live-state";
+import {
+  SCHEMA_LIVE_STATE_LABELS,
+  schemaLiveState,
+} from "@/modules/data/data-gateway/utils/schema-live-state";
 import { showErrorToast, toast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { CloudOff, CloudUpload, Database, Eye, MoreVertical, Shield, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { tStatic, useT } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const SCHEMA_BASIC_INFO_SCHEMA_ACCESS = "SCHEMA_BASIC_INFO.SCHEMA_ACCESS";
 
@@ -81,9 +85,14 @@ const schemaFieldsSummary = (
   const systemFieldsCount = isEntity
     ? fields.filter((f) => readonlyPropertyNames.includes(f.name)).length
     : 0;
-  const parts = [tStatic("data.gateway.schema", "SCHEMA_BASIC_INFO.FIELD_COUNT", { count: customFieldsCount })];
+  const parts = [
+    tStatic("data.gateway.schema", "SCHEMA_BASIC_INFO.FIELD_COUNT", { count: customFieldsCount }),
+  ];
   if (isEntity) parts.push(systemLabel(systemFieldsCount));
-  if (isEntity && indexCount !== undefined) parts.push(tStatic("data.gateway.schema", "SCHEMA_BASIC_INFO.INDEX_COUNT", { count: indexCount }));
+  if (isEntity && indexCount !== undefined)
+    parts.push(
+      tStatic("data.gateway.schema", "SCHEMA_BASIC_INFO.INDEX_COUNT", { count: indexCount }),
+    );
   return parts.join(" · ");
 };
 
@@ -96,6 +105,8 @@ export const SchemaBasicInfo = ({
   ...props
 }: SchemaBasicInfoProps) => {
   const { t } = useT("data.gateway.schema");
+  // Deleting the schema needs `data-gateway::delete` (SPEC37 H13).
+  const canDelete = useCan()("data-gateway", "delete");
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isSchemaAccessControlDrawerOpen, setIsSchemaAccessControlDrawerOpen] = useState(false);
@@ -116,14 +127,22 @@ export const SchemaBasicInfo = ({
     try {
       const res = await deleteAsync({ id: props.id, projectKey });
       if (res?.isSuccess) {
-        toast({ variant: "success", title: t("common:SUCCESS"), description: t("SCHEMA_BASIC_INFO.DELETED_SUCCESSFULLY") });
+        toast({
+          variant: "success",
+          title: t("common:SUCCESS"),
+          description: t("SCHEMA_BASIC_INFO.DELETED_SUCCESSFULLY"),
+        });
         setIsDeleteDialogOpen(false);
         onDeleteSuccess?.();
         // Only now that the page has let go of the id: removing its details while the page still
         // watched it made the page fetch the deleted schema again.
         removeSchemaDetails(queryClient, props.id, projectKey);
       } else {
-        toast({ variant: "destructive", title: t("common:ERROR"), description: JSON.stringify(res?.errors) });
+        toast({
+          variant: "destructive",
+          title: t("common:ERROR"),
+          description: JSON.stringify(res?.errors),
+        });
       }
     } catch (error) {
       if (isSchemaNotFound(error)) {
@@ -135,7 +154,11 @@ export const SchemaBasicInfo = ({
         refreshSchemaLists(queryClient, projectKey);
         return;
       }
-      toast({ variant: "destructive", title: t("common:ERROR"), description: JSON.stringify(error) });
+      toast({
+        variant: "destructive",
+        title: t("common:ERROR"),
+        description: JSON.stringify(error),
+      });
     }
   };
 
@@ -150,8 +173,11 @@ export const SchemaBasicInfo = ({
   });
   const indexCount = indexesQuery?.data?.indexes.length;
 
-  const fieldsSummary = schemaFieldsSummary(props.fields, isEntity, indexCount, (systemFieldsCount) =>
-    t("SCHEMA_BASIC_INFO.SYSTEMFIELDSCOUNT_SYSTEM", { systemFieldsCount }),
+  const fieldsSummary = schemaFieldsSummary(
+    props.fields,
+    isEntity,
+    indexCount,
+    (systemFieldsCount) => t("SCHEMA_BASIC_INFO.SYSTEMFIELDSCOUNT_SYSTEM", { systemFieldsCount }),
   );
 
   const accessLevels = [
@@ -215,7 +241,11 @@ export const SchemaBasicInfo = ({
                 )}
               </div>
               {/* The schema's description (section 7), as plain text. */}
-              {props.description && <p className="wrap-break-word text-[12px] text-muted-foreground">{props.description}</p>}
+              {props.description && (
+                <p className="wrap-break-word text-[12px] text-muted-foreground">
+                  {props.description}
+                </p>
+              )}
               {/* Narrow: collection and counts stack on two lines, without the
                   dot, which a wrapping line would leave dangling at its end. */}
               <div
@@ -297,42 +327,46 @@ export const SchemaBasicInfo = ({
                 selectedTab={selectedTab}
               />
             )}
-            <DropdownMenu open={isDropdownOpen} onOpenChange={setIsDropdownOpen}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                  aria-label={t("SCHEMA_BASIC_INFO.MORE_OPTIONS")}
-                >
-                  <MoreVertical className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
-                {onOpenPreview && foldPreviewIntoMenu && (
-                  <DropdownMenuItem
-                    className="cursor-pointer"
-                    onSelect={() => {
-                      setIsDropdownOpen(false);
-                      onOpenPreview();
-                    }}
+            {(canDelete || (onOpenPreview && foldPreviewIntoMenu)) && (
+              <DropdownMenu open={isDropdownOpen} onOpenChange={setIsDropdownOpen}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                    aria-label={t("SCHEMA_BASIC_INFO.MORE_OPTIONS")}
                   >
-                    <Eye className="mr-2 h-3.5 w-3.5" />
-                    {t("SCHEMA_BASIC_INFO.PREVIEW")}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  className="cursor-pointer text-destructive focus:text-destructive"
-                  onSelect={() => {
-                    setIsDropdownOpen(false);
-                    requestAnimationFrame(() => setIsDeleteDialogOpen(true));
-                  }}
-                >
-                  <Trash2 className="mr-2 h-3.5 w-3.5" />
-                  {t("SCHEMA_BASIC_INFO.DELETE_SCHEMA")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-40">
+                  {onOpenPreview && foldPreviewIntoMenu && (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onSelect={() => {
+                        setIsDropdownOpen(false);
+                        onOpenPreview();
+                      }}
+                    >
+                      <Eye className="mr-2 h-3.5 w-3.5" />
+                      {t("SCHEMA_BASIC_INFO.PREVIEW")}
+                    </DropdownMenuItem>
+                  )}
+                  {canDelete && (
+                    <DropdownMenuItem
+                      className="cursor-pointer text-destructive focus:text-destructive"
+                      onSelect={() => {
+                        setIsDropdownOpen(false);
+                        requestAnimationFrame(() => setIsDeleteDialogOpen(true));
+                      }}
+                    >
+                      <Trash2 className="mr-2 h-3.5 w-3.5" />
+                      {t("SCHEMA_BASIC_INFO.DELETE_SCHEMA")}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </div>
 
@@ -377,7 +411,9 @@ export const SchemaBasicInfo = ({
                     </Badge>
                   ))
                 ) : (
-                  <span className="text-xs text-muted-foreground/50">{t("SCHEMA_BASIC_INFO.NO_REFERENCES")}</span>
+                  <span className="text-xs text-muted-foreground/50">
+                    {t("SCHEMA_BASIC_INFO.NO_REFERENCES")}
+                  </span>
                 )}
               </div>
             )}

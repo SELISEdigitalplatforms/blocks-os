@@ -53,6 +53,7 @@ import {
   toDataGatewayConfigurationFormValues,
 } from "./utils";
 import { AtomicBatchAvailabilityLine } from "./atomic-batch-availability-line";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.data-gateway";
 
@@ -69,6 +70,8 @@ const formatAnalyticsDate = (value: string | null | undefined) => {
 
 export function DataGatewayContents() {
   const { t } = useT(I18N_MODULE);
+  // Saving the gateway's configuration needs `data-gateway::edit` (SPEC37 H13).
+  const canEdit = useCan()("data-gateway", "edit");
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
   const { data: configuration, isLoading } = useGetDataGatewayConfiguration();
   const { isPending: isSavePending, mutateAsync: saveConfiguration } =
@@ -517,32 +520,34 @@ export function DataGatewayContents() {
             </div>
 
             {/* Actions */}
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                type="button"
-                className="border-border/40 text-muted-foreground/70 hover:text-foreground"
-                onClick={() => form.reset(toDataGatewayConfigurationFormValues(configuration))}
-                disabled={isSavePending}
-              >
-                {t("common:CANCEL")}
-              </Button>
-              <Button
-                type="button"
-                className="shadow-[0_0_16px_-2px_rgba(99,102,241,0.4)] hover:shadow-[0_0_20px_-2px_rgba(99,102,241,0.5)]"
-                onClick={handleSave}
-                disabled={!isFormValid || isSavePending}
-              >
-                {isSavePending ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    {t("DATA_GATEWAY_CONTENTS.SAVING")}
-                  </>
-                ) : (
-                  t("DATA_GATEWAY_CONTENTS.SAVE_CHANGES")
-                )}
-              </Button>
-            </div>
+            {canEdit && (
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  type="button"
+                  className="border-border/40 text-muted-foreground/70 hover:text-foreground"
+                  onClick={() => form.reset(toDataGatewayConfigurationFormValues(configuration))}
+                  disabled={isSavePending}
+                >
+                  {t("common:CANCEL")}
+                </Button>
+                <Button
+                  type="button"
+                  className="shadow-[0_0_16px_-2px_rgba(99,102,241,0.4)] hover:shadow-[0_0_20px_-2px_rgba(99,102,241,0.5)]"
+                  onClick={handleSave}
+                  disabled={!isFormValid || isSavePending}
+                >
+                  {isSavePending ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      {t("DATA_GATEWAY_CONTENTS.SAVING")}
+                    </>
+                  ) : (
+                    t("DATA_GATEWAY_CONTENTS.SAVE_CHANGES")
+                  )}
+                </Button>
+              </div>
+            )}
           </form>
         </Form>
       </div>

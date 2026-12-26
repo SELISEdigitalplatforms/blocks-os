@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /** Whether a row's Edit and Delete can be used, and why not when they can't. */
 export type RowWriteState = { edit: boolean; delete: boolean; reason?: string };
@@ -39,6 +40,9 @@ export function RecordRowMenu({ row, index, actions }: Readonly<RecordRowMenuPro
   const reasonId = useId();
   const state = actions.getState(row);
   const describedBy = state.reason ? reasonId : undefined;
+  // Editing and deleting a record need `data-gateway::change-records` (SPEC37 Appendix B).
+  const canChangeRecords = useCan()("data-gateway", "change-records");
+  if (!canChangeRecords) return null;
 
   return (
     <DropdownMenu>

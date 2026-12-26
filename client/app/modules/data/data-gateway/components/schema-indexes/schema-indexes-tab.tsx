@@ -11,11 +11,7 @@ import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui-kits/tooltip/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-kits/tooltip/tooltip";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { Plus, Trash } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -34,6 +30,7 @@ import {
 } from "@/modules/data/data-gateway/utils/schema-index.utils";
 import { SchemaIndexForm } from "@/modules/data/data-gateway/components/schema-indexes/schema-index-form";
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /** Backend SchemaType.Dto — indexes are only supported on SchemaType.Entity (1). */
 const DTO_SCHEMA_TYPE = 2;
@@ -54,7 +51,14 @@ const TAG_TONES = {
 const DEFAULT_ITEM_ID_INDEX: ISchemaIndex = {
   itemId: "__default-item-id-index__",
   name: "_id_",
-  fields: [{ get fieldName() { return tStatic("data.gateway.schema", "SCHEMA_INDEXES_TAB.ITEMID"); }, direction: "ASC" }],
+  fields: [
+    {
+      get fieldName() {
+        return tStatic("data.gateway.schema", "SCHEMA_INDEXES_TAB.ITEMID");
+      },
+      direction: "ASC",
+    },
+  ],
   isUnique: true,
   createdDate: "",
 };
@@ -71,14 +75,13 @@ export function SchemaIndexesTab({
   fields,
 }: SchemaIndexesTabProps) {
   const { t } = useT("data.gateway.schema");
+  // Adding and deleting an index change the schema: `data-gateway::edit` (SPEC37 H13).
+  const canEdit = useCan()("data-gateway", "edit");
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const [pendingDeleteItemId, setPendingDeleteItemId] = useState<string | null>(
-    null,
-  );
+  const [pendingDeleteItemId, setPendingDeleteItemId] = useState<string | null>(null);
 
   const { data, isLoading } = useSchemaIndexes(schemaDefinitionItemId);
-  const { mutateAsync: deleteIndex, isPending: isDeleting } =
-    useDeleteSchemaIndex();
+  const { mutateAsync: deleteIndex, isPending: isDeleting } = useDeleteSchemaIndex();
 
   const indexes = data?.data?.indexes ?? [];
   const systemIndexes = data?.data?.systemIndexes ?? [];
@@ -105,7 +108,9 @@ export function SchemaIndexesTab({
         showSuccessToast({ description: t("SCHEMA_INDEXES_TAB.INDEX_DELETED_SUCCESSFULLY") });
       } else {
         const mapped = mapIndexRelatedErrorMessage(res);
-        showErrorToast({ errors: mapped ?? res.errors ?? t("SCHEMA_INDEXES_TAB.FAILED_TO_DELETE_INDEX") });
+        showErrorToast({
+          errors: mapped ?? res.errors ?? t("SCHEMA_INDEXES_TAB.FAILED_TO_DELETE_INDEX"),
+        });
       }
     } catch (error) {
       const mapped = mapIndexErrorFromException(error);
@@ -133,10 +138,14 @@ export function SchemaIndexesTab({
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-muted-foreground">
-          {t("SCHEMA_INDEXES_TAB.LENGTH_OF_MAX_INDEXES_PER_SCHEMA", { length: indexes.length, MAX_INDEXES_PER_SCHEMA })}
+          {t("SCHEMA_INDEXES_TAB.LENGTH_OF_MAX_INDEXES_PER_SCHEMA", {
+            length: indexes.length,
+            MAX_INDEXES_PER_SCHEMA,
+          })}
         </p>
 
-        {!isFormOpen &&
+        {canEdit &&
+          !isFormOpen &&
           (addDisabled ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -174,103 +183,113 @@ export function SchemaIndexesTab({
           <Skeleton className="h-12 w-full" />
         </div>
       )}
-      {!isLoading && displayedIndexes.length === 0 && (
-        !isFormOpen && (
-          <div className="flex items-center justify-center rounded-sm border border-dashed border-border/30 bg-muted/5 py-8 text-sm text-muted-foreground">
-            {t("SCHEMA_INDEXES_TAB.NO_INDEXES_YET")}
-          </div>
-        )
+      {!isLoading && displayedIndexes.length === 0 && !isFormOpen && (
+        <div className="flex items-center justify-center rounded-sm border border-dashed border-border/30 bg-muted/5 py-8 text-sm text-muted-foreground">
+          {t("SCHEMA_INDEXES_TAB.NO_INDEXES_YET")}
+        </div>
       )}
       {!isLoading && displayedIndexes.length !== 0 && (
         <Accordion type="single" collapsible className="flex flex-col gap-2">
           {displayedIndexes.map((index) => {
             const isGeo = index.itemId.startsWith(GEO_SYSTEM_INDEX_PREFIX);
             return (
-            <AccordionItem
-              key={index.itemId || index.name}
-              value={index.itemId || index.name}
-              className="rounded-sm border border-border/30 bg-card shadow-xs"
-            >
-              <div className="flex min-w-0 items-center [&>h3]:min-w-0 [&>h3]:flex-1">
-                <AccordionTrigger className="min-w-0 flex-row-reverse justify-end gap-3 px-4 py-3 text-left hover:no-underline">
-                  <div className="flex min-w-0 flex-1 items-center gap-4 pr-4">
-                    <span className="truncate text-sm font-semibold" title={index.name}>
-                      {index.itemId === DEFAULT_ITEM_ID_INDEX.itemId ? "ItemId(_id_)" : index.name}
-                    </span>
-                    <span className="whitespace-nowrap text-xs text-muted-foreground">
-                      {t("SCHEMA_INDEXES_TAB.PROPERTY_COUNT", { count: index.fields.length })}
-                    </span>
-                    <Badge variant="outline" className={cn(TAG_BASE, index.isSystem ? TAG_TONES.system : TAG_TONES.custom)}>
-                      {index.isSystem ? t("SCHEMA_INDEXES_TAB.SYSTEM") : t("SCHEMA_INDEXES_TAB.CUSTOM")}
-                    </Badge>
-                    {isGeo && (
+              <AccordionItem
+                key={index.itemId || index.name}
+                value={index.itemId || index.name}
+                className="rounded-sm border border-border/30 bg-card shadow-xs"
+              >
+                <div className="flex min-w-0 items-center [&>h3]:min-w-0 [&>h3]:flex-1">
+                  <AccordionTrigger className="min-w-0 flex-row-reverse justify-end gap-3 px-4 py-3 text-left hover:no-underline">
+                    <div className="flex min-w-0 flex-1 items-center gap-4 pr-4">
+                      <span className="truncate text-sm font-semibold" title={index.name}>
+                        {index.itemId === DEFAULT_ITEM_ID_INDEX.itemId
+                          ? "ItemId(_id_)"
+                          : index.name}
+                      </span>
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">
+                        {t("SCHEMA_INDEXES_TAB.PROPERTY_COUNT", { count: index.fields.length })}
+                      </span>
                       <Badge
                         variant="outline"
-                        className={cn(TAG_BASE, TAG_TONES.geo)}
-                        title={t("SCHEMA_INDEXES_TAB.CREATED_AND_DROPPED_AUTOMATICALLY_WITH")}
+                        className={cn(
+                          TAG_BASE,
+                          index.isSystem ? TAG_TONES.system : TAG_TONES.custom,
+                        )}
                       >
-                        {t("SCHEMA_INDEXES_TAB.GEOSPATIAL_AUTO")}
+                        {index.isSystem
+                          ? t("SCHEMA_INDEXES_TAB.SYSTEM")
+                          : t("SCHEMA_INDEXES_TAB.CUSTOM")}
                       </Badge>
-                    )}
-                    {index.fields.length > 1 && (
-                      <Badge variant="outline" className={cn(TAG_BASE, TAG_TONES.compound)}>
-                        {t("SCHEMA_INDEXES_TAB.COMPOUND")}
-                      </Badge>
-                    )}
-                    {index.isUnique && (
-                      <Badge variant="outline" className={cn(TAG_BASE, TAG_TONES.unique)}>
-                        {t("SCHEMA_INDEXES_TAB.UNIQUE")}
-                      </Badge>
-                    )}
-                  </div>
-                </AccordionTrigger>
-                {index.isSystem ? (
-                  <span className="mr-2 h-8 w-8 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="mr-2 h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                        aria-label={t("SCHEMA_INDEXES_TAB.DELETE_INDEX_NAME", { name: index.name })}
-                        onClick={() => setPendingDeleteItemId(index.itemId)}
-                      >
-                        <Trash className="h-4 w-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t("common:DELETE")}</TooltipContent>
-                  </Tooltip>
-                )}
-              </div>
+                      {isGeo && (
+                        <Badge
+                          variant="outline"
+                          className={cn(TAG_BASE, TAG_TONES.geo)}
+                          title={t("SCHEMA_INDEXES_TAB.CREATED_AND_DROPPED_AUTOMATICALLY_WITH")}
+                        >
+                          {t("SCHEMA_INDEXES_TAB.GEOSPATIAL_AUTO")}
+                        </Badge>
+                      )}
+                      {index.fields.length > 1 && (
+                        <Badge variant="outline" className={cn(TAG_BASE, TAG_TONES.compound)}>
+                          {t("SCHEMA_INDEXES_TAB.COMPOUND")}
+                        </Badge>
+                      )}
+                      {index.isUnique && (
+                        <Badge variant="outline" className={cn(TAG_BASE, TAG_TONES.unique)}>
+                          {t("SCHEMA_INDEXES_TAB.UNIQUE")}
+                        </Badge>
+                      )}
+                    </div>
+                  </AccordionTrigger>
+                  {index.isSystem || !canEdit ? (
+                    <span className="mr-2 h-8 w-8 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="mr-2 h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                          aria-label={t("SCHEMA_INDEXES_TAB.DELETE_INDEX_NAME", {
+                            name: index.name,
+                          })}
+                          onClick={() => setPendingDeleteItemId(index.itemId)}
+                        >
+                          <Trash className="h-4 w-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("common:DELETE")}</TooltipContent>
+                    </Tooltip>
+                  )}
+                </div>
 
-              <AccordionContent className="border-t border-border/30 pb-4 pl-11 pr-4 pt-3">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {t("SCHEMA_INDEXES_TAB.PROPERTIES")}
-                </p>
-                <ul
-                  className="mt-2 flex items-center gap-6 overflow-x-auto pb-1"
-                  aria-label={t("SCHEMA_INDEXES_TAB.PROPERTIES_FOR_NAME", { name: index.name })}
-                >
-                  {index.fields.map((field, position) => (
-                    <li
-                      key={`${field.fieldName}-${position}`}
-                      className="flex shrink-0 items-center gap-2 text-sm"
-                    >
-                      <span className="min-w-0 break-all">{field.fieldName}</span>
-                      <span
-                        className="text-lg font-semibold leading-none text-muted-foreground"
-                        aria-label={isGeo ? "2dsphere" : INDEX_DIRECTION_LABELS[field.direction]}
-                        title={isGeo ? "2dsphere" : INDEX_DIRECTION_LABELS[field.direction]}
+                <AccordionContent className="border-t border-border/30 pb-4 pl-11 pr-4 pt-3">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t("SCHEMA_INDEXES_TAB.PROPERTIES")}
+                  </p>
+                  <ul
+                    className="mt-2 flex items-center gap-6 overflow-x-auto pb-1"
+                    aria-label={t("SCHEMA_INDEXES_TAB.PROPERTIES_FOR_NAME", { name: index.name })}
+                  >
+                    {index.fields.map((field, position) => (
+                      <li
+                        key={`${field.fieldName}-${position}`}
+                        className="flex shrink-0 items-center gap-2 text-sm"
                       >
-                        {isGeo ? "2dsphere" : field.direction === "ASC" ? "↑" : "↓"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </AccordionContent>
-            </AccordionItem>
+                        <span className="min-w-0 break-all">{field.fieldName}</span>
+                        <span
+                          className="text-lg font-semibold leading-none text-muted-foreground"
+                          aria-label={isGeo ? "2dsphere" : INDEX_DIRECTION_LABELS[field.direction]}
+                          title={isGeo ? "2dsphere" : INDEX_DIRECTION_LABELS[field.direction]}
+                        >
+                          {isGeo ? "2dsphere" : field.direction === "ASC" ? "↑" : "↓"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </AccordionContent>
+              </AccordionItem>
             );
           })}
         </Accordion>
@@ -287,8 +306,7 @@ export function SchemaIndexesTab({
           onConfirm={() => void handleDelete()}
           data={{
             dialogTitle: t("SCHEMA_INDEXES_TAB.DELETE_INDEX"),
-            dialogSubtitle:
-              t("SCHEMA_INDEXES_TAB.ARE_YOU_SURE_YOU_WANT_TO"),
+            dialogSubtitle: t("SCHEMA_INDEXES_TAB.ARE_YOU_SURE_YOU_WANT_TO"),
             confirmButton: t("common:DELETE"),
             cancelButton: t("common:CANCEL"),
           }}

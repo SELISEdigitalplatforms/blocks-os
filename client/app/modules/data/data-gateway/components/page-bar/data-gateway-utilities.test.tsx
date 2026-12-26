@@ -28,6 +28,7 @@ vi.mock("@/modules/data/data-gateway/components/import-schema-modal", () => ({
 }));
 
 import { DataGatewayUtilities } from "@/modules/data/data-gateway/components/page-bar/data-gateway-utilities";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 function renderUtilities(path = "/dg") {
   render(
@@ -38,8 +39,7 @@ function renderUtilities(path = "/dg") {
 }
 
 /** The wide-screen row and the narrow-screen menu both render; pick the buttons. */
-const utilityButton = (name: RegExp) =>
-  screen.getAllByRole("button", { name }).at(-1)!;
+const utilityButton = (name: RegExp) => screen.getAllByRole("button", { name }).at(-1)!;
 
 describe("DataGatewayUtilities", () => {
   beforeEach(() => navigateMock.mockReset());
@@ -94,5 +94,33 @@ describe("DataGatewayUtilities", () => {
     expect(screen.queryByTestId("import-modal")).not.toBeInTheDocument();
     await user.click(utilityButton(/Import/));
     expect(await screen.findByTestId("import-modal")).toBeInTheDocument();
+  });
+});
+
+describe("DataGatewayUtilities access (SPEC37 H13)", () => {
+  it("view only: API docs stay; no import, export or configure", () => {
+    render(
+      <WithGrants grants={["data-gateway::view"]}>
+        <MemoryRouter initialEntries={["/dg"]}>
+          <DataGatewayUtilities />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+    expect(screen.getAllByRole("button", { name: /API/i }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: /^Import$|^Export$|^Configure$/ })).toHaveLength(
+      0,
+    );
+  });
+
+  it("transfer brings import and export", () => {
+    render(
+      <WithGrants grants={["data-gateway::view", "data-gateway::transfer"]}>
+        <MemoryRouter initialEntries={["/dg"]}>
+          <DataGatewayUtilities />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+    expect(screen.getAllByRole("button", { name: /^Import$/ }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: /^Configure$/ })).toHaveLength(0);
   });
 });
