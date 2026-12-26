@@ -34,6 +34,7 @@ namespace Identifier.DomainService.People
         private readonly ITenants _tenants;
         private readonly IBuiltInNotificationSender? _notificationSender;
         private readonly ITenantDbConnectionProtector _connectionProtector;
+        private readonly MemberAccessSettings? _memberAccessSettings;
 
         public PeopleService(
             ILogger<PeopleService> logger,
@@ -43,9 +44,11 @@ namespace Identifier.DomainService.People
             IProjectRepository projectRepository,
             ITenants tenants,
             ITenantDbConnectionProtector connectionProtector,
-            IBuiltInNotificationSender? notificationSender = null)
+            IBuiltInNotificationSender? notificationSender = null,
+            MemberAccessSettings? memberAccessSettings = null)
         {
             _connectionProtector = connectionProtector;
+            _memberAccessSettings = memberAccessSettings;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _peopleRepository = peopleRepository ?? throw new ArgumentNullException(nameof(peopleRepository));
             _invitationMessenger = invitationMessenger ?? throw new ArgumentNullException(nameof(invitationMessenger));
@@ -389,7 +392,16 @@ namespace Identifier.DomainService.People
             return invitationSent ? InvitationOutcomes.Invited : InvitationOutcomes.InvitationNotSent;
         }
 
-        private static List<ProjectPeople> BuildProjectPeoples(User user, List<EnviromentDetails> enviromentDetails, bool isInvitationConfirmed, IEnumerable<ProjectPeople>? existingRows = null)
+        /// <summary>
+        /// What a new membership row that is not an owner's holds in its environment (SPEC37 §6.4): nothing (<c>[]</c>)
+        /// while the member access check is on, so the person starts with no console menus until the owner sets them,
+        /// and also when they are added to a further environment (their other environments are not copied). While the
+        /// check is <c>Off</c> the field stays absent (<c>null</c>), so a later seed still finds the person.
+        /// </summary>
+        private List<string>? NewMemberFeatureGrants() =>
+            (_memberAccessSettings?.Mode ?? MemberAccessMode.Off) == MemberAccessMode.Off ? null : [];
+
+        private List<ProjectPeople> BuildProjectPeoples(User user, List<EnviromentDetails> enviromentDetails, bool isInvitationConfirmed, IEnumerable<ProjectPeople>? existingRows = null)
         {
             // Grants are group-wide but the rows are per-environment, so a row added for a
             // further environment inherits what the member already holds elsewhere in the group.
@@ -407,7 +419,8 @@ namespace Identifier.DomainService.People
                     IsInvitationConfirmed = isInvitationConfirmed,
                     UserId = user.ItemId,
                     Roles = env.Roles,
-                    AccessPolicies = [.. seededPolicies]
+                    AccessPolicies = [.. seededPolicies],
+                    FeatureGrants = NewMemberFeatureGrants()
                 })
                 .ToList();
         }
@@ -435,7 +448,8 @@ namespace Identifier.DomainService.People
                 Email = email,
                 IsInvitationSent = true,
                 UserId = user.ItemId,
-                Roles = roles ?? []
+                Roles = roles ?? [],
+                FeatureGrants = NewMemberFeatureGrants()
             };
         }
 

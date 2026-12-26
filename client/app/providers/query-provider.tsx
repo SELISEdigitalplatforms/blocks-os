@@ -4,6 +4,8 @@ import { getQueryClient as getGenesisQueryClient } from "@seliseblocks/genesis-o
 import type * as React from "react";
 import { tenantScopedQueryKeyHashFn } from "@/lib/query/tenant-query-scope";
 import { TenantCacheBoundary } from "./tenant-cache-boundary";
+import { watchAccessDenied } from "@/lib/feature-access/access-denied";
+import { showAccessDeniedToast } from "@/hooks/use-toast";
 
 let isConfigured = false;
 
@@ -32,6 +34,8 @@ export const getQueryClient = () => {
         queryKeyHashFn: tenantScopedQueryKeyHashFn,
       },
     });
+    // A refusal of the member access check: one toast and one refresh of the access (SPEC37 §6.3).
+    watchAccessDenied(queryClient, showAccessDeniedToast);
   }
   return queryClient;
 };

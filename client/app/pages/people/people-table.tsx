@@ -40,8 +40,11 @@ import { useProjectStore, useT, tStatic } from "@seliseblocks/genesis-os";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import { environmentOptions } from "@/constants/environment-options";
 import { Badge } from "@/components/ui-kits/badge/badge";
+import { cn } from "@/lib/utils";
 import { PeopleStatusBadge } from "@/components/people/status-badge";
 import { getUserDisplayName } from "@blocks-idp/iam/utils/user-display-name";
+import { useProjectFeatures } from "@/hooks/use-project-access";
+import { summaryOf, type Summary } from "./project-access/grant-model";
 
 const KEY_COMMON_CANCEL = "common:CANCEL";
 
@@ -78,6 +81,21 @@ export const PeopleTable = ({
   const { mutateAsync: transferOwnership, isPending: isTransferring } = useTransferOwnership();
   const groupId = useProjectStore().selectedTenantGroup || "";
   const viewerUserId = useAuthStore((state) => state.user?.sub);
+  // The owner sees how much access each person has in each environment (SPEC37 H11).
+  const { data: featureList } = useProjectFeatures(groupId, isViewerOwner);
+  const features = featureList?.features;
+  const summaryText = (summary: Summary) => {
+    switch (summary.kind) {
+      case "full":
+        return t("PEOPLE_TABLE.SUMMARY_FULL");
+      case "view":
+        return t("PEOPLE_TABLE.SUMMARY_VIEW_ONLY");
+      case "menus":
+        return t("PEOPLE_TABLE.SUMMARY_MENUS", { count: summary.count });
+      default:
+        return t("PEOPLE_TABLE.SUMMARY_NOT_SET");
+    }
+  };
 
   const openRemoveAccessDialog = (rowData: PeopleGroupedByEnvironments) => {
     setIsRemoveAccessDialogOpen(true);
@@ -296,9 +314,28 @@ export const PeopleTable = ({
                     const envLabel =
                       environmentOptions.find((opt) => opt.value === env.enviroment)?.label ||
                       env.enviroment;
+                    // Only for the owner, and only while there is a feature list to read it with.
+                    const summary =
+                      isViewerOwner && features && features.length > 0
+                        ? env.isCreator
+                          ? ({ kind: "full" } as Summary)
+                          : summaryOf(env.featureGrants, features)
+                        : null;
                     return (
-                      <Badge key={env.itemId} variant="secondary" className="text-xs">
+                      <Badge
+                        key={env.itemId}
+                        variant="secondary"
+                        className={cn(
+                          "gap-1 text-xs",
+                          summary?.kind === "unset" && "bg-warning-100 text-warning-800",
+                        )}
+                      >
                         {envLabel}
+                        {summary && (
+                          <span className="font-normal text-medium-emphasis">
+                            {summaryText(summary)}
+                          </span>
+                        )}
                       </Badge>
                     );
                   })}
@@ -409,7 +446,9 @@ export const PeopleTable = ({
           ]
         : []),
     ],
-    [canInvite, canRemove, isViewerOwner, viewerUserId, t],
+    // summaryText only reads `t`, which is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canInvite, canRemove, isViewerOwner, viewerUserId, t, features],
   );
 
   const table = useReactTable({

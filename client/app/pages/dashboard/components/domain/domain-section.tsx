@@ -10,6 +10,7 @@ import { useDomainCertificates } from "@/hooks/use-domain-certificates";
 import { useProjectTenantId } from "@/hooks/use-domain-setup";
 import type { CertificatesView } from "./certificate-lock";
 import { CertificatesPill } from "./certificates-pill";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 interface DomainsSectionProps {
   applications: IDomain[];
@@ -17,6 +18,8 @@ interface DomainsSectionProps {
 
 export const DomainsSection = ({ applications }: DomainsSectionProps) => {
   const { t } = useT("os.dashboard");
+  // Everyone sees the page; adding a domain needs "Set up domains" (SPEC37 Appendix B).
+  const canManageDomains = useCan()("overview", "domains");
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const tableRef = useRef<DomainTableHandle>(null);
   const { tenantId } = useProjectTenantId();
@@ -61,15 +64,17 @@ export const DomainsSection = ({ applications }: DomainsSectionProps) => {
                   onShow={(domain) => tableRef.current?.show(domain)}
                 />
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                onClick={() => setAddDialogOpen(true)}
-              >
-                <Plus className="h-4 w-4" />
-                {t("DOMAIN_SECTION.ADD_DOMAIN")}
-              </Button>
+              {canManageDomains && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setAddDialogOpen(true)}
+                >
+                  <Plus className="h-4 w-4" />
+                  {t("DOMAIN_SECTION.ADD_DOMAIN")}
+                </Button>
+              )}
             </div>
           }
         >

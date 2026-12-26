@@ -62,6 +62,17 @@ vi.mock("./domain-form-dialog", () => ({
 vi.mock("../domain-setup", () => ({ DomainSetupDialog: () => null }));
 
 import { DomainsSection } from "./domain-section";
+import { accessFromGrants, type FeatureAccess } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
+
+const memberWith = (grants: string[]): FeatureAccess => ({
+  status: "ready",
+  isOwner: false,
+  ownerName: null,
+  environment: "prod",
+  retry: () => undefined,
+  ...accessFromGrants(grants, false),
+});
 
 const domains = Array.from({ length: 7 }, (_item, index) => ({
   domain: `domain-${index + 1}.com`,
@@ -154,5 +165,14 @@ describe("DomainsSection certificates", () => {
       expect(screen.getByRole("dialog", { name: "Certificates for domain-7.com" })).toBeTruthy(),
     );
     expect(screen.queryByRole("dialog", { name: "Certificates that need attention" })).toBeNull();
+  });
+
+  it("without Set up domains: no Add domain (SPEC37 Appendix B)", () => {
+    render(
+      <FeatureAccessContext.Provider value={memberWith([])}>
+        <DomainsSection applications={domains} />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.queryByRole("button", { name: /Add domain/ })).toBeNull();
   });
 });

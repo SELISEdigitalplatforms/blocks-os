@@ -138,7 +138,7 @@ const IncidentList = ({
                   onChange={handleSortChange}
                 />
               ),
-              cell: (cell: CellContext<IncidentTree, string | undefined>) => (
+              cell: (cell: CellContext<IncidentTree, unknown>) => (
                 <div className="ml-2 flex items-center sm:ml-0 sm:w-[100px]">
                   <span>{cell.row.original.lastStatusCode}</span>
                 </div>

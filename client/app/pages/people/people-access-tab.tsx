@@ -1,197 +1,397 @@
-import { useMemo, useState } from "react";
-import { Package, Users, BookMinus, Settings, AlertTriangle } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowLeft, BookMinus, Package, Settings, Users } from "lucide-react";
+import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
-import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
-import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
-import { useSaveAccessPolicy } from "@/hooks/use-project-access";
-import { IMenuGrant, toPolicy, VIEW_ACTION } from "@blocks-identifier/models/project-access.model";
+import { useProjectFeatures, useSaveProjectAccess } from "@/hooks/use-project-access";
 import { cn } from "@/lib/utils";
-import { useT, tStatic } from "@seliseblocks/genesis-os";
+import type { SharedEnvironment } from "@/models/people";
+import type { IMenuGrant, IProjectFeature } from "@blocks-identifier/models/project-access.model";
+import {
+  I18N_MODULE,
+  environmentName,
+  environmentShortName,
+  featureName,
+  featureNote,
+  groupName,
+  operationName,
+  operationWarning,
+} from "./project-access/access-labels";
+import { AccessTable, type AccessColumn } from "./project-access/access-table";
+import { AllMenusTable, type MenuGroup } from "./project-access/all-menus-table";
+import {
+  EMPTY_ENV,
+  envChanges,
+  fromStored,
+  groupFeatures,
+  holdsAnyIn,
+  sameEnv,
+  setEnvironmentLevel,
+  setLevel,
+  setMenuAll,
+  toStored,
+  toggleGrant,
+  countEnvChanges,
+  type EnvDraft,
+  type Level,
+  type MenuChange,
+} from "./project-access/grant-model";
+import { MenuList, type ProjectMenuRow, type Selection } from "./project-access/menu-list";
+import { tStatic } from "@seliseblocks/genesis-os";
 
-const I18N_MODULE = "os.people";
+const PROJECT_KEY = "project";
+const NARROW_PX = 760;
+const SUMMARY_AFTER = 6;
+/** Menus that reach platform-wide data when granted in the root project (§4 Special cases). */
+const ROOT_WIDE_FEATURES = new Set(["secrets", "users", "roles", "data-gateway"]);
 
-/**
- * Labels and destructive markers for the grant catalog.
- *
- * The stored catalog is ids only — `{ people: ["view", "invite", "remove"] }` — so the wording
- * lives here, where the rest of the interface copy does. A menu or action the catalog gains
- * before this map does still renders, falling back to its id, rather than disappearing.
- */
-const MENU_LABELS: Record<string, string> = {
-  get environments() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.ENVIRONMENTS");
-  },
-  get people() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.PEOPLE");
-  },
-  get repositories() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.REPOSITORIES");
-  },
-  get settings() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.PROJECT_SETTINGS");
-  },
-};
-
-const MENU_ICONS: Record<string, typeof Package> = {
+const PROJECT_MENU_ICONS: Record<string, typeof Package> = {
   environments: Package,
   people: Users,
   repositories: BookMinus,
   settings: Settings,
 };
 
-const ACTION_LABELS: Record<string, string> = {
-  get "environments::view"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.VIEW_ENVIRONMENTS");
-  },
-  get "environments::migrate"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.START_MIGRATION");
-  },
-  get "people::view"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.VIEW_MEMBERS");
-  },
-  get "people::invite"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.INVITE_PEOPLE");
-  },
-  get "people::remove"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.REMOVE_ACCESS");
-  },
-  get "repositories::view"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.VIEW_REPOSITORIES");
-  },
-  get "repositories::add"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.ADD_REPOSITORY");
-  },
-  get "repositories::delete"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.DELETE_REPOSITORY");
-  },
-  get "settings::view"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.VIEW_SETTINGS");
-  },
-  get "settings::rename"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.RENAME_PROJECT");
-  },
+const PROJECT_MENU_KEYS: Record<string, string> = {
+  environments: "PEOPLE_ACCESS_TAB.ENVIRONMENTS",
+  people: "PEOPLE_ACCESS_TAB.PEOPLE",
+  repositories: "PEOPLE_ACCESS_TAB.REPOSITORIES",
+  settings: "PEOPLE_ACCESS_TAB.PROJECT_SETTINGS",
 };
 
-/** What a grant actually does, where that is not obvious from the label. */
-const ACTION_WARNINGS: Record<string, string> = {
-  get "environments::migrate"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.OVERWRITES_DATA_IN_THE_TARGET");
-  },
-  get "people::remove"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.REVOKES_A_PERSON");
-  },
-  get "repositories::delete"() {
-    return tStatic(I18N_MODULE, "PEOPLE_ACCESS_TAB.TEARS_DOWN_RUNNING_DEPLOYMENTS");
-  },
+const PROJECT_ACTION_KEYS: Record<string, string> = {
+  "environments::view": "PEOPLE_ACCESS_TAB.VIEW_ENVIRONMENTS",
+  "environments::migrate": "PEOPLE_ACCESS_TAB.START_MIGRATION",
+  "people::view": "PEOPLE_ACCESS_TAB.VIEW_MEMBERS",
+  "people::invite": "PEOPLE_ACCESS_TAB.INVITE_PEOPLE",
+  "people::remove": "PEOPLE_ACCESS_TAB.REMOVE_ACCESS",
+  "repositories::view": "PEOPLE_ACCESS_TAB.VIEW_REPOSITORIES",
+  "repositories::add": "PEOPLE_ACCESS_TAB.ADD_REPOSITORY",
+  "repositories::delete": "PEOPLE_ACCESS_TAB.DELETE_REPOSITORY",
+  "settings::view": "PEOPLE_ACCESS_TAB.VIEW_SETTINGS",
+  "settings::rename": "PEOPLE_ACCESS_TAB.RENAME_PROJECT",
 };
 
-const sameSet = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((value) => b.includes(value));
+const PROJECT_WARNING_KEYS: Record<string, string> = {
+  "environments::migrate": "PEOPLE_ACCESS_TAB.OVERWRITES_DATA_IN_THE_TARGET",
+  "people::remove": "PEOPLE_ACCESS_TAB.REVOKES_A_PERSON",
+  "repositories::delete": "PEOPLE_ACCESS_TAB.TEARS_DOWN_RUNNING_DEPLOYMENTS",
+};
+
+const textOf = (keys: Record<string, string>, id: string) =>
+  keys[id] ? tStatic(I18N_MODULE, keys[id]) : null;
+
+export interface ProjectEnvironment {
+  tenantId: string;
+  environment: string;
+}
 
 export interface PeopleAccessTabProps {
   projectGroupId: string;
   userId: string;
-  /** Only an owner can read or write another member's grants, so the card is theirs alone. */
+  /** Only an owner can read or write another member's access, so the card is theirs alone. */
   isViewerOwner: boolean;
-  /**
-   * Everything that may be granted. Comes from the viewer's own GetMyAccess — an owner holds
-   * the whole catalog, so their menus *are* the catalog. Rendering this first means the form
-   * shows every menu whether or not the person being edited holds any of them.
-   */
-  catalogMenus: IMenuGrant[];
-  /** The person's stored grants, from the People list. Mapped onto the catalog above. */
-  accessPolicies: string[];
-  /** Owners hold everything implicitly; there is nothing to grant them. */
+  /** Owners hold everything implicitly; there is nothing to grant them (C1). */
   isTargetOwner: boolean;
+  /** The project menus and their actions: an owner's own GetMyAccess holds the whole catalog. */
+  catalogMenus: IMenuGrant[];
+  /** The person's project menu grants, from the People list. */
+  accessPolicies: string[];
+  /** The person's rows, with what they hold in each environment (`featureGrants`). */
+  sharedEnvironments: SharedEnvironment[];
+  /** Every environment of the project, in display order. */
+  environments: ProjectEnvironment[];
+  /** First name, or the email address when there is no name. */
+  personName: string;
+  /** The person has not accepted the invitation yet (H9). */
+  isPending: boolean;
   isLoading?: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
+  /** On a narrow card, true while the second step (one menu) is open. */
+  onDetailStepChange?: (detail: boolean) => void;
 }
 
+interface Draft {
+  project: EnvDraft | null;
+  envs: Record<string, EnvDraft>;
+}
+
+const EMPTY_DRAFT: Draft = { project: null, envs: {} };
+
+/** True below 760 px of card width (§4 Phone). Without ResizeObserver the card stays wide. */
+const useNarrow = (ref: React.RefObject<HTMLElement | null>) => {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? element.clientWidth;
+      setNarrow(width > 0 && width < NARROW_PX);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return narrow;
+};
+
+/** Error code of a refused save → the text of §6.3, with the person's name. */
+const saveErrorText = (errors: unknown, personName: string): string => {
+  const record =
+    errors && typeof errors === "object"
+      ? (errors as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+  if ("environment_not_shared" in record) {
+    return tStatic(I18N_MODULE, "PROJECT_ACCESS.ERROR_ENVIRONMENT_NOT_SHARED", {
+      person: personName,
+    });
+  }
+  if ("unknown_operation" in record) {
+    return tStatic(I18N_MODULE, "PROJECT_ACCESS.ERROR_UNKNOWN_OPERATION");
+  }
+  const first = Object.values(record).find(
+    (value): value is string => typeof value === "string" && value.trim().length > 0,
+  );
+  return first ?? tStatic(I18N_MODULE, "PROJECT_ACCESS.ERROR_SAVE_FAILED");
+};
+
+/**
+ * The "Project access" card of the person page (SPEC37 §4): a menu list on the left, the picked
+ * menu by environment on the right, and a bottom bar with the changes. On a card narrower than
+ * 760 px it is the same card in two steps. Editing sends nothing; Save sends one request with only
+ * what changed. The API checks every grant again.
+ */
 export const PeopleAccessTab = ({
   projectGroupId,
   userId,
   isViewerOwner,
+  isTargetOwner,
   catalogMenus,
   accessPolicies,
-  isTargetOwner,
+  sharedEnvironments,
+  environments,
+  personName,
+  isPending,
   isLoading = false,
+  isError = false,
+  onRetry,
+  onDetailStepChange,
 }: PeopleAccessTabProps) => {
   const { t } = useT(I18N_MODULE);
-  const { mutateAsync: save, isPending } = useSaveAccessPolicy();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(cardRef);
+  const featuresQuery = useProjectFeatures(projectGroupId, isViewerOwner && !isTargetOwner);
+  const { mutateAsync: save, isPending: isSaving } = useSaveProjectAccess();
 
-  const saved = useMemo(() => accessPolicies ?? [], [accessPolicies]);
+  const features: IProjectFeature[] = useMemo(
+    () => featuresQuery.data?.features ?? [],
+    [featuresQuery.data],
+  );
+  const [selection, setSelection] = useState<Selection>({ kind: "all" });
+  const [step, setStep] = useState<"list" | "detail">("list");
+  const [search, setSearch] = useState("");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  const [showChanges, setShowChanges] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  // The catalog drives the form; the person's grants only tick boxes in it.
-  const catalog = useMemo(
+  // Project menus as features of one "environment", so every rule is the same.
+  const projectFeatures: ProjectMenuRow[] = useMemo(
     () =>
-      Object.fromEntries(catalogMenus.map((menu) => [menu.menuId, menu.actions])) as Record<
-        string,
-        string[]
-      >,
+      catalogMenus.map((menu) => ({
+        id: menu.menuId,
+        name: textOf(PROJECT_MENU_KEYS, menu.menuId) ?? menu.menuId,
+        icon: PROJECT_MENU_ICONS[menu.menuId] ?? Package,
+        feature: {
+          id: menu.menuId,
+          rootOnly: false,
+          operations: menu.actions.map((id) => ({ id })),
+        },
+      })),
     [catalogMenus],
   );
+  const projectFeatureList = useMemo(
+    () => projectFeatures.map((row) => row.feature),
+    [projectFeatures],
+  );
 
-  // The edit lives in a draft that starts as null and is cleared again after a save, so the
-  // stored value flows straight through until the owner actually changes something. Mirroring
-  // `saved` into state through an effect would re-render on every fetch and fight the refetch
-  // that follows a save.
-  const [draft, setDraft] = useState<string[] | null>(null);
-  const selected = draft ?? saved;
+  const groups: MenuGroup[] = useMemo(
+    () =>
+      groupFeatures(features).map((group) => ({
+        ...group,
+        label: groupName(group.id, group.features[0]),
+      })),
+    [features],
+  );
 
-  const setSelected = (update: (current: string[]) => string[]) =>
-    setDraft((current) => update(current ?? saved));
+  const savedProject = useMemo(
+    () => fromStored(accessPolicies, projectFeatureList),
+    [accessPolicies, projectFeatureList],
+  );
+  const shared = useMemo(
+    () => new Map(sharedEnvironments.map((env) => [env.tenantId, env])),
+    [sharedEnvironments],
+  );
+  const savedEnvs = useMemo(() => {
+    const result: Record<string, EnvDraft> = {};
+    for (const env of environments) {
+      result[env.tenantId] = shared.has(env.tenantId)
+        ? fromStored(shared.get(env.tenantId)?.featureGrants, features)
+        : EMPTY_ENV;
+    }
+    return result;
+  }, [environments, shared, features]);
 
-  const isDirty = !sameSet(selected, saved);
+  const projectDraft = draft.project ?? savedProject;
+  const envDraft = useCallback(
+    (tenantId: string) => draft.envs[tenantId] ?? savedEnvs[tenantId] ?? EMPTY_ENV,
+    [draft, savedEnvs],
+  );
 
-  const toggle = (menuId: string, action: string, checked: boolean) => {
-    const policy = toPolicy(menuId, action);
+  const columns: AccessColumn[] = environments.map((env) => ({
+    key: env.tenantId,
+    short: environmentShortName(env.environment),
+    full: environmentName(env.environment),
+    enabled: shared.has(env.tenantId),
+    saved: savedEnvs[env.tenantId] ?? EMPTY_ENV,
+    draft: envDraft(env.tenantId),
+  }));
+  const projectColumn: AccessColumn = {
+    key: PROJECT_KEY,
+    short: t("PROJECT_ACCESS.WHOLE_PROJECT"),
+    full: t("PROJECT_ACCESS.WHOLE_PROJECT"),
+    enabled: true,
+    saved: savedProject,
+    draft: projectDraft,
+  };
 
-    setSelected((current) => {
-      const next = checked ? [...current, policy] : current.filter((entry) => entry !== policy);
+  // Changes against the saved state.
+  const projectChanged = !sameEnv(projectDraft, savedProject, projectFeatureList);
+  const changedEnvs = columns.filter(
+    (column) => column.enabled && !sameEnv(column.draft, column.saved, features),
+  );
+  const projectChanges = envChanges(savedProject, projectDraft, projectFeatureList);
+  const envChangeList = changedEnvs.map((column) => ({
+    column,
+    changes: envChanges(column.saved, column.draft, features),
+  }));
+  const changeCount =
+    (projectChanged ? Math.max(projectChanges.menus.length, 1) : 0) +
+    envChangeList.reduce((sum, entry) => sum + countEnvChanges(entry.changes, true), 0);
+  const isDirty = changeCount > 0;
 
-      // "view" is implied by any other action on the same menu, so a grant can never exist
-      // without the read it depends on. Applied here as well as server-side, so the checkbox
-      // shows the state that will actually be stored.
-      const menuActions = catalog[menuId] ?? [];
-      const holdsOther = menuActions.some(
-        (candidate) => candidate !== VIEW_ACTION && next.includes(toPolicy(menuId, candidate)),
-      );
-      const view = toPolicy(menuId, VIEW_ACTION);
+  const edit = (update: (current: Draft) => Draft) => {
+    setJustSaved(false);
+    setSaveError(null);
+    setDraft((current) => update(current));
+  };
 
-      if (holdsOther && menuActions.includes(VIEW_ACTION) && !next.includes(view)) {
-        next.push(view);
-      }
+  const editColumn = (columnKey: string, update: (current: EnvDraft) => EnvDraft) => {
+    if (columnKey === PROJECT_KEY) {
+      edit((current) => ({ ...current, project: update(current.project ?? savedProject) }));
+      return;
+    }
+    if (!shared.has(columnKey)) return;
+    edit((current) => ({
+      ...current,
+      envs: {
+        ...current.envs,
+        [columnKey]: update(current.envs[columnKey] ?? savedEnvs[columnKey] ?? EMPTY_ENV),
+      },
+    }));
+  };
 
-      return Array.from(new Set(next));
+  // Opens with "All console menus"; without console menus, with the first project menu.
+  const effectiveSelection: Selection =
+    selection.kind === "all" && features.length === 0 && projectFeatures[0]
+      ? { kind: "project", id: projectFeatures[0].id }
+      : selection;
+
+  const selectedFeature: IProjectFeature | undefined =
+    effectiveSelection.kind === "feature"
+      ? features.find((feature) => feature.id === effectiveSelection.id)
+      : effectiveSelection.kind === "project"
+        ? projectFeatureList.find((feature) => feature.id === effectiveSelection.id)
+        : undefined;
+
+  useEffect(() => {
+    onDetailStepChange?.(narrow && step === "detail");
+  }, [narrow, step, onDetailStepChange]);
+
+  const lowerSearch = search.trim().toLowerCase();
+  const matches = (feature: IProjectFeature, name: string) => {
+    if (!lowerSearch) return true;
+    if (name.toLowerCase().includes(lowerSearch)) return true;
+    const isProject = projectFeatureList.includes(feature);
+    return feature.operations.some((op) => {
+      const label = isProject
+        ? (textOf(PROJECT_ACTION_KEYS, `${feature.id}::${op.id}`) ?? op.id)
+        : operationName(feature.id, op);
+      return label.toLowerCase().includes(lowerSearch);
     });
   };
 
+  const isChanged = (item: Selection) => {
+    if (item.kind === "project") {
+      return projectChanges.menus.some((change) => change.feature.id === item.id);
+    }
+    if (item.kind === "feature") {
+      return envChangeList.some((entry) =>
+        entry.changes.menus.some((change) => change.feature.id === item.id),
+      );
+    }
+    return false;
+  };
+
   const onSave = async () => {
+    const payload: {
+      projectGroupId: string;
+      userId: string;
+      project?: string[];
+      environments?: Record<string, string[]>;
+    } = { projectGroupId, userId };
+    if (projectChanged) payload.project = toStored(projectDraft, projectFeatureList);
+    if (changedEnvs.length > 0) {
+      payload.environments = Object.fromEntries(
+        changedEnvs.map((column) => [column.key, toStored(column.draft, features)]),
+      );
+    }
+    setSaveError(null);
     try {
-      const response = await save({ projectGroupId, userId, accessPolicies: selected });
-      if (response?.isSuccess) {
-        // Back to following the server: the refetch this save triggers is now the source again.
-        setDraft(null);
-        showSuccessToast({ description: t("PEOPLE_ACCESS_TAB.ACCESS_UPDATED") });
-      } else {
-        showErrorToast({ errors: response?.errors });
+      const response = await save(payload);
+      if (response?.isSuccess === false) {
+        setSaveError(saveErrorText(response.errors, personName));
+        return;
       }
+      setDraft(EMPTY_DRAFT);
+      setShowChanges(false);
+      setJustSaved(true);
     } catch (error: unknown) {
-      if (error && typeof error === "object" && "errors" in error) {
-        showErrorToast({ errors: (error as { errors: unknown }).errors });
-      }
+      const errors =
+        error && typeof error === "object" && "errors" in error
+          ? (error as { errors: unknown }).errors
+          : null;
+      setSaveError(saveErrorText(errors, personName));
     }
   };
 
-  // Owners hold every menu implicitly and store no policy, so there is nothing to show them:
-  // not a form, and not an empty card explaining why there is no form.
+  // C1: not for a non-owner viewer, and not for the owner's own row.
   if (!isViewerOwner || isTargetOwner) return null;
 
-  if (isLoading) {
+  const header = (
+    <CardHeader className="border-b p-5">
+      <h2 className="text-base font-semibold">{t("PEOPLE_ACCESS_TAB.PROJECT_ACCESS")}</h2>
+      <p className="mt-1 text-sm text-medium-emphasis">{t("PROJECT_ACCESS.PICK_A_MENU")}</p>
+    </CardHeader>
+  );
+
+  if (isLoading || featuresQuery.isLoading) {
     return (
-      <Card className="p-0">
-        <CardContent className="flex flex-col gap-3 p-6">
+      <Card className="p-0" ref={cardRef}>
+        {header}
+        <CardContent className="flex flex-col gap-3 p-6" aria-busy="true">
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-24 w-full" />
@@ -200,125 +400,403 @@ export const PeopleAccessTab = ({
     );
   }
 
-  const menuIds = Object.keys(catalog);
-  const grantedMenus = menuIds.filter((menuId) =>
-    (catalog[menuId] ?? []).some((action) => selected.includes(toPolicy(menuId, action))),
+  if (isError || featuresQuery.isError || featuresQuery.data?.isSuccess === false) {
+    return (
+      <Card className="p-0" ref={cardRef}>
+        {header}
+        <CardContent className="flex flex-col items-start gap-3 p-6">
+          <p role="alert" className="text-sm">
+            {t("PROJECT_ACCESS.COULD_NOT_LOAD")}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              onRetry?.();
+              void featuresQuery.refetch();
+            }}
+          >
+            {t("PROJECT_ACCESS.TRY_AGAIN")}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const isRoot = features.some((feature) => feature.rootOnly);
+  const nothingGranted =
+    !holdsAnyIn(projectDraft, projectFeatureList) &&
+    columns.every((column) => !column.draft.full && !holdsAnyIn(column.draft, features));
+
+  const rootNote = (group: MenuGroup) =>
+    group.features.some((feature) => feature.rootOnly) ? t("PROJECT_ACCESS.ROOT_ONLY_NOTE") : null;
+
+  const projectOpLabel = (featureId: string) => (operationId: string) =>
+    textOf(PROJECT_ACTION_KEYS, `${featureId}::${operationId}`) ?? operationId;
+  const projectOpWarning = (featureId: string) => (operationId: string) =>
+    textOf(PROJECT_WARNING_KEYS, `${featureId}::${operationId}`);
+
+  // H8: where migration works for this person: Full (`*`) in both environments.
+  const migrationNote = () => {
+    if (!projectDraft.grants.has("environments::migrate") && !projectDraft.full) return null;
+    const full = columns.filter((column) => column.enabled && column.draft.full);
+    const lacking = columns.filter((column) => column.enabled && !column.draft.full);
+    if (full.length >= 2) {
+      const names = full.map((column) => column.full).join(", ");
+      return lacking.length > 0
+        ? t("PROJECT_ACCESS.MIGRATION_BETWEEN_SOME", {
+            person: personName,
+            environments: names,
+            missing: lacking.map((column) => column.full).join(", "),
+          })
+        : t("PROJECT_ACCESS.MIGRATION_BETWEEN", { person: personName, environments: names });
+    }
+    return t("PROJECT_ACCESS.MIGRATION_NOT_YET", {
+      person: personName,
+      count: full.length,
+      environments: full.map((column) => column.full).join(", ") || "–",
+    });
+  };
+
+  const rightPane = () => {
+    if (effectiveSelection.kind === "all") {
+      return (
+        <div className="flex flex-col gap-3">
+          <div>
+            <p className="text-xs text-medium-emphasis">{t("PROJECT_ACCESS.CONSOLE_MENUS")}</p>
+            <h3 className="text-lg font-semibold">{t("PROJECT_ACCESS.ALL_CONSOLE_MENUS")}</h3>
+            <p className="text-sm text-medium-emphasis">{t("PROJECT_ACCESS.ALL_MENUS_HINT")}</p>
+          </div>
+          <AllMenusTable
+            features={features}
+            groups={groups}
+            columns={columns}
+            onLevel={(columnKey, group, level: Exclude<Level, "custom">) =>
+              editColumn(columnKey, (current) =>
+                group
+                  ? setLevel(current, features, group.features, level)
+                  : setEnvironmentLevel(features, level),
+              )
+            }
+          />
+        </div>
+      );
+    }
+    if (!selectedFeature) return null;
+    const isProject = effectiveSelection.kind === "project";
+    const feature = selectedFeature;
+    const tableColumns = isProject ? [projectColumn] : columns;
+    const group = groups.find((candidate) => candidate.features.includes(feature));
+    const note = isProject ? null : featureNote(feature);
+    const unshared = isProject ? [] : columns.filter((column) => !column.enabled);
+    const migration = isProject && feature.id === "environments" ? migrationNote() : null;
+    return (
+      <div className="flex flex-col gap-3">
+        <div>
+          <p className="text-xs text-medium-emphasis">
+            {isProject
+              ? t("PROJECT_ACCESS.PROJECT_MENUS")
+              : `${t("PROJECT_ACCESS.CONSOLE_MENUS")}, ${group?.label ?? ""}`}
+          </p>
+          <h3 className="text-lg font-semibold">
+            {isProject
+              ? (textOf(PROJECT_MENU_KEYS, feature.id) ?? feature.id)
+              : featureName(feature)}
+          </h3>
+          {note && <p className="text-sm text-medium-emphasis">{note}</p>}
+          {feature.rootOnly && (
+            <p className="text-sm text-warning-700">{t("PROJECT_ACCESS.ROOT_ONLY_NOTE")}</p>
+          )}
+        </div>
+        <AccessTable
+          feature={feature}
+          columns={tableColumns}
+          operationLabel={
+            isProject
+              ? projectOpLabel(feature.id)
+              : (operationId) =>
+                  operationName(
+                    feature.id,
+                    feature.operations.find((op) => op.id === operationId) ?? { id: operationId },
+                  )
+          }
+          operationWarning={
+            isProject
+              ? projectOpWarning(feature.id)
+              : (operationId) =>
+                  operationWarning(
+                    feature.id,
+                    feature.operations.find((op) => op.id === operationId) ?? { id: operationId },
+                  )
+          }
+          onToggle={(columnKey, operationId, checked) =>
+            editColumn(columnKey, (current) =>
+              toggleGrant(
+                current,
+                isProject ? projectFeatureList : features,
+                feature,
+                operationId,
+                checked,
+              ),
+            )
+          }
+          onToggleAll={(columnKey, checked) =>
+            editColumn(columnKey, (current) =>
+              setMenuAll(current, isProject ? projectFeatureList : features, feature, checked),
+            )
+          }
+        />
+        {migration && (
+          <p role="note" className="text-sm">
+            {migration}
+          </p>
+        )}
+        {unshared.map((column) => (
+          <p key={column.key} className="text-sm text-medium-emphasis">
+            {t("PROJECT_ACCESS.NOT_IN_ENVIRONMENT", {
+              person: personName,
+              environment: column.full,
+            })}
+          </p>
+        ))}
+      </div>
+    );
+  };
+
+  const menuLabel = (change: MenuChange, isProject: boolean) =>
+    isProject
+      ? (textOf(PROJECT_MENU_KEYS, change.feature.id) ?? change.feature.id)
+      : featureName(change.feature);
+  const opsText = (change: MenuChange, list: MenuChange["adds"], isProject: boolean) =>
+    list
+      .map((op) =>
+        isProject
+          ? (textOf(PROJECT_ACTION_KEYS, `${change.feature.id}::${op.id}`) ?? op.id)
+          : operationName(change.feature.id, op),
+      )
+      .join(", ");
+  const warningsOf = (change: MenuChange, isProject: boolean) =>
+    change.adds
+      .map((op) =>
+        isProject
+          ? textOf(PROJECT_WARNING_KEYS, `${change.feature.id}::${op.id}`)
+          : operationWarning(change.feature.id, op),
+      )
+      .filter((text): text is string => Boolean(text));
+
+  const ChangeEntry = ({
+    change,
+    where,
+    isProject,
+  }: {
+    change: MenuChange;
+    where: string;
+    isProject: boolean;
+  }) => (
+    <li className="border-t py-2">
+      <p>
+        <span className="font-medium">{menuLabel(change, isProject)}</span>{" "}
+        <span className="text-medium-emphasis">{where}</span>
+      </p>
+      {change.adds.length > 0 && (
+        <p>{t("PROJECT_ACCESS.ADDS", { actions: opsText(change, change.adds, isProject) })}</p>
+      )}
+      {change.removes.length > 0 && (
+        <p>
+          {t("PROJECT_ACCESS.REMOVES", { actions: opsText(change, change.removes, isProject) })}
+        </p>
+      )}
+      {warningsOf(change, isProject).map((warning) => (
+        <p key={warning} className="flex items-center gap-1.5 text-xs text-warning-700">
+          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+          {warning}
+        </p>
+      ))}
+    </li>
   );
 
-  return (
-    <Card className="overflow-hidden p-0">
-      <CardHeader className="border-b p-5">
-        <h2 className="text-base font-semibold">{t("PEOPLE_ACCESS_TAB.PROJECT_ACCESS")}</h2>
-        <p className="mt-1 text-sm text-medium-emphasis">
-          {t("PEOPLE_ACCESS_TAB.CHOOSE_WHAT_THIS_PERSON_CAN")}
-        </p>
-      </CardHeader>
+  const changesPanel = (
+    <section
+      aria-label={t("PROJECT_ACCESS.WHAT_WILL_CHANGE")}
+      className="max-h-80 overflow-y-auto border-t bg-surface px-5 py-3 text-sm"
+    >
+      <h3 className="pb-1 font-medium">{t("PROJECT_ACCESS.WHAT_WILL_CHANGE")}</h3>
+      <ul>
+        {projectChanges.menus.map((change) => (
+          <ChangeEntry
+            key={`p-${change.feature.id}`}
+            change={change}
+            isProject
+            where={t("PROJECT_ACCESS.IN_THE_WHOLE_PROJECT")}
+          />
+        ))}
+        {envChangeList.map(({ column, changes }) => {
+          const where = t("PROJECT_ACCESS.IN_ENVIRONMENT", { environment: column.full });
+          if (changes.becomesFull) {
+            return (
+              <li key={column.key} className="border-t py-2">
+                <p className="font-medium">{column.full}</p>
+                <p>{t("PROJECT_ACCESS.NOW_FULL")}</p>
+                <p className="flex items-center gap-1.5 text-xs text-warning-700">
+                  <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                  {t("PROJECT_ACCESS.INCLUDES_SECRET_VALUES")}
+                </p>
+              </li>
+            );
+          }
+          if (changes.menus.length > SUMMARY_AFTER) {
+            const adds = changes.menus.reduce((sum, change) => sum + change.adds.length, 0);
+            const removes = changes.menus.reduce((sum, change) => sum + change.removes.length, 0);
+            return (
+              <li key={column.key} className="border-t py-2">
+                <p>
+                  {t("PROJECT_ACCESS.MANY_MENUS_CHANGE", {
+                    count: changes.menus.length,
+                    environment: column.full,
+                    adds,
+                    removes,
+                  })}
+                </p>
+              </li>
+            );
+          }
+          return changes.menus.map((change) => (
+            <ChangeEntry
+              key={`${column.key}-${change.feature.id}`}
+              change={change}
+              isProject={false}
+              where={where}
+            />
+          ));
+        })}
+      </ul>
+    </section>
+  );
 
-      <CardContent className="flex flex-col gap-3 p-5">
-        {grantedMenus.length === 0 && (
-          <div className="rounded-lg border border-l-[3px] border-l-warning-500 bg-surface p-3 text-sm">
-            <p className="font-semibold">{t("PEOPLE_ACCESS_TAB.NO_ACCESS_YET")}</p>
-            <p className="text-medium-emphasis">{t("PEOPLE_ACCESS_TAB.UNTIL_AT_LEAST_ONE_MENU")}</p>
+  const status = justSaved
+    ? t("PROJECT_ACCESS.SAVED")
+    : isDirty
+      ? t("PROJECT_ACCESS.CHANGES_NOT_SAVED", { count: changeCount })
+      : t("PROJECT_ACCESS.NO_UNSAVED_CHANGES");
+
+  const list = (
+    <MenuList
+      search={search}
+      onSearch={setSearch}
+      projectMenus={projectFeatures}
+      projectColumn={projectColumn}
+      groups={groups}
+      features={features}
+      columns={columns}
+      selection={effectiveSelection}
+      onSelect={(item) => {
+        setSelection(item);
+        setStep("detail");
+      }}
+      collapsed={collapsed}
+      onToggleGroup={(groupId) =>
+        setCollapsed((current) => {
+          const next = new Set(current);
+          if (next.has(groupId)) next.delete(groupId);
+          else next.add(groupId);
+          return next;
+        })
+      }
+      featureName={featureName}
+      rootWarning={(featureId) => isRoot && ROOT_WIDE_FEATURES.has(featureId)}
+      rootNote={rootNote}
+      matches={matches}
+      isChanged={isChanged}
+    />
+  );
+
+  const showList = !narrow || step === "list";
+  const showDetail = !narrow || step === "detail";
+
+  return (
+    <Card className="overflow-hidden p-0" ref={cardRef}>
+      {showList && header}
+      {narrow && step === "detail" && (
+        <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+          <Button variant="ghost" className="min-h-11 gap-2" onClick={() => setStep("list")}>
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            {t("PROJECT_ACCESS.MENUS")}
+          </Button>
+          <span className="min-w-0 truncate text-sm text-medium-emphasis">{personName}</span>
+        </div>
+      )}
+      {(nothingGranted || isRoot) && showList && (
+        <div className="flex flex-col gap-2 px-5 pt-4">
+          {nothingGranted && (
+            <p className="rounded-lg border border-l-[3px] border-l-warning-500 bg-surface p-3 text-sm">
+              {isPending
+                ? t("PROJECT_ACCESS.PENDING_NOTHING_YET", { person: personName })
+                : t("PROJECT_ACCESS.NOTHING_YET", { person: personName })}
+            </p>
+          )}
+          {!nothingGranted && isPending && (
+            <p className="text-sm text-medium-emphasis">
+              {t("PROJECT_ACCESS.PENDING_APPLIES", { person: personName })}
+            </p>
+          )}
+          {isRoot && (
+            <p className="flex items-start gap-2 rounded-lg border border-l-[3px] border-l-warning-500 bg-surface p-3 text-sm">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning-700" aria-hidden />
+              {t("PROJECT_ACCESS.ROOT_PROJECT")}
+            </p>
+          )}
+        </div>
+      )}
+      <CardContent
+        className={cn(
+          "grid gap-0 p-0",
+          !narrow && "md:max-h-[70vh] md:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]",
+        )}
+      >
+        {showList && (
+          <div className={cn("min-w-0 p-4", !narrow && "md:overflow-y-auto md:border-r")}>
+            {list}
           </div>
         )}
-
-        {menuIds.map((menuId) => {
-          const actions = catalog[menuId] ?? [];
-          const on = actions.filter((action) => selected.includes(toPolicy(menuId, action)));
-          const holdsOther = on.some((action) => action !== VIEW_ACTION);
-          const Icon = MENU_ICONS[menuId] ?? Package;
-          const isActive = on.length > 0;
-
-          return (
-            <div
-              key={menuId}
-              className={cn(
-                "overflow-hidden rounded-lg border",
-                isActive && "border-blocks-primary-200",
-              )}
-            >
-              <div
-                className={cn(
-                  "flex items-center gap-3 px-3.5 py-3",
-                  isActive ? "bg-blocks-primary-50" : "bg-surface",
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex h-7 w-7 items-center justify-center rounded-lg border bg-white",
-                    isActive
-                      ? "border-blocks-primary-200 text-blocks-primary-500"
-                      : "text-medium-emphasis",
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span className="text-sm font-semibold">{MENU_LABELS[menuId] ?? menuId}</span>
-                <span className="ml-auto text-xs text-medium-emphasis">
-                  {on.length ? `${on.length} of ${actions.length}` : "none"}
-                </span>
-              </div>
-
-              <div className="flex flex-col p-1.5">
-                {actions.map((action) => {
-                  const policy = toPolicy(menuId, action);
-                  const isView = action === VIEW_ACTION;
-                  const warning = ACTION_WARNINGS[policy];
-
-                  return (
-                    <label
-                      key={policy}
-                      className="flex cursor-pointer items-start gap-3 rounded-md px-2.5 py-2 hover:bg-surface"
-                    >
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={selected.includes(policy)}
-                        // Locked on, not merely checked: unticking it while another action on the
-                        // same menu is granted would ask for a state the server will not store.
-                        disabled={isView && holdsOther}
-                        onCheckedChange={(checked) => toggle(menuId, action, checked === true)}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-sm">{ACTION_LABELS[policy] ?? action}</span>
-                        {warning && (
-                          <span className="mt-0.5 flex items-center gap-1.5 text-xs text-warning-700">
-                            <AlertTriangle className="h-3 w-3 shrink-0" />
-                            {warning}
-                          </span>
-                        )}
-                        {isView && holdsOther && (
-                          <span className="mt-0.5 block text-xs text-medium-emphasis">
-                            {t("PEOPLE_ACCESS_TAB.INCLUDED_WITH_THE_ACTIONS_BELOW")}
-                          </span>
-                        )}
-                      </span>
-                      <span className="ml-auto hidden shrink-0 pt-0.5 font-mono text-[11px] text-low-emphasis sm:block">
-                        {policy}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+        {showDetail && (
+          <div className={cn("min-w-0 p-4", !narrow && "md:overflow-y-auto")}>{rightPane()}</div>
+        )}
       </CardContent>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-surface px-5 py-3.5">
-        <span className="text-sm text-medium-emphasis">
-          {grantedMenus.length === 0
-            ? t("PEOPLE_ACCESS_TAB.NO_MENUS_GRANTED")
-            : t("PEOPLE_ACCESS_TAB.OF_MENUS_GRANTED", {
-                count: grantedMenus.length,
-                count2: menuIds.length,
-              })}
-        </span>
+      {showChanges && isDirty && changesPanel}
+      {saveError && (
+        <p role="alert" className="border-t px-5 py-2 text-sm text-blocks-error-800">
+          {saveError}
+        </p>
+      )}
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t bg-white px-5 py-3">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span role="status" aria-live="polite" className="text-medium-emphasis">
+            {status}
+          </span>
+          {isDirty && (
+            <Button
+              variant="link"
+              className="h-auto min-h-11 p-0"
+              onClick={() => setShowChanges((value) => !value)}
+            >
+              {showChanges ? t("PROJECT_ACCESS.HIDE_CHANGES") : t("PROJECT_ACCESS.SEE_CHANGES")}
+            </Button>
+          )}
+        </div>
         <div className="flex gap-2">
-          <Button variant="outline" disabled={!isDirty || isPending} onClick={() => setDraft(null)}>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            disabled={!isDirty || isSaving}
+            onClick={() => {
+              setDraft(EMPTY_DRAFT);
+              setShowChanges(false);
+              setSaveError(null);
+            }}
+          >
             {t("common:CANCEL")}
           </Button>
-          <Button disabled={!isDirty || isPending} onClick={onSave}>
-            {isPending ? t("PEOPLE_ACCESS_TAB.SAVING") : t("common:SAVE_CHANGES")}
+          <Button className="min-h-11" disabled={!isDirty || isSaving} onClick={onSave}>
+            {isSaving ? t("PEOPLE_ACCESS_TAB.SAVING") : t("common:SAVE_CHANGES")}
           </Button>
         </div>
       </div>

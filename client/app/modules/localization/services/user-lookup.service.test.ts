@@ -186,4 +186,20 @@ describe("localization/services/user-lookup.service", () => {
       expect(result).toEqual({});
     });
   });
+
+  describe("refused look-ups (SPEC37 C12)", () => {
+    it("returns no names when the user list is refused, without asking again", async () => {
+      http.post.mockRejectedValueOnce({
+        status: 403,
+        errors: { Message: "Forbidden: Feature_Access_Denied" },
+      });
+      await expect(userLookupService.getUsersByIds(["u-1"])).resolves.toEqual({});
+      expect(http.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("other failures still fail", async () => {
+      http.post.mockRejectedValueOnce(new Error("network"));
+      await expect(userLookupService.getUsersByIds(["u-1"])).rejects.toThrow("network");
+    });
+  });
 });
