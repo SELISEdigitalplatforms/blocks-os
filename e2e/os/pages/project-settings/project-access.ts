@@ -30,7 +30,7 @@ export async function clearSearchFlow(page: Page) {
 export const menuRow = (page: Page, name: string): Locator =>
   page
     .getByRole("button")
-    .filter({ has: page.locator("span", { hasText: new RegExp(`^${name}$`) }) })
+    .filter({ has: page.getByText(name, { exact: true }) })
     .first();
 
 export async function openMenuFlow(page: Page, name: string) {
