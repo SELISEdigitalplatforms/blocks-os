@@ -93,6 +93,7 @@ vi.mock("./users-filter-toolbar", () => ({
 }));
 
 import { Users } from "./users";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { manageability, resetManageability } from "@/test-utils/__mocks__/user-manageability.mock";
 
 beforeEach(() => {
@@ -651,5 +652,28 @@ describe("Users — preview and submit", () => {
     expect((screen.getByTestId("users-bulk-remove-roles") as HTMLButtonElement).disabled).toBe(
       true,
     );
+  });
+});
+
+describe("Users access (SPEC37 H13)", () => {
+  it("without users::roles there is no Select and no hint", () => {
+    filteredToOneOrganization();
+    render(
+      <WithGrants grants={["users::view"]}>
+        <Users />
+      </WithGrants>,
+    );
+    expect(screen.queryByTestId("users-select-trigger")).toBeNull();
+    expect(screen.queryByTestId("users-select-hint")).toBeNull();
+  });
+
+  it("users::roles brings Select", () => {
+    filteredToOneOrganization();
+    render(
+      <WithGrants grants={["users::view", "users::roles"]}>
+        <Users />
+      </WithGrants>,
+    );
+    expect(screen.getByTestId("users-select-trigger")).toBeTruthy();
   });
 });

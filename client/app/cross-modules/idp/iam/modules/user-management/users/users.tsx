@@ -33,6 +33,7 @@ import { normalizeSearchQueryText } from "@blocks-idp/iam/utils/normalize-search
 import { toAccountStatesFilter } from "@blocks-idp/iam/utils/user-account-state";
 import { useUserManageability } from "@blocks-idp/iam/hooks/use-user-manageability";
 import { useMemo, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const DEFAULT_ORGANIZATION_ID = "default";
 
@@ -168,6 +169,8 @@ export const Users = () => {
     organizationIds,
   );
 
+  // Selecting users only serves the bulk role changes, which need `users::roles` (SPEC37 H13).
+  const canChangeRoles = useCan()("users", "roles");
   const selectTrigger = selectTriggerFor(appliedFilterCount, effectiveOrganizationId);
 
   // How many organizations the result set could span, for the blocked message. With
@@ -372,13 +375,15 @@ export const Users = () => {
             </div>
           </fieldset>
 
-          <UsersSelectTrigger
-            state={selectTrigger}
-            isSelecting={isSelecting}
-            organizationSpan={organizationSpan}
-            onEnterSelection={() => setIsSelecting(true)}
-            onCancelSelection={exitSelection}
-          />
+          {canChangeRoles && (
+            <UsersSelectTrigger
+              state={selectTrigger}
+              isSelecting={isSelecting}
+              organizationSpan={organizationSpan}
+              onEnterSelection={() => setIsSelecting(true)}
+              onCancelSelection={exitSelection}
+            />
+          )}
         </div>
 
         {isSelecting && (canEscalate || isAllMatchingSelected) && (

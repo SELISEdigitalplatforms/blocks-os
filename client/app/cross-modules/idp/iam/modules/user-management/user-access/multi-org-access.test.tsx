@@ -72,6 +72,7 @@ vi.mock("./roles-permissions-pill-editor", () => ({
 }));
 
 import { MultiOrgAccess } from "./multi-org-access";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const withOrgs = () => {
   h.userResult = {
@@ -228,8 +229,29 @@ describe("MultiOrgAccess", () => {
     h.permsResult = { data: { data: [] } };
     render(<MultiOrgAccess userId="u1" projectKey="p1" />);
     expect(
-      (screen.getByLabelText(/Revoke user's access from Default/i) as HTMLButtonElement)
-        .disabled,
+      (screen.getByLabelText(/Revoke user's access from Default/i) as HTMLButtonElement).disabled,
     ).toBe(false);
+  });
+});
+
+describe("MultiOrgAccess access (SPEC37 H13)", () => {
+  it("without users::revoke there is no way to remove the person from an organization", () => {
+    withOrgs();
+    render(
+      <WithGrants grants={["users::view", "users::roles"]}>
+        <MultiOrgAccess userId="u1" projectKey="p1" />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: /Revoke user's access/ })).toBeNull();
+  });
+
+  it("users::revoke brings it", () => {
+    withOrgs();
+    render(
+      <WithGrants grants={["users::view", "users::revoke"]}>
+        <MultiOrgAccess userId="u1" projectKey="p1" />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: /Revoke user's access/ })).toBeTruthy();
   });
 });
