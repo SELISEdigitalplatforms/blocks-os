@@ -134,9 +134,9 @@ export const MenuList = ({
       </div>
 
       {nothing && (
-        <p role="status" className="px-1 text-sm text-medium-emphasis">
+        <output className="block px-1 text-sm text-medium-emphasis">
           {t("PROJECT_ACCESS.NO_MATCH")}
-        </p>
+        </output>
       )}
 
       {visibleProject.length > 0 && (

@@ -96,6 +96,64 @@ const schemaFieldsSummary = (
   return parts.join(" · ");
 };
 
+/** The schema's "more" menu: Preview when folded into it, and Delete for a member holding it. */
+const SchemaMoreMenu = ({
+  onPreview: openPreview,
+  previewInMenu,
+  canDelete,
+  onDelete,
+}: Readonly<{
+  onPreview?: () => void;
+  previewInMenu: boolean;
+  canDelete: boolean;
+  onDelete: (open: boolean) => void;
+}>) => {
+  const { t } = useT("data.gateway.schema");
+  const [isOpen, setIsOpen] = useState(false);
+  const onPreview = previewInMenu ? openPreview : undefined;
+  if (!onPreview && !canDelete) return null;
+  return (
+    <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          aria-label={t("SCHEMA_BASIC_INFO.MORE_OPTIONS")}
+        >
+          <MoreVertical className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-40">
+        {onPreview && (
+          <DropdownMenuItem
+            className="cursor-pointer"
+            onSelect={() => {
+              setIsOpen(false);
+              onPreview();
+            }}
+          >
+            <Eye className="mr-2 h-3.5 w-3.5" />
+            {t("SCHEMA_BASIC_INFO.PREVIEW")}
+          </DropdownMenuItem>
+        )}
+        {canDelete && (
+          <DropdownMenuItem
+            className="cursor-pointer text-destructive focus:text-destructive"
+            onSelect={() => {
+              setIsOpen(false);
+              requestAnimationFrame(() => onDelete(true));
+            }}
+          >
+            <Trash2 className="mr-2 h-3.5 w-3.5" />
+            {t("SCHEMA_BASIC_INFO.DELETE_SCHEMA")}
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
 export const SchemaBasicInfo = ({
   onDeleteSuccess,
   isLoading,
@@ -108,7 +166,6 @@ export const SchemaBasicInfo = ({
   // Deleting the schema needs `data-gateway::delete` (SPEC37 H13).
   const canDelete = useCan()("data-gateway", "delete");
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isSchemaAccessControlDrawerOpen, setIsSchemaAccessControlDrawerOpen] = useState(false);
   const [selectedTab, setSelectedTab] = useState("");
   const { ref: headerRef, isNarrow } = useNarrowContainer<HTMLDivElement>(NARROW_HEADER_WIDTH);
@@ -327,46 +384,12 @@ export const SchemaBasicInfo = ({
                 selectedTab={selectedTab}
               />
             )}
-            {(canDelete || (onOpenPreview && foldPreviewIntoMenu)) && (
-              <DropdownMenu open={isDropdownOpen} onOpenChange={setIsDropdownOpen}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                    aria-label={t("SCHEMA_BASIC_INFO.MORE_OPTIONS")}
-                  >
-                    <MoreVertical className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-40">
-                  {onOpenPreview && foldPreviewIntoMenu && (
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onSelect={() => {
-                        setIsDropdownOpen(false);
-                        onOpenPreview();
-                      }}
-                    >
-                      <Eye className="mr-2 h-3.5 w-3.5" />
-                      {t("SCHEMA_BASIC_INFO.PREVIEW")}
-                    </DropdownMenuItem>
-                  )}
-                  {canDelete && (
-                    <DropdownMenuItem
-                      className="cursor-pointer text-destructive focus:text-destructive"
-                      onSelect={() => {
-                        setIsDropdownOpen(false);
-                        requestAnimationFrame(() => setIsDeleteDialogOpen(true));
-                      }}
-                    >
-                      <Trash2 className="mr-2 h-3.5 w-3.5" />
-                      {t("SCHEMA_BASIC_INFO.DELETE_SCHEMA")}
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+            <SchemaMoreMenu
+              onPreview={onOpenPreview}
+              previewInMenu={foldPreviewIntoMenu}
+              canDelete={canDelete}
+              onDelete={setIsDeleteDialogOpen}
+            />
           </div>
         </div>
 

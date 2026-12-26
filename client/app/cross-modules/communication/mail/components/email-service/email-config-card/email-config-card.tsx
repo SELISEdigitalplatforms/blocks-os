@@ -322,6 +322,34 @@ function CardChips({
   );
 }
 
+/**
+ * Which menu actions a card offers. The default record is editable only in its sender name, which
+ * an inbound record does not have; it is never deletable. Every change needs `email::manage`,
+ * delete `email::delete` (SPEC37 H13).
+ */
+const cardActions = (
+  config: IEmailConfig,
+  can: (feature: string, operation?: string) => boolean,
+  offered: {
+    assign: boolean;
+    projectDefault: boolean;
+    defaultForOrganizations: boolean;
+    sharedFor: boolean;
+  },
+) => {
+  const canManage = can("email", "manage");
+  const sharedEligible = canManage && isSharedDefaultEligible(config);
+  return {
+    canEdit: canManage && (!config.isDefault || !config.isInbound),
+    canDelete: can("email", "delete") && !config.isDefault,
+    canAssign: canManage && offered.assign && !config.isInbound,
+    canToggleProjectDefault:
+      canManage && offered.projectDefault && isProjectDefaultEligible(config),
+    canDefaultForOrganizations: sharedEligible && offered.defaultForOrganizations,
+    canToggleSharedDefault: sharedEligible && offered.sharedFor,
+  };
+};
+
 /** One configuration: header with chips and the ⋮ menu, details when expanded. */
 export function EmailConfigCard({
   config,
@@ -347,19 +375,20 @@ export function EmailConfigCard({
     isMediumScreen && "gap-12",
     isMobileScreen && "grid-cols-1 gap-6",
   );
-  // The default record is editable only in its sender name, which an inbound record does not
-  // have; it is never deletable.
-  // Every change needs `email::manage`, delete `email::delete` (SPEC37 H13).
-  const canManage = can("email", "manage");
-  const canEdit = canManage && (!config.isDefault || !config.isInbound);
-  const canDelete = can("email", "delete") && !config.isDefault;
-  const canAssign = canManage && !!onAssign && !config.isInbound;
-  const canToggleProjectDefault =
-    canManage && !!onToggleProjectDefault && isProjectDefaultEligible(config);
+  const {
+    canEdit,
+    canDelete,
+    canAssign,
+    canToggleProjectDefault,
+    canDefaultForOrganizations,
+    canToggleSharedDefault,
+  } = cardActions(config, can, {
+    assign: !!onAssign,
+    projectDefault: !!onToggleProjectDefault,
+    defaultForOrganizations: !!onDefaultForOrganizations,
+    sharedFor: !!sharedFor,
+  });
   const defaultForIds = config.defaultForOrganizationIds ?? [];
-  const canDefaultForOrganizations =
-    canManage && !!onDefaultForOrganizations && isSharedDefaultEligible(config);
-  const canToggleSharedDefault = canManage && !!sharedFor && isSharedDefaultEligible(config);
   const { isSharedDefaultOf, inUseInstead } = sharedStanding(config, sharedFor);
 
   return (

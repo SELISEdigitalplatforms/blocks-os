@@ -110,14 +110,11 @@ const NoMenusHint = ({
 }) => {
   const { t } = useT(I18N_MODULE);
   return (
-    <div
-      role="status"
-      className="mx-6 mt-6 rounded-lg border border-l-[3px] border-l-warning-500 bg-surface p-3 text-sm"
-    >
+    <output className="mx-6 mt-6 block rounded-lg border border-l-[3px] border-l-warning-500 bg-surface p-3 text-sm">
       {ownerName
         ? t("FEATURE_ACCESS.NO_MENUS_YET_OWNER", { environment, owner: ownerName })
         : t("FEATURE_ACCESS.NO_MENUS_YET", { environment })}
-    </div>
+    </output>
   );
 };
 

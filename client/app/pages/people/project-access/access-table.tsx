@@ -7,6 +7,12 @@ import { grantOf, VIEW, type EnvDraft } from "./grant-model";
 import { I18N_MODULE } from "./access-labels";
 
 /** One column of the table: an environment, or the whole project for a project menu. */
+/** A checkbox state for "All actions": ticked, partly ticked or empty. */
+const checkedState = (all: boolean, held: number): boolean | "indeterminate" => {
+  if (all) return true;
+  return held > 0 ? "indeterminate" : false;
+};
+
 export interface AccessColumn {
   key: string;
   short: string;
@@ -89,7 +95,7 @@ export const AccessTable = ({
                 <td key={column.key} className="px-3 py-3 text-center">
                   <Checkbox
                     className="h-5 w-5"
-                    checked={all ? true : held > 0 ? "indeterminate" : false}
+                    checked={checkedState(all, held)}
                     disabled={!column.enabled || disabled}
                     aria-label={t("PROJECT_ACCESS.CELL_LABEL", {
                       action: t("PROJECT_ACCESS.ALL_ACTIONS"),

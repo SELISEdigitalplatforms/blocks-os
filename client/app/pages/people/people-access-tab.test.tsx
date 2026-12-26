@@ -349,7 +349,7 @@ describe("PeopleAccessTab, the owner's screen (SPEC37 §4)", () => {
         "This is the root project. Secret, Users, Roles and Data Gateway here reach platform-wide data.",
       ),
     ).toBeTruthy();
-    expect(screen.getAllByLabelText("Reaches platform-wide data in the root project").length).toBe(
+    expect(screen.getAllByLabelText("Reaches platform-wide data in the root project")).toHaveLength(
       1,
     );
     expect(

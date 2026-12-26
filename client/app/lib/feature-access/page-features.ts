@@ -93,7 +93,11 @@ export const featureForPage = (relativePath: string): string | null => {
 export const environmentRelativePath = (pathname: string, itemId: string): string | null => {
   const prefix = `/app/${itemId}`;
   if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return null;
-  return pathname.slice(prefix.length).replace(/^\/+/, "").replace(/\/+$/, "");
+  return pathname
+    .slice(prefix.length)
+    .split("/")
+    .filter((segment) => segment !== "")
+    .join("/");
 };
 
 /** True when the relative path is exactly one of the group roots that only redirect. */

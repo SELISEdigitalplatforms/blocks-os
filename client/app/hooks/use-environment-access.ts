@@ -26,11 +26,9 @@ export const useEnvironmentAccess = (): FeatureAccess => {
       (project.isError && !project.data) ||
       (access.isError && !access.data) ||
       access.data?.isSuccess === false;
-    const status: FeatureAccess["status"] = failed
-      ? "error"
-      : entered && access.data
-        ? "ready"
-        : "loading";
+    let status: FeatureAccess["status"] = "loading";
+    if (failed) status = "error";
+    else if (entered && access.data) status = "ready";
     const isOwner = status === "ready" && access.data?.isOwner === true;
     const grants =
       status === "ready" && impersonatedTenantId

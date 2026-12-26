@@ -398,6 +398,47 @@ const validationPanelLabels = (
   };
 };
 
+/** Priority: fresh query result (post-mutation) → initial prop → query cache → null. */
+const pickValidationData = <T,>(
+  shouldRefetch: boolean,
+  queried: T | null | undefined,
+  hasInitialData: boolean,
+  initial: T | null | undefined,
+): T | null => {
+  if (shouldRefetch && queried !== undefined) return queried;
+  if (hasInitialData) return initial ?? null;
+  return queried ?? null;
+};
+
+/** An edit that adds a variable switches a version-0 list rule from the whole list to each item (decision 5, R4). */
+const becomesPerItemRule = (
+  editedRule: ISchemaFieldValidation | undefined,
+  form: ValidationFormState,
+  fieldType: string,
+) =>
+  !!editedRule &&
+  ruleScope(editedRule.type, true, editedRule.evaluationVersion ?? 0) === "list" &&
+  ruleScope(form.type, true, ruleFromDraft(form, fieldType).evaluationVersion ?? 0) === "item";
+
+const whenErrorOf = (
+  form: ValidationFormState,
+  conditionFields: Parameters<typeof conditionDraftError>[1],
+) => (form.whenOn && form.when ? conditionDraftError(form.when, conditionFields, "when") : null);
+
+/** Whether the basic parts of the rule differ from the rule as editing started. */
+const changedFrom = (original: RuleDraft, form: ValidationFormState, shownMessage: string) =>
+  form.type !== original.type ||
+  form.value.trim() !== original.value.trim() ||
+  form.secondaryValue.trim() !== original.secondaryValue.trim() ||
+  shownMessage !== original.errorMessage ||
+  form.isActive !== original.isActive;
+
+const refreshes = (isPending: boolean, shouldRefetch: boolean, isFetching: boolean) =>
+  isPending || (shouldRefetch && isFetching);
+
+const showsList = (isRefreshing: boolean, isLoading: boolean, hasInitialData: boolean) =>
+  !(isRefreshing || (isLoading && !hasInitialData));
+
 export function SchemaFieldValidationPanel({
   fieldName,
   schemaId,
@@ -447,15 +488,12 @@ export function SchemaFieldValidationPanel({
   // Comparison values may name another property of the same record, e.g. {{Employee.StartDate}}.
   const variables = useSchemaVariableContext(schemaId, projectKey);
 
-  // Priority: fresh query result (post-mutation) → initial prop → query cache → null
-  const freshQueryData =
-    shouldRefetch && validationRes?.data !== undefined ? validationRes.data : undefined;
-  const validationData =
-    freshQueryData !== undefined
-      ? freshQueryData
-      : hasInitialData
-        ? initialValidationData
-        : (validationRes?.data ?? null);
+  const validationData = pickValidationData(
+    shouldRefetch,
+    validationRes?.data,
+    hasInitialData,
+    initialValidationData,
+  );
 
   const validations: ISchemaFieldValidation[] = validationData?.validations ?? [];
   const itemId = validationData?.itemId ?? null;
@@ -481,13 +519,8 @@ export function SchemaFieldValidationPanel({
   // A condition can't be scoped to one item of a list of objects yet (Genesis ConditionInsideList).
   const conditionUnavailable = isInsideListOfObjects(fieldName, variables);
   // An edit that adds a variable switches a version-0 list rule from the whole list to each item (decision 5, R4).
-  const becomesPerItem =
-    isArray &&
-    !!editedRule &&
-    ruleScope(editedRule.type, true, editedRule.evaluationVersion ?? 0) === "list" &&
-    ruleScope(form.type, true, ruleFromDraft(form, fieldType).evaluationVersion ?? 0) === "item";
-  const whenError =
-    form.whenOn && form.when ? conditionDraftError(form.when, conditionFields, "when") : null;
+  const becomesPerItem = isArray && becomesPerItemRule(editedRule, form, fieldType);
+  const whenError = whenErrorOf(form, conditionFields);
 
   // The failure message is written for the user from the validation as it stands, until they edit it
   // (or open a saved one, whose message is theirs). What the box shows is what gets saved.
@@ -619,7 +652,7 @@ export function SchemaFieldValidationPanel({
 
   const isPending = isCreating || isUpdating || isDeleting;
   // Show skeleton while a mutation is in flight OR while the post-mutation refetch is resolving
-  const isRefreshing = isPending || (shouldRefetch && isFetching);
+  const isRefreshing = refreshes(isPending, shouldRefetch, isFetching);
   // The parts the newer rules add: list values, the condition and the filter while on, and "Use the new behaviour".
   const newerParts = (draft: RuleDraft) =>
     JSON.stringify({
@@ -634,15 +667,11 @@ export function SchemaFieldValidationPanel({
   const isDirty =
     !isEditMode ||
     !originalForm ||
-    form.type !== originalForm.type ||
-    form.value.trim() !== originalForm.value.trim() ||
-    form.secondaryValue.trim() !== originalForm.secondaryValue.trim() ||
-    shownMessage !== originalForm.errorMessage ||
-    form.isActive !== originalForm.isActive ||
+    changedFrom(originalForm, form, shownMessage) ||
     newerParts(form) !== newerParts(originalForm);
   const isRegex = VALIDATION_TYPE_META[form.type]?.input === "regex";
 
-  const showList = !(isRefreshing || (isLoading && !hasInitialData));
+  const showList = showsList(isRefreshing, isLoading, hasInitialData);
   const labels = validationPanelLabels(tx, {
     isEditMode,
     isGenerating,

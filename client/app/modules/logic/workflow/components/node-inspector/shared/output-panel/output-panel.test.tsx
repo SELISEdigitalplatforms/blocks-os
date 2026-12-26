@@ -6,6 +6,7 @@ import { OutputPanel } from "@/modules/logic/workflow/components/node-inspector/
 import { NodeExecutionStatus } from "@/modules/logic/workflow/utils/workflow-execution-editor.util";
 
 const toasts = vi.hoisted(() => ({
+  showAccessDeniedToast: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
   showInfoToast: vi.fn(),
@@ -27,11 +28,13 @@ const node = (extra: Record<string, unknown> = {}): any => ({
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const seedSelected = (extra: Record<string, unknown> = {}) => (store: any) => {
-  const n = node(extra);
-  store.getState().addNode(n);
-  store.setState({ selectedNode: n, editorMode: "editor" });
-};
+const seedSelected =
+  (extra: Record<string, unknown> = {}) =>
+  (store: any) => {
+    const n = node(extra);
+    store.getState().addNode(n);
+    store.setState({ selectedNode: n, editorMode: "editor" });
+  };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -61,7 +64,9 @@ describe("OutputPanel", () => {
         store = s;
         seedSelected({ pinData: [{ name: "Ada" }] })(s);
         s.setState({
-          executedItems: [{ nodeId: "n1", itemIndex: 0, branch: "default", data: { Output: { city: "Paris" } } }],
+          executedItems: [
+            { nodeId: "n1", itemIndex: 0, branch: "default", data: { Output: { city: "Paris" } } },
+          ],
         });
       },
     });
@@ -81,7 +86,9 @@ describe("OutputPanel", () => {
 
   it("C12 (#165): a Manual Trigger offers Set mock data and shows the mock-data badge for pinned items", () => {
     const manual = { type: "manual", category: "trigger", version: "v2" };
-    const first = renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ ...manual, pinData: null }) });
+    const first = renderWithProviders(<OutputPanel />, {
+      seedWorkflow: seedSelected({ ...manual, pinData: null }),
+    });
     expect(screen.getByText("Set mock data")).toBeTruthy();
     first.unmount();
 
@@ -93,7 +100,9 @@ describe("OutputPanel", () => {
   });
 
   it("offers no Set mock data on an Error Trigger", () => {
-    renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ type: "errorTrigger", pinData: null }) });
+    renderWithProviders(<OutputPanel />, {
+      seedWorkflow: seedSelected({ type: "errorTrigger", pinData: null }),
+    });
     expect(screen.queryByText("Set mock data")).toBeNull();
   });
 
@@ -118,7 +127,9 @@ describe("OutputPanel", () => {
         seedSelected({ pinData: [{ name: "Ada" }] })(s);
         s.setState({
           editorMode: "run",
-          executedItems: [{ nodeId: "n1", itemIndex: 0, branch: "default", data: { Output: { city: "Paris" } } }],
+          executedItems: [
+            { nodeId: "n1", itemIndex: 0, branch: "default", data: { Output: { city: "Paris" } } },
+          ],
         });
       },
     });
@@ -132,11 +143,16 @@ describe("OutputPanel", () => {
 
   it("explains mock data in the badge tooltip", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ pinData: [{ name: "Ada" }] }) });
+    renderWithProviders(<OutputPanel />, {
+      seedWorkflow: seedSelected({ pinData: [{ name: "Ada" }] }),
+    });
     await user.hover(screen.getByText("Mock data"));
     expect(
-      (await screen.findAllByText("Showing mock data. Runs use it as this step's output instead of running the step."))
-        .length,
+      (
+        await screen.findAllByText(
+          "Showing mock data. Runs use it as this step's output instead of running the step.",
+        )
+      ).length,
     ).toBeGreaterThan(0);
   });
 
@@ -154,16 +170,16 @@ describe("OutputPanel", () => {
   });
 
   it("treats a single non-array pinned value as one mock row", () => {
-    renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ pinData: { name: "Ada" } }) });
+    renderWithProviders(<OutputPanel />, {
+      seedWorkflow: seedSelected({ pinData: { name: "Ada" } }),
+    });
     expect(screen.getByText("Mock data")).toBeTruthy();
     expect(screen.getByText("name:")).toBeTruthy();
   });
 
   it("shows the no-schema message when there is no output", () => {
     renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected() });
-    expect(
-      screen.getByText("No runtime output schema available."),
-    ).toBeTruthy();
+    expect(screen.getByText("No runtime output schema available.")).toBeTruthy();
   });
 
   it("supports the mock-data editing flow with invalid JSON", () => {
@@ -200,10 +216,9 @@ describe("OutputPanel", () => {
 
   it("toggles collapse via the chevron button", () => {
     const onToggleCollapse = vi.fn();
-    renderWithProviders(
-      <OutputPanel isCollapsed={false} onToggleCollapse={onToggleCollapse} />,
-      { seedWorkflow: seedSelected({ pinData: [{ a: 1 }] }) },
-    );
+    renderWithProviders(<OutputPanel isCollapsed={false} onToggleCollapse={onToggleCollapse} />, {
+      seedWorkflow: seedSelected({ pinData: [{ a: 1 }] }),
+    });
     fireEvent.click(screen.getByRole("button", { name: "Collapse output" }));
     expect(onToggleCollapse).toHaveBeenCalled();
   });
@@ -216,9 +231,7 @@ describe("OutputPanel", () => {
     await user.click(screen.getByRole("tab", { name: "Table" }));
     await waitFor(() => expect(screen.getByText("name")).toBeTruthy());
     await user.click(screen.getByRole("tab", { name: "JSON" }));
-    await waitFor(() =>
-      expect(document.querySelector("pre code")).toBeTruthy(),
-    );
+    await waitFor(() => expect(document.querySelector("pre code")).toBeTruthy());
     await user.click(screen.getByRole("button", { name: "Copy output JSON" }));
     expect(clipboard.copyToClipboard).toHaveBeenCalledWith(
       JSON.stringify([{ name: "Ada" }], null, 2),
@@ -266,9 +279,7 @@ describe("OutputPanel", () => {
     const user = userEvent.setup();
     renderWithProviders(<OutputPanel />, { seedWorkflow: seedRuntimeBranches });
     await user.click(screen.getByRole("tab", { name: "JSON" }));
-    await waitFor(() =>
-      expect(document.querySelectorAll("pre code").length).toBe(2),
-    );
+    await waitFor(() => expect(document.querySelectorAll("pre code").length).toBe(2));
   });
 
   describe("branch names (Switch, If)", () => {
@@ -326,7 +337,16 @@ describe("OutputPanel", () => {
     });
 
     it("a renamed fallback shows its name; an output deleted after the run shows its key", () => {
-      const renamed = { ...switchNode, handle: { ...switchNode.handle, sources: [switchNode.handle.sources[0], { key: "switch-handle-source-fallback", label: "Other" }] } };
+      const renamed = {
+        ...switchNode,
+        handle: {
+          ...switchNode.handle,
+          sources: [
+            switchNode.handle.sources[0],
+            { key: "switch-handle-source-fallback", label: "Other" },
+          ],
+        },
+      };
       renderWithProviders(<OutputPanel />, { seedWorkflow: seedNodeRun(renamed, switchItems) });
       expect(screen.getByText("Other")).toBeTruthy();
       expect(screen.getByText(B)).toBeTruthy();
@@ -335,10 +355,18 @@ describe("OutputPanel", () => {
     it("shows True and False for an If node", () => {
       const ifNode = {
         type: "if",
-        handle: { targets: [{ key: "target", label: "" }], sources: [{ key: "if-true", label: "True" }, { key: "if-false", label: "False" }] },
+        handle: {
+          targets: [{ key: "target", label: "" }],
+          sources: [
+            { key: "if-true", label: "True" },
+            { key: "if-false", label: "False" },
+          ],
+        },
       };
       renderWithProviders(<OutputPanel />, {
-        seedWorkflow: seedNodeRun(ifNode, [{ nodeId: "n1", itemIndex: 0, branch: "if-false", data: { Output: { a: 1 } } }]),
+        seedWorkflow: seedNodeRun(ifNode, [
+          { nodeId: "n1", itemIndex: 0, branch: "if-false", data: { Output: { a: 1 } } },
+        ]),
       });
       expect(screen.getByText("True")).toBeTruthy();
       expect(screen.getByText("False")).toBeTruthy();
@@ -354,7 +382,14 @@ describe("OutputPanel", () => {
     it("a single-output node shows no branch header", () => {
       renderWithProviders(<OutputPanel />, {
         seedWorkflow: seedNodeRun(
-          { type: "code", category: "transform", handle: { targets: [{ key: "target", label: "" }], sources: [{ key: "source", label: "" }] } },
+          {
+            type: "code",
+            category: "transform",
+            handle: {
+              targets: [{ key: "target", label: "" }],
+              sources: [{ key: "source", label: "" }],
+            },
+          },
           [{ nodeId: "n1", itemIndex: 0, branch: "source", data: { Output: { a: 1 } } }],
         ),
       });
@@ -365,41 +400,103 @@ describe("OutputPanel", () => {
 
   describe("Split Out run summary", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const seedSplitOutRun = (parameters: Record<string, unknown>, input: unknown[], outputCount: number, extra: Record<string, unknown> = {}) => (store: any) => {
-      const n = node({ type: "splitOut", category: "transform", version: "v2", parameters, ...extra });
-      store.getState().addNode(n);
-      store.setState({
-        selectedNode: n,
-        editorMode: "run",
-        executedNodes: [{ id: "ne1", nodeId: "n1", runIndex: 0, status: 2, input, output: [], inputItemCount: input.length, outputItemCount: outputCount }],
-        executedItems: Array.from({ length: outputCount }, (_, i) => ({ nodeId: "n1", itemIndex: i, branch: "source", data: { Output: { sku: `S${i}` } } })),
-      });
-    };
+    const seedSplitOutRun =
+      (
+        parameters: Record<string, unknown>,
+        input: unknown[],
+        outputCount: number,
+        extra: Record<string, unknown> = {},
+      ) =>
+      (store: any) => {
+        const n = node({
+          type: "splitOut",
+          category: "transform",
+          version: "v2",
+          parameters,
+          ...extra,
+        });
+        store.getState().addNode(n);
+        store.setState({
+          selectedNode: n,
+          editorMode: "run",
+          executedNodes: [
+            {
+              id: "ne1",
+              nodeId: "n1",
+              runIndex: 0,
+              status: 2,
+              input,
+              output: [],
+              inputItemCount: input.length,
+              outputItemCount: outputCount,
+            },
+          ],
+          executedItems: Array.from({ length: outputCount }, (_, i) => ({
+            nodeId: "n1",
+            itemIndex: i,
+            branch: "source",
+            data: { Output: { sku: `S${i}` } },
+          })),
+        });
+      };
 
     it("shows how many items went in and came out", () => {
-      renderWithProviders(<OutputPanel />, { seedWorkflow: seedSplitOutRun({ fields: [{ fieldName: "lines", outputFieldName: "" }] }, [{ lines: [1, 2] }, { lines: [3] }], 3) });
+      renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedSplitOutRun(
+          { fields: [{ fieldName: "lines", outputFieldName: "" }] },
+          [{ lines: [1, 2] }, { lines: [3] }],
+          3,
+        ),
+      });
       expect(screen.getByText("2 items in → 3 items out")).toBeTruthy();
       expect(screen.queryByText(/wasn't found/)).toBeNull();
     });
 
     it("shows n8n's hint for a field no input item has", () => {
-      renderWithProviders(<OutputPanel />, { seedWorkflow: seedSplitOutRun({ fields: [{ fieldName: "lines", outputFieldName: "" }, { fieldName: "tags", outputFieldName: "" }] }, [{ lines: [1] }], 1) });
+      renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedSplitOutRun(
+          {
+            fields: [
+              { fieldName: "lines", outputFieldName: "" },
+              { fieldName: "tags", outputFieldName: "" },
+            ],
+          },
+          [{ lines: [1] }],
+          1,
+        ),
+      });
       expect(screen.getByText("The field 'tags' wasn't found in any input item")).toBeTruthy();
       expect(screen.queryByText("The field 'lines' wasn't found in any input item")).toBeNull();
     });
 
     it("says 0 items out when nothing was found", () => {
-      renderWithProviders(<OutputPanel />, { seedWorkflow: seedSplitOutRun({ fields: [{ fieldName: "lines", outputFieldName: "" }] }, [{ other: 1 }], 0) });
+      renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedSplitOutRun(
+          { fields: [{ fieldName: "lines", outputFieldName: "" }] },
+          [{ other: 1 }],
+          0,
+        ),
+      });
       expect(screen.getByText("1 item in → 0 items out")).toBeTruthy();
       expect(screen.getByText("The field 'lines' wasn't found in any input item")).toBeTruthy();
     });
 
     it("is not shown for other nodes, before a run, or with mock data", () => {
-      const { unmount } = renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ type: "splitOut", parameters: { fields: [{ fieldName: "lines", outputFieldName: "" }] } }) });
+      const { unmount } = renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedSelected({
+          type: "splitOut",
+          parameters: { fields: [{ fieldName: "lines", outputFieldName: "" }] },
+        }),
+      });
       expect(screen.queryByText(/items? in →/)).toBeNull();
       unmount();
       renderWithProviders(<OutputPanel />, {
-        seedWorkflow: seedSplitOutRun({ fields: [{ fieldName: "lines", outputFieldName: "" }] }, [{ lines: [1] }], 1, { pinData: [{ a: 1 }] }),
+        seedWorkflow: seedSplitOutRun(
+          { fields: [{ fieldName: "lines", outputFieldName: "" }] },
+          [{ lines: [1] }],
+          1,
+          { pinData: [{ a: 1 }] },
+        ),
       });
       expect(screen.queryByText(/items? in →/)).toBeNull();
     });
@@ -407,16 +504,40 @@ describe("OutputPanel", () => {
 
   describe("Limit run summary", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const seedLimitRun = (inputCount: number, outputCount: number, extra: Record<string, unknown> = {}, status = 2) => (store: any) => {
-      const n = node({ type: "limit", category: "transform", version: "v2", parameters: { maxItems: 2, keep: "first" }, ...extra });
-      store.getState().addNode(n);
-      store.setState({
-        selectedNode: n,
-        editorMode: "run",
-        executedNodes: [{ id: "ne1", nodeId: "n1", runIndex: 0, status, input: [], output: [], inputItemCount: inputCount, outputItemCount: outputCount }],
-        executedItems: Array.from({ length: outputCount }, (_, i) => ({ nodeId: "n1", itemIndex: i, branch: "source", data: { Output: { id: i + 1 } } })),
-      });
-    };
+    const seedLimitRun =
+      (inputCount: number, outputCount: number, extra: Record<string, unknown> = {}, status = 2) =>
+      (store: any) => {
+        const n = node({
+          type: "limit",
+          category: "transform",
+          version: "v2",
+          parameters: { maxItems: 2, keep: "first" },
+          ...extra,
+        });
+        store.getState().addNode(n);
+        store.setState({
+          selectedNode: n,
+          editorMode: "run",
+          executedNodes: [
+            {
+              id: "ne1",
+              nodeId: "n1",
+              runIndex: 0,
+              status,
+              input: [],
+              output: [],
+              inputItemCount: inputCount,
+              outputItemCount: outputCount,
+            },
+          ],
+          executedItems: Array.from({ length: outputCount }, (_, i) => ({
+            nodeId: "n1",
+            itemIndex: i,
+            branch: "source",
+            data: { Output: { id: i + 1 } },
+          })),
+        });
+      };
 
     it("shows how many items went in and how many were kept", () => {
       renderWithProviders(<OutputPanel />, { seedWorkflow: seedLimitRun(5, 2) });
@@ -429,58 +550,117 @@ describe("OutputPanel", () => {
     });
 
     it("is not shown before a run, with pinned data, or after a failed run", () => {
-      const { unmount } = renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ type: "limit", parameters: { maxItems: 2, keep: "first" } }) });
+      const { unmount } = renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedSelected({ type: "limit", parameters: { maxItems: 2, keep: "first" } }),
+      });
       expect(screen.queryByText(/items? in →/)).toBeNull();
       unmount();
-      const pinned = renderWithProviders(<OutputPanel />, { seedWorkflow: seedLimitRun(5, 2, { pinData: [{ a: 1 }] }) });
+      const pinned = renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedLimitRun(5, 2, { pinData: [{ a: 1 }] }),
+      });
       expect(screen.queryByText(/items? in →/)).toBeNull();
       pinned.unmount();
-      renderWithProviders(<OutputPanel />, { seedWorkflow: seedLimitRun(5, 0, {}, NodeExecutionStatus.Failed) });
+      renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedLimitRun(5, 0, {}, NodeExecutionStatus.Failed),
+      });
       expect(screen.queryByText(/items? in →/)).toBeNull();
     });
   });
 
   describe("Merge run summary", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const seedMergeRun = (extra: Record<string, unknown> = {}, mergeStatus = 4) => (store: any) => {
-      const n = node({ id: "m", type: "merge", category: "transform", version: "v2", parameters: { mode: "append", numberInputs: 3 }, ...extra });
-      store.getState().addNode(n);
-      store.setState({
-        selectedNode: n,
-        editorMode: "run",
-        edgesMap: {
-          e1: { id: "e1", source: "a", target: "m", sourceHandle: "source", targetHandle: "merge-handle-target-1" },
-          e2: { id: "e2", source: "b", target: "m", sourceHandle: "source", targetHandle: "merge-handle-target-2" },
-        },
-        executedNodes: [
-          { id: "ne-a", nodeId: "a", runIndex: 0, status: 4, outputCountsByBranch: { source: 2 } },
-          { id: "ne-b", nodeId: "b", runIndex: 1, status: 4, outputCountsByBranch: { source: 1 } },
-          { id: "ne-m", nodeId: "m", runIndex: 2, status: mergeStatus, outputItemCount: 3, outputCountsByBranch: { source: 3 } },
-        ],
-        executedItems: [],
-      });
-    };
+    const seedMergeRun =
+      (extra: Record<string, unknown> = {}, mergeStatus = 4) =>
+      (store: any) => {
+        const n = node({
+          id: "m",
+          type: "merge",
+          category: "transform",
+          version: "v2",
+          parameters: { mode: "append", numberInputs: 3 },
+          ...extra,
+        });
+        store.getState().addNode(n);
+        store.setState({
+          selectedNode: n,
+          editorMode: "run",
+          edgesMap: {
+            e1: {
+              id: "e1",
+              source: "a",
+              target: "m",
+              sourceHandle: "source",
+              targetHandle: "merge-handle-target-1",
+            },
+            e2: {
+              id: "e2",
+              source: "b",
+              target: "m",
+              sourceHandle: "source",
+              targetHandle: "merge-handle-target-2",
+            },
+          },
+          executedNodes: [
+            {
+              id: "ne-a",
+              nodeId: "a",
+              runIndex: 0,
+              status: 4,
+              outputCountsByBranch: { source: 2 },
+            },
+            {
+              id: "ne-b",
+              nodeId: "b",
+              runIndex: 1,
+              status: 4,
+              outputCountsByBranch: { source: 1 },
+            },
+            {
+              id: "ne-m",
+              nodeId: "m",
+              runIndex: 2,
+              status: mergeStatus,
+              outputItemCount: 3,
+              outputCountsByBranch: { source: 3 },
+            },
+          ],
+          executedItems: [],
+        });
+      };
 
     it("shows how many items each input received, including an empty one", () => {
       renderWithProviders(<OutputPanel />, { seedWorkflow: seedMergeRun() });
-      expect(screen.getByText(/Input 1 · 2 items\s+Input 2 · 1 item\s+Input 3 · 0 items/)).toBeTruthy();
+      expect(
+        screen.getByText(/Input 1 · 2 items\s+Input 2 · 1 item\s+Input 3 · 0 items/),
+      ).toBeTruthy();
     });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const seedInput2Empty = (runWhen?: string) => (store: any) => {
-      seedMergeRun({ parameters: { mode: "append", numberInputs: 2, ...(runWhen ? { runWhen } : {}) } })(store);
+      seedMergeRun({
+        parameters: { mode: "append", numberInputs: 2, ...(runWhen ? { runWhen } : {}) },
+      })(store);
       store.setState({
         executedNodes: [
           { id: "ne-a", nodeId: "a", runIndex: 0, status: 4, outputCountsByBranch: { source: 2 } },
           { id: "ne-b", nodeId: "b", runIndex: 1, status: 4, outputCountsByBranch: {} },
-          { id: "ne-m", nodeId: "m", runIndex: 2, status: 4, outputItemCount: 0, outputCountsByBranch: {} },
+          {
+            id: "ne-m",
+            nodeId: "m",
+            runIndex: 2,
+            status: 4,
+            outputItemCount: 0,
+            outputCountsByBranch: {},
+          },
         ],
       });
     };
     const allNote = "Run When is All: Input 2 brought no items, so nothing was output.";
 
     it("with All (the default), says which connected input had no items", () => {
-      const { unmount } = renderWithProviders(<OutputPanel />, { seedWorkflow: seedInput2Empty("all") });
+      const { unmount } = renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedInput2Empty("all"),
+      });
       expect(screen.getByText(/Input 1 · 2 items\s+Input 2 · 0 items/)).toBeTruthy();
       expect(screen.getByText(allNote)).toBeTruthy();
       // An <output> element: announced as a status without an explicit role.
@@ -497,7 +677,9 @@ describe("OutputPanel", () => {
     });
 
     it("is not shown before a run, after a failed run, or with mock data", () => {
-      const { unmount } = renderWithProviders(<OutputPanel />, { seedWorkflow: seedSelected({ id: "m", type: "merge", parameters: { numberInputs: 2 } }) });
+      const { unmount } = renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedSelected({ id: "m", type: "merge", parameters: { numberInputs: 2 } }),
+      });
       expect(screen.queryByText(/Input 1 ·/)).toBeNull();
       unmount();
       const failed = renderWithProviders(<OutputPanel />, { seedWorkflow: seedMergeRun({}, 5) });
@@ -561,7 +743,11 @@ describe("OutputPanel", () => {
     it("cuts an old stored stack trace and its exception prefix", () => {
       renderWithProviders(<OutputPanel />, {
         seedWorkflow: seedWithRuns([
-          run({ status: 5, error: "System.Exception: Bad input.\n   at Workflow.Engine.Run() in /src/Engine.cs:line 12" }),
+          run({
+            status: 5,
+            error:
+              "System.Exception: Bad input.\n   at Workflow.Engine.Run() in /src/Engine.cs:line 12",
+          }),
         ]),
       });
       const text = screen.getByRole("alert").textContent ?? "";
@@ -570,7 +756,9 @@ describe("OutputPanel", () => {
     });
 
     it("falls back to a generic text when no error was saved", () => {
-      renderWithProviders(<OutputPanel />, { seedWorkflow: seedWithRuns([run({ status: 5, error: null })]) });
+      renderWithProviders(<OutputPanel />, {
+        seedWorkflow: seedWithRuns([run({ status: 5, error: null })]),
+      });
       expect(screen.getByRole("alert").textContent).toBe("This step failed.");
     });
 

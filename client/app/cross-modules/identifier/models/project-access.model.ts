@@ -38,7 +38,7 @@ export interface IGetMyAccessResponse {
   /** The project owner's display name, or null when the server does not know it. */
   ownerName?: string | null;
   isSuccess: boolean;
-  errors: unknown | null;
+  errors: unknown;
 }
 
 /** One operation of a grantable console menu, as the server's feature list names it. */
@@ -62,7 +62,7 @@ export interface IProjectFeature {
 export interface IGetProjectFeaturesResponse {
   features: IProjectFeature[];
   isSuccess: boolean;
-  errors: unknown | null;
+  errors: unknown;
 }
 
 /** Only what changed: `project` when a project menu changed, one full list per changed environment. */
@@ -77,7 +77,7 @@ export interface ISaveProjectAccessResponse {
   project?: string[] | null;
   environments?: Record<string, string[]>;
   isSuccess: boolean;
-  errors: unknown | null;
+  errors: unknown;
 }
 
 export interface ISaveAccessPolicyPayload {
@@ -89,7 +89,7 @@ export interface ISaveAccessPolicyPayload {
 export interface ISaveAccessPolicyResponse {
   accessPolicies: string[];
   isSuccess: boolean;
-  errors: unknown | null;
+  errors: unknown;
 }
 
 /** Composes a grant string. Two segments, deliberately unlike the three-segment RBAC names. */

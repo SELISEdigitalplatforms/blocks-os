@@ -776,7 +776,7 @@ export function SchemaDataTab({
     const sortDescending = appliedSortDirection === "desc";
     if (isFirstForSchema) {
       // The schema-change reset above already shows the skeleton.
-      runQuery(
+      void runQuery(
         pageNo,
         pageSize,
         appliedQueryFilter,
@@ -791,7 +791,7 @@ export function SchemaDataTab({
       last.selectionKey !== selectionKey &&
       (last.status !== "unresolved" || selectionStatus !== "unresolved");
     if (becameLive || introspectionChangedSelection) {
-      fetchData(
+      void fetchData(
         pageNo,
         pageSize,
         appliedQueryFilter,

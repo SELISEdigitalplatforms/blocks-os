@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, BookMinus, Package, Settings, Users } from "lucide-react";
-import { useT } from "@seliseblocks/genesis-os";
+import { tStatic, useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -38,7 +38,6 @@ import {
   type MenuChange,
 } from "./project-access/grant-model";
 import { MenuList, type ProjectMenuRow, type Selection } from "./project-access/menu-list";
-import { tStatic } from "@seliseblocks/genesis-os";
 
 const PROJECT_KEY = "project";
 const NARROW_PX = 760;
@@ -162,6 +161,115 @@ const saveErrorText = (errors: unknown, personName: string): string => {
  * 760 px it is the same card in two steps. Editing sends nothing; Save sends one request with only
  * what changed. The API checks every grant again.
  */
+const menuLabel = (change: MenuChange, isProject: boolean) =>
+  isProject
+    ? (textOf(PROJECT_MENU_KEYS, change.feature.id) ?? change.feature.id)
+    : featureName(change.feature);
+const opsText = (change: MenuChange, list: MenuChange["adds"], isProject: boolean) =>
+  list
+    .map((op) =>
+      isProject
+        ? (textOf(PROJECT_ACTION_KEYS, `${change.feature.id}::${op.id}`) ?? op.id)
+        : operationName(change.feature.id, op),
+    )
+    .join(", ");
+const warningsOf = (change: MenuChange, isProject: boolean) =>
+  change.adds
+    .map((op) =>
+      isProject
+        ? textOf(PROJECT_WARNING_KEYS, `${change.feature.id}::${op.id}`)
+        : operationWarning(change.feature.id, op),
+    )
+    .filter((text): text is string => Boolean(text));
+
+/** One menu of "What will change": what it adds, removes and warns about. */
+const ChangeEntry = ({
+  change,
+  where,
+  isProject,
+}: {
+  change: MenuChange;
+  where: string;
+  isProject: boolean;
+}) => {
+  const { t } = useT(I18N_MODULE);
+  return (
+    <li className="border-t py-2">
+      <p>
+        <span className="font-medium">{menuLabel(change, isProject)}</span>{" "}
+        <span className="text-medium-emphasis">{where}</span>
+      </p>
+      {change.adds.length > 0 && (
+        <p>{t("PROJECT_ACCESS.ADDS", { actions: opsText(change, change.adds, isProject) })}</p>
+      )}
+      {change.removes.length > 0 && (
+        <p>
+          {t("PROJECT_ACCESS.REMOVES", { actions: opsText(change, change.removes, isProject) })}
+        </p>
+      )}
+      {warningsOf(change, isProject).map((warning) => (
+        <p key={warning} className="flex items-center gap-1.5 text-xs text-warning-700">
+          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+          {warning}
+        </p>
+      ))}
+    </li>
+  );
+};
+
+// Opens with "All console menus"; without console menus, with the first project menu.
+const effectiveSelectionOf = (
+  selection: Selection,
+  features: IProjectFeature[],
+  projectFeatures: { id: string }[],
+): Selection =>
+  selection.kind === "all" && features.length === 0 && projectFeatures[0]
+    ? { kind: "project", id: projectFeatures[0].id }
+    : selection;
+
+const featuresFailed = (query: { isError: boolean; data?: { isSuccess?: boolean } }) =>
+  query.isError || query.data?.isSuccess === false;
+
+/** Whether a menu matches the search by its name or one of its actions. */
+const matchesSearch = (
+  lowerSearch: string,
+  feature: IProjectFeature,
+  name: string,
+  isProject: boolean,
+) => {
+  if (!lowerSearch) return true;
+  if (name.toLowerCase().includes(lowerSearch)) return true;
+  return feature.operations.some((op) => {
+    const label = isProject
+      ? (textOf(PROJECT_ACTION_KEYS, `${feature.id}::${op.id}`) ?? op.id)
+      : operationName(feature.id, op);
+    return label.toLowerCase().includes(lowerSearch);
+  });
+};
+
+/** Whether the picked row has unsaved changes. */
+const selectionChanged = (
+  item: Selection,
+  projectMenus: MenuChange[],
+  envMenus: MenuChange[][],
+) => {
+  if (item.kind === "all") return false;
+  const changed = (menus: MenuChange[]) => menus.some((change) => change.feature.id === item.id);
+  return item.kind === "project" ? changed(projectMenus) : envMenus.some(changed);
+};
+
+/** The feature the picked row stands for, if the selection is a menu. */
+const selectedFeatureOf = (
+  selection: Selection,
+  features: IProjectFeature[],
+  projectFeatures: IProjectFeature[],
+): IProjectFeature | undefined => {
+  if (selection.kind === "feature") return features.find((feature) => feature.id === selection.id);
+  if (selection.kind === "project")
+    return projectFeatures.find((feature) => feature.id === selection.id);
+  return undefined;
+};
+
 export const PeopleAccessTab = ({
   projectGroupId,
   userId,
@@ -304,46 +412,24 @@ export const PeopleAccessTab = ({
   };
 
   // Opens with "All console menus"; without console menus, with the first project menu.
-  const effectiveSelection: Selection =
-    selection.kind === "all" && features.length === 0 && projectFeatures[0]
-      ? { kind: "project", id: projectFeatures[0].id }
-      : selection;
+  const effectiveSelection = effectiveSelectionOf(selection, features, projectFeatures);
 
-  const selectedFeature: IProjectFeature | undefined =
-    effectiveSelection.kind === "feature"
-      ? features.find((feature) => feature.id === effectiveSelection.id)
-      : effectiveSelection.kind === "project"
-        ? projectFeatureList.find((feature) => feature.id === effectiveSelection.id)
-        : undefined;
+  const selectedFeature = selectedFeatureOf(effectiveSelection, features, projectFeatureList);
 
   useEffect(() => {
     onDetailStepChange?.(narrow && step === "detail");
   }, [narrow, step, onDetailStepChange]);
 
   const lowerSearch = search.trim().toLowerCase();
-  const matches = (feature: IProjectFeature, name: string) => {
-    if (!lowerSearch) return true;
-    if (name.toLowerCase().includes(lowerSearch)) return true;
-    const isProject = projectFeatureList.includes(feature);
-    return feature.operations.some((op) => {
-      const label = isProject
-        ? (textOf(PROJECT_ACTION_KEYS, `${feature.id}::${op.id}`) ?? op.id)
-        : operationName(feature.id, op);
-      return label.toLowerCase().includes(lowerSearch);
-    });
-  };
+  const matches = (feature: IProjectFeature, name: string) =>
+    matchesSearch(lowerSearch, feature, name, projectFeatureList.includes(feature));
 
-  const isChanged = (item: Selection) => {
-    if (item.kind === "project") {
-      return projectChanges.menus.some((change) => change.feature.id === item.id);
-    }
-    if (item.kind === "feature") {
-      return envChangeList.some((entry) =>
-        entry.changes.menus.some((change) => change.feature.id === item.id),
-      );
-    }
-    return false;
-  };
+  const isChanged = (item: Selection) =>
+    selectionChanged(
+      item,
+      projectChanges.menus,
+      envChangeList.map((entry) => entry.changes.menus),
+    );
 
   const onSave = async () => {
     const payload: {
@@ -400,7 +486,7 @@ export const PeopleAccessTab = ({
     );
   }
 
-  if (isError || featuresQuery.isError || featuresQuery.data?.isSuccess === false) {
+  if (isError || featuresFailed(featuresQuery)) {
     return (
       <Card className="p-0" ref={cardRef}>
         {header}
@@ -564,58 +650,6 @@ export const PeopleAccessTab = ({
     );
   };
 
-  const menuLabel = (change: MenuChange, isProject: boolean) =>
-    isProject
-      ? (textOf(PROJECT_MENU_KEYS, change.feature.id) ?? change.feature.id)
-      : featureName(change.feature);
-  const opsText = (change: MenuChange, list: MenuChange["adds"], isProject: boolean) =>
-    list
-      .map((op) =>
-        isProject
-          ? (textOf(PROJECT_ACTION_KEYS, `${change.feature.id}::${op.id}`) ?? op.id)
-          : operationName(change.feature.id, op),
-      )
-      .join(", ");
-  const warningsOf = (change: MenuChange, isProject: boolean) =>
-    change.adds
-      .map((op) =>
-        isProject
-          ? textOf(PROJECT_WARNING_KEYS, `${change.feature.id}::${op.id}`)
-          : operationWarning(change.feature.id, op),
-      )
-      .filter((text): text is string => Boolean(text));
-
-  const ChangeEntry = ({
-    change,
-    where,
-    isProject,
-  }: {
-    change: MenuChange;
-    where: string;
-    isProject: boolean;
-  }) => (
-    <li className="border-t py-2">
-      <p>
-        <span className="font-medium">{menuLabel(change, isProject)}</span>{" "}
-        <span className="text-medium-emphasis">{where}</span>
-      </p>
-      {change.adds.length > 0 && (
-        <p>{t("PROJECT_ACCESS.ADDS", { actions: opsText(change, change.adds, isProject) })}</p>
-      )}
-      {change.removes.length > 0 && (
-        <p>
-          {t("PROJECT_ACCESS.REMOVES", { actions: opsText(change, change.removes, isProject) })}
-        </p>
-      )}
-      {warningsOf(change, isProject).map((warning) => (
-        <p key={warning} className="flex items-center gap-1.5 text-xs text-warning-700">
-          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
-          {warning}
-        </p>
-      ))}
-    </li>
-  );
-
   const changesPanel = (
     <section
       aria-label={t("PROJECT_ACCESS.WHAT_WILL_CHANGE")}
@@ -674,11 +708,9 @@ export const PeopleAccessTab = ({
     </section>
   );
 
-  const status = justSaved
-    ? t("PROJECT_ACCESS.SAVED")
-    : isDirty
-      ? t("PROJECT_ACCESS.CHANGES_NOT_SAVED", { count: changeCount })
-      : t("PROJECT_ACCESS.NO_UNSAVED_CHANGES");
+  let status = t("PROJECT_ACCESS.NO_UNSAVED_CHANGES");
+  if (justSaved) status = t("PROJECT_ACCESS.SAVED");
+  else if (isDirty) status = t("PROJECT_ACCESS.CHANGES_NOT_SAVED", { count: changeCount });
 
   const list = (
     <MenuList

@@ -305,9 +305,9 @@ describe("ExternalIdpGallery access (SPEC37 H13)", () => {
 
   it("manage brings the controls", () => {
     renderAs(["external-idp::view", "external-idp::manage"]);
-    expect(
-      screen.getAllByRole("button").filter((b) => /Edit/.test(b.getAttribute("aria-label") ?? ""))
-        .length,
-    ).toBe(1);
+    const edits = screen
+      .getAllByRole("button")
+      .filter((b) => /Edit/.test(b.getAttribute("aria-label") ?? ""));
+    expect(edits).toHaveLength(1);
   });
 });

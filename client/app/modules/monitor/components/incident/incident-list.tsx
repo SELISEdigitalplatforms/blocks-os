@@ -45,6 +45,13 @@ type IncidentListProps = {
   onSortChange?: (params: SortValue) => void;
 };
 
+/** The status code of an incident row. */
+const StatusCodeCell = (cell: CellContext<IncidentTree, unknown>) => (
+  <div className="ml-2 flex items-center sm:ml-0 sm:w-[100px]">
+    <span>{cell.row.original.lastStatusCode}</span>
+  </div>
+);
+
 const IncidentList = ({
   isLoading,
   data,
@@ -138,11 +145,7 @@ const IncidentList = ({
                   onChange={handleSortChange}
                 />
               ),
-              cell: (cell: CellContext<IncidentTree, unknown>) => (
-                <div className="ml-2 flex items-center sm:ml-0 sm:w-[100px]">
-                  <span>{cell.row.original.lastStatusCode}</span>
-                </div>
-              ),
+              cell: StatusCodeCell,
             },
           ]
         : []),

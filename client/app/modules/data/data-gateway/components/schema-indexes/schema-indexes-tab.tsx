@@ -69,6 +69,8 @@ interface SchemaIndexesTabProps {
   fields: IField[];
 }
 
+const directionArrow = (direction: string) => (direction === "ASC" ? "↑" : "↓");
+
 export function SchemaIndexesTab({
   schemaDefinitionItemId,
   schemaType,
@@ -283,7 +285,7 @@ export function SchemaIndexesTab({
                           aria-label={isGeo ? "2dsphere" : INDEX_DIRECTION_LABELS[field.direction]}
                           title={isGeo ? "2dsphere" : INDEX_DIRECTION_LABELS[field.direction]}
                         >
-                          {isGeo ? "2dsphere" : field.direction === "ASC" ? "↑" : "↓"}
+                          {isGeo ? "2dsphere" : directionArrow(field.direction)}
                         </span>
                       </li>
                     ))}
