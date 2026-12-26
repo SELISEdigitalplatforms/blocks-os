@@ -77,14 +77,14 @@ describe("WorkflowEditorControls", () => {
           nodes: [expect.objectContaining({ id: "t1" })],
           edges: [],
         }),
-        expect.anything(),
+        expect.anything()
       );
       expect(workflowService.triggerListener).toHaveBeenCalledWith(
         expect.objectContaining({
           WorkflowId: "wf123",
           TriggerId: "t1",
           EnableListener: true,
-        }),
+        })
       );
     });
   });
@@ -122,26 +122,23 @@ describe("WorkflowEditorControls", () => {
           ]),
           edges: [],
         }),
-        expect.anything(),
+        expect.anything()
       );
       expect(workflowService.triggerListener).toHaveBeenCalledWith(
         expect.objectContaining({
           WorkflowId: "wf123",
           TriggerId: "t2",
           EnableListener: true,
-        }),
+        })
       );
     });
   });
 });
 
+
 describe("WorkflowEditorControls Manual Trigger (#165)", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const manualNode = (id: string, name: string): any => ({
-    ...triggerNode(id, name),
-    type: "manual",
-    version: "v2",
-  });
+  const manualNode = (id: string, name: string): any => ({ ...triggerNode(id, name), type: "manual", version: "v2" });
   const svc = vi.mocked(workflowService);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -162,9 +159,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     window.dispatchEvent(
       new CustomEvent("WorkflowNotification", {
         detail: JSON.stringify({
-          denormalizedPayload: JSON.stringify({
-            Information: { code: "WF004", workflowId, executionId },
-          }),
+          denormalizedPayload: JSON.stringify({ Information: { code: "WF004", workflowId, executionId } }),
         }),
       }),
     );
@@ -187,13 +182,8 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     expect((running as HTMLButtonElement).disabled).toBe(true);
     expect(svc.updateWorkflow).toHaveBeenCalledTimes(1);
     expect(svc.manualRun).toHaveBeenCalledTimes(1);
-    expect(svc.manualRun).toHaveBeenCalledWith(
-      { WorkflowId: "wf123", NodeId: "m1" },
-      expect.anything(),
-    );
-    expect(svc.updateWorkflow.mock.invocationCallOrder[0]).toBeLessThan(
-      svc.manualRun.mock.invocationCallOrder[0],
-    );
+    expect(svc.manualRun).toHaveBeenCalledWith({ WorkflowId: "wf123", NodeId: "m1" }, expect.anything());
+    expect(svc.updateWorkflow.mock.invocationCallOrder[0]).toBeLessThan(svc.manualRun.mock.invocationCallOrder[0]);
     expect(svc.triggerListener).not.toHaveBeenCalled();
 
     await user.click(running);
@@ -228,9 +218,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     expect(svc.getWorkflowExecutionById).not.toHaveBeenCalled();
     await act(async () => resolveRun({ isSuccess: true, itemId: "e9" }));
 
-    await waitFor(() =>
-      expect(svc.getWorkflowExecutionById).toHaveBeenCalledWith({ executionId: "e9" }),
-    );
+    await waitFor(() => expect(svc.getWorkflowExecutionById).toHaveBeenCalledWith({ executionId: "e9" }));
     expect(store.getState().manualRun).toBeNull();
     expect(store.getState().earlyFinished).toEqual([]);
     expect(store.getState().nextExecutionId).toBe("e9");
@@ -242,12 +230,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     const first = renderControls([manualNode("m1", "Start"), triggerNode("h1", "Hook")]);
     await user.click(playButton());
     await user.click(await screen.findByRole("menuitem", { name: "Start" }));
-    await waitFor(() =>
-      expect(svc.manualRun).toHaveBeenCalledWith(
-        { WorkflowId: "wf123", NodeId: "m1" },
-        expect.anything(),
-      ),
-    );
+    await waitFor(() => expect(svc.manualRun).toHaveBeenCalledWith({ WorkflowId: "wf123", NodeId: "m1" }, expect.anything()));
     expect(await screen.findByRole("button", { name: "Running workflow" })).toBeTruthy();
     expect(svc.triggerListener).not.toHaveBeenCalled();
     first.unmount();
@@ -257,28 +240,18 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     await user.click(playButton());
     await user.click(await screen.findByRole("menuitem", { name: "Hook" }));
     await waitFor(() =>
-      expect(svc.triggerListener).toHaveBeenCalledWith({
-        WorkflowId: "wf123",
-        TriggerId: "h1",
-        EnableListener: true,
-      }),
+      expect(svc.triggerListener).toHaveBeenCalledWith({ WorkflowId: "wf123", TriggerId: "h1", EnableListener: true }),
     );
     expect(svc.manualRun).not.toHaveBeenCalled();
   });
 
   it("C4: a refusal shows the server message, returns to idle and never listens", async () => {
-    svc.manualRun.mockResolvedValueOnce({
-      isSuccess: false,
-      errors: { Message: "The node is not a Manual Trigger" },
-    });
+    svc.manualRun.mockResolvedValueOnce({ isSuccess: false, errors: { Message: "The node is not a Manual Trigger" } });
     const user = userEvent.setup();
     const { store } = renderControls([manualNode("m1", "Manual Trigger")]);
     await user.click(playButton());
     await waitFor(() =>
-      expect(toast.showErrorToast).toHaveBeenCalledWith({
-        title: "Error",
-        errors: "The node is not a Manual Trigger",
-      }),
+      expect(toast.showErrorToast).toHaveBeenCalledWith({ title: "Error", errors: "The node is not a Manual Trigger" }),
     );
     expect(store.getState().manualRun).toBeNull();
     expect(svc.triggerListener).not.toHaveBeenCalled();
@@ -286,29 +259,15 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
   });
 
   it.each([
-    [
-      "a rejected request with an error message",
-      () => svc.manualRun.mockRejectedValueOnce(new Error("Request failed with status code 403")),
-      "Request failed with status code 403",
-    ],
-    [
-      "a rejected request without a message",
-      () => svc.manualRun.mockRejectedValueOnce("network"),
-      "Failed to start workflow",
-    ],
-    [
-      "a success without an itemId",
-      () => svc.manualRun.mockResolvedValueOnce({ isSuccess: true, itemId: null }),
-      "Failed to start workflow",
-    ],
+    ["a rejected request with an error message", () => svc.manualRun.mockRejectedValueOnce(new Error("Request failed with status code 403")), "Request failed with status code 403"],
+    ["a rejected request without a message", () => svc.manualRun.mockRejectedValueOnce("network"), "Failed to start workflow"],
+    ["a success without an itemId", () => svc.manualRun.mockResolvedValueOnce({ isSuccess: true, itemId: null }), "Failed to start workflow"],
   ])("C4: %s shows the error or the fallback and returns to idle", async (_l, arrange, text) => {
     arrange();
     const user = userEvent.setup();
     const { store } = renderControls([manualNode("m1", "Manual Trigger")]);
     await user.click(playButton());
-    await waitFor(() =>
-      expect(toast.showErrorToast).toHaveBeenCalledWith({ title: "Error", errors: text }),
-    );
+    await waitFor(() => expect(toast.showErrorToast).toHaveBeenCalledWith({ title: "Error", errors: text }));
     expect(store.getState().manualRun).toBeNull();
     expect(svc.triggerListener).not.toHaveBeenCalled();
     await waitFor(() => expectIdle());
@@ -335,9 +294,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     await user.click(playButton());
     await waitFor(() => expect(svc.manualRun).toHaveBeenCalled());
     expect(svc.updateWorkflow).toHaveBeenCalledWith(
-      expect.objectContaining({
-        nodes: [expect.objectContaining({ id: "m1", pinData: [{ id: 1 }] })],
-      }),
+      expect.objectContaining({ nodes: [expect.objectContaining({ id: "m1", pinData: [{ id: 1 }] })] }),
       expect.anything(),
     );
   });
@@ -347,12 +304,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     const first = renderControls([manualNode("m1", "Manual Trigger")]);
     playButton().focus();
     await user.keyboard("{Enter}");
-    await waitFor(() =>
-      expect(svc.manualRun).toHaveBeenCalledWith(
-        { WorkflowId: "wf123", NodeId: "m1" },
-        expect.anything(),
-      ),
-    );
+    await waitFor(() => expect(svc.manualRun).toHaveBeenCalledWith({ WorkflowId: "wf123", NodeId: "m1" }, expect.anything()));
     first.unmount();
 
     vi.clearAllMocks();
@@ -371,12 +323,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     await user.keyboard("{ArrowDown}");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Start"));
     await user.keyboard("{Enter}");
-    await waitFor(() =>
-      expect(svc.manualRun).toHaveBeenCalledWith(
-        { WorkflowId: "wf123", NodeId: "m1" },
-        expect.anything(),
-      ),
-    );
+    await waitFor(() => expect(svc.manualRun).toHaveBeenCalledWith({ WorkflowId: "wf123", NodeId: "m1" }, expect.anything()));
     expect(svc.triggerListener).not.toHaveBeenCalled();
   });
 
@@ -385,9 +332,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
     const user = userEvent.setup();
     const { store } = renderControls([manualNode("m1", "Manual Trigger")]);
     await user.click(playButton());
-    await waitFor(() =>
-      expect(toast.showErrorToast).toHaveBeenCalledWith({ title: "Error", errors: "Save failed" }),
-    );
+    await waitFor(() => expect(toast.showErrorToast).toHaveBeenCalledWith({ title: "Error", errors: "Save failed" }));
     expect(svc.manualRun).not.toHaveBeenCalled();
     expect(store.getState().manualRun).toBeNull();
     await waitFor(() => expectIdle());
@@ -425,14 +370,7 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
           <button type="button" onClick={() => setShow(false)}>
             hide
           </button>
-          <button
-            type="button"
-            onClick={() =>
-              storeApi
-                .getState()
-                .setManualRun({ status: "running", nodeId: "m1", executionId: "e9" })
-            }
-          >
+          <button type="button" onClick={() => storeApi.getState().setManualRun({ status: "running", nodeId: "m1", executionId: "e9" })}>
             run
           </button>
           {show && <WorkflowEditorControls />}
@@ -444,26 +382,14 @@ describe("WorkflowEditorControls Manual Trigger (#165)", () => {
       seedWorkflow: (s) => {
         store = s;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        s.getState().setWorkflow({
-          itemId: "wf123",
-          name: "A",
-          nodes: [manualNode("m1", "Manual Trigger")],
-          edges: [],
-        } as any);
+        s.getState().setWorkflow({ itemId: "wf123", name: "A", nodes: [manualNode("m1", "Manual Trigger")], edges: [] } as any);
         s.getState().setManualRun({ status: "running", nodeId: "m1", executionId: "e9" });
       },
     });
 
     // Another workflow opens in the same editor.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    act(() =>
-      store.getState().setWorkflow({
-        itemId: "wf999",
-        name: "B",
-        nodes: [manualNode("m2", "Manual Trigger")],
-        edges: [],
-      } as any),
-    );
+    act(() => store.getState().setWorkflow({ itemId: "wf999", name: "B", nodes: [manualNode("m2", "Manual Trigger")], edges: [] } as any));
     expect(store.getState().manualRun).toBeNull();
 
     act(() => screen.getByRole("button", { name: "run" }).click());

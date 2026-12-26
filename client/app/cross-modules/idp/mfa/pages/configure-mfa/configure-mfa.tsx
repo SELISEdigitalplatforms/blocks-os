@@ -124,7 +124,7 @@ export const ConfigureMFA = () => {
         cell: MfaActionsCell,
       },
     ],
-    [t],
+    [t, data?.allowedMethods],
   );
   const { isPending, mutateAsync } = useSaveMFAConfig();
   const onSaveHandler = async (methodInfo: MethodInfo) => {

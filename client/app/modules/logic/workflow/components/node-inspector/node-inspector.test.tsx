@@ -67,9 +67,10 @@ describe("InputPanel", () => {
         const sel = node("n1");
         store.getState().addNode(parent);
         store.getState().addNode(sel);
-        store
-          .getState()
-          .createEdge({ source: "p", sourceHandle: "s" }, { target: "n1", targetHandle: "t" });
+        store.getState().createEdge(
+          { source: "p", sourceHandle: "s" },
+          { target: "n1", targetHandle: "t" },
+        );
         store.setState({
           selectedNode: sel,
           editorMode: "editor",
@@ -91,14 +92,20 @@ describe("InputPanel", () => {
 describe("TestEventPanel", () => {
   it("runs a test and shows a success message", async () => {
     const onTest = vi.fn().mockResolvedValue(undefined);
-    renderWithProviders(<TestEventPanel nodeId="n1" nodeType="action" onTest={onTest} />);
+    renderWithProviders(
+      <TestEventPanel nodeId="n1" nodeType="action" onTest={onTest} />,
+    );
     fireEvent.click(screen.getByText("Run Test"));
-    await waitFor(() => expect(screen.getByText("Test completed successfully")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText("Test completed successfully")).toBeTruthy(),
+    );
   });
 
   it("shows an error message when the test throws", async () => {
     const onTest = vi.fn().mockRejectedValue(new Error("failed run"));
-    renderWithProviders(<TestEventPanel nodeId="n1" nodeType="action" onTest={onTest} />);
+    renderWithProviders(
+      <TestEventPanel nodeId="n1" nodeType="action" onTest={onTest} />,
+    );
     fireEvent.click(screen.getByText("Run Test"));
     await waitFor(() => expect(screen.getByText("failed run")).toBeTruthy());
   });
@@ -222,8 +229,12 @@ describe("LayoutWithIO", () => {
       type: "action",
       category: "action",
       version: "v1",
-      parameters: [{ id: "a", key: "a", type: "text", label: "Field A" }],
-      settings: [{ id: "s", key: "s", type: "switch", label: "Setting S" }],
+      parameters: [
+        { id: "a", key: "a", type: "text", label: "Field A" },
+      ],
+      settings: [
+        { id: "s", key: "s", type: "switch", label: "Setting S" },
+      ],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any;
     renderWithProviders(inSheet(<LayoutWithIO schema={schema} />), {
@@ -240,22 +251,14 @@ describe("LayoutWithIO", () => {
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const ioSchema = {
-    type: "action",
-    category: "action",
-    version: "v1",
-    parameters: [],
-    settings: [],
-  } as any;
+  const ioSchema = { type: "action", category: "action", version: "v1", parameters: [], settings: [] } as any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const seedIO = (editorMode: "editor" | "execution" | "version") => (store: any) => {
     const parent = node("p");
     const sel = node("n1");
     store.getState().addNode(parent);
     store.getState().addNode(sel);
-    store
-      .getState()
-      .createEdge({ source: "p", sourceHandle: "s" }, { target: "n1", targetHandle: "t" });
+    store.getState().createEdge({ source: "p", sourceHandle: "s" }, { target: "n1", targetHandle: "t" });
     store.setState({
       selectedNode: sel,
       editorMode,
@@ -279,9 +282,7 @@ describe("LayoutWithIO", () => {
   it.each(["execution", "version"] as const)(
     "renders the read-only input panel with the predecessor's output in %s mode",
     (mode) => {
-      renderWithProviders(inSheet(<LayoutWithIO schema={ioSchema} />), {
-        seedWorkflow: seedIO(mode),
-      });
+      renderWithProviders(inSheet(<LayoutWithIO schema={ioSchema} />), { seedWorkflow: seedIO(mode) });
       expect(screen.getByText("name:")).toBeTruthy();
       expect(screen.getByText("Ada")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Copy value of name" })).toBeTruthy();
@@ -302,9 +303,7 @@ describe("LayoutWithIO", () => {
           store.setState({
             selectedNode: sel,
             editorMode: mode,
-            executedNodes: [
-              { nodeId: "n1", runIndex: 0, input: [{ own: "recorded" }], output: [] },
-            ],
+            executedNodes: [{ nodeId: "n1", runIndex: 0, input: [{ own: "recorded" }], output: [] }],
           });
         },
       });

@@ -24,16 +24,12 @@ const node = (id: string, extra: Record<string, unknown> = {}): any => ({
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const seed =
-  (extra: Record<string, unknown> = {}) =>
-  (store: any) => {
-    store.getState().addNode(node("n1", extra));
-  };
+const seed = (extra: Record<string, unknown> = {}) => (store: any) => {
+  store.getState().addNode(node("n1", extra));
+};
 
 beforeEach(() => vi.clearAllMocks());
-afterEach(() => {
-  document.body.style.pointerEvents = "";
-});
+afterEach(() => { document.body.style.pointerEvents = ""; });
 
 describe("EditorNodeBase", () => {
   it("returns null when the node does not exist", () => {
@@ -70,25 +66,22 @@ describe("EditorNodeBase", () => {
     expect(screen.getByText("Beta")).toBeTruthy();
   });
 
-  it.each(["execution", "version"] as const)(
-    "does not rename on double click in %s mode",
-    (mode) => {
-      renderWithProviders(
-        <EditorNodeBase id="n1">
-          <span>body</span>
-        </EditorNodeBase>,
-        {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          seedWorkflow: (store: any) => {
-            seed()(store);
-            store.getState().setEditorMode(mode);
-          },
+  it.each(["execution", "version"] as const)("does not rename on double click in %s mode", (mode) => {
+    renderWithProviders(
+      <EditorNodeBase id="n1">
+        <span>body</span>
+      </EditorNodeBase>,
+      {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        seedWorkflow: (store: any) => {
+          seed()(store);
+          store.getState().setEditorMode(mode);
         },
-      );
-      fireEvent.doubleClick(screen.getByText("Alpha"));
-      expect(document.querySelector("input")).toBeNull();
-    },
-  );
+      },
+    );
+    fireEvent.doubleClick(screen.getByText("Alpha"));
+    expect(document.querySelector("input")).toBeNull();
+  });
 
   it("rejects a duplicate name with an error toast", () => {
     renderWithProviders(
