@@ -37,6 +37,7 @@ import { useProxyExport, useToggleProxy } from "@/modules/logic/proxy/hooks";
 import { getProxyClientUrl } from "@/modules/logic/proxy/constants";
 import { DeleteProxyDialog } from "@/modules/logic/proxy/components/delete-proxy-dialog";
 import { ProxyMethodBadge } from "@/modules/logic/proxy/components/proxy-method-badge";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type Props = {
   proxies: Proxy[];
@@ -79,6 +80,8 @@ export const ProxyList = ({
   rowCount = SKELETON_ROWS,
 }: Props) => {
   const { t } = useT("logic.proxy.components");
+  // Status, edit, export and delete need `proxies::manage`; Open stays (SPEC37 H13).
+  const canManage = useCan()("proxies", "manage");
   const navigate = useNavigate();
   const selectedProject = useProjectStore().selectedProject;
   const scoped = useScopedPath();
@@ -124,10 +127,12 @@ export const ProxyList = ({
         <p className="mt-2 max-w-md text-sm text-muted-foreground">
           {t("PROXY_LIST.CREATE_YOUR_FIRST_PROXY")}
         </p>
-        <Button className="mt-6 gap-2" size="sm" onClick={() => navigate(scoped("proxy/new"))}>
-          <Plus className="h-4 w-4" />
-          {t("PROXY_LIST.ADD_PROXY")}
-        </Button>
+        {canManage && (
+          <Button className="mt-6 gap-2" size="sm" onClick={() => navigate(scoped("proxy/new"))}>
+            <Plus className="h-4 w-4" />
+            {t("PROXY_LIST.ADD_PROXY")}
+          </Button>
+        )}
       </div>
     );
   }
@@ -220,7 +225,7 @@ export const ProxyList = ({
                   <Switch
                     aria-label={t("PROXY_LIST.ENABLED", { name: proxy.name })}
                     checked={proxy.enabled}
-                    disabled={toggleProxy.isPending}
+                    disabled={toggleProxy.isPending || !canManage}
                     onCheckedChange={(checked) => handleToggle(proxy, checked)}
                   />
                 </div>
@@ -249,42 +254,46 @@ export const ProxyList = ({
                         <ArrowRightFromLine className="mr-2 h-4 w-4" />
                         <span>{t("PROXY_LIST.OPEN")}</span>
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={() => navigate(scoped(`proxy/${proxy.id}/edit`))}
-                      >
-                        <Pen className="mr-2 h-4 w-4" />
-                        <span>{t("common:EDIT")}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        disabled={toggleProxy.isPending}
-                        onClick={() => handleToggle(proxy, !proxy.enabled)}
-                      >
-                        {proxy.enabled ? (
-                          <Pause className="mr-2 h-4 w-4" />
-                        ) : (
-                          <Play className="mr-2 h-4 w-4" />
-                        )}
-                        <span>
-                          {proxy.enabled ? t("PROXY_LIST.DISABLE") : t("PROXY_LIST.ENABLE")}
-                        </span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        disabled={proxyExport.isPending}
-                        onClick={() => proxyExport.handleExport(proxy)}
-                      >
-                        <Download className="mr-2 h-4 w-4" />
-                        <span>{t("PROXY_LIST.EXPORT")}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer text-destructive focus:text-destructive"
-                        onClick={() => setProxyToDelete(proxy)}
-                      >
-                        <Trash className="mr-2 h-4 w-4" />
-                        <span>{t("common:DELETE")}</span>
-                      </DropdownMenuItem>
+                      {canManage && (
+                        <>
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            onClick={() => navigate(scoped(`proxy/${proxy.id}/edit`))}
+                          >
+                            <Pen className="mr-2 h-4 w-4" />
+                            <span>{t("common:EDIT")}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            disabled={toggleProxy.isPending}
+                            onClick={() => handleToggle(proxy, !proxy.enabled)}
+                          >
+                            {proxy.enabled ? (
+                              <Pause className="mr-2 h-4 w-4" />
+                            ) : (
+                              <Play className="mr-2 h-4 w-4" />
+                            )}
+                            <span>
+                              {proxy.enabled ? t("PROXY_LIST.DISABLE") : t("PROXY_LIST.ENABLE")}
+                            </span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            disabled={proxyExport.isPending}
+                            onClick={() => proxyExport.handleExport(proxy)}
+                          >
+                            <Download className="mr-2 h-4 w-4" />
+                            <span>{t("PROXY_LIST.EXPORT")}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="cursor-pointer text-destructive focus:text-destructive"
+                            onClick={() => setProxyToDelete(proxy)}
+                          >
+                            <Trash className="mr-2 h-4 w-4" />
+                            <span>{t("common:DELETE")}</span>
+                          </DropdownMenuItem>
+                        </>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>

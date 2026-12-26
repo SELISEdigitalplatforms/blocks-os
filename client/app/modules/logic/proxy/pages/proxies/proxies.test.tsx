@@ -5,12 +5,14 @@ import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 
 vi.mock("@/modules/logic/proxy/services", async () => ({
-  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service")).mockProxyService,
+  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service"))
+    .mockProxyService,
 }));
 
 import { proxyService } from "@/modules/logic/proxy/services";
 import { PROXY_MOCK_DATA } from "@/modules/logic/proxy/constants";
 import { Proxies } from "@/modules/logic/proxy/pages/proxies/proxies";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const mockProxyService = proxyService as unknown as {
   delete: (id: string) => Promise<unknown>;
@@ -148,5 +150,28 @@ describe("Proxies page", () => {
       expect(getAll).toHaveBeenCalledWith(expect.objectContaining({ pageNumber: 1, pageSize: 10 })),
     );
     expect(await screen.findByText("Page 2 of 3")).toBeTruthy();
+  });
+});
+
+describe("Proxies access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    mockProxyService.resetMockStore();
+  });
+
+  it("view only: the list shows without Import, Add, status changes or row Edit/Delete", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <WithGrants grants={["proxies::view"]}>
+        <MemoryRouter>
+          <Proxies />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+    expect(await screen.findByText("Stripe Payments")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /add proxy/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /import/i })).toBeNull();
+    expect(screen.getAllByRole("switch").every((s) => s.hasAttribute("disabled"))).toBe(true);
+    await user.click(screen.getAllByRole("button", { name: /Stripe Payments/ }).at(-1)!);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open"]);
   });
 });
