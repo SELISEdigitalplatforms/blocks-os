@@ -24,6 +24,8 @@ ApplicationConfigurations.ConfigureServices(builder.Services, ApiMessaging.Confi
 builder.Configuration.AddServiceSecretDocument(secret);
 // Root tenant guard mode from the secret document or appsettings; a pod environment variable still wins.
 RootTenantGuardModeSetting.Apply(builder.Configuration);
+// Member access check mode (Off unless set) from the same places; a pod environment variable still wins.
+MemberAccessModeSetting.Apply(builder.Configuration);
 var areas = new AreaConfiguration(builder.Configuration);
 
 var services = builder.Services;

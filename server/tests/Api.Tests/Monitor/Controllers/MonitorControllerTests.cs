@@ -677,9 +677,9 @@ namespace Api.Tests.Monitor.Controllers
             // 4.0.7 -> 4.0.8 so GetBranches accepts only a full repository name, owner/name;
             // Genesis.OS 4.7.0 -> 4.7.1 in #378 for the mail attempt fields of MailBoxEntity and MailStatus.Failed;
             // 4.7.1 -> 4.7.2 for the root tenant guard middleware, Audit by default; 4.7.2 -> 4.7.3 so the guard
-            // fails closed when the tenant lookup finds no tenant).
+            // fails closed when the tenant lookup finds no tenant; 4.7.3 -> 4.7.5 for the member access check).
             props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.8\"");
-            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.3\"");
+            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.5\"");
         }
 
         private static string LocateDirectoryPackagesProps()

@@ -67,5 +67,11 @@ namespace Identifier.DomainService.People
         public bool IsInvitationConfirmed { get; set; }
         public bool IsCreator { get; set; }
         public string Enviroment { get; set; }
+
+        /// <summary>
+        /// The person's grants in this environment. Filled only when the caller is the project's owner, and
+        /// <c>null</c> for everyone else or when the row does not have the field.
+        /// </summary>
+        public List<string>? FeatureGrants { get; set; }
     }
 }

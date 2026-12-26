@@ -50,7 +50,7 @@ public class SchemaAccessGateTests : IDisposable
     {
         SetContext(tenantId: "tenant-1");
 
-        SchemaAccessGate.Check(HttpContext(blocksKey: null), SchemaAccessLevel.Public)
+        SchemaAccessGate.Check(HttpContext(blocksKey: null), SchemaAccessLevel.Public, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.InvalidTenant);
     }
 
@@ -59,7 +59,7 @@ public class SchemaAccessGateTests : IDisposable
     {
         SetContext(tenantId: "tenant-1");
 
-        SchemaAccessGate.Check(null, SchemaAccessLevel.Public)
+        SchemaAccessGate.Check(null, SchemaAccessLevel.Public, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.InvalidTenant);
     }
 
@@ -69,7 +69,7 @@ public class SchemaAccessGateTests : IDisposable
         SetContext(tenantId: "tenant-1");
         SetBlocksCloud(false);
 
-        SchemaAccessGate.Check(HttpContext(blocksKey: "other-tenant"), SchemaAccessLevel.Public)
+        SchemaAccessGate.Check(HttpContext(blocksKey: "other-tenant"), SchemaAccessLevel.Public, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.InvalidTenant);
     }
 
@@ -79,7 +79,7 @@ public class SchemaAccessGateTests : IDisposable
         SetContext(tenantId: "tenant-1");
         SetBlocksCloud(true);
 
-        SchemaAccessGate.Check(HttpContext(blocksKey: "other-tenant"), SchemaAccessLevel.Public)
+        SchemaAccessGate.Check(HttpContext(blocksKey: "other-tenant"), SchemaAccessLevel.Public, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.Allowed);
     }
 
@@ -89,7 +89,7 @@ public class SchemaAccessGateTests : IDisposable
         SetContext(tenantId: "tenant-1");
         SetBlocksCloud(false);
 
-        SchemaAccessGate.Check(HttpContext(), SchemaAccessLevel.Public)
+        SchemaAccessGate.Check(HttpContext(), SchemaAccessLevel.Public, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.Allowed);
     }
 
@@ -101,7 +101,7 @@ public class SchemaAccessGateTests : IDisposable
 
         // Without an Authorization header the x-blocks-key header still stands in for the auth
         // cookie, so it is the unauthenticated user that gets the caller refused.
-        SchemaAccessGate.Check(HttpContext(), SchemaAccessLevel.User)
+        SchemaAccessGate.Check(HttpContext(), SchemaAccessLevel.User, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.NotAuthenticated);
     }
 
@@ -110,7 +110,7 @@ public class SchemaAccessGateTests : IDisposable
     {
         SetContext(tenantId: "tenant-1");
 
-        SchemaAccessGate.Check(HttpContext(blocksKey: null, authorization: "Bearer abc", authenticatedUser: true), SchemaAccessLevel.User)
+        SchemaAccessGate.Check(HttpContext(blocksKey: null, authorization: "Bearer abc", authenticatedUser: true), SchemaAccessLevel.User, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.InvalidTenant);
     }
 
@@ -120,7 +120,7 @@ public class SchemaAccessGateTests : IDisposable
         SetContext(tenantId: "tenant-1");
         SetBlocksCloud(false);
 
-        SchemaAccessGate.Check(HttpContext(authorization: "Bearer abc"), SchemaAccessLevel.User)
+        SchemaAccessGate.Check(HttpContext(authorization: "Bearer abc"), SchemaAccessLevel.User, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.NotAuthenticated);
     }
 
@@ -130,7 +130,7 @@ public class SchemaAccessGateTests : IDisposable
         SetContext(tenantId: "tenant-1");
         SetBlocksCloud(false);
 
-        SchemaAccessGate.Check(HttpContext(authorization: "Bearer abc", authenticatedUser: true), SchemaAccessLevel.User)
+        SchemaAccessGate.Check(HttpContext(authorization: "Bearer abc", authenticatedUser: true), SchemaAccessLevel.User, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.Allowed);
     }
 
@@ -141,7 +141,7 @@ public class SchemaAccessGateTests : IDisposable
         SetBlocksCloud(false);
 
         // HasAuthCookie is satisfied by the x-blocks-key header, so an authenticated user passes.
-        SchemaAccessGate.Check(HttpContext(authenticatedUser: true), SchemaAccessLevel.User)
+        SchemaAccessGate.Check(HttpContext(authenticatedUser: true), SchemaAccessLevel.User, SchemaAccessIntent.Read)
             .Should().Be(SchemaAccessDecision.Allowed);
     }
 }

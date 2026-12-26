@@ -610,5 +610,163 @@ namespace Identifier.DomainService.Tests.Services
         }
 
         #endregion
+
+        #region Member access (SPEC36 §6.7)
+
+        private readonly Mock<IMemberAccess> _memberAccess = new();
+
+        private MigrationService CreateService(MemberAccessMode mode) => new(
+            _cacheClient.Object,
+            _messageClient.Object,
+            _mailDb.Object,
+            _validator.Object,
+            _migrationRepository.Object,
+            _configuration.Object,
+            _tenants.Object,
+            _cryptoService.Object,
+            _httpService.Object,
+            _logger.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess(),
+            _memberAccess.Object,
+            new MemberAccessSettings(mode, "test"));
+
+        private void Holds(string tenantId, MemberAccess access) =>
+            _memberAccess.Setup(m => m.GetAsync(tenantId, "user-123", true, It.IsAny<CancellationToken>())).ReturnsAsync(access);
+
+        private static MemberAccess Full() => new(isMember: true, isOwner: false, ["*"]);
+
+        private static MemberAccess Limited() => new(isMember: true, isOwner: false, ["secrets::view", "environments::migrate"]);
+
+        private void ValidUser()
+        {
+            _migrationRepository.Setup(r => r.GetUserByIdAsync("user-123"))
+                .ReturnsAsync(new User { ItemId = "user-123", Email = "owner@example.com" });
+            _cacheClient.Setup(c => c.AddStringValueAsync(It.IsAny<string>(), It.IsAny<string>(), 600)).ReturnsAsync(true);
+        }
+
+        private void CachedCode(string code = "11111")
+        {
+            _cacheClient.Setup(c => c.KeyExistsAsync("vid")).ReturnsAsync(true);
+            _cacheClient.Setup(c => c.GetStringValueAsync("vid"))
+                .ReturnsAsync(JsonSerializer.Serialize(new MigrationOtpData { Code = code, Request = Request(MigrationServiceNames.IAM), IssuedToUserId = "user-123" }));
+            _migrationRepository.Setup(r => r.CreateMigrationTrackerAsync(It.IsAny<MigrationTracker>())).ReturnsAsync("tracker-1");
+            SetupNotificationPost(new NotificationResponse { isSuccess = true });
+        }
+
+        [Theory]
+        [InlineData("SOURCE-1")]
+        [InlineData("TARGET-1")]
+        public async Task Migrate_WithoutFullAccessInOneEnvironment_IsRefusedInEnforce_AndSendsNoCode_C12(string limitedIn)
+        {
+            // Example 8: both directions.
+            ValidUser();
+            Holds("SOURCE-1", limitedIn == "SOURCE-1" ? Limited() : Full());
+            Holds("TARGET-1", limitedIn == "TARGET-1" ? Limited() : Full());
+
+            var result = await CreateService(MemberAccessMode.Enforce).Migrate(Request(MigrationServiceNames.IAM));
+
+            result.IsSuccess.Should().BeFalse();
+            result.Errors!["message"].Should().Be("migration_needs_full_access");
+            _cacheClient.Verify(c => c.AddStringValueAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<long>()), Times.Never);
+            _messageClient.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<SendMail>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Migrate_WithFullAccessInBoth_RunsAsToday_AndAsksFresh_H12()
+        {
+            ValidUser();
+            Holds("SOURCE-1", Full());
+            Holds("TARGET-1", new MemberAccess(isMember: true, isOwner: true, null));
+
+            var result = await CreateService(MemberAccessMode.Enforce).Migrate(Request(MigrationServiceNames.IAM));
+
+            result.IsSuccess.Should().BeTrue();
+            result.VerificationId.Should().NotBeNullOrWhiteSpace();
+            _memberAccess.Verify(m => m.GetAsync("SOURCE-1", "user-123", true, It.IsAny<CancellationToken>()), Times.Once);
+            _memberAccess.Verify(m => m.GetAsync("TARGET-1", "user-123", true, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Migrate_InAudit_LetsTheCallThrough_AndLogsAWarning_H14()
+        {
+            ValidUser();
+            Holds("SOURCE-1", Limited());
+            Holds("TARGET-1", Full());
+
+            var result = await CreateService(MemberAccessMode.Audit).Migrate(Request(MigrationServiceNames.IAM));
+
+            result.IsSuccess.Should().BeTrue();
+            _logger.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Migrate_WhenTheCheckIsOff_ReadsNothing()
+        {
+            ValidUser();
+
+            var result = await CreateService(MemberAccessMode.Off).Migrate(Request(MigrationServiceNames.IAM));
+
+            result.IsSuccess.Should().BeTrue();
+            _memberAccess.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task Migrate_WhenTheAccessCannotBeRead_IsRefusedInEnforce_AndPassesInAudit()
+        {
+            ValidUser();
+            _memberAccess.Setup(m => m.GetAsync(It.IsAny<string>(), It.IsAny<string>(), true, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TimeoutException());
+
+            (await CreateService(MemberAccessMode.Enforce).Migrate(Request(MigrationServiceNames.IAM)))
+                .Errors!["message"].Should().Be("migration_needs_full_access");
+            (await CreateService(MemberAccessMode.Audit).Migrate(Request(MigrationServiceNames.IAM)))
+                .IsSuccess.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Verify_AfterLosingFullAccess_IsRefusedInEnforce_AndStartsNoMigration_C13()
+        {
+            // Example 9: the correct code, but the access changed while it was on its way.
+            CachedCode();
+            Holds("SOURCE-1", Full());
+            Holds("TARGET-1", Limited());
+
+            var result = await CreateService(MemberAccessMode.Enforce).VerifyAsync(new MigrationVerifyOtpRequest { VerificationId = "vid", VerificationCode = "11111" });
+
+            result.IsSuccess.Should().BeFalse();
+            result.IsValid.Should().BeFalse();
+            result.Errors!["message"].Should().Be("migration_needs_full_access");
+            _migrationRepository.Verify(r => r.CreateMigrationTrackerAsync(It.IsAny<MigrationTracker>()), Times.Never);
+            _messageClient.Verify(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<EnvironmentDataMigrationEvent>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Verify_WithFullAccessInBoth_StartsTheMigration_H12()
+        {
+            CachedCode();
+            Holds("SOURCE-1", Full());
+            Holds("TARGET-1", Full());
+
+            var result = await CreateService(MemberAccessMode.Enforce).VerifyAsync(new MigrationVerifyOtpRequest { VerificationId = "vid", VerificationCode = "11111" });
+
+            result.IsSuccess.Should().BeTrue();
+            _migrationRepository.Verify(r => r.CreateMigrationTrackerAsync(It.IsAny<MigrationTracker>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Verify_ChecksTheCaller_BeforeTheAccess()
+        {
+            CachedCode();
+            _cacheClient.Setup(c => c.GetStringValueAsync("vid"))
+                .ReturnsAsync(JsonSerializer.Serialize(new MigrationOtpData { Code = "11111", Request = Request(MigrationServiceNames.IAM), IssuedToUserId = "someone-else" }));
+
+            var result = await CreateService(MemberAccessMode.Enforce).VerifyAsync(new MigrationVerifyOtpRequest { VerificationId = "vid", VerificationCode = "11111" });
+
+            result.Errors!["message"].Should().Be("invalid_two_factor_id");
+            _memberAccess.VerifyNoOtherCalls();
+        }
+
+        #endregion
+
     }
 }

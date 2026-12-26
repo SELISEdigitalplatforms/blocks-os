@@ -37,5 +37,29 @@ namespace Identifier.DomainService.People
         Task<bool> UpdateProjectPeopleOwnerShipAsync(List<string> ids, bool ownerShipStatus);
         Task<ProjectPeople> GetProjectPeopleByTenantIdAndUserIdAsync(string tenantId, string userId);
         Task<User> GetUserByEmailAsync(string email);
+
+        /// <summary>
+        /// Writes a person's project page grants and environment grants in one bulk write, one update per row, with
+        /// <c>LastUpdatedDate</c> and <c>LastUpdatedBy</c>. A <c>null</c> list in an update leaves that field unchanged.
+        /// </summary>
+        Task<bool> SaveGrantsAsync(IReadOnlyList<ProjectPeopleGrantUpdate> updates);
+
+        /// <summary>
+        /// Takes ownership from the given rows and leaves them with full access as a contributor
+        /// (<c>IsCreator = false</c>, <c>FeatureGrants = ["*"]</c>).
+        /// </summary>
+        Task<bool> DemoteOwnerRowsAsync(List<string> ids);
+
+        /// <summary>The user id on an owner row (<c>IsCreator</c>) of the given environments, or <c>null</c>.</summary>
+        Task<string?> GetOwnerUserIdAsync(List<string> tenantIds);
+
+        /// <summary>
+        /// A console user read from the root tenant's database, whatever tenant the caller's token is for. The other
+        /// user look-ups follow the token's tenant, which is a project's database inside an environment session.
+        /// </summary>
+        Task<User?> GetRootUserByIdAsync(string userId);
     }
+
+    /// <summary>One row's new grants for <see cref="IPeopleRepository.SaveGrantsAsync"/>; <c>null</c> keeps a field.</summary>
+    public sealed record ProjectPeopleGrantUpdate(string ItemId, List<string>? AccessPolicies, List<string>? FeatureGrants);
 }

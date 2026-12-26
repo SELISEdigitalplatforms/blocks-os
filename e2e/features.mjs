@@ -292,6 +292,12 @@ export const OS_FEATURES = [
     spec: "os/tests/06-project-settings/04-people-flow.spec.ts",
   },
   {
+    id: "project-access-api",
+    name: "Project Settings — Project access API (#542)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/07-project-access-api.spec.ts",
+  },
+  {
     id: "migration",
     name: "Project Settings — Start migration",
     enabled: true,
