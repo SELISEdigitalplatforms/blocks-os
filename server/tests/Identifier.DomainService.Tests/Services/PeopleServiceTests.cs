@@ -1028,5 +1028,30 @@ namespace Identifier.DomainService.Tests.Services
             calls.Should().Equal("insert-owner:t2:True", "ownership:n1:True");
         }
 
+        [Fact]
+        public async Task TransferOwnership_ToSelfByUserId_WhenUserNameDiffersFromEmail_ReturnsErrorAndWritesNothing_C14()
+        {
+            // The user name can differ from the email, so the self check must also compare the user id.
+            using var _ = new BlocksTestContext(userId: "owner-id", userName: "owner-login");
+            _peopleRepo.Setup(r => r.GetUserByEmailAsync("owner@x.com")).ReturnsAsync(new User { ItemId = "owner-id", Email = "owner@x.com" });
+            _projectRepo.Setup(r => r.GetProjectIdsByGroupId("grp")).ReturnsAsync(new List<string> { "t1" });
+            _peopleRepo.Setup(r => r.GetProjectPeoplesAsync("owner-id", It.IsAny<List<string>>()))
+                       .ReturnsAsync(new List<ProjectPeople> { new() { ItemId = "p1", TenantId = "t1", UserId = "owner-id", IsCreator = true } });
+            _peopleRepo.Setup(r => r.GetProjectPeopleByTenantIdAndUserIdAsync("t1", "owner-id"))
+                       .ReturnsAsync(new ProjectPeople { ItemId = "p1", TenantId = "t1", UserId = "owner-id", IsCreator = true });
+            _peopleRepo.Setup(r => r.UpdateProjectPeopleOwnerShipAsync(It.IsAny<List<string>>(), It.IsAny<bool>())).ReturnsAsync(true);
+            _peopleRepo.Setup(r => r.DemoteOwnerRowsAsync(It.IsAny<List<string>>())).ReturnsAsync(true);
+            _tenants.Setup(t => t.GetTenantByID(It.IsAny<string>())).Returns(NewTenant());
+            _tenants.Setup(t => t.UpdateTenantVersionAsync(It.IsAny<TenantCacheUpdateMessage>())).Returns(Task.CompletedTask);
+
+            var response = await Service().TransferOwnershipAsync(new TransferOwnershipRequest { TenantGroupId = "grp", TransferToUserEmail = "owner@x.com" });
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().ContainKey("own_project");
+            _peopleRepo.Verify(r => r.UpdateProjectPeopleOwnerShipAsync(It.IsAny<List<string>>(), It.IsAny<bool>()), Times.Never);
+            _peopleRepo.Verify(r => r.DemoteOwnerRowsAsync(It.IsAny<List<string>>()), Times.Never);
+            _peopleRepo.Verify(r => r.InsertPeoplesAsync(It.IsAny<List<ProjectPeople>>()), Times.Never);
+        }
+
     }
 }
