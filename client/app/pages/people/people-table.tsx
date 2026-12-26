@@ -221,7 +221,7 @@ export const PeopleTable = ({
                 info.row.original.peopleDetails.isActive === false) &&
                 !info.row.original.sharedEnviroments.some((env) => env.isCreator) && (
                   <PeopleStatusBadge
-                    status="Inactive"
+                    status={t("PEOPLE_TABLE.INACTIVE")}
                     className="w-fit bg-blocks-error-100 px-2 py-0.5 text-[10px] text-xs font-normal text-blocks-error-800"
                   />
                 )}

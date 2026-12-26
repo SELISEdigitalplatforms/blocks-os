@@ -120,7 +120,7 @@ export const PersonDetailPage = () => {
               )}
               {isInactive && (
                 <PeopleStatusBadge
-                  status="Inactive"
+                  status={t("PERSON_DETAIL_PAGE.INACTIVE")}
                   className="w-fit bg-blocks-error-100 px-2 py-0.5 text-xs font-normal text-blocks-error-800"
                 />
               )}

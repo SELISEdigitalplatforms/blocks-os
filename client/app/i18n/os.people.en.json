@@ -93,6 +93,7 @@
   "PEOPLE_TABLE.ARE_YOU_SURE_YOU_WANT_4": "Are you sure you want to revoke access for {{peopleDetails}}?",
   "PEOPLE_TABLE.CONTRIBUTOR": "Contributor",
   "PEOPLE_TABLE.ENVIRONMENTS": "Environments",
+  "PEOPLE_TABLE.INACTIVE": "Inactive",
   "PEOPLE_TABLE.NO_RESULTS_FOUND": "No results found.",
   "PEOPLE_TABLE.OPEN_MENU": "Open menu",
   "PEOPLE_TABLE.OWNER": "Owner",
@@ -112,6 +113,7 @@
   "PEOPLE_TABLE.TRANSFERRING": "Transferring...",
   "PEOPLE_TABLE.TRANSFER_OWNERSHIP": "Transfer Ownership",
   "PERSON_DETAIL_PAGE.BACK_TO_PEOPLE": "Back to people",
+  "PERSON_DETAIL_PAGE.INACTIVE": "Inactive",
   "PERSON_DETAIL_PAGE.PENDING_INVITE": "Pending Invite",
   "PERSON_DETAIL_PAGE.PERSON_S_DETAILS": "Person's Details"
 }
