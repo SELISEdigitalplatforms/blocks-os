@@ -26,6 +26,7 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { useT } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 type MethodInfo = {
   enable: boolean;
   name: string;
@@ -43,6 +44,8 @@ const LoadingSkelton = () => {
 export const ConfigureMFA = () => {
   const { t } = useT("os.idp.mfa");
   const { isLoading, isFetching, data } = useGetMFAConfig();
+  // Enabling or disabling a method changes the configuration (SPEC37 H13).
+  const canManage = useCan()("mfa", "manage");
   const [openEnableDisableModal, setOpenEnableDisableModal] = useState<boolean>(false);
   const [methodInfo, setMethodInfo] = useState<MethodInfo>({
     enable: false,
@@ -76,37 +79,38 @@ export const ConfigureMFA = () => {
       },
       {
         id: "actions",
-        cell: ({ row }) => (
-          <div className="flex items-center justify-end">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-full p-1">
-                  <EllipsisVertical className="h-5 w-5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    setOpenEnableDisableModal(true);
-                    setMethodInfo(() => ({
-                      enable: !data?.allowedMethods.includes(row.original.type),
-                      name: row.original.label,
-                      type: row.original.type,
-                    }));
-                  }}
-                >
-                  {data?.allowedMethods.includes(row.original.type)
-                    ? t("CONFIGURE_MFA.ACTION_DISABLE")
-                    : t("CONFIGURE_MFA.ACTION_ENABLE")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ),
+        cell: ({ row }) =>
+          canManage && (
+            <div className="flex items-center justify-end">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="h-full p-1">
+                    <EllipsisVertical className="h-5 w-5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      setOpenEnableDisableModal(true);
+                      setMethodInfo(() => ({
+                        enable: !data?.allowedMethods.includes(row.original.type),
+                        name: row.original.label,
+                        type: row.original.type,
+                      }));
+                    }}
+                  >
+                    {data?.allowedMethods.includes(row.original.type)
+                      ? t("CONFIGURE_MFA.ACTION_DISABLE")
+                      : t("CONFIGURE_MFA.ACTION_ENABLE")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ),
       },
     ],
-    [data?.allowedMethods, t],
+    [data?.allowedMethods, t, canManage],
   );
   const { isPending, mutateAsync } = useSaveMFAConfig();
   const onSaveHandler = async (methodInfo: MethodInfo) => {

@@ -33,6 +33,7 @@ import { ExternalIdpGallery, ExternalIdpGallerySkeleton } from "./external-idp-g
 import { MapJwtClaimModal } from "./map-jwt-claim-modal";
 import { ProviderDetails } from "./provider-details";
 import { ProviderFormModal } from "./provider-form-modal";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.auth";
 
@@ -64,7 +65,8 @@ function TrustToggle({
   onToggle,
 }: Readonly<TrustToggleProps>) {
   const { t } = useT(I18N_MODULE);
-  const disabled = isLoading || isError || (!checked && !canEnable);
+  const canManage = useCan()("external-idp", "manage");
+  const disabled = isLoading || isError || (!checked && !canEnable) || !canManage;
 
   if (isError) {
     return (
@@ -121,6 +123,8 @@ function TrustToggle({
 
 export const Certificates = () => {
   const { t } = useT(I18N_MODULE);
+  // Adding a provider and the trust switch change the configuration (SPEC37 H13).
+  const canManage = useCan()("external-idp", "manage");
   const projectKey = useProjectStore().selectedProject?.tenantId ?? "";
   const {
     data: projectResponse,
@@ -249,15 +253,17 @@ export const Certificates = () => {
           void toggleTrust(next);
         }}
       />
-      <Button
-        size="sm"
-        className="ml-auto shrink-0"
-        disabled={isProvidersLoading}
-        onClick={() => openAdd()}
-      >
-        <Plus className="mr-2 h-4 w-4" />
-        {t("CERTIFICATES.ADD_PROVIDER")}
-      </Button>
+      {canManage && (
+        <Button
+          size="sm"
+          className="ml-auto shrink-0"
+          disabled={isProvidersLoading}
+          onClick={() => openAdd()}
+        >
+          <Plus className="mr-2 h-4 w-4" />
+          {t("CERTIFICATES.ADD_PROVIDER")}
+        </Button>
+      )}
     </Card>
   );
 
