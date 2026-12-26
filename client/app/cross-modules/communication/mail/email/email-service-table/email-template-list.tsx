@@ -14,6 +14,7 @@ import {
   TableRow,
 } from "@/components/ui-kits/table/table";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+import { useTemplateAccess } from "@blocks-communication/mail/hooks/use-template-access";
 import { useMemo, useState } from "react";
 import { IEmailConfig, IEmailTemplate } from "@blocks-communication/mail/models/email";
 import { checkValidDate, formatDate, parseDateString } from "@/lib/utils";
@@ -94,6 +95,8 @@ export const EmailTemplateList = ({
   onSelectedIdsChange,
 }: EmailTemplateListProps) => {
   const { t } = useT("os.communication.mail");
+  // SPEC37 Appendix B: clone and delete need the template operations.
+  const { canSave, canDelete } = useTemplateAccess();
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { sortQueryParams, setSortQueryParams } = useTemplatesSortQueryParams();
@@ -204,17 +207,19 @@ export const EmailTemplateList = ({
                   <AlignLeft className="mr-2 h-4 w-4" />
                   <span>{t("EMAIL_TEMPLATE_LIST.VIEW_DETAILS")}</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer hover:no-underline"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    cloneEmailTemplate(row.original);
-                  }}
-                >
-                  <Copy className="mr-2 h-4 w-4" />
-                  <span>{t("EMAIL_TEMPLATE_LIST.CLONE_TEMPLATE")}</span>
-                </DropdownMenuItem>
-                {row.original.generatedBy !== "Tenant" && (
+                {canSave && (
+                  <DropdownMenuItem
+                    className="cursor-pointer hover:no-underline"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      cloneEmailTemplate(row.original);
+                    }}
+                  >
+                    <Copy className="mr-2 h-4 w-4" />
+                    <span>{t("EMAIL_TEMPLATE_LIST.CLONE_TEMPLATE")}</span>
+                  </DropdownMenuItem>
+                )}
+                {canDelete && row.original.generatedBy !== "Tenant" && (
                   <DropdownMenuItem
                     className="cursor-pointer text-error hover:no-underline"
                     onClick={(e) => {
@@ -241,6 +246,8 @@ export const EmailTemplateList = ({
       templates,
       selectedIds,
       onSelectedIdsChange,
+      canSave,
+      canDelete,
     ],
   );
   const table = useReactTable({
