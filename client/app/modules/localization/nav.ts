@@ -15,6 +15,7 @@ const localizationMenus: Menu[] = [
       return text("NAVIGATION.TRANSLATIONS");
     },
     path: "/app/services/language",
+    feature: "language",
     icon: Languages,
   },
   {
@@ -24,6 +25,7 @@ const localizationMenus: Menu[] = [
       return text("NAVIGATION.MODULES");
     },
     path: "/app/services/modules",
+    feature: "modules",
     icon: Blocks,
   },
   {
@@ -33,6 +35,7 @@ const localizationMenus: Menu[] = [
       return text("NAVIGATION.GLOSSARY");
     },
     path: "/app/services/glossary",
+    feature: "glossary",
     icon: BookText,
   },
   {
@@ -42,6 +45,7 @@ const localizationMenus: Menu[] = [
       return text("NAVIGATION.CONFIGURATION");
     },
     path: "/app/services/configure",
+    feature: "language",
     icon: Cog,
   },
   {
@@ -51,6 +55,7 @@ const localizationMenus: Menu[] = [
       return text("NAVIGATION.EXTENSION_GUIDES");
     },
     path: "/app/services/extension-guides",
+    feature: "language",
     icon: FileText,
   },
 ];

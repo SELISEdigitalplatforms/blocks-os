@@ -14,6 +14,8 @@ import { useGetProjects } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { PeopleGroupedByEnvironments } from "@/models/people";
 import { getUserDisplayName } from "@blocks-idp/iam/utils/user-display-name";
+import { environmentOptions } from "@/constants/environment-options";
+import { useCallback, useMemo, useState } from "react";
 // Devices tab temporarily disabled.
 // import { UserDevices } from "@blocks-idp/iam/modules/user-management/user-devices"
 // import { getRuntimeEnv } from "@/lib/runtime-env"
@@ -90,12 +92,34 @@ export const PersonDetailPage = () => {
   const isInactive = !!member && (member.allowResendActivation || member.isActive === false);
 
   const isLoading = isPeopleLoading || (!!member && isProjectLoading);
+
+  // Every environment of the project, in the usual order, for the access card's columns.
+  const projectEnvironments = useMemo(() => {
+    const group = environmentList?.[0];
+    const all = [...(group?.projects ?? []), ...(group?.nonSharedProject ?? [])];
+    const unique = all.filter(
+      (project, index) => all.findIndex((other) => other.tenantId === project.tenantId) === index,
+    );
+    const rank = (environment: string) => {
+      const index = environmentOptions.findIndex((option) => option.value === environment);
+      return index === -1 ? environmentOptions.length : index;
+    };
+    return unique
+      .map((project) => ({ tenantId: project.tenantId, environment: project.environment }))
+      .sort((a, b) => rank(a.environment) - rank(b.environment));
+  }, [environmentList]);
+
+  // On a narrow card, the second step (one menu) takes the page: the header, details and
+  // Environment Access are hidden until the owner goes back to the menu list (SPEC37 §4 Phone).
+  const [accessDetailStep, setAccessDetailStep] = useState(false);
+  const onDetailStepChange = useCallback((detail: boolean) => setAccessDetailStep(detail), []);
+  const personName = member?.firstName?.trim() || member?.email || "";
   // Devices tab temporarily disabled.
   // const projectKey = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY") || ""
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-6 p-6">
-      <div>
+    <main className="flex min-w-0 flex-1 flex-col gap-6 p-4 sm:p-6">
+      <div hidden={accessDetailStep}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button
             variant="ghost"
@@ -120,7 +144,7 @@ export const PersonDetailPage = () => {
               )}
               {isInactive && (
                 <PeopleStatusBadge
-                  status="Inactive"
+                  status={t("PERSON_DETAIL_PAGE.INACTIVE")}
                   className="w-fit bg-blocks-error-100 px-2 py-0.5 text-xs font-normal text-blocks-error-800"
                 />
               )}
@@ -133,16 +157,18 @@ export const PersonDetailPage = () => {
           handful of chips and a checkbox list between them — never enough to justify hiding
           two-thirds of the page behind a tab strip. */}
       <div className="flex flex-col gap-6">
-        <PeopleDetailsTab member={member} projectRole={projectRole} />
+        {!accessDetailStep && <PeopleDetailsTab member={member} projectRole={projectRole} />}
 
-        <PeopleEnvironmentsTab
-          member={member}
-          person={person}
-          peopleData={peopleRows}
-          environmentList={environmentList}
-          canRemove={can("people", "remove")}
-          canInvite={can("people", "invite")}
-        />
+        {!accessDetailStep && (
+          <PeopleEnvironmentsTab
+            member={member}
+            person={person}
+            peopleData={peopleRows}
+            environmentList={environmentList}
+            canRemove={can("people", "remove")}
+            canInvite={can("people", "invite")}
+          />
+        )}
 
         {isOwner && !isTargetOwner && selectedTenantGroup && id && (
           <PeopleAccessTab
@@ -151,8 +177,13 @@ export const PersonDetailPage = () => {
             isViewerOwner={isOwner}
             catalogMenus={catalogMenus}
             accessPolicies={person?.accessPolicies ?? []}
+            sharedEnvironments={sharedEnvironments}
+            environments={projectEnvironments}
+            personName={personName}
+            isPending={isPending}
             isTargetOwner={isTargetOwner}
-            isLoading={isPeopleLoading}
+            isLoading={isPeopleLoading || isProjectLoading}
+            onDetailStepChange={onDetailStepChange}
           />
         )}
       </div>

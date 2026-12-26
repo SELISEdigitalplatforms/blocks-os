@@ -34,8 +34,12 @@ import {
   sortByRisk as sortSchemasByRisk,
   type SecurityFilter,
 } from "@/modules/data/data-gateway/utils/security-summary";
-import { parseSchemaImportNotification, showSchemaImportFailure } from "@/modules/data/data-gateway/utils/schema-import-notification";
+import {
+  parseSchemaImportNotification,
+  showSchemaImportFailure,
+} from "@/modules/data/data-gateway/utils/schema-import-notification";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /**
  * The server's message from a create that failed with a non-2xx response. The HTTP client throws an
@@ -58,6 +62,8 @@ const SecurityAndPerformance = ({
   onSchemaCreated,
 }: SecurityAndPerformanceProps) => {
   const { t } = useT("data.gateway.schema");
+  // Adding a schema needs `data-gateway::edit` (SPEC37 H13).
+  const canEdit = useCan()("data-gateway", "edit");
   const [isAddSchemaModalOpen, setIsAddSchemaModalOpen] = useState(false);
   const [addSchemaInstance, setAddSchemaInstance] = useState(0);
   const [pageNo, setPageNo] = useState(1);
@@ -119,7 +125,11 @@ const SecurityAndPerformance = ({
     } catch (error) {
       // The HTTP client throws on any non-2xx response; a 400 carries the server's reason, e.g. a
       // collection name already used by another schema. Returning false keeps the modal open.
-      showErrorToast({ errors: [serverErrorMessage(error) ?? t("ADD_EDIT_SCHEMA.AN_UNEXPECTED_ERROR_OCCURRED_PLEASE")] });
+      showErrorToast({
+        errors: [
+          serverErrorMessage(error) ?? t("ADD_EDIT_SCHEMA.AN_UNEXPECTED_ERROR_OCCURRED_PLEASE"),
+        ],
+      });
       return false;
     }
   };
@@ -157,12 +167,20 @@ const SecurityAndPerformance = ({
           {/* Keep heading visible so deep-links/E2E are not blank during aggregation fetch */}
           <div className="mb-4 flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500/10 ring-1 ring-indigo-500/20">
-              <svg viewBox="0 0 24 24" className="h-4 w-4 text-indigo-400" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4 text-indigo-400"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-foreground">{t("SECURITY_AND_PERFORMANCE.SECURITY_ASSESSMENT")}</h2>
+              <h2 className="text-sm font-semibold text-foreground">
+                {t("SECURITY_AND_PERFORMANCE.SECURITY_ASSESSMENT")}
+              </h2>
               <p className="mt-0.5 text-xs text-muted-foreground/70">
                 {t("SECURITY_AND_PERFORMANCE.ACCESS_CONTROL_OVERVIEW_FOR_ALL_ENTITY")}
               </p>
@@ -177,21 +195,25 @@ const SecurityAndPerformance = ({
             <ShieldAlert className="h-8 w-8 opacity-30" />
           </div>
           <div className="text-center">
-            <p className="text-base font-semibold text-foreground">{t("SECURITY_AND_PERFORMANCE.NO_SCHEMAS_YET")}</p>
+            <p className="text-base font-semibold text-foreground">
+              {t("SECURITY_AND_PERFORMANCE.NO_SCHEMAS_YET")}
+            </p>
             <p className="mt-1 max-w-xs text-sm text-muted-foreground">
               {t("SECURITY_AND_PERFORMANCE.ADD_YOUR_FIRST_SCHEMA_AND_CONFIGURE")}
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              onClick={() => {
-                setAddSchemaInstance((n) => n + 1);
-                setIsAddSchemaModalOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" /> {t("SECURITY_AND_PERFORMANCE.ADD_SCHEMA")}
-            </Button>
+            {canEdit && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setAddSchemaInstance((n) => n + 1);
+                  setIsAddSchemaModalOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" /> {t("SECURITY_AND_PERFORMANCE.ADD_SCHEMA")}
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={onNavigateToSchemas}>
               {t("SECURITY_AND_PERFORMANCE.GO_TO_SCHEMAS")} <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
@@ -207,22 +229,26 @@ const SecurityAndPerformance = ({
                 <ShieldCheck className="h-4 w-4 text-primary" aria-hidden />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-foreground">{t("SECURITY_AND_PERFORMANCE.SECURITY_ASSESSMENT")}</h2>
+                <h2 className="text-sm font-semibold text-foreground">
+                  {t("SECURITY_AND_PERFORMANCE.SECURITY_ASSESSMENT")}
+                </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground/70">
                   {t("SECURITY_AND_PERFORMANCE.ACCESS_CONTROL_OVERVIEW_FOR_ALL_ENTITY")}
                 </p>
               </div>
             </div>
-            <Button
-              size="sm"
-              className="shrink-0"
-              onClick={() => {
-                setAddSchemaInstance((n) => n + 1);
-                setIsAddSchemaModalOpen(true);
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" /> {t("SECURITY_AND_PERFORMANCE.ADD_SCHEMA")}
-            </Button>
+            {canEdit && (
+              <Button
+                size="sm"
+                className="shrink-0"
+                onClick={() => {
+                  setAddSchemaInstance((n) => n + 1);
+                  setIsAddSchemaModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> {t("SECURITY_AND_PERFORMANCE.ADD_SCHEMA")}
+              </Button>
+            )}
           </div>
 
           <SecurityExposureSummary
@@ -243,7 +269,10 @@ const SecurityAndPerformance = ({
 
           {!isComplete && (
             <p className="shrink-0 border-b border-border/40 bg-muted/20 px-5 py-1.5 text-[11px] text-muted-foreground">
-              {t("SECURITY_AND_PERFORMANCE.SHOWING_THE_FIRST_LENGTH_OF_TOTALITEMS", { length: schemas.length, totalItems })}
+              {t("SECURITY_AND_PERFORMANCE.SHOWING_THE_FIRST_LENGTH_OF_TOTALITEMS", {
+                length: schemas.length,
+                totalItems,
+              })}
             </p>
           )}
 

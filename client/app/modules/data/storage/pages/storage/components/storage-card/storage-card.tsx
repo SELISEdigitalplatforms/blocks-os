@@ -12,6 +12,7 @@ import { StorageProviderLabel } from "@/modules/data/storage/components/storage-
 import { Info, MoreVertical, Pencil } from "lucide-react";
 import type { ReactNode } from "react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 // TODO: Uncomment when status feature is implemented
 // export type StorageCardStatus = "Connected" | "Configured";
@@ -49,6 +50,8 @@ export const StorageCard = ({
   // _onDisconnect, // TODO: Uncomment when status feature is implemented
 }: StorageCardProps) => {
   const { t } = useT("data.storage");
+  // Editing a storage configuration needs `storage::edit` (SPEC37 H13).
+  const canEdit = useCan()("storage", "edit");
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -125,14 +128,11 @@ export const StorageCard = ({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-            <DropdownMenuItem
-              onClick={handleViewDetails}
-              className="cursor-pointer"
-            >
+            <DropdownMenuItem onClick={handleViewDetails} className="cursor-pointer">
               <Info className="mr-2 h-4 w-4" />
               {t("STORAGE_CARD.VIEW_DETAILS")}
             </DropdownMenuItem>
-            {onEdit && (
+            {onEdit && canEdit && (
               <DropdownMenuItem onClick={handleEdit} className="cursor-pointer">
                 <Pencil className="mr-2 h-4 w-4" />
                 {t("common:EDIT")}

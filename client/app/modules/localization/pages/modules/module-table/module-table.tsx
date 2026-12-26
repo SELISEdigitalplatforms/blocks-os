@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { useNavigate } from "react-router";
 import { Plus, Pencil, Tag, Trash, EllipsisVertical } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
@@ -182,6 +183,8 @@ const RowActionsCell = ({
   onMenuOpen: () => void;
 }) => {
   const { t } = useT("localization.modules");
+  const canManage = useCan()("modules", "manage");
+  if (!canManage) return null;
   return (
     <DropdownMenu modal={false} onOpenChange={(open) => open && onMenuOpen()}>
       <DropdownMenuTrigger asChild>
@@ -233,6 +236,8 @@ const RowActionsCell = ({
 
 export function ModuleTable() {
   const { t } = useT("localization.modules");
+  // Import/export, new module, edit, tagging glossary terms and delete need `modules::manage` (SPEC37 H13).
+  const canManage = useCan()("modules", "manage");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const scoped = useScopedPath();
@@ -363,19 +368,23 @@ export function ModuleTable() {
             <h3 className="text-2xl font-bold tracking-tight">{t("MODULE_TABLE.TITLE")}</h3>
           </div>
           <div className="flex items-center gap-2">
-            <LocalizationTransferActions
-              selectedIds={exportIds}
-              onExported={() => setSelectedIds(new Set())}
-            />
-            <Button
-              size="default"
-              variant="default"
-              className="bg-primary text-primary-foreground shadow-none"
-              onClick={handleNewModuleClick}
-            >
-              <Plus className="h-5 w-5 lg:mr-2" />
-              <span className="sr-only lg:not-sr-only">{t("MODULE_TABLE.NEW_MODULE")}</span>
-            </Button>
+            {canManage && (
+              <LocalizationTransferActions
+                selectedIds={exportIds}
+                onExported={() => setSelectedIds(new Set())}
+              />
+            )}
+            {canManage && (
+              <Button
+                size="default"
+                variant="default"
+                className="bg-primary text-primary-foreground shadow-none"
+                onClick={handleNewModuleClick}
+              >
+                <Plus className="h-5 w-5 lg:mr-2" />
+                <span className="sr-only lg:not-sr-only">{t("MODULE_TABLE.NEW_MODULE")}</span>
+              </Button>
+            )}
           </div>
         </div>
 

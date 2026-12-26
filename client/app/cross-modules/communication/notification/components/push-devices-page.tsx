@@ -23,6 +23,7 @@ import { DEVICES_TEXT, PLATFORM_LABEL } from "../constants/push-ui.constant";
 import { useNotificationT } from "../i18n";
 import { isStaleDevice, lastSeenText } from "../utils/push-format";
 import { SegmentedControl } from "./notification-form/segmented-control";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 400;
@@ -34,6 +35,7 @@ function DeviceRow({
   onRemove,
 }: Readonly<{ device: IPushDevice; onRemove: (device: IPushDevice) => void }>) {
   useNotificationT();
+  const canDelete = useCan()("notification", "delete");
   const stale = isStaleDevice(device.lastSeenAt);
   return (
     <TableRow>
@@ -44,9 +46,11 @@ function DeviceRow({
         {lastSeenText(device.lastSeenAt)}
       </TableCell>
       <TableCell className="text-right">
-        <Button type="button" variant="outline" size="xs" onClick={() => onRemove(device)}>
-          {DEVICES_TEXT.remove}
-        </Button>
+        {canDelete && (
+          <Button type="button" variant="outline" size="xs" onClick={() => onRemove(device)}>
+            {DEVICES_TEXT.remove}
+          </Button>
+        )}
       </TableCell>
     </TableRow>
   );

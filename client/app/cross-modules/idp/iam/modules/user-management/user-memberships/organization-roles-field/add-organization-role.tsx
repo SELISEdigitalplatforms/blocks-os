@@ -27,6 +27,7 @@ import { IRole } from "@blocks-idp/iam/models/role";
 import { Info, Plus, ShieldCheck } from "lucide-react";
 import { getMinimumRoleMessage } from "./role-assignment.constants";
 import { GrantHint } from "@blocks-idp/iam/components/grant-hint";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type AddOrganizationRoleProps = {
   roles: IRole[];
@@ -48,6 +49,8 @@ export const AddOrganizationRole = ({
   organizationId,
 }: AddOrganizationRoleProps) => {
   const { t } = useT("os.idp.users");
+  // Changing a person's roles or permissions needs `users::roles` (SPEC37 H13, Appendix B).
+  const canChangeRoles = useCan()("users", "roles");
   const tenantId = useProjectStore().selectedProject?.tenantId || "";
   // An explicit `organizationId` always wins. Sending the tenant id to
   // `/api/iam/roles` would either be wrong (different scope) or duplicate
@@ -117,6 +120,7 @@ export const AddOrganizationRole = ({
     setFilter({ page: 0, pageSize: 10, search: "" });
   };
 
+  if (!canChangeRoles) return null;
   return (
     <Dialog
       open={open}

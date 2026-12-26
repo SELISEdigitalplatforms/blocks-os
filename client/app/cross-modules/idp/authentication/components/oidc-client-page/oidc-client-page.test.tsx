@@ -39,6 +39,7 @@ vi.mock("@/hooks/use-toast", () => ({ showErrorToast: vi.fn(), showSuccessToast:
 
 import { OidcClientPage } from "./oidc-client-page";
 import { oidcClientPath } from "./oidc-client-route";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const credential = (overrides: Record<string, unknown> = {}) => ({
   oIDCClientCredential: {
@@ -137,5 +138,41 @@ describe("OidcClientPage", () => {
     renderPage();
     expect(screen.getByText("This OIDC client could not be loaded")).toBeTruthy();
     expect(screen.getByRole("link", { name: "OIDC clients" })).toBeTruthy();
+  });
+});
+
+describe("OidcClientPage access (SPEC37 H13, Appendix B)", () => {
+  beforeEach(() => {
+    h.useGetAuthOidcCredential.mockReturnValue({ data: credential(), isLoading: false });
+  });
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <MemoryRouter initialEntries={[`/app/${oidcClientPath("e070a1b2c3d4d334")}`]}>
+          <Routes>
+            <Route
+              path="/app/secret-management/oidc/clients/:clientId"
+              element={<OidcClientPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </WithGrants>,
+    );
+
+  it("view only: no Update and no identity provider section", () => {
+    renderAs(["oidc::view"]);
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.queryByText("Identity Provider")).toBeNull();
+  });
+
+  it("manage without identity-providers::manage: Update, but no identity provider section", () => {
+    renderAs(["oidc::view", "oidc::manage"]);
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+    expect(screen.queryByText("Identity Provider")).toBeNull();
+  });
+
+  it("identity-providers::manage brings the identity provider section", () => {
+    renderAs(["oidc::view", "oidc::manage", "identity-providers::manage"]);
+    expect(screen.getAllByText("Identity Provider").length).toBeGreaterThan(0);
   });
 });

@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { ToastActionElement, ToastProps } from "@/components/ui-kits/toaster/toast";
-import { handleErrorMessages } from "@/lib/error";
+import { handleErrorMessages, getFeatureAccessDeniedMessage } from "@/lib/error";
+import { isFeatureAccessDenied } from "@/lib/feature-access/access-denied";
 import { tStatic } from "@seliseblocks/genesis-os";
 
 const I18N_MODULE = "os.shared";
@@ -167,7 +168,29 @@ export const showInfoToast = ({ title, description }: InfoToastOptions) => {
     description,
   });
 };
+const ACCESS_DENIED_TOAST_GAP_MS = 3000;
+let lastAccessDeniedToast = 0;
+
+/**
+ * "You don't have access to do this in this environment. Ask the project owner." One toast for a
+ * refusal, even when the screen's own error handling reports it too (SPEC37 §6.3).
+ */
+export const showAccessDeniedToast = () => {
+  const now = Date.now();
+  if (now - lastAccessDeniedToast < ACCESS_DENIED_TOAST_GAP_MS) return;
+  lastAccessDeniedToast = now;
+  toast({
+    variant: "destructive",
+    title: tStatic(I18N_MODULE, "USE_TOAST.FAILED"),
+    description: getFeatureAccessDeniedMessage(),
+  });
+};
+
 export const showErrorToast = ({ title, errors, customMessages }: ErrorToastOptions) => {
+  if (isFeatureAccessDenied(errors)) {
+    showAccessDeniedToast();
+    return;
+  }
   const message = handleErrorMessages(errors, customMessages);
   toast({
     variant: "destructive",

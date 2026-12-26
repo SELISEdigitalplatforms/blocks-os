@@ -15,6 +15,7 @@ const monitorMenus: Menu[] = [
       return text("NAVIGATION_MENUS.MONITOR");
     },
     path: "/app/monitor/monitor",
+    feature: "monitor",
     icon: Activity,
   },
   {
@@ -24,6 +25,7 @@ const monitorMenus: Menu[] = [
       return text("NAVIGATION_MENUS.ALERT_RECIPIENTS");
     },
     path: "/app/monitor/alert-recipients",
+    feature: "monitor",
     icon: Mail,
   },
 ];

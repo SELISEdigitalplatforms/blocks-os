@@ -5,6 +5,7 @@ import { renderWithProviders } from "@/modules/localization/test-utils/render";
 import * as hooks from "@/modules/localization/hooks/use-language-manager";
 import { toast } from "@/hooks/use-toast";
 import { Configure } from "./configure";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const saveWebhookAsync = vi.fn();
 
@@ -249,5 +250,29 @@ describe("language-module/configure", () => {
       const ai = screen.getByText("AI translation");
       expect(webhooks.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
+  });
+});
+
+describe("Configure access (SPEC37 H13)", () => {
+  it("view only: no New Language and no Save Webhook", () => {
+    h.useGetLanguages.mockReturnValue({ isLoading: false, data: [] } as never);
+    renderWithProviders(
+      <WithGrants grants={["language::view"]}>
+        <Configure />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: /New Language/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save Webhook" })).toBeNull();
+  });
+
+  it("language::edit brings them", () => {
+    h.useGetLanguages.mockReturnValue({ isLoading: false, data: [] } as never);
+    renderWithProviders(
+      <WithGrants grants={["language::view", "language::edit"]}>
+        <Configure />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: /New Language/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save Webhook" })).toBeTruthy();
   });
 });

@@ -24,6 +24,7 @@ import { useGetWebhooks } from "../../hooks/use-webhooks";
 import type { IWebhook } from "../../models/webhook.model";
 import { formatEndpoint } from "../../utils/format";
 import { filterWebhooks } from "../../utils/webhook-search";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const SHOWN_ACTION_NAMES = 2;
 
@@ -31,6 +32,7 @@ const detailsPath = (id: string) => `secret-management/webhooks/${encodeURICompo
 
 export function WebhooksPage() {
   const { t } = useT(WEBHOOKS_I18N_MODULE);
+  const canManage = useCan()("webhooks", "manage");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { data, isLoading, isError, refetch } = useGetWebhooks();
@@ -75,10 +77,12 @@ export function WebhooksPage() {
           title={t("LIST.EMPTY_TITLE")}
           description={t("LIST.EMPTY_DESCRIPTION")}
           action={
-            <Button onClick={() => setIsAddOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              <span>{t("LIST.ADD")}</span>
-            </Button>
+            canManage && (
+              <Button onClick={() => setIsAddOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                <span>{t("LIST.ADD")}</span>
+              </Button>
+            )
           }
         />
         {addDialog}

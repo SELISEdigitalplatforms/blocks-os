@@ -132,7 +132,10 @@ describe("environment route children (os, data, localization, monitor, logic)", 
     };
     const environment = find(router.routes as RouteNode[]);
     if (!environment) throw new Error(":itemId route not found");
-    return environment.children ?? [];
+    // SPEC37: every page sits under one pathless layout, the environment's feature guard.
+    const children = environment.children ?? [];
+    const guard = children.length === 1 && !children[0].path ? children[0] : undefined;
+    return guard?.children ?? children;
   };
 
   it("has no two children with the same path, and one index", async () => {

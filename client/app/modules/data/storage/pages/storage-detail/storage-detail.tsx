@@ -34,7 +34,11 @@ import { CreateDmsNewDirectory } from "@/modules/data/storage/components/create-
 import { FilePreviewModal } from "@/modules/data/storage/components/file-preview-modal";
 import { UploadDmsFileModal } from "@/modules/data/storage/components/upload-dms-file-modal";
 import { useDeleteFile, useLazyGetFile } from "@/modules/data/storage/hooks/use-storage-file";
-import { useDeleteDmsDirectory, useDmsChildren, useDmsDirectory } from "@/modules/data/storage/hooks/use-dms";
+import {
+  useDeleteDmsDirectory,
+  useDmsChildren,
+  useDmsDirectory,
+} from "@/modules/data/storage/hooks/use-dms";
 import { FileVersionsDrawer } from "@/modules/data/storage/components/file-versions-drawer/file-versions-drawer";
 import { ManageAccessModal } from "@/modules/data/storage/components/manage-access-modal/manage-access-modal";
 import {
@@ -58,7 +62,13 @@ import {
   DmsItem,
   DmsPermissionFlags,
 } from "@/modules/data/storage/models/dms.model";
-import { canAddToDirectory, itemActions } from "@/modules/data/storage/utils/permission-actions";
+import {
+  canAddToDirectory,
+  itemActions,
+  storageMenuAccess,
+  type StorageMenuAccess,
+} from "@/modules/data/storage/utils/permission-actions";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { getStorageDisplayName } from "@/modules/data/storage/utils/storage-provider";
 import { DmsItemType, IDmsFileAndDirectoryInfo } from "@/modules/data/storage/models/storage.model";
 import { useProjectStore, type TFunction } from "@seliseblocks/genesis-os";
@@ -136,9 +146,11 @@ const shareDisabledReasonFor = (
   count: number,
   selectedItems: DmsItem[],
   t: TFunction,
+  menu: StorageMenuAccess,
 ): string | undefined => {
-  if (count > MAX_SHARE_ITEMS) return t("STORAGE_DETAIL.SHARE_UP_TO_ITEMS_AT_A_TIME", { max: MAX_SHARE_ITEMS });
-  if (selectedItems.some((item) => !itemActions(item).canManageAccess)) {
+  if (count > MAX_SHARE_ITEMS)
+    return t("STORAGE_DETAIL.SHARE_UP_TO_ITEMS_AT_A_TIME", { max: MAX_SHARE_ITEMS });
+  if (selectedItems.some((item) => !itemActions(item, menu).canManageAccess)) {
     return t("STORAGE_DETAIL.CANT_MANAGE_ACCESS_ON_SOME_ITEMS");
   }
   return undefined;
@@ -147,7 +159,10 @@ const shareDisabledReasonFor = (
 const PREVIEW_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp"]);
 
 /** The big icon in a grid card: images show their extension, PDFs a labelled icon, the rest the plain icon. */
-function FileGridPreview({ extension, pdfLabel }: Readonly<{ extension: string; pdfLabel: string }>) {
+function FileGridPreview({
+  extension,
+  pdfLabel,
+}: Readonly<{ extension: string; pdfLabel: string }>) {
   const ext = extension?.toLowerCase() || "";
   if (PREVIEW_IMAGE_EXTENSIONS.has(ext)) {
     return (
@@ -198,6 +213,8 @@ const toRow = (item: DmsItem): ListRow => ({
 
 export function StorageDetail() {
   const { t } = useT("data.storage");
+  // SPEC37 H13: the member's Storage operations narrow what each item's own flags allow.
+  const menuAccess = storageMenuAccess(useCan());
   const navigate = useNavigate();
   const storagePath = useStoragePath();
   // URL state is re-read from window.location on every render on purpose: memoising params would freeze it
@@ -274,7 +291,7 @@ export function StorageDetail() {
   }, [childrenQuery.data]);
 
   const totalChildCount = childrenQuery.data?.pages[0]?.totalChildCount ?? 0;
-  const canAddHere = canAddToDirectory(currentDirectory ?? undefined);
+  const canAddHere = canAddToDirectory(currentDirectory ?? undefined, menuAccess);
 
   const storage = useMemo(() => {
     if (!Array.isArray(configurations)) {
@@ -300,8 +317,10 @@ export function StorageDetail() {
   // The selected rows in listing order, for the bulk share. The server shares all or
   // nothing, so Share is offered only when every selected item allows managing access
   // and the selection fits in one request.
-  const selectedItems = [...dmsItemsById.values()].filter((item) => selection.isSelected(item.itemId));
-  const shareDisabledReason = shareDisabledReasonFor(selection.count, selectedItems, t);
+  const selectedItems = [...dmsItemsById.values()].filter((item) =>
+    selection.isSelected(item.itemId),
+  );
+  const shareDisabledReason = shareDisabledReasonFor(selection.count, selectedItems, t, menuAccess);
 
   // Helper to build URL with directory navigation params
   const buildDirectoryUrl = useCallback((directoryId: string, path: BreadcrumbItem[]) => {
@@ -459,7 +478,7 @@ export function StorageDetail() {
    */
   const renderRowMenu = (row: ListRow) => {
     const dmsItem = dmsItemsById.get(row.itemId);
-    const actions = itemActions(row);
+    const actions = itemActions(row, menuAccess);
     const isDirectoryRow = row.type === DmsItemType.Directory;
     // Default directories (Cloud/Construct/etc) are seeded system roots: they anchor
     // the tree and shouldn't be moved, renamed or deleted from the UI.
@@ -590,7 +609,9 @@ export function StorageDetail() {
           <h1 className="text-2xl font-semibold">{t("STORAGE_DETAIL.STORAGE_DETAILS")}</h1>
         </div>
         <div className="mt-6 rounded-sm border bg-card p-6">
-          <p className="text-muted-foreground">{t("STORAGE_DETAIL.STORAGE_CONFIGURATION_NOT_FOUND")}</p>
+          <p className="text-muted-foreground">
+            {t("STORAGE_DETAIL.STORAGE_CONFIGURATION_NOT_FOUND")}
+          </p>
         </div>
       </main>
     );
@@ -611,7 +632,9 @@ export function StorageDetail() {
               className="cursor-pointer"
               onClick={() => navigate(storagePath)}
             >
-              <span className="text-foreground hover:text-foreground">{t("STORAGE_DETAIL.STORAGE")}</span>
+              <span className="text-foreground hover:text-foreground">
+                {t("STORAGE_DETAIL.STORAGE")}
+              </span>
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
@@ -624,9 +647,7 @@ export function StorageDetail() {
                 {storageDisplayName}
               </BreadcrumbLink>
             ) : (
-              <BreadcrumbPage className="text-low-emphasis">
-                {storageDisplayName}
-              </BreadcrumbPage>
+              <BreadcrumbPage className="text-low-emphasis">{storageDisplayName}</BreadcrumbPage>
             )}
           </BreadcrumbItem>
           {breadcrumbPath.map((item, index) => (
@@ -658,9 +679,7 @@ export function StorageDetail() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() =>
-              window.open(getAreaSwaggerUrl("data"), "_blank")
-            }
+            onClick={() => window.open(getAreaSwaggerUrl("data"), "_blank")}
           >
             {t("STORAGE_DETAIL.API_DOCS")}
           </Button>
@@ -778,13 +797,8 @@ export function StorageDetail() {
         <ScrollArea className="flex-1 overflow-auto p-3">
           {/* Directories */}
           <div className="mb-8">
-            {isDmsLoading && (
-              viewMode === "grid" ? (
-                <DirectoryGridSkeleton />
-              ) : (
-                <DirectoryListSkeleton />
-              )
-            )}
+            {isDmsLoading &&
+              (viewMode === "grid" ? <DirectoryGridSkeleton /> : <DirectoryListSkeleton />)}
             {!isDmsLoading && viewMode === "grid" && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {filteredDirectorys.map((directory, index) => (
@@ -878,7 +892,9 @@ export function StorageDetail() {
                         </TableCell>
 
                         {/* Directory Type */}
-                        <TableCell className="text-muted-foreground">{t("STORAGE_DETAIL.DIRECTORY")}</TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {t("STORAGE_DETAIL.DIRECTORY")}
+                        </TableCell>
 
                         {/* Last Modified */}
                         <TableCell className="text-muted-foreground">
@@ -916,14 +932,10 @@ export function StorageDetail() {
 
           {/* Files Section */}
           <div>
-            {filteredFiles.length > 0 && <h2 className="mb-4 text-base font-semibold">{t("STORAGE_DETAIL.FILES")}</h2>}
-            {isDmsLoading && (
-              viewMode === "grid" ? (
-                <FileGridSkeleton />
-              ) : (
-                <FileListSkeleton />
-              )
+            {filteredFiles.length > 0 && (
+              <h2 className="mb-4 text-base font-semibold">{t("STORAGE_DETAIL.FILES")}</h2>
             )}
+            {isDmsLoading && (viewMode === "grid" ? <FileGridSkeleton /> : <FileListSkeleton />)}
             {!isDmsLoading && viewMode === "grid" && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {filteredFiles.map((file, index) => (
@@ -949,7 +961,10 @@ export function StorageDetail() {
                     />
                     {/* File Preview */}
                     <div className="flex h-40 items-center justify-center border-b bg-muted/30 p-4">
-                      <FileGridPreview extension={file.extension} pdfLabel={t("STORAGE_DETAIL.PDF")} />
+                      <FileGridPreview
+                        extension={file.extension}
+                        pdfLabel={t("STORAGE_DETAIL.PDF")}
+                      />
                     </div>
 
                     {/* File Info */}
@@ -1068,7 +1083,9 @@ export function StorageDetail() {
         </ScrollArea>
         {!isDmsLoading && rows.length === 0 && (
           <div className="flex h-full items-center justify-center">
-            <p className="text-muted-foreground">{t("STORAGE_DETAIL.NO_DIRECTORIES_AND_FILES_FOUND")}</p>
+            <p className="text-muted-foreground">
+              {t("STORAGE_DETAIL.NO_DIRECTORIES_AND_FILES_FOUND")}
+            </p>
           </div>
         )}
         {childrenQuery.hasNextPage && (
@@ -1079,7 +1096,9 @@ export function StorageDetail() {
               onClick={() => childrenQuery.fetchNextPage()}
               disabled={childrenQuery.isFetchingNextPage}
             >
-              {childrenQuery.isFetchingNextPage ? t("common:LOADING") : t("STORAGE_DETAIL.LOAD_MORE")}
+              {childrenQuery.isFetchingNextPage
+                ? t("common:LOADING")
+                : t("STORAGE_DETAIL.LOAD_MORE")}
             </Button>
           </div>
         )}
@@ -1195,8 +1214,7 @@ export function StorageDetail() {
         <ConfirmationModal
           data={{
             dialogTitle: t("STORAGE_DETAIL.DELETE_DIRECTORY"),
-            dialogSubtitle:
-              t("STORAGE_DETAIL.ARE_YOU_SURE_YOU_WANT_TO_2"),
+            dialogSubtitle: t("STORAGE_DETAIL.ARE_YOU_SURE_YOU_WANT_TO_2"),
           }}
           onConfirm={async () => {
             if (selectedDirectoryId) {

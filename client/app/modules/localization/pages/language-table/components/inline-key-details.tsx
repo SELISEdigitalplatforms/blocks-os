@@ -1,4 +1,5 @@
 import { memo, useRef, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { EllipsisVertical, Languages, Plus, Trash, Wand } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import {
@@ -31,8 +32,10 @@ import { useT } from "@seliseblocks/genesis-os/i18n";
 
 interface KeyActionsMenuProps {
   actionLabel: string;
-  onDelete: () => void;
-  onTranslate: () => void;
+  /** Absent: the member may not delete keys (SPEC37 H13). */
+  onDelete?: () => void;
+  /** Absent: the member may not translate keys. */
+  onTranslate?: () => void;
 }
 
 const KeyActionsMenu = memo(({ actionLabel, onDelete, onTranslate }: KeyActionsMenuProps) => {
@@ -52,27 +55,31 @@ const KeyActionsMenu = memo(({ actionLabel, onDelete, onTranslate }: KeyActionsM
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-        <DropdownMenuItem
-          className="cursor-pointer"
-          onClick={(event) => {
-            event.stopPropagation();
-            onTranslate();
-          }}
-        >
-          <Languages className="mr-2 h-4 w-4" />
-          <span>{t("INLINE_KEY_DETAILS.TRANSLATE")}</span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="cursor-pointer text-error focus:bg-blocks-error-50 focus:text-error"
-          onClick={(event) => {
-            event.stopPropagation();
-            onDelete();
-          }}
-        >
-          <Trash className="mr-2 h-4 w-4" />
-          <span>{t("common:DELETE")}</span>
-        </DropdownMenuItem>
+        {onTranslate && (
+          <DropdownMenuItem
+            className="cursor-pointer"
+            onClick={(event) => {
+              event.stopPropagation();
+              onTranslate();
+            }}
+          >
+            <Languages className="mr-2 h-4 w-4" />
+            <span>{t("INLINE_KEY_DETAILS.TRANSLATE")}</span>
+          </DropdownMenuItem>
+        )}
+        {onTranslate && onDelete && <DropdownMenuSeparator />}
+        {onDelete && (
+          <DropdownMenuItem
+            className="cursor-pointer text-error focus:bg-blocks-error-50 focus:text-error"
+            onClick={(event) => {
+              event.stopPropagation();
+              onDelete();
+            }}
+          >
+            <Trash className="mr-2 h-4 w-4" />
+            <span>{t("common:DELETE")}</span>
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -118,8 +125,15 @@ export const InlineKeyDetails = memo(
     const sourceRef = useRef<HTMLTextAreaElement>(null);
     const sourceSelection = useSourceTextSelection(sourceRef);
     // Text that already is a glossary has nothing to add.
+    // SPEC37 H13, Appendix B: editing needs `language::edit`, deleting `language::delete`, adding a
+    // glossary term `glossary::manage`.
+    const can = useCan();
+    const canEdit = can("language", "edit");
+    const canDelete = can("language", "delete");
     const canAddSelectionToGlossary =
-      !!sourceSelection && !isMatchedGlossaryName(sourceSelection, sourceMatches);
+      can("glossary", "manage") &&
+      !!sourceSelection &&
+      !isMatchedGlossaryName(sourceSelection, sourceMatches);
     const [addTermName, setAddTermName] = useState<string | undefined>(undefined);
 
     return (
@@ -143,11 +157,13 @@ export const InlineKeyDetails = memo(
             </p>
           </div>
           <div className="col-start-2 row-start-1 flex items-center justify-end self-start lg:col-start-3 lg:self-end">
-            <KeyActionsMenu
-              actionLabel={t("INLINE_KEY_DETAILS.ACTIONS_FOR", { name: keyDetails.keyName })}
-              onTranslate={onTranslate}
-              onDelete={onDelete}
-            />
+            {(canEdit || canDelete) && (
+              <KeyActionsMenu
+                actionLabel={t("INLINE_KEY_DETAILS.ACTIONS_FOR", { name: keyDetails.keyName })}
+                onTranslate={canEdit ? onTranslate : undefined}
+                onDelete={canDelete ? onDelete : undefined}
+              />
+            )}
           </div>
         </div>
 
@@ -170,7 +186,7 @@ export const InlineKeyDetails = memo(
                         {language.languageName}
                         {language.isDefault ? ` ${t("INLINE_KEY_DETAILS.DEFAULT_SUFFIX")}` : ""}
                       </label>
-                      {!language.isDefault && (
+                      {canEdit && !language.isDefault && (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -204,6 +220,7 @@ export const InlineKeyDetails = memo(
                       })}
                       className="min-h-[96px] resize-y border-border bg-background text-high-emphasis caret-primary shadow-none placeholder:text-low-emphasis focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary focus-visible:ring-offset-0"
                       placeholder={t("INLINE_KEY_DETAILS.ENTER_TRANSLATION")}
+                      readOnly={!canEdit}
                       value={draftTranslations[language.languageCode] ?? ""}
                       onChange={(event) =>
                         setTranslation(language.languageCode, event.target.value)
@@ -268,36 +285,38 @@ export const InlineKeyDetails = memo(
           isolateEvents
         />
 
-        <div className="sticky left-4 flex w-[calc(100cqw-2rem)] flex-col-reverse gap-2 border-t border-blocks-primary-50 pt-4 dark:border-blocks-primary-100 sm:flex-row sm:items-center sm:justify-end">
-          {hasEmptyChange && (
-            <p role="alert" className="mr-auto text-xs text-error">
-              {t("INLINE_KEY_DETAILS.CHANGED_EMPTY")}
-            </p>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasChanges || isSaving}
-            onClick={(event) => {
-              event.stopPropagation();
-              discardChanges();
-            }}
-          >
-            {t("INLINE_KEY_DETAILS.DISCARD")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!hasChanges || hasEmptyChange || isSaving}
-            onClick={(event) => {
-              event.stopPropagation();
-              void saveChanges();
-            }}
-          >
-            {isSaving ? t("INLINE_KEY_DETAILS.SAVING") : t("common:SAVE_CHANGES")}
-          </Button>
-        </div>
+        {canEdit && (
+          <div className="sticky left-4 flex w-[calc(100cqw-2rem)] flex-col-reverse gap-2 border-t border-blocks-primary-50 pt-4 dark:border-blocks-primary-100 sm:flex-row sm:items-center sm:justify-end">
+            {hasEmptyChange && (
+              <p role="alert" className="mr-auto text-xs text-error">
+                {t("INLINE_KEY_DETAILS.CHANGED_EMPTY")}
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!hasChanges || isSaving}
+              onClick={(event) => {
+                event.stopPropagation();
+                discardChanges();
+              }}
+            >
+              {t("INLINE_KEY_DETAILS.DISCARD")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!hasChanges || hasEmptyChange || isSaving}
+              onClick={(event) => {
+                event.stopPropagation();
+                void saveChanges();
+              }}
+            >
+              {isSaving ? t("INLINE_KEY_DETAILS.SAVING") : t("common:SAVE_CHANGES")}
+            </Button>
+          </div>
+        )}
       </div>
     );
   },

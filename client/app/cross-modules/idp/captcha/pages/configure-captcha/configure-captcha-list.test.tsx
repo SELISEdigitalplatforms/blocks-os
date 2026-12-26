@@ -31,11 +31,14 @@ vi.mock("@blocks-idp/captcha/modals/toggle-captcha-status-modal", async () => {
 vi.mock("@blocks-idp/captcha/modals/delete-captcha-modal", async () => {
   const { Dialog } = await import("@/components/ui-kits/dialog/dialog");
   return {
-    DeleteCaptchaModal: ({ children }: { children: React.ReactNode }) => <Dialog>{children}</Dialog>,
+    DeleteCaptchaModal: ({ children }: { children: React.ReactNode }) => (
+      <Dialog>{children}</Dialog>
+    ),
   };
 });
 
 import { ConfigureCaptchaList } from "./configure-captcha-list";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const config = (over: Record<string, unknown> = {}) =>
   ({
@@ -50,9 +53,9 @@ const config = (over: Record<string, unknown> = {}) =>
 describe("ConfigureCaptchaList", () => {
   it("renders a skeleton while loading", () => {
     const { container } = render(<ConfigureCaptchaList isLoading configurations={[]} />);
-    expect(container.querySelectorAll(".animate-pulse, [class*='skeleton']").length).toBeGreaterThan(
-      0,
-    );
+    expect(
+      container.querySelectorAll(".animate-pulse, [class*='skeleton']").length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByText("Captcha is not configured")).toBeNull();
   });
 
@@ -121,7 +124,9 @@ describe("ConfigureCaptchaList", () => {
       ["active", "sec-1"],
       ["locked", "sec-1"],
     ] as const)("shows exactly the existing 'Configured' text for a %s secret", (secretStatus) => {
-      render(<ConfigureCaptchaList isLoading={false} configurations={[config({ secretStatus })]} />);
+      render(
+        <ConfigureCaptchaList isLoading={false} configurations={[config({ secretStatus })]} />,
+      );
 
       const cell = secretKeyCell();
       expect(cell.textContent).toBe("Secret KeyConfigured");
@@ -150,16 +155,21 @@ describe("ConfigureCaptchaList", () => {
         "Missing",
         "The linked secret no longer exists. Edit this configuration and enter a new secret to repair it.",
       ],
-    ] as const)("shows a warning badge and the repair hint for a %s secret", (secretStatus, label, help) => {
-      render(<ConfigureCaptchaList isLoading={false} configurations={[config({ secretStatus })]} />);
+    ] as const)(
+      "shows a warning badge and the repair hint for a %s secret",
+      (secretStatus, label, help) => {
+        render(
+          <ConfigureCaptchaList isLoading={false} configurations={[config({ secretStatus })]} />,
+        );
 
-      const badge = screen.getByText(label);
-      // A text label carried by the warning badge, never colour alone.
-      expect(badge.className).toContain("bg-warning-100");
-      expect(badge.className).toContain("text-warning-700");
-      expect(screen.getByText(help)).toBeTruthy();
-      expect(screen.queryByText("Configured")).toBeNull();
-    });
+        const badge = screen.getByText(label);
+        // A text label carried by the warning badge, never colour alone.
+        expect(badge.className).toContain("bg-warning-100");
+        expect(badge.className).toContain("text-warning-700");
+        expect(screen.getByText(help)).toBeTruthy();
+        expect(screen.queryByText("Configured")).toBeNull();
+      },
+    );
 
     it("shows 'Status unavailable' with its explanation when the status could not be read", () => {
       render(
@@ -192,3 +202,29 @@ describe("ConfigureCaptchaList", () => {
   });
 });
 
+describe("ConfigureCaptchaList access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <ConfigureCaptchaList isLoading={false} configurations={[config()]} />
+      </WithGrants>,
+    );
+
+  it("view only: no edit, status or delete control", () => {
+    renderAs(["captcha::view"]);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("manage brings edit but not delete; delete brings delete", () => {
+    renderAs(["captcha::view", "captcha::manage"]);
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("delete brings delete only", () => {
+    renderAs(["captcha::view", "captcha::delete"]);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+});

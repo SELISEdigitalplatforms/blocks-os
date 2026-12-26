@@ -30,6 +30,7 @@ vi.mock("../../components/webhook-form-dialog", () => ({
 }));
 
 import { WebhooksPage } from "./webhooks-page";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import {
   WebhookTransferActions,
   webhookTransferApi,
@@ -221,5 +222,23 @@ describe("WebhooksPage", () => {
     await waitFor(() => expect(screen.queryByText("CRM sync")).toBeNull());
     await user.click(screen.getByRole("checkbox", { name: "Select all" }));
     expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+  });
+});
+
+describe("WebhooksPage access (SPEC37 H13)", () => {
+  it("view only: no Add webhook in the empty state", async () => {
+    vi.mocked(http.get).mockResolvedValue([]);
+    const Wrapper = createWrapper();
+    render(
+      <WithGrants grants={["webhooks::view"]}>
+        <Wrapper>
+          <MemoryRouter>
+            <WebhooksPage />
+          </MemoryRouter>
+        </Wrapper>
+      </WithGrants>,
+    );
+    expect(await screen.findByText("No webhooks yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add webhook" })).toBeNull();
   });
 });

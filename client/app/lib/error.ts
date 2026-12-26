@@ -7,9 +7,22 @@ export const ACCESS_GRANT_NOT_ALLOWED = "Access_Grant_Not_Allowed";
 export const getAccessGrantNotAllowedMessage = () =>
   tStatic(I18N_MODULE, "ERROR.ACCESS_GRANT_NOT_ALLOWED");
 
+/** Member access check: the caller does not hold the operation in this environment (HTTP 403). */
+export const FEATURE_ACCESS_DENIED_MESSAGE = "Forbidden: Feature_Access_Denied";
+export const getFeatureAccessDeniedMessage = () =>
+  tStatic(I18N_MODULE, "ERROR.FEATURE_ACCESS_DENIED");
+
+/** Migration: Full access is needed in both environments (`migration_needs_full_access`). */
+export const MIGRATION_NEEDS_FULL_ACCESS = "migration_needs_full_access";
+export const getMigrationNeedsFullAccessMessage = () =>
+  tStatic(I18N_MODULE, "ERROR.MIGRATION_NEEDS_FULL_ACCESS");
+
 /** Messages every toast gets, so no screen has to map these server keys itself. */
 const defaultErrorMessages = (): Record<string, string> => ({
   [ACCESS_GRANT_NOT_ALLOWED]: getAccessGrantNotAllowedMessage(),
+  [FEATURE_ACCESS_DENIED_MESSAGE]: getFeatureAccessDeniedMessage(),
+  Feature_Access_Denied: getFeatureAccessDeniedMessage(),
+  [MIGRATION_NEEDS_FULL_ACCESS]: getMigrationNeedsFullAccessMessage(),
 });
 
 export const isErrorWithErrors = (

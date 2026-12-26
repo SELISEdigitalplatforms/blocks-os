@@ -58,6 +58,7 @@ import {
   type SecretLifecycleAction,
 } from "../secret-action-dialog/secret-action-dialog";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.secrets";
 
@@ -161,8 +162,16 @@ export function SecretRow({ secret }: SecretRowProps) {
   // Reveal/Copy appear for API secrets only. Hiding them on service secrets is a UX choice, not
   // an enforced control: the backend lets any authenticated caller in the tenant read a service
   // value, so nothing here should imply otherwise.
-  const showValueActions = supportsValueReveal(secret) && !isDeleted;
+  // Each control only for a member holding its operation in this environment (SPEC37 H13).
+  const can = useCan();
+  const showValueActions = supportsValueReveal(secret) && !isDeleted && can("secrets", "reveal");
   const canRead = secret.canReadValue;
+  const canEdit = can("secrets", "edit");
+  const canRotate = can("secrets", "rotate");
+  const canLock = can("secrets", "lock");
+  const canArchive = can("secrets", "delete");
+  const canAudit = can("secrets", "audit");
+  const hasLifecycleItems = canEdit || canRotate || canLock || canArchive;
 
   /**
    * Copy goes through the same audited endpoint as Reveal — one click, one `GetValue` row. The
@@ -261,7 +270,7 @@ export function SecretRow({ secret }: SecretRowProps) {
 
         <TableCell className="py-3.5 pr-4 text-right" onClick={(event) => event.stopPropagation()}>
           <div className="flex items-center justify-end gap-0.5">
-            {isDeleted && (
+            {isDeleted && canArchive && (
               // The two things an archived secret is for, in plain sight rather than in the menu.
               <div className="mr-1 flex items-center gap-1.5">
                 <Button
@@ -309,55 +318,66 @@ export function SecretRow({ secret }: SecretRowProps) {
               </>
             )}
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 w-7 p-0"
-                  aria-label={t("SECRET_ROW.ACTIONS_FOR", { name: secret.name })}
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {/* Restore and Purge sit on the row itself for an archived secret; its menu
+            {((!isDeleted && hasLifecycleItems) || canAudit) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0"
+                    aria-label={t("SECRET_ROW.ACTIONS_FOR", { name: secret.name })}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {/* Restore and Purge sit on the row itself for an archived secret; its menu
                     keeps only what applies to any state. */}
-                {!isDeleted && (
-                  <>
-                    <DropdownMenuItem onClick={() => setEditOpen(true)}>
-                      <Pencil className="mr-2 h-4 w-4" />
-                      {t("common:EDIT")}
+                  {!isDeleted && (
+                    <>
+                      {canEdit && (
+                        <DropdownMenuItem onClick={() => setEditOpen(true)}>
+                          <Pencil className="mr-2 h-4 w-4" />
+                          {t("common:EDIT")}
+                        </DropdownMenuItem>
+                      )}
+                      {canRotate && (
+                        <DropdownMenuItem onClick={() => setRotateOpen(true)}>
+                          <RefreshCw className="mr-2 h-4 w-4" />
+                          {t("SECRET_ROW.ROTATE")}
+                        </DropdownMenuItem>
+                      )}
+                      {canLock &&
+                        (isLocked ? (
+                          <DropdownMenuItem onClick={() => setLifecycleAction("unlock")}>
+                            <Unlock className="mr-2 h-4 w-4" />
+                            {t("SECRET_ROW.UNLOCK")}
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem onClick={() => setLifecycleAction("lock")}>
+                            <Lock className="mr-2 h-4 w-4" />
+                            {t("SECRET_ROW.LOCK")}
+                          </DropdownMenuItem>
+                        ))}
+                      {canArchive && (
+                        <DropdownMenuItem onClick={() => setLifecycleAction("delete")}>
+                          <Archive className="mr-2 h-4 w-4" />
+                          {t("SECRET_ROW.ARCHIVE")}
+                        </DropdownMenuItem>
+                      )}
+                    </>
+                  )}
+                  {!isDeleted && hasLifecycleItems && canAudit && <DropdownMenuSeparator />}
+                  {canAudit && (
+                    <DropdownMenuItem onClick={() => setAuditOpen(true)}>
+                      <History className="mr-2 h-4 w-4" />
+                      {t("SECRET_ROW.AUDIT")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setRotateOpen(true)}>
-                      <RefreshCw className="mr-2 h-4 w-4" />
-                      {t("SECRET_ROW.ROTATE")}
-                    </DropdownMenuItem>
-                    {isLocked ? (
-                      <DropdownMenuItem onClick={() => setLifecycleAction("unlock")}>
-                        <Unlock className="mr-2 h-4 w-4" />
-                        {t("SECRET_ROW.UNLOCK")}
-                      </DropdownMenuItem>
-                    ) : (
-                      <DropdownMenuItem onClick={() => setLifecycleAction("lock")}>
-                        <Lock className="mr-2 h-4 w-4" />
-                        {t("SECRET_ROW.LOCK")}
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onClick={() => setLifecycleAction("delete")}>
-                      <Archive className="mr-2 h-4 w-4" />
-                      {t("SECRET_ROW.ARCHIVE")}
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {!isDeleted && <DropdownMenuSeparator />}
-                <DropdownMenuItem onClick={() => setAuditOpen(true)}>
-                  <History className="mr-2 h-4 w-4" />
-                  {t("SECRET_ROW.AUDIT")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </TableCell>
       </TableRow>

@@ -14,9 +14,12 @@ import {
 } from "@/cross-modules/integration/hooks/use-integration";
 import { IRunIntegrationSetupResponse } from "@/cross-modules/integration/models/integration.model";
 import { useT } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 export default function IntegrationPage() {
   const { t } = useT("os.integration-page");
+  // Import, export and adding a connection need `integrations::manage` (SPEC37 H13).
+  const canManage = useCan()("integrations", "manage");
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [secret, setSecret] = useState<IRunIntegrationSetupResponse | null>(null);
   const { mutate: disconnect, isPending: disconnecting } = useDisconnect();
@@ -84,16 +87,18 @@ export default function IntegrationPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <IntegrationTransferActions
-            canExport={connections.length > 0}
-            selectedIds={exportIds}
-            onExported={() => setTicked(new Set())}
-          />
-          <Button size="sm" onClick={() => setIsSetupOpen(true)}>
-            {t("INTEGRATION.ADD_CONNECTION")}
-          </Button>
-        </div>
+        {canManage && (
+          <div className="flex items-center gap-2">
+            <IntegrationTransferActions
+              canExport={connections.length > 0}
+              selectedIds={exportIds}
+              onExported={() => setTicked(new Set())}
+            />
+            <Button size="sm" onClick={() => setIsSetupOpen(true)}>
+              {t("INTEGRATION.ADD_CONNECTION")}
+            </Button>
+          </div>
+        )}
       </div>
 
       {connections.length === 0 ? (

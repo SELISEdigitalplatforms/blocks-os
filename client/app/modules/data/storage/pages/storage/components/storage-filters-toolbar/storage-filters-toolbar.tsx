@@ -14,6 +14,7 @@ import {
   STORAGE_PROVIDER_FILTER_KEYS,
   getStorageProviderLabel,
 } from "@/modules/data/storage/utils/storage-provider";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type FilterValues = {
   search: string;
@@ -40,6 +41,8 @@ export function StorageFiltersToolbar({
   // onConnectStorage,
 }: StorageFiltersToolbarProps) {
   const { t } = useT("data.storage");
+  // Adding a storage configuration needs `storage::edit` (SPEC37 H13).
+  const canEdit = useCan()("storage", "edit");
   return (
     <div className="mb-6 flex items-center justify-between gap-3">
       <div className="flex-1">
@@ -78,24 +81,26 @@ export function StorageFiltersToolbar({
       </div>
       <div className="flex items-center gap-2">
         {actions}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="gap-2">
-              {t("common:ADD")}
-              <ChevronDown className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onAddConfiguration}>
-              <Plus className="mr-2 h-4 w-4" />
-              {t("STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION")}
-            </DropdownMenuItem>
-            {/* <DropdownMenuItem onClick={onConnectStorage}>
+        {canEdit && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                {t("common:ADD")}
+                <ChevronDown className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={onAddConfiguration}>
+                <Plus className="mr-2 h-4 w-4" />
+                {t("STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION")}
+              </DropdownMenuItem>
+              {/* <DropdownMenuItem onClick={onConnectStorage}>
             <Plus className="mr-2 h-4 w-4" />
             Connect to your storage
           </DropdownMenuItem> */}
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </div>
   );

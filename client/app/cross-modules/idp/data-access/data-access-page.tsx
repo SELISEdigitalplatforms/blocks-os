@@ -56,6 +56,7 @@ import {
   type RulesInspectorTarget,
 } from "./rules/rules-inspector";
 import { variableFieldsOf } from "./rules/variable-syntax";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.data-access";
 
@@ -283,6 +284,8 @@ function InspectorColumn({
  */
 export function DataAccessPage() {
   const { t } = useT(I18N_MODULE);
+  // Import, export and bulk rules change the data access set-up (SPEC37 H13).
+  const canManage = useCan()("data-access", "manage");
   const schemasQuery = useQuery({
     queryKey: ["platform-data-access-schemas"],
     queryFn: platformDataAccessService.getSchemas,
@@ -368,12 +371,14 @@ export function DataAccessPage() {
         description={t("DATA_ACCESS_PAGE.DESCRIPTION")}
         actions={
           <div className="flex items-center gap-2">
-            <PlatformDataAccessTransferActions
-              canExport={!schemasQuery.isLoading && schemas.length > 0}
-              selectedIds={exportIds}
-              onExported={() => setTicked(new Set())}
-            />
-            {rulesEnabled ? (
+            {canManage && (
+              <PlatformDataAccessTransferActions
+                canExport={!schemasQuery.isLoading && schemas.length > 0}
+                selectedIds={exportIds}
+                onExported={() => setTicked(new Set())}
+              />
+            )}
+            {rulesEnabled && canManage ? (
               <Button
                 type="button"
                 variant="outline"

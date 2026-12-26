@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui-kits/button/button";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import { Dialog, DialogTrigger } from "@/components/ui-kits/dialog/dialog";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -46,6 +47,8 @@ const TranslationValue = ({
 
 const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
   const { t } = useT("localization.keys");
+  // Editing translations, routes and tagged glossary terms changes the key: `language::edit` (SPEC37 H13).
+  const canEdit = useCan()("language", "edit");
   const { mutateAsync: saveKey } = useSaveBlocksLanguageKey();
   const { data: languageModules } = useGetLanguageModules();
   const {
@@ -218,12 +221,16 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
                   setEditTranslationLangCode(open ? languageListData[0].languageCode : null)
                 }
               >
-                <DialogTrigger asChild>
-                  <Button size="sm" variant="outline" className="h-9 gap-2 px-4 py-1">
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{t("common:EDIT")}</span>
-                  </Button>
-                </DialogTrigger>
+                {canEdit && (
+                  <DialogTrigger asChild>
+                    <Button size="sm" variant="outline" className="h-9 gap-2 px-4 py-1">
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
+                        {t("common:EDIT")}
+                      </span>
+                    </Button>
+                  </DialogTrigger>
+                )}
                 <EditTranslation
                   dialogTitle={t("VIEW_DETAILS.EDIT_TRANSLATION")}
                   keyDetails={keyDetails}
@@ -264,12 +271,16 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
                       setEditTranslationLangCode(open ? language.languageCode : null)
                     }
                   >
-                    <DialogTrigger asChild>
-                      <Button size="sm" variant="outline" className="h-9 gap-2 px-4 py-1">
-                        <Pencil className="h-3.5 w-3.5" />
-                        <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{t("common:EDIT")}</span>
-                      </Button>
-                    </DialogTrigger>
+                    {canEdit && (
+                      <DialogTrigger asChild>
+                        <Button size="sm" variant="outline" className="h-9 gap-2 px-4 py-1">
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
+                            {t("common:EDIT")}
+                          </span>
+                        </Button>
+                      </DialogTrigger>
+                    )}
                     <EditTranslation
                       dialogTitle={t("VIEW_DETAILS.EDIT_TRANSLATION")}
                       keyDetails={keyDetails}
@@ -305,7 +316,9 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
               <div className="grid content-start gap-1">
                 {/* <h3 className="text-sm font-medium text-low-emphasis">Type</h3>
                 <p className="text-base font-normal text-high-emphasis">Text box</p> */}
-                <h3 className="text-sm font-medium text-low-emphasis">{t("VIEW_DETAILS.MODULE")}</h3>
+                <h3 className="text-sm font-medium text-low-emphasis">
+                  {t("VIEW_DETAILS.MODULE")}
+                </h3>
                 <p className="text-base font-normal text-high-emphasis">
                   {
                     languageModules?.find((module) => module.itemId === keyDetails.moduleId)
@@ -314,7 +327,9 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
                 </p>
               </div>
               <div className="grid content-start gap-1">
-                <h3 className="text-sm font-medium text-low-emphasis">{t("VIEW_DETAILS.CREATED_ON")}</h3>
+                <h3 className="text-sm font-medium text-low-emphasis">
+                  {t("VIEW_DETAILS.CREATED_ON")}
+                </h3>
                 <p className="text-base font-normal text-high-emphasis">
                   {!keyDetails || !keyDetails.createDate || !checkValidDate(keyDetails.createDate)
                     ? "-"
@@ -322,13 +337,17 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
                 </p>
               </div>
               <div className="grid content-start gap-1">
-                <h3 className="text-sm font-medium text-low-emphasis">{t("VIEW_DETAILS.DEFAULT_LANGUAGE")}</h3>
+                <h3 className="text-sm font-medium text-low-emphasis">
+                  {t("VIEW_DETAILS.DEFAULT_LANGUAGE")}
+                </h3>
                 <p className="text-base font-normal text-high-emphasis">
                   {languageListData[0].languageName}
                 </p>
               </div>
               <div className="grid content-start gap-1">
-                <h3 className="text-sm font-medium text-low-emphasis">{t("VIEW_DETAILS.LAST_MODIFIED")}</h3>
+                <h3 className="text-sm font-medium text-low-emphasis">
+                  {t("VIEW_DETAILS.LAST_MODIFIED")}
+                </h3>
                 <p className="text-base font-normal text-high-emphasis">
                   {!keyDetails ||
                   !keyDetails.lastUpdateDate ||
@@ -339,7 +358,9 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
               </div>
             </div>
             <div className="col-span-2 mt-4 border-t pt-4">
-              <h3 className="mb-1 text-sm font-medium text-low-emphasis">{t("VIEW_DETAILS.CONTEXT")}</h3>
+              <h3 className="mb-1 text-sm font-medium text-low-emphasis">
+                {t("VIEW_DETAILS.CONTEXT")}
+              </h3>
               <p className="whitespace-pre-wrap text-base text-high-emphasis">
                 {keyDetails.context || t("VIEW_DETAILS.NO_CONTEXT")}
               </p>
@@ -353,14 +374,16 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
               <h3 className="text-xl font-semibold">{t("VIEW_DETAILS.ROUTES")}</h3>
               <div className="flex justify-end">
                 <Dialog open={isEditRoutesDialogOpen} onOpenChange={setIsEditRoutesDialogOpen}>
-                  <DialogTrigger asChild>
-                    <Button size="sm" variant="outline" className="gap-2">
-                      <RouteIcon className="h-3.5 w-3.5" />
-                      <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-                        {t("VIEW_DETAILS.EDIT_ROUTES")}
-                      </span>
-                    </Button>
-                  </DialogTrigger>
+                  {canEdit && (
+                    <DialogTrigger asChild>
+                      <Button size="sm" variant="outline" className="gap-2">
+                        <RouteIcon className="h-3.5 w-3.5" />
+                        <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
+                          {t("VIEW_DETAILS.EDIT_ROUTES")}
+                        </span>
+                      </Button>
+                    </DialogTrigger>
+                  )}
                   <EditRoute
                     keyDetails={keyDetails}
                     isOpen={isEditRoutesDialogOpen}
@@ -385,14 +408,16 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
               <h3 className="text-xl font-semibold">{t("VIEW_DETAILS.GLOSSARY")}</h3>
               <div className="flex justify-end">
                 <Dialog open={isEditGlossaryDialogOpen} onOpenChange={setIsEditGlossaryDialogOpen}>
-                  <DialogTrigger asChild>
-                    <Button size="sm" variant="outline" className="gap-2">
-                      <BookOpen className="h-3.5 w-3.5" />
-                      <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-                        {t("VIEW_DETAILS.TAG_GLOSSARY")}
-                      </span>
-                    </Button>
-                  </DialogTrigger>
+                  {canEdit && (
+                    <DialogTrigger asChild>
+                      <Button size="sm" variant="outline" className="gap-2">
+                        <BookOpen className="h-3.5 w-3.5" />
+                        <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
+                          {t("VIEW_DETAILS.TAG_GLOSSARY")}
+                        </span>
+                      </Button>
+                    </DialogTrigger>
+                  )}
                   <EditKeyGlossary
                     keyDetails={keyDetails}
                     resolvedGlossaries={resolvedGlossaries}
@@ -412,7 +437,7 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
                     <p className="text-xs text-muted-foreground">
                       {t("VIEW_DETAILS.GLOSSARIES_APPLIED_HINT")}
                     </p>
-                    {suggestedCount > 0 && (
+                    {canEdit && suggestedCount > 0 && (
                       <Button
                         type="button"
                         size="sm"
@@ -425,7 +450,10 @@ const ViewDetails = ({ keyDetails }: { keyDetails: IBlocksLanguageKey }) => {
                       </Button>
                     )}
                   </div>
-                  <ul className="flex flex-wrap gap-2" aria-label={t("VIEW_DETAILS.GLOSSARIES_FOR_KEY")}>
+                  <ul
+                    className="flex flex-wrap gap-2"
+                    aria-label={t("VIEW_DETAILS.GLOSSARIES_FOR_KEY")}
+                  >
                     {termChips.map(({ glossary, source }) => (
                       <li key={glossary.itemId} className="max-w-full">
                         <GlossaryTermChip

@@ -24,6 +24,7 @@ import {
   type TokenLifetimeFormValues,
 } from "./utils";
 import type { OidcClientFormController, TokenLifetimeMode } from "./use-oidc-client-form";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.create-oidc";
 
@@ -524,6 +525,9 @@ export const AutoRedirectField = ({ ctl }: FieldProps) => {
  */
 export const IdentityProviderField = ({ ctl, showLabel = true }: LabelledFieldProps) => {
   const { t } = useT(I18N_MODULE);
+  const can = useCan();
+  // Registering the client as an identity provider calls the identity providers' API (SPEC37 Appendix B).
+  if (!can("identity-providers", "manage")) return null;
   return (
     <FormField
       control={ctl.form.control}

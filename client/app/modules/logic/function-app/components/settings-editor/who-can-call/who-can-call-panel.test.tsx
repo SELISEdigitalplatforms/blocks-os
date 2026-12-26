@@ -26,7 +26,13 @@ vi.mock("@blocks-idp/iam/services/permission.service", () => ({
   permissionService: {
     addPermission: h.addPermission,
     getPermissions: async ({ filter }: { filter: { resources: string[] } }) => ({
-      data: filter.resources.filter((resource) => h.inIam.has(resource)).map((resource) => ({ resource, description: `Call the function "orders"`, isArchived: false })),
+      data: filter.resources
+        .filter((resource) => h.inIam.has(resource))
+        .map((resource) => ({
+          resource,
+          description: `Call the function "orders"`,
+          isArchived: false,
+        })),
     }),
   },
 }));
@@ -40,6 +46,7 @@ vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => ({
 vi.mock("@/modules/logic/hooks/use-debounce", () => ({ useDebounce: <T,>(value: T) => value }));
 
 import { WhoCanCall } from "@/modules/logic/function-app/components/settings-editor/who-can-call/who-can-call-panel";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { forgetResources } from "@/modules/logic/function-app/hooks/use-function-permission";
 
 const RESOURCE = "fn::orders::k3f9x2ab";
@@ -98,7 +105,8 @@ const renderWith = (settings: IFunctionSettings) => {
   );
 };
 
-const createdNames = () => h.addPermission.mock.calls.map(([payload]) => payload.resource as string);
+const createdNames = () =>
+  h.addPermission.mock.calls.map(([payload]) => payload.resource as string);
 
 describe("Who can call: Public / Private", () => {
   beforeEach(() => {
@@ -109,7 +117,12 @@ describe("Who can call: Public / Private", () => {
     h.systemOnly = undefined;
     h.orgs = [{ itemId: "org-a", name: "Sales org" }];
     h.getPanel.mockResolvedValue(panel());
-    h.searchRoles.mockResolvedValue({ items: [{ slug: "finance", name: "Finance", hasAccess: false }], total: 1, page: 0, pageSize: 20 });
+    h.searchRoles.mockResolvedValue({
+      items: [{ slug: "finance", name: "Finance", hasAccess: false }],
+      total: 1,
+      page: 0,
+      pageSize: 20,
+    });
     h.setRoles.mockResolvedValue({ success: true });
     h.addPermission.mockResolvedValue({ isSuccess: true, itemId: "p1" });
   });
@@ -147,7 +160,9 @@ describe("Who can call: Public / Private", () => {
   });
 
   it("picks a new name when IAM already has one, and stops after 3 tries", async () => {
-    h.addPermission.mockResolvedValueOnce(DUPLICATE).mockRejectedValueOnce({ status: 400, errors: DUPLICATE.errors });
+    h.addPermission
+      .mockResolvedValueOnce(DUPLICATE)
+      .mockRejectedValueOnce({ status: 400, errors: DUPLICATE.errors });
     renderWith({ visibility: "public" });
     fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
     await waitFor(() => expect(saved.access?.resource).toBeDefined());
@@ -190,7 +205,9 @@ describe("Who can call: Public / Private", () => {
   it("keeps old access rules on view and offers Create permission", async () => {
     const rules = { roles: ["admin"] };
     renderWith({ visibility: "private", access: rules });
-    expect(await screen.findByTestId("legacy-rules")).toHaveTextContent("Uses old access rules; the migration moves them.");
+    expect(await screen.findByTestId("legacy-rules")).toHaveTextContent(
+      "Uses old access rules; the migration moves them.",
+    );
     expect(saved.access).toEqual(rules);
     fireEvent.click(screen.getByRole("button", { name: "Create permission" }));
     await waitFor(() => expect(saved.access?.resource).toMatch(NEW_NAME));
@@ -223,14 +240,17 @@ describe("Who can call: Public / Private", () => {
     await waitFor(() => expect(createdNames()).toEqual([RESOURCE]));
   });
 
-  it.each([401, 403])("shows the no-rights text, no Retry, when IAM refuses the create with %i", async (status) => {
-    h.addPermission.mockRejectedValue({ status, errors: {} });
-    renderWith({ visibility: "public" });
-    fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
-    expect(await screen.findByTestId("permission-read-only")).toHaveTextContent(NO_RIGHTS_TEXT);
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(screen.queryByText(CREATE_FAILED)).toBeNull();
-  });
+  it.each([401, 403])(
+    "shows the no-rights text, no Retry, when IAM refuses the create with %i",
+    async (status) => {
+      h.addPermission.mockRejectedValue({ status, errors: {} });
+      renderWith({ visibility: "public" });
+      fireEvent.click(screen.getByRole("button", { name: PRIVATE }));
+      expect(await screen.findByTestId("permission-read-only")).toHaveTextContent(NO_RIGHTS_TEXT);
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(screen.queryByText(CREATE_FAILED)).toBeNull();
+    },
+  );
 
   it("keeps Retry for a server error (5xx) on the create", async () => {
     h.addPermission.mockRejectedValueOnce({ status: 503, errors: {} });
@@ -276,11 +296,32 @@ describe("Who can call: Public / Private", () => {
   it("adds a role found by search through IAM's role assign", async () => {
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
     await screen.findByTestId(ROLES_CHIPS);
-    fireEvent.change(screen.getByRole("combobox", { name: ADD_ROLE }), { target: { value: "fin" } });
+    fireEvent.change(screen.getByRole("combobox", { name: ADD_ROLE }), {
+      target: { value: "fin" },
+    });
     fireEvent.click(await screen.findByRole("option", { name: FINANCE }));
     await waitFor(() =>
-      expect(h.setRoles).toHaveBeenCalledWith({ slug: "finance", organizationId: "default", addPermissions: [PERMISSION_ID], removePermissions: [] }),
+      expect(h.setRoles).toHaveBeenCalledWith({
+        slug: "finance",
+        organizationId: "default",
+        addPermissions: [PERMISSION_ID],
+        removePermissions: [],
+      }),
     );
+  });
+
+  it("without roles::manage the roles show but cannot be changed (SPEC37 Appendix B)", async () => {
+    saved = { visibility: "private", access: { resource: RESOURCE } };
+    renderWithProviders(
+      <WithGrants grants={["functions::view", "functions::manage", "permissions::manage"]}>
+        <MemoryRouter>
+          <Harness initial={saved} />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+    expect(await screen.findByTestId(ROLES_CHIPS)).toHaveTextContent("Admin");
+    expect(screen.getByRole("combobox", { name: ADD_ROLE })).toBeDisabled();
+    expect(screen.getByTestId("roles-read-only")).toBeInTheDocument();
   });
 
   it("lists the available roles when the field is focused, before any typing", async () => {
@@ -320,15 +361,28 @@ describe("Who can call: Public / Private", () => {
     fireEvent.focus(box);
     await screen.findByRole("option", { name: FINANCE });
     fireEvent.keyDown(box, { key: "ArrowDown" });
-    expect(box).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: FINANCE }).id);
+    expect(box).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByRole("option", { name: FINANCE }).id,
+    );
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() =>
-      expect(h.setRoles).toHaveBeenCalledWith({ slug: "finance", organizationId: "default", addPermissions: [PERMISSION_ID], removePermissions: [] }),
+      expect(h.setRoles).toHaveBeenCalledWith({
+        slug: "finance",
+        organizationId: "default",
+        addPermissions: [PERMISSION_ID],
+        removePermissions: [],
+      }),
     );
   });
 
   it("closes the role list on Escape and never adds a role that already has access", async () => {
-    h.searchRoles.mockResolvedValue({ items: [{ slug: "admin", name: "Admin", hasAccess: true }], total: 1, page: 0, pageSize: 20 });
+    h.searchRoles.mockResolvedValue({
+      items: [{ slug: "admin", name: "Admin", hasAccess: true }],
+      total: 1,
+      page: 0,
+      pageSize: 20,
+    });
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
     await screen.findByTestId(ROLES_CHIPS);
     const box = screen.getByRole("combobox", { name: ADD_ROLE });
@@ -343,7 +397,12 @@ describe("Who can call: Public / Private", () => {
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
     fireEvent.click(await screen.findByRole("button", { name: REMOVE_ADMIN }));
     await waitFor(() =>
-      expect(h.setRoles).toHaveBeenCalledWith({ slug: "admin", organizationId: "default", addPermissions: [], removePermissions: [PERMISSION_ID] }),
+      expect(h.setRoles).toHaveBeenCalledWith({
+        slug: "admin",
+        organizationId: "default",
+        addPermissions: [],
+        removePermissions: [PERMISSION_ID],
+      }),
     );
   });
 
@@ -351,7 +410,9 @@ describe("Who can call: Public / Private", () => {
     h.setRoles.mockRejectedValue({ status: 403, errors: {} });
     renderWith({ visibility: "private", access: { resource: RESOURCE } });
     fireEvent.click(await screen.findByRole("button", { name: REMOVE_ADMIN }));
-    expect(await screen.findByTestId("roles-read-only")).toHaveTextContent("changing roles needs IAM role rights");
+    expect(await screen.findByTestId("roles-read-only")).toHaveTextContent(
+      "changing roles needs IAM role rights",
+    );
   });
 
   it("reads another organization's roles when the organization changes", async () => {

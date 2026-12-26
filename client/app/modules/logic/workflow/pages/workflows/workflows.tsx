@@ -14,9 +14,12 @@ import {
 import { useGetWorkflows } from "@/modules/logic/workflow/hooks/use-workflow-api";
 import { useWorkflowFilterQueryParams } from "@/modules/logic/workflow/hooks";
 import { useT } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 export const Workflows = () => {
   const { t } = useT("logic.workflow");
+  // Import, export and adding a workflow need `workflows::manage` (SPEC37 H13).
+  const canManage = useCan()("workflows", "manage");
   const { queryParams, setQueryParams } = useWorkflowFilterQueryParams();
   const { data, isLoading, isFetching } = useGetWorkflows({
     pageSize: Number(queryParams.pageSize),
@@ -57,8 +60,8 @@ export const Workflows = () => {
           <CardHeader className="flex flex-row items-center justify-between mb-0">
             <WorkflowFilterToolBar />
             <div className="flex flex-wrap items-center justify-end gap-1">
-              <WorkflowTransferActions selectedIds={selectedIds} />
-              <AddWorkflow />
+              {canManage && <WorkflowTransferActions selectedIds={selectedIds} />}
+              {canManage && <AddWorkflow />}
             </div>
           </CardHeader>
         )}

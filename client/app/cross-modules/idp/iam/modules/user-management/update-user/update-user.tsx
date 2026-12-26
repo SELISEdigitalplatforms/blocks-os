@@ -34,6 +34,7 @@ import {
   inviteUserFormDefaultValue,
   type inviteUserFormSchema,
 } from "./utils";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type UpdateUserProps = {
   id: string;
@@ -49,6 +50,8 @@ export const UpdateUser = ({ id, projectKey, iconOnly = false }: UpdateUserProps
 
   const { canManage } = useUserManageability();
   const isBlocked = !canManage(userData?.data);
+  // Editing a person's profile needs `users::edit` (SPEC37 H13).
+  const canEdit = useCan()("users", "edit");
 
   const form = useForm({
     defaultValues: inviteUserFormDefaultValue,
@@ -78,6 +81,8 @@ export const UpdateUser = ({ id, projectKey, iconOnly = false }: UpdateUserProps
       showErrorToast({ errors: t("UPDATE_USER.SOMETHING_WENT_WRONG") });
     }
   };
+
+  if (!canEdit) return null;
 
   if (isBlocked) {
     return (

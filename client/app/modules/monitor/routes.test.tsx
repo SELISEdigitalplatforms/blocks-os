@@ -139,11 +139,16 @@ beforeAll(async () => {
   const { router } = await import("@/router");
   appRoutes = router.routes as Route[];
   const itemId = flatten(appRoutes).find((route) => route.path === ":itemId");
-  const mount = itemId?.children?.find((route) => route.path === "monitor");
+  // SPEC37: the environment's pages sit under one pathless layout, the feature guard.
+  const pages =
+    itemId?.children?.length === 1 && !itemId.children[0].path
+      ? itemId.children[0].children
+      : itemId?.children;
+  const mount = pages?.find((route) => route.path === "monitor");
   if (!itemId || !mount) {
     throw new Error("router.tsx no longer mounts the monitor routes at :itemId/monitor");
   }
-  environmentRoute = itemId;
+  environmentRoute = { ...itemId, children: pages };
   monitorMount = mount;
 }, 60_000);
 

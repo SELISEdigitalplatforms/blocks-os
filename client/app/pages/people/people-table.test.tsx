@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   transferOwnership: vi.fn(),
   isTransferring: false,
   viewerSub: "viewer-1",
+  features: undefined as unknown,
+  featuresEnabled: [] as boolean[],
 }));
 
 vi.mock("react-router", async (importOriginal) => {
@@ -60,12 +62,22 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => {
     selectedTenantGroup: "grp-1",
   });
   return {
-    ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()), useProjectStore: store };
+    ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()),
+    useProjectStore: store,
+  };
 });
 
 vi.mock("@seliseblocks/genesis-os/store", () => ({
   useAuthStore: (select: (state: { user: { sub: string } }) => unknown) =>
     select({ user: { sub: h.viewerSub } }),
+}));
+
+// SPEC37 H11: the owner's environment summary reads the feature list.
+vi.mock("@/hooks/use-project-access", () => ({
+  useProjectFeatures: (_groupId: string, enabled: boolean) => {
+    h.featuresEnabled.push(enabled);
+    return { data: h.features };
+  },
 }));
 
 vi.mock("@/lib/runtime-env", () => ({
@@ -240,7 +252,9 @@ describe("PeopleTable", () => {
     const { rerender } = renderTable({
       people: [makePerson()],
       isLoading: false,
-      canInvite: false, canRemove: false, isOwner: false,
+      canInvite: false,
+      canRemove: false,
+      isOwner: false,
     });
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
 
@@ -256,7 +270,9 @@ describe("PeopleTable", () => {
     renderTable({
       people: [makePerson({}, [makeEnv({ isCreator: true })])],
       isLoading: false,
-      canInvite: true, canRemove: true, isOwner: true,
+      canInvite: true,
+      canRemove: true,
+      isOwner: true,
     });
     // isRowUserOwner short-circuits the cell to null, so no menu button.
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
@@ -303,7 +319,9 @@ describe("PeopleTable", () => {
       await openMenu(user);
       await user.click(await screen.findByText(REMOVE_LABEL));
       await user.click(await screen.findByRole("button", { name: "Revoke" }));
-      await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith({ errors: { access: "denied" } }));
+      await waitFor(() =>
+        expect(showErrorToast).toHaveBeenCalledWith({ errors: { access: "denied" } }),
+      );
       expect(showSuccessToast).not.toHaveBeenCalled();
     });
 
@@ -327,7 +345,13 @@ describe("PeopleTable", () => {
 
     it("resends an invitation and shows a success toast", async () => {
       const user = userEvent.setup();
-      renderTable({ people: [pending()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [pending()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(RESEND_INVITATION));
       await user.click(await screen.findByRole("button", { name: "Resend" }));
@@ -345,7 +369,13 @@ describe("PeopleTable", () => {
     it("shows an error toast when resend invitation fails", async () => {
       h.resendInvitation.mockRejectedValueOnce(new Error("boom"));
       const user = userEvent.setup();
-      renderTable({ people: [pending()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [pending()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(RESEND_INVITATION));
       await user.click(await screen.findByRole("button", { name: "Resend" }));
@@ -354,7 +384,13 @@ describe("PeopleTable", () => {
 
     it("cancels the resend invitation dialog", async () => {
       const user = userEvent.setup();
-      renderTable({ people: [pending()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [pending()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(RESEND_INVITATION));
       const cancel = await screen.findByRole("button", { name: "Cancel" });
@@ -368,7 +404,13 @@ describe("PeopleTable", () => {
 
     it("resends activation mail and shows a success toast", async () => {
       const user = userEvent.setup();
-      renderTable({ people: [activatable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [activatable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(RESEND_ACTIVATION));
       await user.click(await screen.findByRole("button", { name: "Resend" }));
@@ -386,7 +428,13 @@ describe("PeopleTable", () => {
     it("shows an error toast when resend activation fails", async () => {
       h.resendInvitation.mockRejectedValueOnce(new Error("boom"));
       const user = userEvent.setup();
-      renderTable({ people: [activatable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [activatable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(RESEND_ACTIVATION));
       await user.click(await screen.findByRole("button", { name: "Resend" }));
@@ -396,17 +444,31 @@ describe("PeopleTable", () => {
     it("shows an error toast, not a success one, when the server answers isSuccess false", async () => {
       h.resendInvitation.mockResolvedValueOnce({ isSuccess: false, errors: { user: "inactive" } });
       const user = userEvent.setup();
-      renderTable({ people: [activatable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [activatable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(RESEND_ACTIVATION));
       await user.click(await screen.findByRole("button", { name: "Resend" }));
-      await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith({ errors: { user: "inactive" } }));
+      await waitFor(() =>
+        expect(showErrorToast).toHaveBeenCalledWith({ errors: { user: "inactive" } }),
+      );
       expect(showSuccessToast).not.toHaveBeenCalled();
     });
 
     it("cancels the resend activation dialog", async () => {
       const user = userEvent.setup();
-      renderTable({ people: [activatable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [activatable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(RESEND_ACTIVATION));
       await user.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -420,7 +482,13 @@ describe("PeopleTable", () => {
 
     it("transfers ownership and shows a success toast", async () => {
       const user = userEvent.setup();
-      renderTable({ people: [transferable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [transferable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(TRANSFER_OWNERSHIP));
       await user.click(await screen.findByRole("button", { name: "Transfer" }));
@@ -438,7 +506,13 @@ describe("PeopleTable", () => {
     it("shows an error toast when transfer ownership fails", async () => {
       h.transferOwnership.mockRejectedValueOnce(new Error("boom"));
       const user = userEvent.setup();
-      renderTable({ people: [transferable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [transferable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(TRANSFER_OWNERSHIP));
       await user.click(await screen.findByRole("button", { name: "Transfer" }));
@@ -447,7 +521,13 @@ describe("PeopleTable", () => {
 
     it("cancels the transfer ownership dialog", async () => {
       const user = userEvent.setup();
-      renderTable({ people: [transferable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [transferable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(TRANSFER_OWNERSHIP));
       await user.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -457,12 +537,87 @@ describe("PeopleTable", () => {
     it("disables the buttons and shows a pending label while transferring", async () => {
       h.isTransferring = true;
       const user = userEvent.setup();
-      renderTable({ people: [transferable()], isLoading: false, canInvite: true, canRemove: true, isOwner: true });
+      renderTable({
+        people: [transferable()],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
+        isOwner: true,
+      });
       await user.click(screen.getByRole("button", { name: "Open menu" }));
       await user.click(await screen.findByText(TRANSFER_OWNERSHIP));
       const transferring = await screen.findByRole("button", { name: "Transferring..." });
       expect(transferring).toBeTruthy();
       expect((transferring as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  describe("environment access summary (SPEC37 H11)", () => {
+    const features = [
+      { id: "secrets", rootOnly: false, operations: [{ id: "view" }, { id: "rotate" }] },
+      { id: "storage", rootOnly: false, operations: [{ id: "view" }, { id: "edit" }] },
+    ];
+
+    it.each([
+      [["*"], "Full"],
+      [["secrets::view", "storage::view"], "View only"],
+      [["secrets::view", "secrets::rotate"], "1 menu"],
+      [[], "Not set"],
+      [null, "Not set"],
+    ])("shows %j as %s to the owner", (grants, text) => {
+      h.features = { features };
+      renderTable({
+        people: [makePerson({}, [makeEnv({ featureGrants: grants as string[] | null })])],
+        isLoading: false,
+        isOwner: true,
+      });
+      expect(screen.getByText(text)).toBeTruthy();
+    });
+
+    it("counts several menus", () => {
+      h.features = { features };
+      renderTable({
+        people: [
+          makePerson({}, [
+            makeEnv({ featureGrants: ["secrets::view", "storage::edit", "storage::view"] }),
+          ]),
+        ],
+        isLoading: false,
+        isOwner: true,
+      });
+      expect(screen.getByText("2 menus")).toBeTruthy();
+    });
+
+    it("shows Full on the owner's own environments", () => {
+      h.features = { features };
+      renderTable({
+        people: [makePerson({}, [makeEnv({ isCreator: true })])],
+        isLoading: false,
+        isOwner: true,
+      });
+      expect(screen.getByText("Full")).toBeTruthy();
+    });
+
+    it("shows no summary to a non-owner, and does not ask for the feature list", () => {
+      h.features = { features };
+      h.featuresEnabled = [];
+      renderTable({
+        people: [makePerson({}, [makeEnv({ featureGrants: ["*"] })])],
+        isLoading: false,
+        isOwner: false,
+      });
+      expect(screen.queryByText("Full")).toBeNull();
+      expect(h.featuresEnabled.every((enabled) => enabled === false)).toBe(true);
+    });
+
+    it("shows no summary while the feature list is empty (check off)", () => {
+      h.features = { features: [] };
+      renderTable({
+        people: [makePerson({}, [makeEnv({ featureGrants: [] })])],
+        isLoading: false,
+        isOwner: true,
+      });
+      expect(screen.queryByText("Not set")).toBeNull();
     });
   });
 });

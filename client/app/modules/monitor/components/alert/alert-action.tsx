@@ -1,4 +1,5 @@
 import { EllipsisVertical } from "lucide-react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { useState, type ReactNode } from "react";
 import {
   DropdownMenu,
@@ -52,6 +53,9 @@ const AlertAction = ({
   const { t } = useT(MONITOR_ALERTS_MODULE);
   const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState<boolean>(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState<boolean>(false);
+  // Pause, resume and delete need `monitor::manage` (SPEC37 H13).
+  const canManage = useCan()("monitor", "manage");
+  if (!canManage) return null;
 
   return (
     <>

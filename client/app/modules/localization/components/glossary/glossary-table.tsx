@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useMemo, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { type TFunction, useT } from "@seliseblocks/genesis-os/i18n";
@@ -312,6 +313,9 @@ const GlossaryActionsCell = ({
   onDelete: (glossary: IGlossary) => void;
 }>) => {
   const { t } = useT(LOCALIZATION_GLOSSARY_MODULE);
+  // Edit and delete need `glossary::manage` (SPEC37 H13).
+  const canManage = useCan()("glossary", "manage");
+  if (!canManage) return null;
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
@@ -683,6 +687,8 @@ function GlossaryLoadError({ onRetry }: Readonly<{ onRetry: () => void }>) {
 
 const GlossaryTable = () => {
   const { t } = useT(LOCALIZATION_GLOSSARY_MODULE);
+  // Import, export and new glossary terms need `glossary::manage` (SPEC37 H13).
+  const canManage = useCan()("glossary", "manage");
   const ruleLabels = useGlossaryRuleLabels();
   const navigate = useNavigate();
   const scoped = useScopedPath();
@@ -895,27 +901,29 @@ const GlossaryTable = () => {
     <div>
       <div className="flex items-end justify-between">
         <h1 className="text-2xl font-semibold">{t("GLOSSARY_TABLE.TITLE")}</h1>
-        <div className="flex items-center gap-2">
-          <GlossaryTransferActions
-            selectedIds={[...selectedIds]}
-            canExport={!isLoading && (data?.totalCount ?? 0) > 0}
-            onExported={() => setSelectedIds(new Set())}
-          />
-          <GlossaryEditorSheet
-            open={addModalOpen}
-            onOpenChange={setAddModalOpen}
-            trigger={
-              <Button
-                size="sm"
-                variant="default"
-                className="h-10 bg-primary text-sm text-primary-foreground"
-              >
-                <Plus className="mr-2 h-5 w-5" />
-                <span className="sr-only sm:not-sr-only">{t("GLOSSARY_TABLE.NEW_GLOSSARY")}</span>
-              </Button>
-            }
-          />
-        </div>
+        {canManage && (
+          <div className="flex items-center gap-2">
+            <GlossaryTransferActions
+              selectedIds={[...selectedIds]}
+              canExport={!isLoading && (data?.totalCount ?? 0) > 0}
+              onExported={() => setSelectedIds(new Set())}
+            />
+            <GlossaryEditorSheet
+              open={addModalOpen}
+              onOpenChange={setAddModalOpen}
+              trigger={
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="h-10 bg-primary text-sm text-primary-foreground"
+                >
+                  <Plus className="mr-2 h-5 w-5" />
+                  <span className="sr-only sm:not-sr-only">{t("GLOSSARY_TABLE.NEW_GLOSSARY")}</span>
+                </Button>
+              }
+            />
+          </div>
+        )}
       </div>
 
       <Card className="mt-6 rounded-sm border border-border shadow-none">

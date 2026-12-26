@@ -51,6 +51,17 @@ vi.mock("nuqs", () => ({
 }));
 
 import { AuthenticationConfigLayout } from "./authentication-config";
+import { accessFromGrants, type FeatureAccess } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
+
+const memberWith = (grants: string[]): FeatureAccess => ({
+  status: "ready",
+  isOwner: false,
+  ownerName: null,
+  environment: "prod",
+  retry: () => undefined,
+  ...accessFromGrants(grants, false),
+});
 
 describe("AuthenticationConfigLayout", () => {
   beforeEach(() => {
@@ -172,5 +183,16 @@ describe("AuthenticationConfigLayout", () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = original;
     }
+  });
+
+  it("hides Add Role and the transfer actions without roles::manage (SPEC37 H13)", () => {
+    h.pathname = "/app/auth/roles";
+    render(
+      <FeatureAccessContext.Provider value={memberWith(["roles::view"])}>
+        <AuthenticationConfigLayout />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.queryByTestId("add-role")).toBeNull();
+    expect(screen.queryByTestId("iam-transfer")).toBeNull();
   });
 });

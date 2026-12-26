@@ -60,6 +60,7 @@ import { Pen } from "lucide-react";
 import { AddWorkflow } from "@/modules/logic/workflow/components/add-workflow";
 import { ImportWorkflow } from "@/modules/logic/workflow/components/import-workflow";
 import { useWorkflowExport } from "@/modules/logic/workflow/hooks/use-workflow-transfer";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const LOGIC_WORKFLOW_MODULE = "logic.workflow";
 
@@ -79,6 +80,7 @@ const WorkflowListSkeleton = ({ length }: { length: number }) => {
 
 const WorkflowEmptyState = () => {
   const { t } = useT(LOGIC_WORKFLOW_MODULE);
+  const canManage = useCan()("workflows", "manage");
   return (
     <div className="flex min-h-[320px] flex-col items-center justify-center px-6 py-12 text-center">
       <div className="flex h-14 w-14 items-center justify-center rounded-md bg-primary/10 text-primary">
@@ -90,20 +92,22 @@ const WorkflowEmptyState = () => {
       <p className="mt-2 max-w-md text-sm text-muted-foreground">
         {t("WORKFLOW_LIST.START_BUILDING_AN_AUTOMATION")}
       </p>
-      <div className="mt-6 flex items-center gap-3">
-        <AddWorkflow
-          variant="default"
-          label={t("WORKFLOW_LIST.CREATE_WORKFLOW")}
-          hideLabelOnMobile={false}
-          showIcon={false}
-        />
-        <ImportWorkflow
-          variant="outline"
-          label={t("WORKFLOW_LIST.IMPORT")}
-          hideLabelOnMobile={false}
-          showIcon={false}
-        />
-      </div>
+      {canManage && (
+        <div className="mt-6 flex items-center gap-3">
+          <AddWorkflow
+            variant="default"
+            label={t("WORKFLOW_LIST.CREATE_WORKFLOW")}
+            hideLabelOnMobile={false}
+            showIcon={false}
+          />
+          <ImportWorkflow
+            variant="outline"
+            label={t("WORKFLOW_LIST.IMPORT")}
+            hideLabelOnMobile={false}
+            showIcon={false}
+          />
+        </div>
+      )}
     </div>
   );
 };
@@ -173,6 +177,8 @@ export const WorkflowList = ({
   onSelectedIdsChange,
 }: WorkflowListProps) => {
   const { t } = useT(LOGIC_WORKFLOW_MODULE);
+  // Publishing, renaming, duplicating, exporting and deleting need `workflows::manage`; Open stays (SPEC37 H13).
+  const canManage = useCan()("workflows", "manage");
   const navigate = useNavigate();
   const [modal, setModal] = useState<{
     type: "delete" | "publish" | "publish_new" | "unpublish" | "duplicate" | "rename" | null;
@@ -307,6 +313,7 @@ export const WorkflowList = ({
                   <Switch
                     size="md"
                     checked={info.row.original.isPublished}
+                    disabled={!canManage}
                     onClick={(e) => e.stopPropagation()}
                     onCheckedChange={(_value) => {
                       if (!info.row.original.isPublished) {
@@ -369,104 +376,108 @@ export const WorkflowList = ({
                     <span>{t("WORKFLOW_LIST.OPEN")}</span>
                   </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setModal({
-                      type: "rename",
-                      data: { id: info.row.original.itemId, name: info.row.original.name },
-                    });
-                  }}
-                >
-                  <Pen className="mr-2 h-4 w-4" />
-                  <span>{t("WORKFLOW_LIST.RENAME")}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setModal({
-                      type: "duplicate",
-                      data: { id: info.row.original.itemId, name: info.row.original.name },
-                    });
-                  }}
-                >
-                  <Copy className="mr-2 h-4 w-4" />
-                  <span>{t("WORKFLOW_LIST.DUPLICATE")}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  disabled={isExporting}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void startExport({ workflowIds: [info.row.original.itemId] });
-                  }}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  <span>{t("WORKFLOW_LIST.EXPORT")}</span>
-                </DropdownMenuItem>
-                {!info.row.original.isPublished && (
-                  <DropdownMenuItem
-                    className="cursor-pointer"
-                    disabled={info.row.original.isPublished || !info.row.original.isDirty}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!info.row.original.isPublished && !info.row.original.isDirty) {
+                {canManage && (
+                  <>
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
                         setModal({
-                          type: "publish",
-                          data: { id: info.row.original.itemId },
+                          type: "rename",
+                          data: { id: info.row.original.itemId, name: info.row.original.name },
                         });
-                      } else {
-                        const id = Math.random().toString(16).substring(2, 10);
-                        setPublishVersionName(`Version ${id}`);
-                        setPublishDescription("");
+                      }}
+                    >
+                      <Pen className="mr-2 h-4 w-4" />
+                      <span>{t("WORKFLOW_LIST.RENAME")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
                         setModal({
-                          type: "publish_new",
-                          data: { id: info.row.original.itemId },
+                          type: "duplicate",
+                          data: { id: info.row.original.itemId, name: info.row.original.name },
                         });
-                      }
-                    }}
-                  >
-                    <Check className="mr-2 h-4 w-4" />
-                    <span>{t("WORKFLOW_LIST.PUBLISH")}</span>
-                  </DropdownMenuItem>
-                )}
+                      }}
+                    >
+                      <Copy className="mr-2 h-4 w-4" />
+                      <span>{t("WORKFLOW_LIST.DUPLICATE")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      disabled={isExporting}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void startExport({ workflowIds: [info.row.original.itemId] });
+                      }}
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      <span>{t("WORKFLOW_LIST.EXPORT")}</span>
+                    </DropdownMenuItem>
+                    {!info.row.original.isPublished && (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        disabled={info.row.original.isPublished || !info.row.original.isDirty}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!info.row.original.isPublished && !info.row.original.isDirty) {
+                            setModal({
+                              type: "publish",
+                              data: { id: info.row.original.itemId },
+                            });
+                          } else {
+                            const id = Math.random().toString(16).substring(2, 10);
+                            setPublishVersionName(`Version ${id}`);
+                            setPublishDescription("");
+                            setModal({
+                              type: "publish_new",
+                              data: { id: info.row.original.itemId },
+                            });
+                          }
+                        }}
+                      >
+                        <Check className="mr-2 h-4 w-4" />
+                        <span>{t("WORKFLOW_LIST.PUBLISH")}</span>
+                      </DropdownMenuItem>
+                    )}
 
-                {info.row.original.isPublished && (
-                  <DropdownMenuItem
-                    className="cursor-pointer"
-                    disabled={!info.row.original.isPublished}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setModal({
-                        type: "unpublish",
-                        data: { id: info.row.original.itemId },
-                      });
-                    }}
-                  >
-                    <Ban className="mr-2 h-4 w-4" />
-                    <span>{t("WORKFLOW_LIST.UNPUBLISH")}</span>
-                  </DropdownMenuItem>
-                )}
+                    {info.row.original.isPublished && (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        disabled={!info.row.original.isPublished}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setModal({
+                            type: "unpublish",
+                            data: { id: info.row.original.itemId },
+                          });
+                        }}
+                      >
+                        <Ban className="mr-2 h-4 w-4" />
+                        <span>{t("WORKFLOW_LIST.UNPUBLISH")}</span>
+                      </DropdownMenuItem>
+                    )}
 
-                <DropdownMenuItem
-                  className="cursor-pointer text-error"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setModal({ type: "delete", data: { id: info.row.original.itemId } });
-                  }}
-                >
-                  <Trash className="mr-2 h-4 w-4" />
-                  <span>{t("common:DELETE")}</span>
-                </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer text-error"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setModal({ type: "delete", data: { id: info.row.original.itemId } });
+                      }}
+                    >
+                      <Trash className="mr-2 h-4 w-4" />
+                      <span>{t("common:DELETE")}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         ),
       },
     ],
-    [isExporting, scoped, selectable, startExport, t],
+    [isExporting, scoped, selectable, startExport, t, canManage],
   );
 
   const handleRowClick = useCallback(

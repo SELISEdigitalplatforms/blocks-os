@@ -1,7 +1,16 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useProjectStore, useScopedPath, useT, tStatic } from "@seliseblocks/genesis-os";
-import { AlertTriangle, Download, EllipsisVertical, Loader2, Pause, Pen, Play, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Download,
+  EllipsisVertical,
+  Loader2,
+  Pause,
+  Pen,
+  Play,
+  Trash2,
+} from "lucide-react";
 import PageBreadcrumb from "@/components/breadcrumb/breadcrumb";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
@@ -23,13 +32,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui-kits/t
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { getProxyClientUrl } from "@/modules/logic/proxy/constants";
-import { useGetProxyById, useGetProxyOverview, useProxyExport, useToggleProxy } from "@/modules/logic/proxy/hooks";
-import { Proxy, ProxyKeyValue, ProxyResilience, ProxyRoute, ResponseFieldNode } from "@/modules/logic/proxy/types";
 import {
-  describeProxyAccess,
-  describeResilience,
-  pathsToTree,
-} from "@/modules/logic/proxy/utils";
+  useGetProxyById,
+  useGetProxyOverview,
+  useProxyExport,
+  useToggleProxy,
+} from "@/modules/logic/proxy/hooks";
+import {
+  Proxy,
+  ProxyKeyValue,
+  ProxyResilience,
+  ProxyRoute,
+  ResponseFieldNode,
+} from "@/modules/logic/proxy/types";
+import { describeProxyAccess, describeResilience, pathsToTree } from "@/modules/logic/proxy/utils";
 import { ProxyMethodBadge } from "@/modules/logic/proxy/components/proxy-method-badge";
 import { ProxyMethodChips } from "@/modules/logic/proxy/components/proxy-method-chips";
 import { ProxyStatusBadge } from "@/modules/logic/proxy/components/proxy-status-badge";
@@ -39,6 +55,7 @@ import { ProxyHistoryTab } from "@/modules/logic/proxy/components/proxy-history-
 import { DeleteProxyDialog } from "@/modules/logic/proxy/components/delete-proxy-dialog";
 import { VariablesButton } from "@/modules/logic/proxy/components/variables-button";
 import { renderRichText } from "@/modules/logic/lib/rich-text";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const LOGIC_PROXY_MODULE = "logic.proxy";
 const COMMON_EDIT = "common:EDIT";
@@ -118,11 +135,14 @@ const describeExtras = (
   proxyWide: Pick<Proxy, "bodyMerge">,
 ): string[] => {
   const extras: string[] = [];
-  if (route.bodyMerge?.length) extras.push(t("PROXY_DETAILS.BODY_FIELDS", { count: route.bodyMerge.length }));
+  if (route.bodyMerge?.length)
+    extras.push(t("PROXY_DETAILS.BODY_FIELDS", { count: route.bodyMerge.length }));
   else if (!route.bodyMerge && proxyWide.bodyMerge.length)
     extras.push(t("PROXY_DETAILS.BODY_FIELDS_PROXY_WIDE", { count: proxyWide.bodyMerge.length }));
-  if (route.headers?.length) extras.push(t("PROXY_DETAILS.EXTRA_HEADERS", { count: route.headers.length }));
-  if (route.query?.length) extras.push(t("PROXY_DETAILS.EXTRA_QUERY_PARAMS", { count: route.query.length }));
+  if (route.headers?.length)
+    extras.push(t("PROXY_DETAILS.EXTRA_HEADERS", { count: route.headers.length }));
+  if (route.query?.length)
+    extras.push(t("PROXY_DETAILS.EXTRA_QUERY_PARAMS", { count: route.query.length }));
   return extras;
 };
 
@@ -178,7 +198,9 @@ const EndpointRow = ({
     <li className="rounded-lg border bg-card p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <ProxyMethodBadge method={route.method} />
-        <code className="font-mono text-xs">{route.path ? route.path : t("PROXY_DETAILS.BASE_PATH")}</code>
+        <code className="font-mono text-xs">
+          {route.path ? route.path : t("PROXY_DETAILS.BASE_PATH")}
+        </code>
       </div>
       <dl className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
         <dt className="text-muted-foreground">{t("PROXY_DETAILS.YOUR_CLIENT_CALLS")}</dt>
@@ -351,7 +373,10 @@ const ProxyOverviewSkeleton = () => (
 const ProxyDetailsSkeleton = () => {
   const { t } = useT(LOGIC_PROXY_MODULE);
   return (
-    <output aria-label={t("PROXY_DETAILS.LOADING_PROXY_DETAILS")} className="flex min-h-screen flex-col">
+    <output
+      aria-label={t("PROXY_DETAILS.LOADING_PROXY_DETAILS")}
+      className="flex min-h-screen flex-col"
+    >
       <div className="px-6 pb-2 pt-4">
         <Skeleton className="h-5 w-full max-w-xs" />
       </div>
@@ -410,7 +435,13 @@ const ConfigurationStepCard = ({
  * "Needs secret": names the proxy uses that are not linked and match no single secret here — usually
  * right after an import. The server computes it on every read; adding the secret is the whole fix.
  */
-const NeedsSecretBanner = ({ missing, duplicates }: { missing: string[]; duplicates: string[] }) => {
+const NeedsSecretBanner = ({
+  missing,
+  duplicates,
+}: {
+  missing: string[];
+  duplicates: string[];
+}) => {
   const { t } = useT(LOGIC_PROXY_MODULE);
   const absent = missing.filter((name) => !duplicates.includes(name));
   return (
@@ -424,12 +455,18 @@ const NeedsSecretBanner = ({ missing, duplicates }: { missing: string[]; duplica
         <div className="min-w-0 space-y-1">
           {absent.length ? (
             <p>
-              {renderRichText(t("PROXY_DETAILS.N_0_NEEDS_SECRET_0", { value: absent.join(", ") }), [(children) => <span className="font-semibold">{children}</span>, (children) => <span className="font-mono">{children}</span>])}
+              {renderRichText(t("PROXY_DETAILS.N_0_NEEDS_SECRET_0", { value: absent.join(", ") }), [
+                (children) => <span className="font-semibold">{children}</span>,
+                (children) => <span className="font-mono">{children}</span>,
+              ])}
             </p>
           ) : null}
           {duplicates.length ? (
             <p>
-              {renderRichText(t("PROXY_DETAILS.MORE_THAN_ONE_SECRET", { value: duplicates.join(", ") }), [(children) => <span className="font-mono">{children}</span>])}
+              {renderRichText(
+                t("PROXY_DETAILS.MORE_THAN_ONE_SECRET", { value: duplicates.join(", ") }),
+                [(children) => <span className="font-mono">{children}</span>],
+              )}
             </p>
           ) : null}
         </div>
@@ -446,14 +483,36 @@ const ToggleIcon = ({ pending, enabled }: Readonly<{ pending: boolean; enabled: 
 };
 
 const proxyDetailTabs = [
-  { value: "overview", get label() { return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.OVERVIEW"); } },
-  { value: "test", get label() { return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.TEST"); } },
-  { value: "logs", get label() { return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.LOGS"); } },
-  { value: "history", get label() { return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.HISTORY"); } },
+  {
+    value: "overview",
+    get label() {
+      return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.OVERVIEW");
+    },
+  },
+  {
+    value: "test",
+    get label() {
+      return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.TEST");
+    },
+  },
+  {
+    value: "logs",
+    get label() {
+      return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.LOGS");
+    },
+  },
+  {
+    value: "history",
+    get label() {
+      return tStatic(LOGIC_PROXY_MODULE, "PROXY_DETAILS.HISTORY");
+    },
+  },
 ];
 
 export const ProxyDetails = () => {
   const { t } = useT(LOGIC_PROXY_MODULE);
+  // Status, edit, export and delete need `proxies::manage` (SPEC37 H13).
+  const canManage = useCan()("proxies", "manage");
   const navigate = useNavigate();
   const selectedProject = useProjectStore().selectedProject;
   const scoped = useScopedPath();
@@ -469,7 +528,9 @@ export const ProxyDetails = () => {
   const toggleProxy = useToggleProxy();
   const exportProxy = useProxyExport();
   const toggleLabel = proxy?.enabled ? t("PROXY_DETAILS.PAUSE") : t("PROXY_DETAILS.RESUME");
-  const pendingToggleLabel = proxy?.enabled ? t("PROXY_DETAILS.PAUSING") : t("PROXY_DETAILS.RESUMING");
+  const pendingToggleLabel = proxy?.enabled
+    ? t("PROXY_DETAILS.PAUSING")
+    : t("PROXY_DETAILS.RESUMING");
   const currentToggleLabel = toggleProxy.isPending ? pendingToggleLabel : toggleLabel;
 
   useEffect(() => {
@@ -507,9 +568,15 @@ export const ProxyDetails = () => {
     });
     if (!res.isSuccess)
       return showErrorToast({
-        errors: res.errors || (enabled ? t("PROXY_DETAILS.FAILED_TO_RESUME_PROXY") : t("PROXY_DETAILS.FAILED_TO_PAUSE_PROXY")),
+        errors:
+          res.errors ||
+          (enabled
+            ? t("PROXY_DETAILS.FAILED_TO_RESUME_PROXY")
+            : t("PROXY_DETAILS.FAILED_TO_PAUSE_PROXY")),
       });
-    showSuccessToast({ description: enabled ? t("PROXY_DETAILS.PROXY_RESUMED") : t("PROXY_DETAILS.PROXY_PAUSED") });
+    showSuccessToast({
+      description: enabled ? t("PROXY_DETAILS.PROXY_RESUMED") : t("PROXY_DETAILS.PROXY_PAUSED"),
+    });
   };
 
   const handleExport = () => exportProxy.handleExport(proxy);
@@ -517,13 +584,20 @@ export const ProxyDetails = () => {
   return (
     <div className="flex min-h-screen flex-col">
       <div className="px-6 pb-2 pt-4">
-        <PageBreadcrumb breadcrumbIndex={3} customTitles={proxy.name ? { [pathname]: proxy.name } : undefined} />
+        <PageBreadcrumb
+          breadcrumbIndex={3}
+          customTitles={proxy.name ? { [pathname]: proxy.name } : undefined}
+        />
       </div>
       <div className="flex-1 space-y-6 px-6 pb-8 pt-4">
         <div className="flex items-center justify-between gap-4 sm:items-start mb-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <span
-              aria-label={t(proxy.enabled ? "PROXY_DETAILS.LIVE_STATUS_INDICATOR" : "PROXY_DETAILS.PAUSED_STATUS_INDICATOR")}
+              aria-label={t(
+                proxy.enabled
+                  ? "PROXY_DETAILS.LIVE_STATUS_INDICATOR"
+                  : "PROXY_DETAILS.PAUSED_STATUS_INDICATOR",
+              )}
               className={cn(
                 "h-2 w-2 shrink-0 rounded-full",
                 proxy.enabled ? "bg-success" : "bg-slate-400 dark:bg-slate-500",
@@ -534,100 +608,111 @@ export const ProxyDetails = () => {
               <ProxyStatusBadge proxy={proxy} />
             </div>
           </div>
-          <div className="shrink-0 sm:hidden">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" aria-label={t("PROXY_DETAILS.PROXY_ACTIONS")}>
-                  <EllipsisVertical className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  disabled={toggleProxy.isPending}
-                  onClick={handleToggleEnabled}
-                >
-                  <ToggleIcon pending={toggleProxy.isPending} enabled={proxy.enabled} />
-                  <span>{currentToggleLabel}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  onClick={() => navigate(scoped(`proxy/${proxy.id}/edit`))}
-                >
-                  <Pen className="mr-2 h-4 w-4" />
-                  <span>{t(COMMON_EDIT)}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  disabled={exportProxy.isPending}
-                  onClick={handleExport}
-                >
+          {canManage && (
+            <div className="shrink-0 sm:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label={t("PROXY_DETAILS.PROXY_ACTIONS")}
+                  >
+                    <EllipsisVertical className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    disabled={toggleProxy.isPending}
+                    onClick={handleToggleEnabled}
+                  >
+                    <ToggleIcon pending={toggleProxy.isPending} enabled={proxy.enabled} />
+                    <span>{currentToggleLabel}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onClick={() => navigate(scoped(`proxy/${proxy.id}/edit`))}
+                  >
+                    <Pen className="mr-2 h-4 w-4" />
+                    <span>{t(COMMON_EDIT)}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    disabled={exportProxy.isPending}
+                    onClick={handleExport}
+                  >
+                    <Download className="mr-2 h-4 w-4" />
+                    <span>{t(PROXY_DETAILS_EXPORT)}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer text-destructive focus:text-destructive"
+                    disabled={toggleProxy.isPending}
+                    onClick={() => setIsDeleteOpen(true)}
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    <span>{t(COMMON_DELETE)}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+          {canManage && (
+            <div className="hidden flex-wrap gap-3 sm:flex">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={toggleProxy.isPending}
+                aria-label={currentToggleLabel}
+                title={currentToggleLabel}
+                onClick={handleToggleEnabled}
+              >
+                <ToggleIcon pending={toggleProxy.isPending} enabled={proxy.enabled} />
+                {currentToggleLabel}
+              </Button>
+              <Button
+                aria-label={t(COMMON_EDIT)}
+                title={t(COMMON_EDIT)}
+                onClick={() => navigate(scoped(`proxy/${proxy.id}/edit`))}
+              >
+                <Pen className="mr-2 h-4 w-4" />
+                {t(COMMON_EDIT)}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={exportProxy.isPending}
+                aria-label={t(PROXY_DETAILS_EXPORT)}
+                title={t("PROXY_DETAILS.DOWNLOAD_THIS_PROXY_AS")}
+                onClick={handleExport}
+              >
+                {exportProxy.isPending ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
                   <Download className="mr-2 h-4 w-4" />
-                  <span>{t(PROXY_DETAILS_EXPORT)}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer text-destructive focus:text-destructive"
-                  disabled={toggleProxy.isPending}
-                  onClick={() => setIsDeleteOpen(true)}
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  <span>{t(COMMON_DELETE)}</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <div className="hidden flex-wrap gap-3 sm:flex">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={toggleProxy.isPending}
-              aria-label={currentToggleLabel}
-              title={currentToggleLabel}
-              onClick={handleToggleEnabled}
-            >
-              <ToggleIcon pending={toggleProxy.isPending} enabled={proxy.enabled} />
-              {currentToggleLabel}
-            </Button>
-            <Button
-              aria-label={t(COMMON_EDIT)}
-              title={t(COMMON_EDIT)}
-              onClick={() => navigate(scoped(`proxy/${proxy.id}/edit`))}
-            >
-              <Pen className="mr-2 h-4 w-4" />
-              {t(COMMON_EDIT)}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={exportProxy.isPending}
-              aria-label={t(PROXY_DETAILS_EXPORT)}
-              title={t("PROXY_DETAILS.DOWNLOAD_THIS_PROXY_AS")}
-              onClick={handleExport}
-            >
-              {exportProxy.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="mr-2 h-4 w-4" />
-              )}
-              {t(PROXY_DETAILS_EXPORT)}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="gap-2 text-destructive hover:text-destructive"
-              disabled={toggleProxy.isPending}
-              aria-label={t(COMMON_DELETE)}
-              title={t(COMMON_DELETE)}
-              onClick={() => setIsDeleteOpen(true)}
-            >
-              <Trash2 className="h-4 w-4" />
-              {t(COMMON_DELETE)}
-            </Button>
-          </div>
+                )}
+                {t(PROXY_DETAILS_EXPORT)}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2 text-destructive hover:text-destructive"
+                disabled={toggleProxy.isPending}
+                aria-label={t(COMMON_DELETE)}
+                title={t(COMMON_DELETE)}
+                onClick={() => setIsDeleteOpen(true)}
+              >
+                <Trash2 className="h-4 w-4" />
+                {t(COMMON_DELETE)}
+              </Button>
+            </div>
+          )}
         </div>
 
         {proxy.missingSecrets?.length ? (
-          <NeedsSecretBanner missing={proxy.missingSecrets} duplicates={proxy.duplicateSecrets ?? []} />
+          <NeedsSecretBanner
+            missing={proxy.missingSecrets}
+            duplicates={proxy.duplicateSecrets ?? []}
+          />
         ) : null}
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 mt-0!">
@@ -661,9 +746,19 @@ export const ProxyDetails = () => {
             ) : (
               <>
                 <div className="grid gap-4 md:grid-cols-3">
-                  <MetricCard label={t("PROXY_DETAILS.RECENT_CALLS")} value={calls24h.toLocaleString()} />
-                  <MetricCard label={t("PROXY_DETAILS.AVG_LATENCY")} value={t("PROXY_DETAILS.MS", { value: averageLatency })} />
-                  <MetricCard label={t("PROXY_DETAILS.ERROR_RATE")} value={t("PROXY_DETAILS.PERCENT", { value: errorRate })} danger={errorRateIsHigh} />
+                  <MetricCard
+                    label={t("PROXY_DETAILS.RECENT_CALLS")}
+                    value={calls24h.toLocaleString()}
+                  />
+                  <MetricCard
+                    label={t("PROXY_DETAILS.AVG_LATENCY")}
+                    value={t("PROXY_DETAILS.MS", { value: averageLatency })}
+                  />
+                  <MetricCard
+                    label={t("PROXY_DETAILS.ERROR_RATE")}
+                    value={t("PROXY_DETAILS.PERCENT", { value: errorRate })}
+                    danger={errorRateIsHigh}
+                  />
                 </div>
 
                 <Card className="rounded-xl">
@@ -680,7 +775,9 @@ export const ProxyDetails = () => {
                           {clientUrlFor("")}
                         </p>
                         <p className="mt-2 text-xs text-muted-foreground">
-                          {t("PROXY_DETAILS.ENDPOINTS_LISTED_BELOW", { count: proxy.routes.length || proxy.methods.length })}
+                          {t("PROXY_DETAILS.ENDPOINTS_LISTED_BELOW", {
+                            count: proxy.routes.length || proxy.methods.length,
+                          })}
                         </p>
                       </ConfigurationStepCard>
                       <ConfigurationStepCard eyebrow={t("PROXY_DETAILS.BLOCKS_ADDS")} active>
@@ -708,7 +805,9 @@ export const ProxyDetails = () => {
                         {t("PROXY_DETAILS.WHO_CAN_CALL_IT")}
                       </p>
                       <p className="mt-1 text-sm font-medium">
-                        {proxy.access.kind === "public" ? t("PROXY_DETAILS.PUBLIC") : t("PROXY_DETAILS.BLOCKS_TOKEN")}
+                        {proxy.access.kind === "public"
+                          ? t("PROXY_DETAILS.PUBLIC")
+                          : t("PROXY_DETAILS.BLOCKS_TOKEN")}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {describeProxyAccess(proxy.access)}

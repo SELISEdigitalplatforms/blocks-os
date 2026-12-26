@@ -38,6 +38,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 
 import { ProfileImageUploader } from "./profile-image-uploader";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const makeFile = (type: string, sizeBytes = 10) => {
   const file = new File([new Uint8Array(sizeBytes)], "avatar.png", { type });
@@ -47,7 +48,10 @@ const makeFile = (type: string, sizeBytes = 10) => {
 beforeEach(() => {
   vi.clearAllMocks();
   h.userByIdData = { data: { profileImageUrl: "" } };
-  Object.defineProperty(URL, "createObjectURL", { value: () => "blob:preview", configurable: true });
+  Object.defineProperty(URL, "createObjectURL", {
+    value: () => "blob:preview",
+    configurable: true,
+  });
 });
 
 describe("ProfileImageUploader", () => {
@@ -76,7 +80,9 @@ describe("ProfileImageUploader", () => {
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [makeFile("image/png")] } });
     await waitFor(() => expect(h.preSigned).toHaveBeenCalled());
-    await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ url: "https://up", file: expect.any(File) }));
+    await waitFor(() =>
+      expect(h.upload).toHaveBeenCalledWith({ url: "https://up", file: expect.any(File) }),
+    );
     await waitFor(() => expect(h.updateUser).toHaveBeenCalled());
     await waitFor(() => expect(h.showSuccess).toHaveBeenCalled());
     expect(h.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["user"] });
@@ -92,9 +98,7 @@ describe("ProfileImageUploader", () => {
   it("renders the stored profile image when the user has one", () => {
     h.userByIdData = { data: { profileImageUrl: "https://cdn/stored.png" } };
     render(<ProfileImageUploader projectKey="p1" id="u1" />);
-    expect(screen.getByAltText("Profile Image").getAttribute("src")).toBe(
-      "https://cdn/stored.png",
-    );
+    expect(screen.getByAltText("Profile Image").getAttribute("src")).toBe("https://cdn/stored.png");
   });
 
   it("opens the hidden file picker when the change-image button is pressed", () => {
@@ -143,9 +147,7 @@ describe("ProfileImageUploader", () => {
     const { container } = render(<ProfileImageUploader projectKey="p1" id="u1" />);
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [makeFile("image/png")] } });
-    await waitFor(() =>
-      expect(h.showError).toHaveBeenCalledWith({ errors: { file: "rejected" } }),
-    );
+    await waitFor(() => expect(h.showError).toHaveBeenCalledWith({ errors: { file: "rejected" } }));
   });
 
   it("shows a generic error toast when the upload throws a plain error", async () => {
@@ -231,5 +233,27 @@ describe("ProfileImageUploader", () => {
       expect(h.showError).toHaveBeenCalledWith({ errors: "real_file_type_mismatch" }),
     );
     expect(h.updateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProfileImageUploader access (SPEC37 Appendix B)", () => {
+  it("without users::edit the picture shows without a way to change it", () => {
+    const { container } = render(
+      <WithGrants grants={["users::view"]}>
+        <ProfileImageUploader projectKey="p1" id="u1" />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: "Change image" })).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(container.querySelector("img")).not.toBeNull();
+  });
+
+  it("users::edit brings the upload", () => {
+    const { container } = render(
+      <WithGrants grants={["users::view", "users::edit"]}>
+        <ProfileImageUploader projectKey="p1" id="u1" />
+      </WithGrants>,
+    );
+    expect(container.querySelector('input[type="file"]')).not.toBeNull();
   });
 });

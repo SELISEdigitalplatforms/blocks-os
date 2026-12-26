@@ -43,6 +43,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { UserActionMenu } from "./user-action-menu";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { manageability, resetManageability } from "@/test-utils/__mocks__/user-manageability.mock";
 
 type TestUser = {
@@ -302,5 +303,38 @@ describe("UserActionMenu", () => {
     }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(reason.textContent).toContain("You can't manage this user");
+  });
+});
+
+describe("UserActionMenu access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    return render(
+      <WithGrants grants={grants}>
+        <QueryClientProvider client={client}>
+          <UserActionMenu id="u1" projectKey="tenant-1" />
+        </QueryClientProvider>
+      </WithGrants>,
+    );
+  };
+
+  it("view only: no menu once the user is loaded", async () => {
+    renderAs(["users::view"]);
+    await waitFor(() => expect(svc.getUserById).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "More actions" })).toBeNull());
+  });
+
+  it("reset only: Reset Password without Deactivate", async () => {
+    renderAs(["users::view", "users::reset"]);
+    const { menu } = await openMenu();
+    expect(itemNames(menu)).toEqual(["Reset Password"]);
+  });
+
+  it("status only: Deactivate without Reset Password", async () => {
+    renderAs(["users::view", "users::status"]);
+    const { menu } = await openMenu();
+    expect(itemNames(menu)).toEqual(["Deactivate account"]);
   });
 });

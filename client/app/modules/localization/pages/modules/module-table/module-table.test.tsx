@@ -7,6 +7,7 @@ import { useGetLanguageModules } from "@/modules/localization/hooks/use-language
 import { useCurrentUser } from "@/modules/localization/hooks/use-user-lookup";
 import { userLookupService } from "@/modules/localization/services/user-lookup.service";
 import { ModuleTable } from "./module-table";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const navigate = vi.fn();
 
@@ -305,5 +306,27 @@ describe("language-module/module-table", () => {
     expect(screen.getByText("Module 10")).toBeTruthy();
     expect(screen.queryByText("Module 11")).toBeNull();
     expect(screen.queryByText("Module 12")).toBeNull();
+  });
+});
+
+describe("ModuleTable access (SPEC37 H13)", () => {
+  it("view only: no New Module", () => {
+    mockModules.mockReturnValue({ isLoading: false, data: [], refetch: vi.fn() } as never);
+    renderWithProviders(
+      <WithGrants grants={["modules::view"]}>
+        <ModuleTable />
+      </WithGrants>,
+    );
+    expect(screen.queryByText("New Module")).toBeNull();
+  });
+
+  it("modules::manage brings New Module", () => {
+    mockModules.mockReturnValue({ isLoading: false, data: [], refetch: vi.fn() } as never);
+    renderWithProviders(
+      <WithGrants grants={["modules::view", "modules::manage"]}>
+        <ModuleTable />
+      </WithGrants>,
+    );
+    expect(screen.getByText("New Module")).toBeTruthy();
   });
 });
