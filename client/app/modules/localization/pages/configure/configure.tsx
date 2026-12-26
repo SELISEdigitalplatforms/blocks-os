@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui-kits/badge/badge";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
@@ -303,6 +304,12 @@ type WebhookFormValues = z.infer<ReturnType<typeof buildWebhookSchema>>;
 
 function Configure() {
   const { t } = useT(MODULE);
+  // SPEC37 H13: import/export need `language::transfer`; languages and the webhook `language::edit`,
+  // deleting a language `language::delete`.
+  const can = useCan();
+  const canEdit = can("language", "edit");
+  const canDelete = can("language", "delete");
+  const canTransfer = can("language", "transfer");
   const [isNewLanguageDialogOpen, setIsNewLanguageDialogOpen] = useState(false);
   const [isMakeDefaultDialogOpen, setIsMakeDefaultDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -509,6 +516,7 @@ function Configure() {
       enableHiding: false,
       header: ActionsHeader,
       cell: ({ row }) => {
+        if (!canEdit && !canDelete) return null;
         return (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -517,27 +525,31 @@ function Configure() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                className="cursor-pointer"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onMakeDefaultClick(row.getValue("languageName"));
-                }}
-              >
-                <Star className="mr-2 h-4 w-4" />
-                <span>{t("CONFIGURE.MAKE_DEFAULT_TITLE")}</span>
-              </DropdownMenuItem>
+              {canEdit && (
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMakeDefaultClick(row.getValue("languageName"));
+                  }}
+                >
+                  <Star className="mr-2 h-4 w-4" />
+                  <span>{t("CONFIGURE.MAKE_DEFAULT_TITLE")}</span>
+                </DropdownMenuItem>
+              )}
 
-              <DropdownMenuItem
-                className="cursor-pointer text-error"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteLanguageClick(row.getValue("languageName"));
-                }}
-              >
-                <Trash className="mr-2 h-4 w-4" />
-                <span>{t("CONFIGURE.DELETE_TITLE")}</span>
-              </DropdownMenuItem>
+              {canDelete && (
+                <DropdownMenuItem
+                  className="cursor-pointer text-error"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteLanguageClick(row.getValue("languageName"));
+                  }}
+                >
+                  <Trash className="mr-2 h-4 w-4" />
+                  <span>{t("CONFIGURE.DELETE_TITLE")}</span>
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         );
@@ -567,28 +579,32 @@ function Configure() {
       <div className="flex items-end justify-between">
         <h1 className="mt-5 text-2xl font-semibold">{t("CONFIGURE.PAGE_TITLE")}</h1>
         <div className="flex items-center gap-2">
-          <LocalizationTransferActions
-            selectedIds={exportIds}
-            onExported={() => setSelectedIds(new Set())}
-          />
-          <Dialog open={isNewLanguageDialogOpen} onOpenChange={setIsNewLanguageDialogOpen}>
-            <DialogTrigger asChild>
-              <Button
-                size="sm"
-                variant="default"
-                className="h-10 bg-primary text-sm text-primary-foreground"
-              >
-                <Plus className="mr-2 h-5 w-5" />
-                <span className="sr-only sm:not-sr-only">{t("CONFIGURE.NEW_LANGUAGE")}</span>
-              </Button>
-            </DialogTrigger>
-            {isNewLanguageDialogOpen && (
-              <NewLanguage
-                onClose={(val) => setIsNewLanguageDialogOpen(val ?? false)}
-                existingLanguages={languageListData || []}
-              />
-            )}
-          </Dialog>
+          {canTransfer && (
+            <LocalizationTransferActions
+              selectedIds={exportIds}
+              onExported={() => setSelectedIds(new Set())}
+            />
+          )}
+          {canEdit && (
+            <Dialog open={isNewLanguageDialogOpen} onOpenChange={setIsNewLanguageDialogOpen}>
+              <DialogTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="h-10 bg-primary text-sm text-primary-foreground"
+                >
+                  <Plus className="mr-2 h-5 w-5" />
+                  <span className="sr-only sm:not-sr-only">{t("CONFIGURE.NEW_LANGUAGE")}</span>
+                </Button>
+              </DialogTrigger>
+              {isNewLanguageDialogOpen && (
+                <NewLanguage
+                  onClose={(val) => setIsNewLanguageDialogOpen(val ?? false)}
+                  existingLanguages={languageListData || []}
+                />
+              )}
+            </Dialog>
+          )}
         </div>
       </div>
       <Card className="mt-6 rounded-sm border border-border shadow-none">
@@ -729,17 +745,19 @@ function Configure() {
                   )}
                 />
               </div>
-              <div className="flex justify-end">
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="default"
-                  className="h-10 bg-primary text-sm text-primary-foreground"
-                  disabled={isSaveWebhookPending || !isWebhookFormDirty}
-                >
-                  {t("CONFIGURE.SAVE_WEBHOOK")}
-                </Button>
-              </div>
+              {canEdit && (
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="default"
+                    className="h-10 bg-primary text-sm text-primary-foreground"
+                    disabled={isSaveWebhookPending || !isWebhookFormDirty}
+                  >
+                    {t("CONFIGURE.SAVE_WEBHOOK")}
+                  </Button>
+                </div>
+              )}
             </form>
           </Form>
         </CardContent>

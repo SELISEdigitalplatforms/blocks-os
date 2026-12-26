@@ -1,4 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Label } from "@/components/ui-kits/label/label";
 import {
   DialogClose,
@@ -169,7 +170,9 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
       // A rejected request (for example a 400 for text over the assistant's limits) is an HttpError whose
       // message is raw JSON; getHttpErrorMessage shows the server's message instead.
       description:
-        outcome.status === "empty" ? formatErrorMessage(outcome.errors) : getHttpErrorMessage(outcome.error),
+        outcome.status === "empty"
+          ? formatErrorMessage(outcome.errors)
+          : getHttpErrorMessage(outcome.error),
     });
   }
 
@@ -243,14 +246,15 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
   };
   // Same condition as the "used in the translation" hint.
   const allTermsUsed =
-    termCounts.terms > 0 &&
-    termCounts.pending === 0 &&
-    termCounts.insertable === termCounts.terms;
+    termCounts.terms > 0 && termCounts.pending === 0 && termCounts.insertable === termCounts.terms;
   // Only while some glossary is not in the translation yet: inserting a used one duplicates it.
   const canInsertTerm = !destinationLanguage?.isDefault && termCounts.pending > 0;
   const termShortcut = getGlossaryTermMenuShortcut();
   // Not while editing the default language (nothing to translate), nor for text that already is a glossary.
+  // Adding a glossary term needs `glossary::manage` (SPEC37 Appendix B).
+  const canManageGlossary = useCan()("glossary", "manage");
   const canAddSelectionToGlossary =
+    canManageGlossary &&
     !!sourceSelection &&
     !destinationLanguage?.isDefault &&
     !isMatchedGlossaryName(sourceSelection, sourceMatches);
@@ -267,7 +271,9 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
               id="edit-translation-source-label"
               className="text-sm font-medium text-medium-emphasis"
             >
-              {t("EDIT_TRANSLATION.SOURCE_LABEL", { language: defaultLanguage?.languageName ?? "" })}
+              {t("EDIT_TRANSLATION.SOURCE_LABEL", {
+                language: defaultLanguage?.languageName ?? "",
+              })}
             </p>
             {terms.length > 0 && (
               <p className="flex items-center gap-1.5 text-xs text-low-emphasis">
@@ -322,7 +328,9 @@ const EditTranslation: React.FC<EditTranslationProps> = ({
               htmlFor="destinationLanguageText"
               className="text-sm font-medium text-high-emphasis"
             >
-              {t("EDIT_TRANSLATION.TRANSLATION_LABEL", { language: destinationLanguage?.languageName ?? "" })}
+              {t("EDIT_TRANSLATION.TRANSLATION_LABEL", {
+                language: destinationLanguage?.languageName ?? "",
+              })}
             </Label>
             <div className="flex shrink-0 items-center gap-2">
               {canInsertTerm && (

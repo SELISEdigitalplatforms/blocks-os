@@ -1,4 +1,5 @@
 import { useRef, useCallback, type ReactNode } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import {
   Card,
   CardContent,
@@ -60,6 +61,10 @@ import { useParams } from "react-router";
 
 const KeyDetails = () => {
   const { t } = useT("localization.keys");
+  // Auto-translate needs `language::edit`, delete `language::delete` (SPEC37 H13).
+  const can = useCan();
+  const canEdit = can("language", "edit");
+  const canDelete = can("language", "delete");
   const { keyId } = useParams<{ keyId: string }>();
   const id = keyId ?? "";
   const { data: blocksLanguageKeyData } = useGetBlocksLanguageKeyById(id);
@@ -301,28 +306,29 @@ const KeyDetails = () => {
           </TabsList>
           {tabId === "details" ? (
             <div className="flex gap-2">
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button size="default" variant="outline" className="px-2">
-                    <EllipsisVertical className="h-5 w-5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuRadioGroup value="options">
-                    <DropdownMenuRadioItem
-                      value="autoTranslate"
-                      className="gap-2 py-2 pl-2 text-high-emphasis"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setAutoTranslateModalOpen(true);
-                      }}
-                    >
-                      <Wand className="h-3.5 w-3.5" />
-                      <p className="hover gap-2 border-none pl-0">
-                        {t("KEY_DETAILS.AUTO_TRANSLATE")}
-                      </p>
-                    </DropdownMenuRadioItem>
-                    {/* <DropdownMenuRadioItem
+              {canEdit && (
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="default" variant="outline" className="px-2">
+                      <EllipsisVertical className="h-5 w-5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent>
+                    <DropdownMenuRadioGroup value="options">
+                      <DropdownMenuRadioItem
+                        value="autoTranslate"
+                        className="gap-2 py-2 pl-2 text-high-emphasis"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setAutoTranslateModalOpen(true);
+                        }}
+                      >
+                        <Wand className="h-3.5 w-3.5" />
+                        <p className="hover gap-2 border-none pl-0">
+                          {t("KEY_DETAILS.AUTO_TRANSLATE")}
+                        </p>
+                      </DropdownMenuRadioItem>
+                      {/* <DropdownMenuRadioItem
                         value="autoTranslate"
                         className="gap-2 py-2 pl-2 text-high-emphasis"
                         onClick={(e) => {
@@ -333,16 +339,17 @@ const KeyDetails = () => {
                         <Bolt className="h-3.5 w-3.5" />
                         <p className="hover gap-2 border-none pl-0">Configure auto-translation</p>
                       </DropdownMenuRadioItem> */}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-                <Dialog open={openGptPromt} onOpenChange={setGptPromt}>
-                  <GptPrompt
-                    defaultValue={keyDetails.context}
-                    keyDetails={keyDetails}
-                    onClose={setGptPromt}
-                  />
-                </Dialog>
-              </DropdownMenu>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                  <Dialog open={openGptPromt} onOpenChange={setGptPromt}>
+                    <GptPrompt
+                      defaultValue={keyDetails.context}
+                      keyDetails={keyDetails}
+                      onClose={setGptPromt}
+                    />
+                  </Dialog>
+                </DropdownMenu>
+              )}
               <Dialog open={autoTranslateModalOpen} onOpenChange={setAutoTranslateModalOpen}>
                 <DialogContent>
                   <DialogHeader className="mb-4">
@@ -379,20 +386,22 @@ const KeyDetails = () => {
                   </Button>
                 </DialogTrigger>
               </Dialog> */}
-              <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
-                <DialogTrigger asChild>
-                  <Button size="default" variant="outline" className="gap-2">
-                    <Trash className="h-4 w-4 text-error" />
-                    <span className="sr-only text-error sm:not-sr-only sm:whitespace-nowrap">
-                      {t("common:DELETE")}
-                    </span>
-                  </Button>
-                </DialogTrigger>
-                <DeleteLanguageKey
-                  itemId={keyDetails.itemId}
-                  onClose={() => setDeleteModalOpen(false)}
-                />
-              </Dialog>
+              {canDelete && (
+                <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+                  <DialogTrigger asChild>
+                    <Button size="default" variant="outline" className="gap-2">
+                      <Trash className="h-4 w-4 text-error" />
+                      <span className="sr-only text-error sm:not-sr-only sm:whitespace-nowrap">
+                        {t("common:DELETE")}
+                      </span>
+                    </Button>
+                  </DialogTrigger>
+                  <DeleteLanguageKey
+                    itemId={keyDetails.itemId}
+                    onClose={() => setDeleteModalOpen(false)}
+                  />
+                </Dialog>
+              )}
               {/* <Button
                 size="default"
                 className="gap-2"
