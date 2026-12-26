@@ -15,6 +15,7 @@ import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { useState } from "react";
 import { PermissionsSelectionPanel } from "./permissions-selection-panel";
 import { ApplyPermissionChangesDialog } from "./apply-permission-changes-dialog";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /**
  * Roles in this organization are the source every other organization's copy is created from, which
@@ -43,6 +44,8 @@ type PendingChange = { added: string[]; removed: string[] };
 
 export function RoleDetailsContainer() {
   const { t } = useT("os.idp.roles");
+  // Editing the role's permissions needs `roles::manage` (SPEC37 H13).
+  const canManage = useCan()("roles", "manage");
   const role = useRoleDetailsStore((state) => state.role);
   const isEditMode = useRoleDetailsStore((state) => state.isEditMode);
   const discardChanges = useRoleDetailsStore((state) => state.discardChanges);
@@ -142,14 +145,14 @@ export function RoleDetailsContainer() {
           customTitles={breadcrumbTitles}
         />
         <div className="flex shrink-0 items-center gap-2">
-          {!isEditMode && editBlock && (
+          {canManage && !isEditMode && editBlock && (
             <DisabledReason reason={editBlock}>
               <Button variant="outline" disabled>
                 <span>{t("ROLE_DETAILS.EDIT_PERMISSIONS")}</span>
               </Button>
             </DisabledReason>
           )}
-          {!isEditMode && !editBlock && (
+          {canManage && !isEditMode && !editBlock && (
             <Button variant="outline" onClick={() => changeEditMode(true)}>
               <span>{t("ROLE_DETAILS.EDIT_PERMISSIONS")}</span>
             </Button>

@@ -19,6 +19,7 @@ import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { KeyRound, Pencil } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { usePermissionsSortQuaryParams } from "./permissions-filter-toolbar";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type PermissionTableProps = { permissions: IPermission[]; isLoading: boolean };
 
@@ -45,6 +46,8 @@ const PermissionRowActions = ({ row }: { row: IPermission }) => {
   const { mutateAsync, isPending } = useDeletePermission();
   const scoped = useScopedPath();
   const systemOnlyReason = useSystemOnlyReason();
+  // Edit and archive change the permission (SPEC37 H13).
+  const canManage = useCan()("permissions", "manage");
   // An archived permission is no longer exported, so it leaves the selection.
   const archive = async (input: { id: string; confirmRevokeFromUsers?: boolean }) => {
     const result = await mutateAsync(input);
@@ -52,6 +55,7 @@ const PermissionRowActions = ({ row }: { row: IPermission }) => {
     if (ids.has(input.id)) setIds(new Set([...ids].filter((id) => id !== input.id)));
     return result;
   };
+  if (!canManage) return null;
   return (
     <div
       className="flex justify-end"

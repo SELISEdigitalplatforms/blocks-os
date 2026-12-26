@@ -10,19 +10,14 @@ vi.mock("@blocks-idp/iam/components/permission-group-combobox/permission-group-c
   }: {
     value: string;
     onChange: (v: string) => void;
-  }) => (
-    <input
-      aria-label="group"
-      value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  ),
+  }) => <input aria-label="group" value={value ?? ""} onChange={(e) => onChange(e.target.value)} />,
 }));
 vi.mock("../dependent-permissions", () => ({
   DependentPermissions: () => <div data-testid="dependent-permissions" />,
 }));
 
 import { PermissionForm } from "./permission-form";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 describe("PermissionForm", () => {
   beforeEach(() => {
@@ -69,7 +64,10 @@ describe("PermissionForm", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(onSave.mock.calls[0][0]).toMatchObject({ name: "Read Orders", resource: "orders::read" });
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      name: "Read Orders",
+      resource: "orders::read",
+    });
   });
 
   it("renders dependent permissions only for resource type 2", () => {
@@ -90,5 +88,17 @@ describe("PermissionForm", () => {
       />,
     );
     expect(screen.getByTestId("dependent-permissions")).toBeTruthy();
+  });
+});
+
+describe("PermissionForm access (SPEC37 H13)", () => {
+  it("without permissions::manage: no Save and the fields are locked", () => {
+    render(
+      <WithGrants grants={["permissions::view"]}>
+        <PermissionForm onSave={vi.fn()} isPending={false} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect((screen.getByPlaceholderText("Enter name") as HTMLInputElement).disabled).toBe(true);
   });
 });
