@@ -298,6 +298,12 @@ export const OS_FEATURES = [
     spec: "os/tests/06-project-settings/07-project-access-api.spec.ts",
   },
   {
+    id: "project-access-screen",
+    name: "Project Settings — Project access screen and member console (#543)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/08-project-access-flow.spec.ts",
+  },
+  {
     id: "migration",
     name: "Project Settings — Start migration",
     enabled: true,
