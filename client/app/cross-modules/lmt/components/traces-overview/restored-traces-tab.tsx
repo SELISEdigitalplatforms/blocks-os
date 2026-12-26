@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { showErrorToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
@@ -54,6 +55,8 @@ export function RestoredTracesTab({
   hasActiveFilter,
 }: RestoredTracesTabProps) {
   const { t } = useT("os.lmt");
+  // Requesting and cancelling a restore need `logs::restore` (SPEC37 Appendix B).
+  const canRestore = useCan()("logs", "restore");
   const { user } = useAuthStore();
   const [requestId, setRequestId] = useState("");
   const [traceStatus, setTraceStatus] = useState("");
@@ -207,15 +210,17 @@ export function RestoredTracesTab({
               <RefreshCw className="mr-2 h-4 w-4" />
               {t("common:REFRESH")}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setShowCancelDialog(true)}
-              disabled={!requestId || isCancelPending}
-            >
-              <X className="mr-2 h-4 w-4" />
-              {t("RESTORED_TRACES_TAB.CANCEL_REQUEST")}
-            </Button>
+            {canRestore && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowCancelDialog(true)}
+                disabled={!requestId || isCancelPending}
+              >
+                <X className="mr-2 h-4 w-4" />
+                {t("RESTORED_TRACES_TAB.CANCEL_REQUEST")}
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -231,10 +236,12 @@ export function RestoredTracesTab({
               value1: sourceType.toLowerCase(),
             })}
           </p>
-          <Button size="sm" onClick={() => setShowDialog(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            {t("RESTORED_TRACES_TAB.REQUEST_TRACES", { sourceType })}
-          </Button>
+          {canRestore && (
+            <Button size="sm" onClick={() => setShowDialog(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              {t("RESTORED_TRACES_TAB.REQUEST_TRACES", { sourceType })}
+            </Button>
+          )}
         </div>
       )}
 
@@ -249,10 +256,12 @@ export function RestoredTracesTab({
               value1: sourceType.toLowerCase(),
             })}
           </p>
-          <Button size="sm" onClick={() => setShowDialog(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            {t("RESTORED_TRACES_TAB.TRY_AGAIN")}
-          </Button>
+          {canRestore && (
+            <Button size="sm" onClick={() => setShowDialog(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              {t("RESTORED_TRACES_TAB.TRY_AGAIN")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -267,10 +276,12 @@ export function RestoredTracesTab({
               value1: sourceType.toLowerCase(),
             })}
           </p>
-          <Button size="sm" onClick={() => setShowDialog(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            {t("RESTORED_TRACES_TAB.REQUEST_TRACES", { sourceType })}
-          </Button>
+          {canRestore && (
+            <Button size="sm" onClick={() => setShowDialog(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              {t("RESTORED_TRACES_TAB.REQUEST_TRACES", { sourceType })}
+            </Button>
+          )}
         </div>
       )}
 
@@ -302,10 +313,12 @@ export function RestoredTracesTab({
               />
             </div>
             <div className="ml-4">
-              <Button onClick={() => setShowDialog(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                {t("RESTORED_TRACES_TAB.NEW_REQUEST")}
-              </Button>
+              {canRestore && (
+                <Button onClick={() => setShowDialog(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  {t("RESTORED_TRACES_TAB.NEW_REQUEST")}
+                </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent>

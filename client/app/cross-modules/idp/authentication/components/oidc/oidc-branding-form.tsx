@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import {
   Brush,
   FileText,
@@ -283,6 +284,8 @@ const LogoUploadField = ({
   onRemove: () => void;
 }) => {
   const { t } = useT(I18N_MODULE);
+  // Uploading or removing the logo edits the branding: `oidc::manage` (SPEC37 Appendix B).
+  const canManage = useCan()("oidc", "manage");
   return (
     <div className="space-y-2">
       <Label htmlFor={inputId}>{label}</Label>
@@ -302,7 +305,7 @@ const LogoUploadField = ({
           event.preventDefault();
           onDragOverChange(false);
           const file = event.dataTransfer.files?.[0];
-          if (file) onFile(file);
+          if (file && canManage) onFile(file);
         }}
       >
         <div className="flex flex-col items-center gap-3">
@@ -338,33 +341,35 @@ const LogoUploadField = ({
                 if (file) onFile(file);
               }}
             />
-            <div className="mt-2.5 flex flex-wrap justify-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isBusy}
-                className="gap-1.5 shadow-none"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                {previewUrl
-                  ? t("OIDC_BRANDING_FORM.LOGO_REPLACE")
-                  : t("OIDC_BRANDING_FORM.LOGO_BROWSE")}
-              </Button>
-              {previewUrl && (
+            {canManage && (
+              <div className="mt-2.5 flex flex-wrap justify-center gap-2">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="xs"
-                  onClick={onRemove}
+                  onClick={() => fileInputRef.current?.click()}
                   disabled={isBusy}
-                  className="gap-1.5 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="gap-1.5 shadow-none"
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> {t("OIDC_BRANDING_FORM.LOGO_REMOVE")}
+                  <Upload className="h-3.5 w-3.5" />
+                  {previewUrl
+                    ? t("OIDC_BRANDING_FORM.LOGO_REPLACE")
+                    : t("OIDC_BRANDING_FORM.LOGO_BROWSE")}
                 </Button>
-              )}
-            </div>
+                {previewUrl && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={onRemove}
+                    disabled={isBusy}
+                    className="gap-1.5 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {t("OIDC_BRANDING_FORM.LOGO_REMOVE")}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
