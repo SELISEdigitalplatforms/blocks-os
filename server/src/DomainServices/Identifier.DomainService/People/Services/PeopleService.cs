@@ -36,6 +36,7 @@ namespace Identifier.DomainService.People
         private readonly ITenantDbConnectionProtector _connectionProtector;
         private readonly MemberAccessSettings? _memberAccessSettings;
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public PeopleService(
             ILogger<PeopleService> logger,
             IPeopleRepository peopleRepository,

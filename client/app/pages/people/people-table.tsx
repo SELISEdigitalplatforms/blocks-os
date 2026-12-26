@@ -60,9 +60,10 @@ type PeopleTableProps = {
 
 /** The owner's summary of one environment chip: the creator holds everything. */
 const envSummary = (
-  env: { isCreator?: boolean; featureGrants?: Parameters<typeof summaryOf>[0] },
+  isCreator: boolean | undefined,
+  grants: Parameters<typeof summaryOf>[0],
   features: Parameters<typeof summaryOf>[1],
-): Summary => (env.isCreator ? { kind: "full" } : summaryOf(env.featureGrants, features));
+): Summary => (isCreator ? { kind: "full" } : summaryOf(grants, features));
 
 export const PeopleTable = ({
   people,
@@ -323,7 +324,7 @@ export const PeopleTable = ({
                     // Only for the owner, and only while there is a feature list to read it with.
                     const summary =
                       isViewerOwner && features && features.length > 0
-                        ? envSummary(env, features)
+                        ? envSummary(env.isCreator, env.featureGrants, features)
                         : null;
                     return (
                       <Badge
