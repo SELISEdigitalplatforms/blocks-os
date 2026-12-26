@@ -50,6 +50,7 @@ vi.mock("../hooks/use-push-runtime", () => ({
 vi.mock("@/hooks/use-toast", () => ({ showErrorToast: h.toast, showSuccessToast: h.toast }));
 
 import { PushDevicesPage } from "./push-devices-page";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const lastQuery = () => h.query.mock.calls.at(-1)?.[0];
 
@@ -153,5 +154,31 @@ describe("PushDevicesPage", () => {
     await user.click(screen.getAllByRole("button", { name: DEVICES_TEXT.remove })[0]);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(h.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("PushDevicesPage access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    h.total = 2;
+    h.error = false;
+    h.items = null;
+  });
+
+  it("without notification::delete there is no Remove", () => {
+    render(
+      <WithGrants grants={["notification::view", "notification::manage"]}>
+        <PushDevicesPage onBack={vi.fn()} />
+      </WithGrants>,
+    );
+    expect(screen.queryAllByRole("button", { name: DEVICES_TEXT.remove })).toHaveLength(0);
+  });
+
+  it("notification::delete brings Remove", () => {
+    render(
+      <WithGrants grants={["notification::view", "notification::delete"]}>
+        <PushDevicesPage onBack={vi.fn()} />
+      </WithGrants>,
+    );
+    expect(screen.getAllByRole("button", { name: DEVICES_TEXT.remove }).length).toBeGreaterThan(0);
   });
 });

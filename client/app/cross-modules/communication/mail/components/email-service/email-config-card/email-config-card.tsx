@@ -38,6 +38,7 @@ import {
   DEFAULT_ORGANIZATION_ID,
   organizationOf,
 } from "@blocks-communication/mail/constants/organization";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /**
  * Whether a configuration may be the project default: outbound, of the Default organization, and
@@ -338,6 +339,7 @@ export function EmailConfigCard({
   children,
 }: Readonly<EmailConfigCardProps>) {
   const { t } = useT("os.communication.mail");
+  const can = useCan();
   const isMediumScreen = useMediaQuery(`(max-width: 1180px)`);
   const isMobileScreen = useMediaQuery(`(max-width: 768px)`);
   const gridClassName = cn(
@@ -347,13 +349,17 @@ export function EmailConfigCard({
   );
   // The default record is editable only in its sender name, which an inbound record does not
   // have; it is never deletable.
-  const canEdit = !config.isDefault || !config.isInbound;
-  const canDelete = !config.isDefault;
-  const canAssign = !!onAssign && !config.isInbound;
-  const canToggleProjectDefault = !!onToggleProjectDefault && isProjectDefaultEligible(config);
+  // Every change needs `email::manage`, delete `email::delete` (SPEC37 H13).
+  const canManage = can("email", "manage");
+  const canEdit = canManage && (!config.isDefault || !config.isInbound);
+  const canDelete = can("email", "delete") && !config.isDefault;
+  const canAssign = canManage && !!onAssign && !config.isInbound;
+  const canToggleProjectDefault =
+    canManage && !!onToggleProjectDefault && isProjectDefaultEligible(config);
   const defaultForIds = config.defaultForOrganizationIds ?? [];
-  const canDefaultForOrganizations = !!onDefaultForOrganizations && isSharedDefaultEligible(config);
-  const canToggleSharedDefault = !!sharedFor && isSharedDefaultEligible(config);
+  const canDefaultForOrganizations =
+    canManage && !!onDefaultForOrganizations && isSharedDefaultEligible(config);
+  const canToggleSharedDefault = canManage && !!sharedFor && isSharedDefaultEligible(config);
   const { isSharedDefaultOf, inUseInstead } = sharedStanding(config, sharedFor);
 
   return (

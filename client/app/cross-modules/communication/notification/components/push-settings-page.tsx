@@ -17,6 +17,7 @@ import { PushPlatformsCard } from "./push-platforms-card";
 import { PushSettingsTransferActions } from "./push-settings-transfer-actions";
 import { PushTestResultDialog } from "./push-test-result-dialog";
 import { PushWebConfigPanel } from "./push-web-config-panel";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 interface PushSettingsFormProps {
   settings: IPushSettings;
@@ -26,6 +27,7 @@ interface PushSettingsFormProps {
 
 function PushSettingsForm({ settings, onClose, onViewDevices }: Readonly<PushSettingsFormProps>) {
   useNotificationT();
+  const canManage = useCan()("notification", "manage");
   const form = usePushSettingsForm(settings);
   const { keyDraft, webDraft } = form;
   const openGuide = () => form.setGuideOpen(true);
@@ -87,9 +89,11 @@ function PushSettingsForm({ settings, onClose, onViewDevices }: Readonly<PushSet
         <Button type="button" variant="outline" disabled={form.saving} onClick={onClose}>
           {NOTIFICATION_TEXT.cancel}
         </Button>
-        <Button type="submit" disabled={form.saving}>
-          {form.saving ? NOTIFICATION_TEXT.saving : NOTIFICATION_TEXT.save}
-        </Button>
+        {canManage && (
+          <Button type="submit" disabled={form.saving}>
+            {form.saving ? NOTIFICATION_TEXT.saving : NOTIFICATION_TEXT.save}
+          </Button>
+        )}
       </div>
       <PushTestResultDialog
         result={form.testResult}

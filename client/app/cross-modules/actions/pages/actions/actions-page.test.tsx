@@ -18,6 +18,7 @@ vi.mock("@/lib/http/http-client", () => mockHttpClientFactory());
 vi.mock("@/hooks/use-toast", () => toasts);
 
 import { ActionsPage } from "./actions-page";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { ActionTransferActions, actionTransferApi } from "../../components/action-transfer-actions";
 
 const USER_CREATED_NAME = "iam.user.created";
@@ -289,5 +290,30 @@ describe("ActionsPage", () => {
         .getByRole("checkbox", { name: "Select Organization created" })
         .getAttribute(ARIA_CHECKED),
     ).toBe(UNCHECKED);
+  });
+});
+
+describe("ActionsPage access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    vi.mocked(http.get).mockResolvedValue(sampleActions);
+  });
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <ActionsPage />
+      </WithGrants>,
+      { wrapper: createWrapper() },
+    );
+
+  it("view only: the switches are locked", async () => {
+    renderAs(["actions::view"]);
+    await screen.findByText(USER_CREATED_NAME);
+    expect(switchOf(USER_CREATED, WORKFLOW).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("manage unlocks them", async () => {
+    renderAs(["actions::view", "actions::manage"]);
+    await screen.findByText(USER_CREATED_NAME);
+    expect(switchOf(USER_CREATED, WORKFLOW).hasAttribute("disabled")).toBe(false);
   });
 });

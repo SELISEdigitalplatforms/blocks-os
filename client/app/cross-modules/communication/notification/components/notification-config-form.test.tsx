@@ -50,6 +50,7 @@ vi.mock("./notification-form/push-message-field", () => ({
 }));
 
 import { NotificationConfigForm } from "./notification-config-form";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const SAVE = { name: "Save" } as const;
 const EVENT_NAME = "orders-paid";
@@ -261,5 +262,20 @@ describe("NotificationConfigForm", () => {
     await waitFor(() =>
       expect(h.showErrorToast).toHaveBeenCalledWith({ errors: "Something went wrong" }),
     );
+  });
+});
+
+describe("NotificationConfigForm access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    h.pushSettings = { data: { projectId: "p", enabled: true, hasKey: true }, isLoading: false };
+  });
+
+  it("view only: no Save", () => {
+    render(
+      <WithGrants grants={["notification::view"]}>
+        <NotificationConfigForm onClose={vi.fn()} onSetUpPush={vi.fn()} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", SAVE)).toBeNull();
   });
 });
