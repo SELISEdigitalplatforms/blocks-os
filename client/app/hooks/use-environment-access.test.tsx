@@ -94,4 +94,20 @@ describe("useEnvironmentAccess (SPEC37 §6.2)", () => {
     expect(result.current.status).toBe("error");
     expect(result.current.ownerName).toBeNull();
   });
+
+  it("a failed background refresh keeps the earlier answer: status stays ready (review of #548)", () => {
+    h.access = {
+      data: { isOwner: false, environmentAccess: { "t-prod": ["secrets::view"] } },
+      isError: true,
+      refetch: vi.fn(),
+    };
+    h.project = {
+      data: { data: { tenantGroupId: "grp", environment: "prod" } },
+      isError: true,
+      refetch: vi.fn(),
+    };
+    const { result } = renderHook(() => useEnvironmentAccess());
+    expect(result.current.status).toBe("ready");
+    expect(result.current.can("secrets")).toBe(true);
+  });
 });

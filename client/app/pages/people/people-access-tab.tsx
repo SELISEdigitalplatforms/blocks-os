@@ -467,6 +467,7 @@ export const PeopleAccessTab = ({
             <p className="text-sm text-medium-emphasis">{t("PROJECT_ACCESS.ALL_MENUS_HINT")}</p>
           </div>
           <AllMenusTable
+            disabled={isSaving}
             features={features}
             groups={groups}
             columns={columns}
@@ -508,6 +509,7 @@ export const PeopleAccessTab = ({
           )}
         </div>
         <AccessTable
+          disabled={isSaving}
           feature={feature}
           columns={tableColumns}
           operationLabel={

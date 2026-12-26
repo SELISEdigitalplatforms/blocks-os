@@ -24,6 +24,8 @@ interface AccessTableProps {
   operationWarning: (operationId: string) => string | null;
   onToggle: (columnKey: string, operationId: string, checked: boolean) => void;
   onToggleAll: (columnKey: string, checked: boolean) => void;
+  /** While a save runs nothing can be changed, so no edit is lost when it returns. */
+  disabled?: boolean;
 }
 
 const holds = (draft: EnvDraft, grant: string) => draft.full || draft.grants.has(grant);
@@ -39,6 +41,7 @@ export const AccessTable = ({
   operationWarning,
   onToggle,
   onToggleAll,
+  disabled = false,
 }: AccessTableProps) => {
   const { t } = useT(I18N_MODULE);
   const hasView = feature.operations.some((op) => op.id === VIEW);
@@ -87,7 +90,7 @@ export const AccessTable = ({
                   <Checkbox
                     className="h-5 w-5"
                     checked={all ? true : held > 0 ? "indeterminate" : false}
-                    disabled={!column.enabled}
+                    disabled={!column.enabled || disabled}
                     aria-label={t("PROJECT_ACCESS.CELL_LABEL", {
                       action: t("PROJECT_ACCESS.ALL_ACTIONS"),
                       column: column.full,
@@ -137,7 +140,7 @@ export const AccessTable = ({
                       <Checkbox
                         className="h-5 w-5"
                         checked={checked}
-                        disabled={!column.enabled || locked}
+                        disabled={!column.enabled || locked || disabled}
                         aria-label={t("PROJECT_ACCESS.CELL_LABEL", {
                           action: label,
                           column: column.full,

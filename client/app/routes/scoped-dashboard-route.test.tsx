@@ -4,7 +4,6 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Menu } from "@/models/menu-models";
 import { accessFromGrants, type FeatureAccess } from "@/lib/feature-access/feature-access";
-import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
 
 const h = vi.hoisted(() => ({
   menus: [] as Menu[],

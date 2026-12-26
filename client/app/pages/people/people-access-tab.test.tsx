@@ -455,4 +455,43 @@ describe("PeopleAccessTab, the owner's screen (SPEC37 §4)", () => {
     expect(screen.getByRole("status").textContent).toBe("1 change not saved");
     vi.unstubAllGlobals();
   });
+
+  it("inputs are disabled while saving (review of #548)", async () => {
+    h.isSaving = true;
+    const user = userEvent.setup();
+    render(<PeopleAccessTab {...props()} />);
+    expect(
+      (
+        screen.getByRole("combobox", {
+          name: "All console menus in Development",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await user.click(menuRow("Secret"));
+    expect((cell("Rotate", "Production") as HTMLButtonElement).disabled).toBe(true);
+    expect((cell("All actions", "Development") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("save, then tick another action: the second request contains the first change (review of #548)", async () => {
+    const { rerender } = render(<PeopleAccessTab {...props()} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Rotate", "Production"));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save changes" })));
+    // mutateAsync resolves once the people query has been refetched: the card now gets the saved rows.
+    rerender(
+      <PeopleAccessTab
+        {...props({
+          sharedEnvironments: [
+            env("t-dev", []),
+            env("t-prod", ["secrets::view", "secrets::rotate"]),
+          ],
+        })}
+      />,
+    );
+    fireEvent.click(cell("Reveal value", "Production"));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save changes" })));
+    expect(h.save.mock.calls[1][0].environments).toEqual({
+      "t-prod": ["secrets::view", "secrets::reveal", "secrets::rotate"],
+    });
+  });
 });

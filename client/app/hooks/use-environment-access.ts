@@ -20,7 +20,12 @@ export const useEnvironmentAccess = (): FeatureAccess => {
   const access = useGetMyAccess(projectGroupId);
 
   return useMemo(() => {
-    const failed = project.isError || access.isError || access.data?.isSuccess === false;
+    // Only a first load that fails is an error (C10). A failed background refresh keeps the earlier answer, so the
+    // page someone works on is not replaced; the API checks every call anyway.
+    const failed =
+      (project.isError && !project.data) ||
+      (access.isError && !access.data) ||
+      access.data?.isSuccess === false;
     const status: FeatureAccess["status"] = failed
       ? "error"
       : entered && access.data

@@ -24,10 +24,18 @@ interface AllMenusTableProps {
   columns: AccessColumn[];
   /** `null` group: the whole environment (Full stores `*`). */
   onLevel: (columnKey: string, group: MenuGroup | null, level: Exclude<Level, "custom">) => void;
+  /** While a save runs nothing can be changed. */
+  disabled?: boolean;
 }
 
 /** "All console menus": None, View only, Custom or Full per environment and per group (H3). */
-export const AllMenusTable = ({ features, groups, columns, onLevel }: AllMenusTableProps) => {
+export const AllMenusTable = ({
+  features,
+  groups,
+  columns,
+  onLevel,
+  disabled = false,
+}: AllMenusTableProps) => {
   const { t } = useT(I18N_MODULE);
   const levelText: Record<Level, string> = {
     none: t("PROJECT_ACCESS.LEVEL_NONE"),
@@ -101,6 +109,7 @@ export const AllMenusTable = ({ features, groups, columns, onLevel }: AllMenusTa
                       {column.enabled ? (
                         <Select
                           value={level}
+                          disabled={disabled}
                           onValueChange={(value) =>
                             onLevel(column.key, row.group, value as Exclude<Level, "custom">)
                           }
