@@ -240,17 +240,21 @@ namespace Identifier.DomainService.Access.Services
 
             var merged = new Dictionary<string, (ProjectFeature Feature, string? Service)>(StringComparer.Ordinal);
             // A document without a service name sorts as the bare prefix, so before every named one.
-            foreach (var document in (documents ?? []).Where(document => document is not null)
-                         .OrderBy(document => ProjectFeatureGuards.Key(document.Service ?? string.Empty), StringComparer.Ordinal))
+            var listed = (documents ?? [])
+                .Where(document => document is not null)
+                .OrderBy(document => ProjectFeatureGuards.Key(document.Service ?? string.Empty), StringComparer.Ordinal)
+                .SelectMany(document => (document.Features ?? [])
+                    .Where(feature => feature is not null && !string.IsNullOrWhiteSpace(feature.Id))
+                    .Select(feature => (Feature: feature, document.Service)));
+            foreach (var (feature, service) in listed)
             {
-                foreach (var feature in (document.Features ?? []).Where(feature => feature is not null && !string.IsNullOrWhiteSpace(feature.Id)))
+                if (merged.TryAdd(feature.Id, (feature, service)))
                 {
-                    if (!merged.TryAdd(feature.Id, (feature, document.Service)))
-                    {
-                        _logger.LogWarning("Project feature {FeatureId} is in more than one list document; the one of {KeptService} is used, not the one of {IgnoredService}",
-                            feature.Id, merged[feature.Id].Service, document.Service);
-                    }
+                    continue;
                 }
+
+                _logger.LogWarning("Project feature {FeatureId} is in more than one list document; the one of {KeptService} is used, not the one of {IgnoredService}",
+                    feature.Id, merged[feature.Id].Service, service);
             }
 
             IReadOnlyList<ProjectFeature> features = [.. merged.Values
