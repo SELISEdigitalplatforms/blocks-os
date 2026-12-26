@@ -914,5 +914,119 @@ namespace Identifier.DomainService.Tests.Services
             Name = "Proj",
             Applications = new List<Applications>()
         };
+
+        // ---------- SPEC36: environment grants ----------
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task GetPeoplesAsync_ShowsFeatureGrants_OnlyToTheOwner_H9_C16(bool callerIsOwner)
+        {
+            _projectRepo.Setup(r => r.GetProjectPeoplesAsync("grp")).ReturnsAsync(new List<Project> { new() { TenantId = "t1" } });
+            var person = new PeopleDetails { Email = "a@x.com", UserId = "u1" };
+            var peoples = new List<GetProjectPeople>
+            {
+                new() { ItemId = "p1", TenantId = "t1", peopleDetails = person, Enviroment = "dev", FeatureGrants = ["secrets::rotate", "secrets::view"] },
+                new() { ItemId = "p2", TenantId = "t2", peopleDetails = person, Enviroment = "test", FeatureGrants = null }
+            };
+            _peopleRepo.Setup(r => r.GetPeoplesAsync(It.IsAny<GetPeoplesRequest>())).ReturnsAsync((peoples, 2L, 1L, callerIsOwner));
+
+            var response = await Service().GetPeoplesAsync(new GetPeoplesRequest { ProjectGroupId = "grp" });
+
+            var environments = response.Peoples.Single().SharedEnviroments;
+            if (callerIsOwner)
+            {
+                environments.Single(e => e.TenantId == "t1").FeatureGrants.Should().Equal("secrets::rotate", "secrets::view");
+            }
+            else
+            {
+                environments.Single(e => e.TenantId == "t1").FeatureGrants.Should().BeNull();
+            }
+
+            // A row without the field stays null either way.
+            environments.Single(e => e.TenantId == "t2").FeatureGrants.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task InvitePeoplesAsync_ANewEnvironment_DoesNotCopyGrants_AndLeavesTheFieldAbsent_C6_C7()
+        {
+            using var _ = new BlocksTestContext(userId: "owner-id", userName: "owner@x.com");
+            _projectRepo.Setup(r => r.GetProjectIdsByGroupId("grp")).ReturnsAsync(new List<string> { "t1", "t2" });
+            _peopleRepo.Setup(r => r.GetUsersByEmailAsync(It.IsAny<List<string>>()))
+                       .ReturnsAsync(new List<User> { new() { ItemId = "u2", Email = "member@x.com", Active = true, IsVerified = true } });
+            _peopleRepo.Setup(r => r.GetProjectPeoplesAsync("u2", It.IsAny<List<string>>()))
+                       .ReturnsAsync(new List<ProjectPeople>
+                       {
+                           new() { ItemId = "p1", UserId = "u2", TenantId = "t1", IsInvitationConfirmed = true, FeatureGrants = ["*"], AccessPolicies = ["people::view"] }
+                       });
+            List<ProjectPeople>? inserted = null;
+            _peopleRepo.Setup(r => r.InsertPeoplesAsync(It.IsAny<List<ProjectPeople>>()))
+                       .Callback<List<ProjectPeople>>(l => inserted = l)
+                       .ReturnsAsync(true);
+
+            await Service().InvitePeoplesAsync(new InviteRequest
+            {
+                GroupId = "grp",
+                Invitations = new Dictionary<string, List<EnviromentDetails>> { { "member@x.com", new List<EnviromentDetails> { new() { TenantId = "t2" } } } }
+            });
+
+            var row = inserted.Should().ContainSingle().Subject;
+            row.TenantId.Should().Be("t2");
+            row.FeatureGrants.Should().BeNull();
+            row.AccessPolicies.Should().Equal("people::view");
+        }
+
+        private void TransferSetup(List<string> calls)
+        {
+            _peopleRepo.Setup(r => r.GetUserByEmailAsync("new@x.com")).ReturnsAsync(new User { ItemId = "u2", Email = "new@x.com" });
+            _projectRepo.Setup(r => r.GetProjectIdsByGroupId("grp")).ReturnsAsync(new List<string> { "t1", "t2" });
+            _peopleRepo.Setup(r => r.GetProjectPeoplesAsync("owner-id", It.IsAny<List<string>>()))
+                       .ReturnsAsync(new List<ProjectPeople> { new() { ItemId = "o1", TenantId = "t1", IsCreator = true }, new() { ItemId = "o2", TenantId = "t2", IsCreator = true } });
+            _peopleRepo.Setup(r => r.GetProjectPeopleByTenantIdAndUserIdAsync("t1", "u2"))
+                       .ReturnsAsync(new ProjectPeople { ItemId = "n1", TenantId = "t1", UserId = "u2" });
+            _peopleRepo.Setup(r => r.GetProjectPeopleByTenantIdAndUserIdAsync("t2", "u2")).ReturnsAsync((ProjectPeople?)null);
+            _peopleRepo.Setup(r => r.InsertPeoplesAsync(It.IsAny<List<ProjectPeople>>()))
+                       .Callback<List<ProjectPeople>>(l => calls.Add("insert-owner:" + string.Join(",", l.Select(p => $"{p.TenantId}:{p.IsCreator}"))))
+                       .ReturnsAsync(true);
+            _peopleRepo.Setup(r => r.UpdateProjectPeopleOwnerShipAsync(It.IsAny<List<string>>(), It.IsAny<bool>()))
+                       .Callback<List<string>, bool>((ids, owner) => calls.Add($"ownership:{string.Join(",", ids)}:{owner}"))
+                       .ReturnsAsync(true);
+            _tenants.Setup(t => t.GetTenantByID(It.IsAny<string>())).Returns(NewTenant());
+            _tenants.Setup(t => t.UpdateTenantVersionAsync(It.IsAny<TenantCacheUpdateMessage>())).Returns(Task.CompletedTask);
+        }
+
+        [Fact]
+        public async Task TransferOwnership_MakesTheNewOwnerTheOwnerFirst_ThenLeavesTheOldOwnerFullAccess_H13()
+        {
+            // Example 10
+            using var _ = new BlocksTestContext(userId: "owner-id", userName: "owner@x.com");
+            var calls = new List<string>();
+            TransferSetup(calls);
+            _peopleRepo.Setup(r => r.DemoteOwnerRowsAsync(It.IsAny<List<string>>()))
+                       .Callback<List<string>>(ids => calls.Add("demote:" + string.Join(",", ids)))
+                       .ReturnsAsync(true);
+
+            var response = await Service().TransferOwnershipAsync(new TransferOwnershipRequest { TenantGroupId = "grp", TransferToUserEmail = "new@x.com" });
+
+            response.IsSuccess.Should().BeTrue();
+            calls.Should().Equal("insert-owner:t2:True", "ownership:n1:True", "demote:o1,o2");
+            _peopleRepo.Verify(r => r.UpdateProjectPeopleOwnerShipAsync(It.IsAny<List<string>>(), false), Times.Never);
+        }
+
+        [Fact]
+        public async Task TransferOwnership_FailingAfterTheFirstStep_LeavesTheProjectWithAnOwner_C14()
+        {
+            using var _ = new BlocksTestContext(userId: "owner-id", userName: "owner@x.com");
+            var calls = new List<string>();
+            TransferSetup(calls);
+            _peopleRepo.Setup(r => r.DemoteOwnerRowsAsync(It.IsAny<List<string>>())).ThrowsAsync(new TimeoutException("database"));
+
+            var act = () => Service().TransferOwnershipAsync(new TransferOwnershipRequest { TenantGroupId = "grp", TransferToUserEmail = "new@x.com" });
+
+            await act.Should().ThrowAsync<TimeoutException>();
+            // The new owner already holds every environment; the old owner was never demoted.
+            calls.Should().Equal("insert-owner:t2:True", "ownership:n1:True");
+        }
+
     }
 }

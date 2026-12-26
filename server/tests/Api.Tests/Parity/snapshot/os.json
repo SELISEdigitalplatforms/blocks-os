@@ -590,6 +590,20 @@
   {
     "area": "os",
     "method": "GET",
+    "template": "api/ProjectAccess/Features",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ProjectAccessController.cs (ProjectAccessController, #542)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/ProjectAccess/Save",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ProjectAccessController.cs (ProjectAccessController, #542)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
     "template": "api/PlatformAdmin/Me",
     "anonymous": false,
     "source": "blocks-os-net-react platform admin (PlatformAdminController)"

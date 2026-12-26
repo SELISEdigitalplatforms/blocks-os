@@ -463,14 +463,17 @@ public sealed partial class GatewayOperationSteps
     /// </summary>
     private static void CheckAccess(HttpContext http, RestOperation operation, SchemaDefinitionExtended schema)
     {
+        var intent = operation is RestOperation.Get or RestOperation.GetById ? SchemaAccessIntent.Read : SchemaAccessIntent.Write;
         foreach (var level in AccessLevels(operation, schema))
         {
-            switch (SchemaAccessGate.Check(http, level))
+            switch (SchemaAccessGate.Check(http, level, intent))
             {
                 case SchemaAccessDecision.InvalidTenant:
                     throw NotAuthenticated("Tenant is not valid.");
                 case SchemaAccessDecision.NotAuthenticated:
                     throw NotAuthenticated(NotAuthenticatedMessage);
+                case SchemaAccessDecision.FeatureDenied:
+                    throw new GatewayException(GraphQlConstant.ForbiddenErrorCode, SchemaAccessGate.FeatureAccessDenied);
             }
         }
     }

@@ -39,6 +39,16 @@ namespace Identifier.DomainService.Access
         /// is never displayed as "no access at all".
         /// </summary>
         public List<string> Environments { get; set; } = [];
+
+        /// <summary>
+        /// What the caller holds in each environment of the project where they are an accepted member, by tenant id:
+        /// <c>["*"]</c> for an owner or full access, <c>[]</c> for a row without grants. Every value is <c>["*"]</c>
+        /// while the member access check is <c>Off</c>, so an installation that has not turned it on behaves as before.
+        /// </summary>
+        public Dictionary<string, List<string>> EnvironmentAccess { get; set; } = [];
+
+        /// <summary>The display name of the project's owner, or <c>null</c> when it cannot be found.</summary>
+        public string? OwnerName { get; set; }
     }
 
     public class SaveAccessPolicyRequest
@@ -53,6 +63,59 @@ namespace Identifier.DomainService.Access
     public class SaveAccessPolicyResponse : BaseResponse
     {
         public List<string> AccessPolicies { get; set; } = [];
+    }
+
+    public class GetProjectFeaturesRequest
+    {
+        public string ProjectGroupId { get; set; } = string.Empty;
+    }
+
+    /// <summary>One operation of a grantable feature, as the owner's screen shows it.</summary>
+    public class ProjectFeatureOperationItem
+    {
+        public string Id { get; set; } = string.Empty;
+        public string? Label { get; set; }
+
+        /// <summary>A warning shown next to the operation, or <c>null</c>.</summary>
+        public string? Warn { get; set; }
+    }
+
+    /// <summary>One grantable console menu (feature) of the merged list documents. Never carries endpoints.</summary>
+    public class ProjectFeatureItem
+    {
+        public string Id { get; set; } = string.Empty;
+        public string? Label { get; set; }
+        public string? Group { get; set; }
+        public int? Order { get; set; }
+        public string? Note { get; set; }
+        public bool RootOnly { get; set; }
+        public List<ProjectFeatureOperationItem> Operations { get; set; } = [];
+    }
+
+    /// <summary>Everything an owner can grant per environment, sorted by order, then id.</summary>
+    public class GetProjectFeaturesResponse : BaseResponse
+    {
+        public List<ProjectFeatureItem> Features { get; set; } = [];
+    }
+
+    /// <summary>
+    /// Replaces what a person holds. <see cref="Project"/> is the project page grants (left out: unchanged);
+    /// <see cref="Environments"/> maps tenant ids to environment grants (an environment left out stays unchanged,
+    /// <c>[]</c> removes everything there).
+    /// </summary>
+    public class SaveProjectAccessRequest
+    {
+        public string ProjectGroupId { get; set; } = string.Empty;
+        public string UserId { get; set; } = string.Empty;
+        public List<string>? Project { get; set; }
+        public Dictionary<string, List<string>?>? Environments { get; set; }
+    }
+
+    /// <summary>The stored values of what was sent.</summary>
+    public class SaveProjectAccessResponse : BaseResponse
+    {
+        public List<string>? Project { get; set; }
+        public Dictionary<string, List<string>> Environments { get; set; } = [];
     }
 
     /// <summary>

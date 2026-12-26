@@ -109,7 +109,9 @@ namespace Identifier.DomainService.People
                             IsInvitationSent = p.IsInvitationSent,
                             IsInvitationConfirmed = p.IsInvitationConfirmed,
                             IsCreator = p.IsCreator,
-                            Enviroment = p.Enviroment
+                            Enviroment = p.Enviroment,
+                            // Only the owner sets environment grants, so only the owner is shown them.
+                            FeatureGrants = result.isOwner && p.FeatureGrants is not null ? [.. p.FeatureGrants] : null
                         }).ToList()
                     })
                     .ToList();
@@ -1073,8 +1075,9 @@ namespace Identifier.DomainService.People
             }
 
             var ownerProjectPeoples = await _peopleRepository.GetProjectPeoplesAsync(bc.UserId, tenantids);
-            await _peopleRepository.UpdateProjectPeopleOwnerShipAsync([.. ownerProjectPeoples.Select(p => p.ItemId)], false);
 
+            // The new owner becomes the owner everywhere first, and only then is ownership taken from the old one: a
+            // failure in between leaves the project with an owner (two for a moment), never with none.
             List<string> projectPeopleIds = [];
 
             foreach (var tenantdId in tenantids)
@@ -1103,6 +1106,10 @@ namespace Identifier.DomainService.People
 
             if (projectPeopleIds.Count > 0)
                 await _peopleRepository.UpdateProjectPeopleOwnerShipAsync(projectPeopleIds, true);
+
+            // The old owner keeps working in every environment, as a contributor with full access, until the new
+            // owner decides otherwise.
+            await _peopleRepository.DemoteOwnerRowsAsync([.. ownerProjectPeoples.Select(p => p.ItemId)]);
 
             if (_notificationSender is not null)
             {

@@ -31,6 +31,20 @@ namespace Identifier.DomainService.Entities
         /// </remarks>
         public List<string> AccessPolicies { get; set; } = [];
 
+        /// <summary>
+        /// What the owner granted this person in this one environment, as <c>feature::operation</c> strings, or
+        /// <c>["*"]</c> for everything (including menus added later). Missing or empty means nothing.
+        /// </summary>
+        /// <remarks>
+        /// Unlike <see cref="AccessPolicies"/> this differs per row and is never copied to another environment. An
+        /// owner's row needs none. Written only when not <c>null</c>: a row created without it keeps the field absent,
+        /// so a row that predates environment grants can still be told apart from one an owner emptied. Read by the
+        /// Genesis member access check, which ignores any value its endpoint lists do not name.
+        /// </remarks>
+        [BsonElement("FeatureGrants")]
+        [BsonIgnoreIfNull]
+        public List<string>? FeatureGrants { get; set; }
+
     }
 
 }
