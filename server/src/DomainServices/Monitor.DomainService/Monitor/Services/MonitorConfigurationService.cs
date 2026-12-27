@@ -245,7 +245,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error saving MonitorConfiguration with url {Url}", request.Url);
+                _logger.LogError(ex, "Error saving MonitorConfiguration with url {Url}", LogValue.Clean(request.Url));
                 return new BaseApiResponse()
                 {
                     IsSuccess = false,
@@ -274,7 +274,7 @@ namespace Monitor.DomainService.Monitor.Services
                 monitorConfiguration = await _monitorConfigurationRepoService.GetConfigurationAsync(request.ItemId);
                 if (monitorConfiguration == null)
                 {
-                    _logger.LogError("MonitorConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogError("MonitorConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse()
                     {
                         IsSuccess = false,
@@ -285,14 +285,14 @@ namespace Monitor.DomainService.Monitor.Services
 
                 if (ManagedMonitors.IsManagedByBlocks(monitorConfiguration.EffectiveMonitorSourceType))
                 {
-                    _logger.LogWarning("MonitorConfiguration {ItemId} is managed by Blocks; update refused.", request.ItemId);
+                    _logger.LogWarning("MonitorConfiguration {ItemId} is managed by Blocks; update refused.", LogValue.Clean(request.ItemId));
                     return ManagedMonitors.Refused();
                 }
 
                 // Reject cross-tenant mutation: a caller may only update a monitor owned by their own tenant.
                 if (IsCrossTenantAccess(monitorConfiguration))
                 {
-                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse()
                     {
                         IsSuccess = false,
@@ -336,7 +336,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error saving MonitorConfiguration with ItemId {ItemId}", request.ItemId);
+                _logger.LogError(ex, "Error saving MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(request.ItemId));
                 return new BaseApiResponse()
                 {
                     IsSuccess = false,

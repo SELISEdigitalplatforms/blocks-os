@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
+using Identifier.DomainService.Shared.Utilities;
 
 namespace Api.Controllers.Os
 {
@@ -121,7 +122,7 @@ namespace Api.Controllers.Os
      }
      catch (Exception ex)
      {
-      _logger.LogError(ex, "Guided setup failed unexpectedly for {Domain}", request.CookieDomain);
+      _logger.LogError(ex, "Guided setup failed unexpectedly for {Domain}", LogValue.Clean(request.CookieDomain));
       final = new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "setup_failed", "Domain setup failed unexpectedly. Please try again." } } };
       events.Writer.TryWrite(("result", final));
      }
@@ -164,7 +165,7 @@ namespace Api.Controllers.Os
     }
     catch (OperationCanceledException ex) when (aborted.IsCancellationRequested)
     {
-     _logger.LogInformation(ex, "Client left the setup stream for {Domain}; setup continues in the background", request.CookieDomain);
+     _logger.LogInformation(ex, "Client left the setup stream for {Domain}; setup continues in the background", LogValue.Clean(request.CookieDomain));
     }
   }
 

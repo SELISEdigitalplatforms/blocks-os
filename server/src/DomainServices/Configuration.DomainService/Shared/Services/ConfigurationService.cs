@@ -9,6 +9,7 @@ using Configuration.DomainService.Notification.Propagation;
 using Configuration.DomainService.Notification.Push;
 using Configuration.DomainService.Notification.Services;
 using Microsoft.Extensions.Logging;
+using Configuration.DomainService.Shared.Secrets;
 
 namespace Configuration.DomainService.Shared.Services
 {
@@ -322,7 +323,7 @@ namespace Configuration.DomainService.Shared.Services
                 _logger.LogError(
                     ex,
                     "Built-in notification config saved but its copy to other tenants was not queued. Name={Name} Action={Action} ErrorType={ErrorType}",
-                    configuration.Name, action, ex.GetType().Name);
+                    LogSafe.Value(configuration.Name), action, ex.GetType().Name);
 
                 return new BaseResponse
                 {

@@ -108,7 +108,7 @@ namespace Monitor.DomainService.Health.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error saving HealthConfiguration {Name}", request.Name);
+                _logger.LogError(ex, "Error saving HealthConfiguration {Name}", LogValue.Clean(request.Name));
                 return new BaseApiResponse
                 {
                     IsSuccess = false,
@@ -124,7 +124,7 @@ namespace Monitor.DomainService.Health.Services
                 var existing = await _healthConfigurationRepoService.GetConfigurationAsync(request.ItemId);
                 if (existing == null)
                 {
-                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -136,14 +136,14 @@ namespace Monitor.DomainService.Health.Services
                 // Same rule as the monitor update: a Blocks-managed heartbeat is never changed, whoever asks.
                 if (ManagedMonitors.IsManagedByBlocks(existing.EffectiveMonitorSourceType))
                 {
-                    _logger.LogWarning("HealthConfiguration {ItemId} is managed by Blocks; update refused.", request.ItemId);
+                    _logger.LogWarning("HealthConfiguration {ItemId} is managed by Blocks; update refused.", LogValue.Clean(request.ItemId));
                     return ManagedMonitors.Refused();
                 }
 
                 // Reject cross-tenant mutation: a caller may only update a heartbeat owned by their own tenant.
                 if (IsCrossTenantAccess(existing))
                 {
-                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -181,7 +181,7 @@ namespace Monitor.DomainService.Health.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error updating HealthConfiguration {ItemId}", request.ItemId);
+                _logger.LogError(ex, "Error updating HealthConfiguration {ItemId}", LogValue.Clean(request.ItemId));
                 return new BaseApiResponse
                 {
                     IsSuccess = false,

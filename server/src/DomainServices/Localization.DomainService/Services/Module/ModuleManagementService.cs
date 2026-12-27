@@ -380,7 +380,7 @@ namespace Localization.DomainService.Services
             catch (Exception ex)
             {
                 // The suggestion still runs, only without module context; the log carries no description text.
-                _logger.LogWarning(ex, "SuggestTranslation: module {ModuleId} lookup failed, continuing without module context", query.ModuleId);
+                _logger.LogWarning(ex, "SuggestTranslation: module {ModuleId} lookup failed, continuing without module context", LogSafe.Value(query.ModuleId));
             }
         }
 

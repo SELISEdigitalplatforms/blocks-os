@@ -181,7 +181,7 @@ namespace Blocks.Lmt.Services.ColdRestore
 
             _logger.LogInformation(
                 "Cancelled RequestId {RequestId}: stopped {Files} file(s) and {Hydrations} hydration job(s)",
-                request.RequestId, stoppedFiles, stoppedHydrations);
+                LogValue.Clean(request.RequestId), stoppedFiles, stoppedHydrations);
 
             return new CancelRestoreResponse
             {
@@ -853,7 +853,7 @@ namespace Blocks.Lmt.Services.ColdRestore
         {
             _logger.LogInformation(
                 "Start of GetRestoredTracesAsync for RequestId {RequestId}",
-                request.RequestId);
+                LogValue.Clean(request.RequestId));
 
             if (string.IsNullOrWhiteSpace(request.RequestId))
             {
@@ -873,7 +873,7 @@ namespace Blocks.Lmt.Services.ColdRestore
         {
             _logger.LogInformation(
                 "Start of GetRestoredLogsAsync for RequestId {RequestId}",
-                request.RequestId);
+                LogValue.Clean(request.RequestId));
 
             if (string.IsNullOrWhiteSpace(request.RequestId))
             {
@@ -901,8 +901,8 @@ namespace Blocks.Lmt.Services.ColdRestore
         {
             _logger.LogInformation(
                 "Start of GetRestoredTraceAsync for RequestId {RequestId}, TraceId {TraceId}",
-                request.RequestId,
-                request.TraceId);
+                LogValue.Clean(request.RequestId),
+                LogValue.Clean(request.TraceId));
 
             if (string.IsNullOrWhiteSpace(request.RequestId))
                 throw new ArgumentException(RequestIdRequired);
@@ -922,8 +922,8 @@ namespace Blocks.Lmt.Services.ColdRestore
         {
             _logger.LogInformation(
                 "Start of GetRestoredLogsByTraceAsync for RequestId {RequestId}, TraceId {TraceId}",
-                request.RequestId,
-                request.TraceId);
+                LogValue.Clean(request.RequestId),
+                LogValue.Clean(request.TraceId));
 
             if (string.IsNullOrWhiteSpace(request.RequestId))
                 throw new ArgumentException(RequestIdRequired);
@@ -1110,7 +1110,7 @@ namespace Blocks.Lmt.Services.ColdRestore
 
             _logger.LogInformation(
                 "Start of BuildJsonDownloadAsync for RequestId {RequestId}, TenantId {TenantId}",
-                request.RequestId,
+                LogValue.Clean(request.RequestId),
                 tenantId);
 
             if (string.IsNullOrWhiteSpace(request.RequestId))
@@ -1455,7 +1455,7 @@ namespace Blocks.Lmt.Services.ColdRestore
             {
                 _logger.LogInformation(
                     "No {SourceType} restore request exists yet for TenantId {TenantId}",
-                    request.SourceType, tenantId);
+                    LogValue.Clean(request.SourceType), tenantId);
             }
 
             return new GetLatestColdRestoreRequestIdResponse

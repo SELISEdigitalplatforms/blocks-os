@@ -12,6 +12,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Localization.DomainService.Shared.Utilities;
 
 namespace Localization.DomainService.Services
 {
@@ -275,7 +276,7 @@ namespace Localization.DomainService.Services
             {
                 // Translate All runs here too: this is the only trace of glossaries it could not apply.
                 _logger.LogInformation("SuggestTranslation: {MissingCount} matched glossaries have no {Culture} translation",
-                    prompt.MissingTranslations.Count, query.DestinationLanguageCode);
+                    prompt.MissingTranslations.Count, LogSafe.Value(query.DestinationLanguageCode));
             }
 
             var first = await CompleteAsync(prompt.Prompt, query, budget);

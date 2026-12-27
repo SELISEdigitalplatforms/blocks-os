@@ -80,7 +80,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         var result = await _repository.InsertAsync<SchemaDefinition>(schema);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(result.ItemId, SchemaChangeType.SchemaCreate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaCreate);
-        _logger.LogInformation("Schema created: {SchemaName}, ItemId: {ItemId}", schema.SchemaName, result.ItemId);
+        _logger.LogInformation("Schema created: {SchemaName}, ItemId: {ItemId}", LogMasking.OneLine(schema.SchemaName), result.ItemId);
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = result.ItemId });
     }
 
@@ -129,7 +129,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         await RenameValidationVariablePrefixAsync(schema.ItemId, previousSchemaName, schema.SchemaName);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaUpdate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaUpdate);
-        _logger.LogInformation("Schema updated: {SchemaName}", schema.SchemaName);
+        _logger.LogInformation("Schema updated: {SchemaName}", LogMasking.OneLine(schema.SchemaName));
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = result.ItemId });
     }
 
@@ -312,7 +312,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to drop 2dsphere index for field {FieldName} on schema {SchemaName}", name, schema.SchemaName);
+                _logger.LogError(ex, "Failed to drop 2dsphere index for field {FieldName} on schema {SchemaName}", name, LogMasking.OneLine(schema.SchemaName));
             }
         }
 
@@ -324,7 +324,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to create 2dsphere index for field {FieldName} on schema {SchemaName}", name, schema.SchemaName);
+                _logger.LogError(ex, "Failed to create 2dsphere index for field {FieldName} on schema {SchemaName}", name, LogMasking.OneLine(schema.SchemaName));
             }
         }
     }
