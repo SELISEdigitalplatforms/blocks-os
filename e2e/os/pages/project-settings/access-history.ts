@@ -43,10 +43,8 @@ export async function showEveryoneFlow(page: Page) {
 
 /** Picks one value of a filter of the tab (Environment or Change). */
 export async function pickFilterFlow(page: Page, filter: string, value: string) {
-  await page
-    .getByRole("button", { name: new RegExp(`^${filter}`) })
-    .first()
-    .click();
+  // The trigger's name starts with the filter's label (a count may follow).
+  await page.getByRole("button", { name: filter }).first().click();
   await page.getByRole("option", { name: value, exact: true }).click();
   await page.keyboard.press("Escape");
 }
