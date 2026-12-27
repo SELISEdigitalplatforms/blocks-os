@@ -12,6 +12,27 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+/** Create the lock in one step ("wx" fails if it exists), so two runs starting together can't both get it. */
+function tryCreateLock(): boolean {
+  try {
+    fs.writeFileSync(LOCK_PATH, String(process.pid), { flag: "wx" })
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false
+    throw error
+  }
+}
+
+/** The pid in the lock, or null when the lock no longer exists. */
+function readLockPid(): number | null {
+  try {
+    return Number(fs.readFileSync(LOCK_PATH, "utf8").trim())
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
+    throw error
+  }
+}
+
 /**
  * Refuse to start a second concurrent e2e invocation against the same
  * shared project. Without this, a second run's globalTeardown deletes the
@@ -22,8 +43,10 @@ function isProcessAlive(pid: number): boolean {
  * something that looked like real regressions.
  */
 export function acquireRunLock(): void {
-  if (fs.existsSync(LOCK_PATH)) {
-    const pid = Number(fs.readFileSync(LOCK_PATH, "utf8").trim())
+  fs.mkdirSync(path.dirname(LOCK_PATH), { recursive: true })
+  while (!tryCreateLock()) {
+    const pid = readLockPid()
+    if (pid === null) continue // released since the attempt — try again
     if (Number.isFinite(pid) && isProcessAlive(pid)) {
       throw new Error(
         `Another e2e run (pid ${pid}) appears to be in progress against the same shared project. ` +
@@ -32,12 +55,11 @@ export function acquireRunLock(): void {
           "(left behind by a run that crashed before reaching its own teardown).",
       )
     }
-    // Stale lock — the owning process is gone (crashed/killed run). Proceed.
+    // Stale lock — the owning process is gone (crashed/killed run). Remove it and retry.
+    fs.rmSync(LOCK_PATH, { force: true })
   }
-  fs.mkdirSync(path.dirname(LOCK_PATH), { recursive: true })
-  fs.writeFileSync(LOCK_PATH, String(process.pid))
 }
 
 export function releaseRunLock(): void {
-  if (fs.existsSync(LOCK_PATH)) fs.unlinkSync(LOCK_PATH)
+  fs.rmSync(LOCK_PATH, { force: true })
 }

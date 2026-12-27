@@ -79,6 +79,12 @@ describe("toPreview", () => {
     expect(toPreview("<style>p{}</style><p>Hello&nbsp;<b>there</b></p>")).toBe("Hello there");
   });
 
+  it("strips scripts and styles whose end tag has extra whitespace or text", () => {
+    expect(toPreview("<style>p{}</style\n><p>Hello</p>")).toBe("Hello");
+    expect(toPreview("<script>alert(1)</script ><p>Hello</p>")).toBe("Hello");
+    expect(toPreview('<script>alert(1)</script x="y"><p>Hello</p>')).toBe("Hello");
+  });
+
   it("truncates with an ellipsis", () => {
     expect(toPreview("a".repeat(200), 10)).toBe(`${"a".repeat(10)}…`);
   });
