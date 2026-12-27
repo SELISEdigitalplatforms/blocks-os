@@ -59,7 +59,7 @@ namespace Proxy.DomainService.Services
                 var proxy = await _proxyRepository.GetAsync(tenantId, request.ProxyId!);
                 if (proxy is null)
                 {
-                    _logger.LogWarning("Proxy test for tenant {TenantId} rejected: proxy {ProxyId} not found.", tenantId, request.ProxyId);
+                    _logger.LogWarning("Proxy test for tenant {TenantId} rejected: proxy {ProxyId} not found.", tenantId, LogSafe.Value(request.ProxyId));
                     return ProxyTestOutcome.Validation(new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["proxyId"] = $"Proxy '{request.ProxyId}' was not found.",
@@ -70,7 +70,7 @@ namespace Proxy.DomainService.Services
                 {
                     _logger.LogWarning(
                         "Proxy test for tenant {TenantId} rejected: method {Method} not enabled for proxy {ProxyId}.",
-                        tenantId, method, request.ProxyId);
+                        tenantId, LogSafe.Value(method), LogSafe.Value(request.ProxyId));
                     return ProxyTestOutcome.Validation(new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["method"] = $"{method} is not enabled for this proxy.",
@@ -103,7 +103,7 @@ namespace Proxy.DomainService.Services
 
                 if (errors.Count > 0)
                 {
-                    _logger.LogWarning("Proxy test (draft) for tenant {TenantId} rejected: {Errors}", tenantId, string.Join("; ", errors.Values));
+                    _logger.LogWarning("Proxy test (draft) for tenant {TenantId} rejected: {Errors}", tenantId, LogSafe.Value(string.Join("; ", errors.Values)));
                     return ProxyTestOutcome.Validation(errors);
                 }
 

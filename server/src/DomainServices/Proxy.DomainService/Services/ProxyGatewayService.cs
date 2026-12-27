@@ -80,7 +80,7 @@ namespace Proxy.DomainService.Services
 
             _logger.LogInformation(
                 "Proxy gateway: {Mode} {Method} slug '{Slug}' path '{Path}' for tenant {TenantId} (user {UserId}).",
-                request.IsTest ? "test" : "forward", request.Method, request.Slug, request.PathSuffix,
+                request.IsTest ? "test" : "forward", LogSafe.Value(request.Method), LogSafe.Value(request.Slug), LogSafe.Value(request.PathSuffix),
                 request.TenantId, request.UserId ?? "(anonymous)");
 
             var config = request.ResolvedConfig;
@@ -99,7 +99,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogWarning(
                     "Proxy gateway: slug '{Slug}' not found or disabled for tenant {TenantId}; returning 404.",
-                    request.Slug, request.TenantId);
+                    LogSafe.Value(request.Slug), request.TenantId);
                 return await FinalizeAsync(request, config, null, BuildPreflight(
                     ProxyExecutionOutcome.ProxyNotFound, 404, startedAt));
             }
@@ -121,7 +121,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogWarning(
                     "Proxy gateway: method {Method} not in [{Allowed}] for slug '{Slug}' (tenant {TenantId}); returning 405.",
-                    request.Method, string.Join(", ", allowedWire), config.Slug, request.TenantId);
+                    LogSafe.Value(request.Method), string.Join(", ", allowedWire), config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, null, BuildPreflight(
                     ProxyExecutionOutcome.MethodNotAllowed, 405, startedAt, allowedMethods: allowedWire));
             }
@@ -144,7 +144,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogWarning(
                     "Proxy gateway: path '{Path}' on slug '{Slug}' (tenant {TenantId}) is declared for [{Allowed}], not {Method}; returning 405.",
-                    request.PathSuffix, config.Slug, request.TenantId, string.Join(", ", route.AllowedMethods), request.Method);
+                    LogSafe.Value(request.PathSuffix), config.Slug, request.TenantId, string.Join(", ", route.AllowedMethods), LogSafe.Value(request.Method));
                 return await FinalizeAsync(request, config, route, BuildPreflight(
                     ProxyExecutionOutcome.MethodNotAllowed, 405, startedAt, allowedMethods: route.AllowedMethods));
             }
@@ -153,7 +153,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogWarning(
                     "Proxy gateway: path '{Path}' is not a declared route on slug '{Slug}' (tenant {TenantId}); returning 403, no upstream call.",
-                    request.PathSuffix, config.Slug, request.TenantId);
+                    LogSafe.Value(request.PathSuffix), config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, route, BuildPreflight(
                     ProxyExecutionOutcome.RouteNotAllowed, 403, startedAt,
                     errorMessage: config.Routes.Count == 0
@@ -333,7 +333,7 @@ namespace Proxy.DomainService.Services
                         // hanging up is never retried: that exception carries the caller's own token.
                         _logger.LogInformation(
                             "Proxy gateway: attempt {Attempt} of {Attempts} to {Host} failed ({Message}); retrying.",
-                            attempt, attempts, upstreamHost, ex.Message);
+                            attempt, attempts, LogSafe.Value(upstreamHost), ex.Message);
                     }
 
                     await DelayBeforeRetryAsync(resilience!.Retry!, attempt, cancellationToken);
@@ -352,7 +352,7 @@ namespace Proxy.DomainService.Services
                 stopwatch.Stop();
                 _logger.LogInformation(
                     "Proxy gateway: client aborted {Method} slug '{Slug}' (tenant {TenantId}); no row written.",
-                    request.Method, config.Slug, request.TenantId);
+                    LogSafe.Value(request.Method), config.Slug, request.TenantId);
                 throw; // let the framework drop the aborted request; do NOT persist a row
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -421,7 +421,7 @@ namespace Proxy.DomainService.Services
                     stopwatch.Stop();
                     _logger.LogWarning(
                         "Proxy gateway: upstream {Host} declared a {Declared} byte body over the {Cap} byte cap for slug '{Slug}' (tenant {TenantId}); returning 502.",
-                        upstreamHost, response.Content.Headers.ContentLength, MaxResponseBodyBytes, config.Slug, request.TenantId);
+                        LogSafe.Value(upstreamHost), response.Content.Headers.ContentLength, MaxResponseBodyBytes, config.Slug, request.TenantId);
                     return await FinalizeAsync(request, config, route, BuildFailure(
                         ProxyExecutionOutcome.UpstreamResponseTooLarge, 502, startedAt, stopwatch, storedUrl, upstreamHost,
                         injectedHeaderKeys, injectedQueryKeys, "Upstream response exceeded the 5 MB limit"));
@@ -437,7 +437,7 @@ namespace Proxy.DomainService.Services
                     stopwatch.Stop();
                     _logger.LogWarning(
                         "Proxy gateway: upstream {Host} body passed the {Cap} byte cap for slug '{Slug}' (tenant {TenantId}); returning 502.",
-                        upstreamHost, MaxResponseBodyBytes, config.Slug, request.TenantId);
+                        LogSafe.Value(upstreamHost), MaxResponseBodyBytes, config.Slug, request.TenantId);
                     return await FinalizeAsync(request, config, route, BuildFailure(
                         ProxyExecutionOutcome.UpstreamResponseTooLarge, 502, startedAt, stopwatch, storedUrl, upstreamHost,
                         injectedHeaderKeys, injectedQueryKeys, "Upstream response exceeded the 5 MB limit"));
@@ -447,7 +447,7 @@ namespace Proxy.DomainService.Services
                     stopwatch.Stop();
                     _logger.LogInformation(
                         "Proxy gateway: client aborted {Method} slug '{Slug}' (tenant {TenantId}) while the upstream body was read; no row written.",
-                        request.Method, config.Slug, request.TenantId);
+                        LogSafe.Value(request.Method), config.Slug, request.TenantId);
                     throw; // let the framework drop the aborted request; do NOT persist a row
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -455,7 +455,7 @@ namespace Proxy.DomainService.Services
                     stopwatch.Stop();
                     _logger.LogWarning(
                         "Proxy gateway: reading the upstream body from {Host} timed out for slug '{Slug}' (tenant {TenantId}); returning 504.",
-                        upstreamHost, config.Slug, request.TenantId);
+                        LogSafe.Value(upstreamHost), config.Slug, request.TenantId);
                     return await FinalizeAsync(request, config, route, BuildFailure(
                         ProxyExecutionOutcome.Timeout, 504, startedAt, stopwatch, storedUrl, upstreamHost,
                         injectedHeaderKeys, injectedQueryKeys, "Upstream did not respond in time"));
@@ -468,7 +468,7 @@ namespace Proxy.DomainService.Services
                 {
                     _logger.LogWarning(
                         "Proxy gateway: upstream {Host} returned {Bytes} B over the {Cap} byte cap for slug '{Slug}' (tenant {TenantId}); returning 502.",
-                        upstreamHost, bytes.LongLength, MaxResponseBodyBytes, config.Slug, request.TenantId);
+                        LogSafe.Value(upstreamHost), bytes.LongLength, MaxResponseBodyBytes, config.Slug, request.TenantId);
                     return await FinalizeAsync(request, config, route, BuildFailure(
                         ProxyExecutionOutcome.UpstreamResponseTooLarge, 502, startedAt, stopwatch, storedUrl, upstreamHost,
                         injectedHeaderKeys, injectedQueryKeys, "Upstream response exceeded the 5 MB limit"));
@@ -526,7 +526,7 @@ namespace Proxy.DomainService.Services
                 var persisted = await FinalizeAsync(request, config, route, result);
                 _logger.LogInformation(
                     "Proxy gateway: relayed {Method} {Host} slug '{Slug}' (tenant {TenantId}) -> {Status}, {Bytes} B in {LatencyMs} ms.",
-                    request.Method, upstreamHost, config.Slug, request.TenantId, status, bytes.LongLength, result.LatencyMs);
+                    LogSafe.Value(request.Method), LogSafe.Value(upstreamHost), config.Slug, request.TenantId, status, bytes.LongLength, result.LatencyMs);
                 return persisted;
             }
         }
@@ -959,7 +959,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogError(ex,
                     "Proxy gateway: failed to persist the execution row for slug '{Slug}' (tenant {TenantId}); the upstream response is still relayed.",
-                    entity.ProxySlug, request.TenantId);
+                    LogSafe.Value(entity.ProxySlug), request.TenantId);
             }
 
             return result;
