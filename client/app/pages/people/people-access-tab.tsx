@@ -783,7 +783,9 @@ export const PeopleAccessTab = ({
       <CardContent
         className={cn(
           "grid gap-0 p-0",
-          !narrow && "md:max-h-[70vh] md:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]",
+          // The row must shrink to max-h, or the panes grow past it and are cut off without a scrollbar.
+          !narrow &&
+            "md:max-h-[70vh] md:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]",
         )}
       >
         {showList && (
