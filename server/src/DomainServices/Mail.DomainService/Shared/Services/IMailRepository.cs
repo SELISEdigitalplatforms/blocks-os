@@ -8,13 +8,13 @@ namespace Mail.DomainService.Services
     public interface IMailRepository
     {
         Task<bool> FileExists(string fileId);
-        Task<List<string>> GetEmailAdressOfUsers(IEnumerable<string> emails);
+        Task<List<string>> GetRecipientsOfUsers(IEnumerable<string> emails);
 
         /// <summary>
         /// The phone-as-email addresses ("&lt;phone&gt;@&lt;gateway&gt;") whose phone part is the phone number
         /// of a user of the project; any other address is left out.
         /// </summary>
-        Task<List<string>> GetPhoneEmailAddressesOfUsers(IEnumerable<string> addresses);
+        Task<List<string>> GetPhoneRecipientsOfUsers(IEnumerable<string> addresses);
 
         /// <summary>
         /// The email of the user with this id in this tenant's <c>Users</c>, or null when there is none.

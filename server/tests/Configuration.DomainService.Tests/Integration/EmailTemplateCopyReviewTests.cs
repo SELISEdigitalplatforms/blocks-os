@@ -87,7 +87,7 @@ namespace Configuration.DomainService.Tests.Integration
 
         private MailTemplateRepository Repository(IBlocksDataAccess? dataAccess = null) => new(_provider, dataAccess ?? new HookedDataAccess(null));
 
-        private BuiltInNotification Notification() => _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished);
+        private BuiltInNotification Notification() => _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished);
 
         [Fact] // C6 + review: a source that can't even be read still ends in a failure notification, not an exception
         public async Task ASourceReadFailure_IsReported_AndDoesNotEscape()

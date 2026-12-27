@@ -164,8 +164,8 @@ namespace Mail.DomainService.Mails
                 _logger.LogError(
                     "MAIL FAILED (incomplete): itemId={ItemId} purpose={Purpose} language={Language} is missing its {Missing}. The purpose and language pair did not resolve when the mail was mapped.",
                     mailToBeSent.ItemId,
-                    mailToBeSent.Name,
-                    mailToBeSent.Language,
+                    MailLog.SingleLine(mailToBeSent.Name),
+                    MailLog.SingleLine(mailToBeSent.Language),
                     mailToBeSent.MailServerConfiguration is null ? nameof(mailToBeSent.MailServerConfiguration) : nameof(mailToBeSent.EmailTemplate));
                 await PublishStatusAsync(mailToBeSent, 0, MappingIncompleteError, MailFailureCode.MappingIncomplete);
                 return MailSendResult.Failed(MailFailureCode.MappingIncomplete);
@@ -275,9 +275,9 @@ namespace Mail.DomainService.Mails
                     ex,
                     "MAIL FAILED (attachments): itemId={ItemId} correlationId={CorrelationId} purpose={Purpose} reason={Reason}",
                     mailToBeSent.ItemId,
-                    mailToBeSent.CorrelationId,
-                    mailToBeSent.Name,
-                    AttachmentFailureReason(ex));
+                    MailLog.SingleLine(mailToBeSent.CorrelationId),
+                    MailLog.SingleLine(mailToBeSent.Name),
+                    MailLog.SingleLine(AttachmentFailureReason(ex)));
                 return false;
             }
         }

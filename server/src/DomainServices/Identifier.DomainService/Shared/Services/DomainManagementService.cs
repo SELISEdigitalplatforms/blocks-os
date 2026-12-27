@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using Renci.SshNet;
+using Identifier.DomainService.Shared.Utilities;
 
 namespace Identifier.DomainService.Shared
 {
@@ -52,7 +53,7 @@ namespace Identifier.DomainService.Shared
         public async Task<BaseResponse> ConfigureDomainAsync(ConfigureDomainRequest request)
         {
             var tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
-            _logger.LogInformation("Processing request {RequestId} for domain {Domain}", tenantId, request.CookieDomain);
+            _logger.LogInformation("Processing request {RequestId} for domain {Domain}", tenantId, LogValue.Clean(request.CookieDomain));
             // Despite the field name, callers send the site host here — the vhost
             // this run provisions ("app.example.com", or a bare "example.com" when
             // the application is served from the apex).
@@ -60,7 +61,7 @@ namespace Identifier.DomainService.Shared
 
             if (!IsValidHostname(domain))
             {
-                _logger.LogWarning("Rejected invalid domain {Domain}", request.CookieDomain);
+                _logger.LogWarning("Rejected invalid domain {Domain}", LogValue.Clean(request.CookieDomain));
                 return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "invalid_domain", $"{request.CookieDomain} is not a valid domain name." } } };
             }
 
@@ -109,7 +110,7 @@ namespace Identifier.DomainService.Shared
                 return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "nginx_configuration_failed", nginxMessage } } };
             }
 
-            _logger.LogInformation("Successfully configured domain {Domain}", request.CookieDomain);
+            _logger.LogInformation("Successfully configured domain {Domain}", LogValue.Clean(request.CookieDomain));
             await UpdateDomainValidationStatusAsync(tenantId, domain, true);
 
             return new BaseResponse { IsSuccess = true };
@@ -493,7 +494,7 @@ namespace Identifier.DomainService.Shared
                    // copy. --keep-until-expiring makes a non-interactive re-run reinstall
                    // an existing, unexpired cert rather than erroring on the
                    // reinstall/renew prompt it cannot answer.
-                   $"sudo certbot --webroot -w {IdentifierConstants.CertbotWebrootPath} --installer nginx -d '{domain}' --cert-name '{domain}' --email {IdentifierConstants.CertbotEmail} --agree-tos --keep-until-expiring --redirect --non-interactive -v",
+                   $"sudo certbot --webroot -w {IdentifierConstants.CertbotWebrootPath} --installer nginx -d '{domain}' --cert-name '{domain}' --email {IdentifierConstants.CertbotContact} --agree-tos --keep-until-expiring --redirect --non-interactive -v",
             };
         }
 

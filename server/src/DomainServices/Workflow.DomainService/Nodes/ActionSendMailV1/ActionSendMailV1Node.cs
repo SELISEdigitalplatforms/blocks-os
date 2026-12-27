@@ -115,7 +115,7 @@ namespace Workflow.DomainService.Nodes.ActionSendMailV1
 
         private async Task<BaseMutationResponse> SendMailAsync(string tenantId, string to, string template, string language, Dictionary<string, string> bodyDataContext, List<string> attachments)
         {
-            var email = new SendMailToAny
+            var mail = new SendMailToAny
             {
                 Cc = Array.Empty<string>(),
                 Bcc = Array.Empty<string>(),
@@ -126,7 +126,7 @@ namespace Workflow.DomainService.Nodes.ActionSendMailV1
                 Attachments = attachments,
             };
 
-            var response = await _mailDriverService.ProcessMailToAnyAsync(email);
+            var response = await _mailDriverService.ProcessMailToAnyAsync(mail);
             return response;
         }
 

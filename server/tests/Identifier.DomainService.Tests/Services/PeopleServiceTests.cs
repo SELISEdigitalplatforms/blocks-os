@@ -15,7 +15,7 @@ using Blocks.Genesis.Entities.Iam;
 
 namespace Identifier.DomainService.Tests.Services
 {
-    public class PeopleServiceTests
+    public class PeopleServiceTests : IDisposable
     {
         private readonly Mock<ILogger<PeopleService>> _logger = new();
         private readonly Mock<IPeopleRepository> _peopleRepo = new();
@@ -41,6 +41,25 @@ namespace Identifier.DomainService.Tests.Services
             _cache.Object, _projectRepo.Object, _tenants.Object, Blocks.TestSupport.TestTenantDbKeys.NoKey());
 
         // ---------- GetPeoplesAsync ----------
+
+        /// <summary>Runs after every test here: whatever the path, no log line holds an address or a line break.</summary>
+        public void Dispose()
+        {
+            foreach (var line in _logger.Invocations.Where(i => i.Method.Name == "Log").Select(i => i.Arguments[2].ToString()!))
+            {
+                line.Should().NotContain("@").And.NotContain("\n").And.NotContain("\r");
+            }
+        }
+
+        [Fact]
+        public async Task GroupIdWithLineBreaks_CannotForgeALogLine()
+        {
+            _projectRepo.Setup(r => r.GetProjectIdsByGroupId(It.IsAny<string>())).ReturnsAsync(new List<string>());
+
+            await Service().InvitePeoplesAsync(new InviteRequest { GroupId = "grp\r\nforged" });
+
+            _logger.Invocations.Should().Contain(i => i.Method.Name == "Log" && i.Arguments[2].ToString()!.Contains("grpforged"));
+        }
 
         [Fact]
         public async Task GetPeoplesAsync_EmptyGroupId_ReturnsError()

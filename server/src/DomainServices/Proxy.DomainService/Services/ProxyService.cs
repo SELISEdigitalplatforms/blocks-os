@@ -48,7 +48,7 @@ namespace Proxy.DomainService.Services
 
             _logger.LogInformation(
                 "Listing proxies for tenant {TenantId}. Search: {Search}, IsActive: {IsActive}, Page: {Page}, PageSize: {PageSize}",
-                tenantId, search, request.IsActive, pageNumber, pageSize);
+                tenantId, LogSafe.Value(search), request.IsActive, pageNumber, pageSize);
 
             var proxies = await _proxyRepository.GetAllAsync(tenantId, search, request.IsActive, pageSize, pageNumber);
             var totalCount = await _proxyRepository.CountAsync(tenantId, search, request.IsActive);
@@ -85,12 +85,12 @@ namespace Proxy.DomainService.Services
         public async Task<ProxyGetResponseDto> GetAsync(string tenantId, ProxyGetRequestDto request)
         {
             var itemId = request.ItemId ?? string.Empty;
-            _logger.LogInformation("Fetching proxy {ItemId} for tenant {TenantId}.", itemId, tenantId);
+            _logger.LogInformation("Fetching proxy {ItemId} for tenant {TenantId}.", LogSafe.Value(itemId), tenantId);
 
             var proxy = await _proxyRepository.GetForViewAsync(tenantId, itemId);
             if (proxy == null)
             {
-                _logger.LogInformation("Proxy {ItemId} not found for tenant {TenantId}; returning null.", itemId, tenantId);
+                _logger.LogInformation("Proxy {ItemId} not found for tenant {TenantId}; returning null.", LogSafe.Value(itemId), tenantId);
                 return new ProxyGetResponseDto { Data = null, Errors = null };
             }
 
@@ -129,7 +129,7 @@ namespace Proxy.DomainService.Services
 
         public async Task<ProxyMutationResponse> CreateAsync(string tenantId, ProxyCreateRequestDto request)
         {
-            _logger.LogInformation("Creating proxy '{Name}' for tenant {TenantId}.", request.Name, tenantId);
+            _logger.LogInformation("Creating proxy '{Name}' for tenant {TenantId}.", LogSafe.Value(request.Name), tenantId);
 
             var validation = ProxyConfigValidator.Validate(
                 request.Name, request.Upstream, request.Methods, request.Headers, request.Query, request.MethodConfigs,
@@ -226,7 +226,7 @@ namespace Proxy.DomainService.Services
         public async Task<ProxyMutationResponse> UpdateAsync(string tenantId, ProxyUpdateRequestDto request)
         {
             var itemId = request.ItemId ?? string.Empty;
-            _logger.LogInformation("Updating proxy {ItemId} for tenant {TenantId}.", itemId, tenantId);
+            _logger.LogInformation("Updating proxy {ItemId} for tenant {TenantId}.", LogSafe.Value(itemId), tenantId);
 
             var validation = ProxyConfigValidator.Validate(
                 request.Name, request.Upstream, request.Methods, request.Headers, request.Query, request.MethodConfigs,
@@ -236,7 +236,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogWarning(
                     "Proxy update {ItemId} for tenant {TenantId} rejected: {Errors}",
-                    itemId, tenantId, string.Join("; ", validation.Errors));
+                    LogSafe.Value(itemId), tenantId, string.Join("; ", validation.Errors));
                 return ProxyMutationResponse.Failure(
                     400, ProxyErrorCodes.Validation, "The proxy configuration is invalid.", validation.Errors);
             }
@@ -244,7 +244,7 @@ namespace Proxy.DomainService.Services
             var proxy = await _proxyRepository.GetAsync(tenantId, itemId);
             if (proxy == null)
             {
-                _logger.LogWarning("Proxy update rejected: {ItemId} not found for tenant {TenantId}.", itemId, tenantId);
+                _logger.LogWarning("Proxy update rejected: {ItemId} not found for tenant {TenantId}.", LogSafe.Value(itemId), tenantId);
                 return ProxyMutationResponse.Failure(
                     404, ProxyErrorCodes.NotFound, $"Proxy '{itemId}' was not found.");
             }
@@ -268,7 +268,7 @@ namespace Proxy.DomainService.Services
                 {
                     _logger.LogWarning(
                         "Proxy update {ItemId} for tenant {TenantId} rejected: name derives to slug '{Slug}', owned by {OwnerItemId}.",
-                        itemId, tenantId, validation.Slug, slugOwner.ItemId);
+                        LogSafe.Value(itemId), tenantId, validation.Slug, slugOwner.ItemId);
                     return ProxyMutationResponse.Failure(
                         409, ProxyErrorCodes.SlugConflict, $"A proxy named '{request.Name}' already exists.");
                 }
@@ -318,7 +318,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogWarning(
                     "Proxy update {ItemId} for tenant {TenantId} rejected: unknown variable(s) [{Names}].",
-                    itemId, tenantId, string.Join(", ", missingVars));
+                    LogSafe.Value(itemId), tenantId, string.Join(", ", missingVars));
                 return ProxyMutationResponse.Failure(
                     400, ProxyErrorCodes.Validation, "The proxy uses a secret that does not exist.",
                     ProxySecretIdBinder.UnknownVariablesError(missingVars));
@@ -336,12 +336,12 @@ namespace Proxy.DomainService.Services
                     {
                         _logger.LogInformation(
                             "Proxy {ItemId} (tenant {TenantId}) changed during a no-op save; ids left to that save.",
-                            itemId, tenantId);
+                            LogSafe.Value(itemId), tenantId);
                     }
                 }
 
                 _logger.LogInformation(
-                    "Proxy update {ItemId} for tenant {TenantId} is a no-op; no version written.", itemId, tenantId);
+                    "Proxy update {ItemId} for tenant {TenantId} is a no-op; no version written.", LogSafe.Value(itemId), tenantId);
                 return ProxyMutationResponse.Success(proxy.ItemId, 200);
             }
 
@@ -384,12 +384,12 @@ namespace Proxy.DomainService.Services
         {
             var itemId = request.ItemId ?? string.Empty;
             _logger.LogInformation(
-                "Toggling proxy {ItemId} to Enabled={Enabled} for tenant {TenantId}.", itemId, request.Enabled, tenantId);
+                "Toggling proxy {ItemId} to Enabled={Enabled} for tenant {TenantId}.", LogSafe.Value(itemId), request.Enabled, tenantId);
 
             var proxy = await _proxyRepository.GetAsync(tenantId, itemId);
             if (proxy == null)
             {
-                _logger.LogWarning("Proxy toggle rejected: {ItemId} not found for tenant {TenantId}.", itemId, tenantId);
+                _logger.LogWarning("Proxy toggle rejected: {ItemId} not found for tenant {TenantId}.", LogSafe.Value(itemId), tenantId);
                 return ProxyMutationResponse.Failure(
                     404, ProxyErrorCodes.NotFound, $"Proxy '{itemId}' was not found.");
             }
@@ -398,7 +398,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogInformation(
                     "Proxy toggle {ItemId} for tenant {TenantId} already at Enabled={Enabled}; no version written.",
-                    itemId, tenantId, request.Enabled);
+                    LogSafe.Value(itemId), tenantId, request.Enabled);
                 return ProxyMutationResponse.Success(proxy.ItemId, 200);
             }
 
@@ -446,12 +446,12 @@ namespace Proxy.DomainService.Services
         public async Task<ProxyMutationResponse> DeleteAsync(string tenantId, ProxyDeleteRequestDto request)
         {
             var itemId = request.ItemId ?? string.Empty;
-            _logger.LogInformation("Deleting proxy {ItemId} for tenant {TenantId}.", itemId, tenantId);
+            _logger.LogInformation("Deleting proxy {ItemId} for tenant {TenantId}.", LogSafe.Value(itemId), tenantId);
 
             var proxy = await _proxyRepository.GetAsync(tenantId, itemId);
             if (proxy == null)
             {
-                _logger.LogWarning("Proxy delete rejected: {ItemId} not found for tenant {TenantId}.", itemId, tenantId);
+                _logger.LogWarning("Proxy delete rejected: {ItemId} not found for tenant {TenantId}.", LogSafe.Value(itemId), tenantId);
                 return ProxyMutationResponse.Failure(
                     404, ProxyErrorCodes.NotFound, $"Proxy '{itemId}' was not found.");
             }
@@ -509,7 +509,7 @@ namespace Proxy.DomainService.Services
         {
             _logger.LogWarning(
                 "Proxy {ItemId} (tenant {TenantId}) write refused: expected version {Expected}, stored {Current}.",
-                itemId, tenantId, expected, current?.ToString() ?? "changed meanwhile");
+                LogSafe.Value(itemId), tenantId, expected, current?.ToString() ?? "changed meanwhile");
             return ProxyMutationResponse.Failure(
                 409, ProxyErrorCodes.VersionConflict,
                 "Someone else changed this proxy. Reload to see their changes, then try again.");

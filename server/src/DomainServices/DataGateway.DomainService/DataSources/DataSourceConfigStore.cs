@@ -76,13 +76,13 @@ public sealed class DataSourceConfigStore : IDataSourceConfigStore
         var root = await GetRootAsync(tenantId, includeDeleted: true);
         if (root is null)
         {
-            _logger.LogError("[dsc] root-doc-missing tenant={TenantId}", tenantId);
+            _logger.LogError("[dsc] root-doc-missing tenant={TenantId}", LogMasking.OneLine(tenantId));
             throw new DataSourceUnavailableException("The data source configuration of this project does not exist. Configure it in the Blocks console.");
         }
 
         if (root.IsDeleted)
         {
-            _logger.LogError("[dsc] root-doc-deleted tenant={TenantId}", tenantId);
+            _logger.LogError("[dsc] root-doc-deleted tenant={TenantId}", LogMasking.OneLine(tenantId));
             throw new DataSourceUnavailableException("The data source configuration of this project is deleted.");
         }
 

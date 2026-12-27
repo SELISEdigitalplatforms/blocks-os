@@ -360,7 +360,8 @@ describe("PolicyReferenceCondition", () => {
     expect(within(box).getByRole("alert")).toHaveTextContent(
       "This condition compares with a field of the record, which isn't allowed here. Choose Auth or Static Value.",
     );
-    expect(within(box).queryByRole("button", { name: /^Value|Set value/ })).not.toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: /^Value/ })).not.toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: /Set value/ })).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
 
     await user.click(within(box).getByRole("combobox", { name: "Compare with: Record field" }));
