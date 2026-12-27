@@ -1,5 +1,6 @@
 ﻿using Blocks.Genesis;
 using Microsoft.AspNetCore.Http;
+using System.ComponentModel.DataAnnotations;
 
 namespace DomainService.Storage
 {
@@ -19,7 +20,10 @@ namespace DomainService.Storage
         public string Name { get; set; }
         /// <summary>
         /// command. ParentDirectoryId: String representing the parent directory ID of the file.
+        /// An empty value uploads to the default folder.
         /// </summary>
+        [Required(AllowEmptyStrings = true)]
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
         public string ParentDirectoryId { get; set; }
         /// <summary>
         /// command. Tags: String representing the tags attached to the file.

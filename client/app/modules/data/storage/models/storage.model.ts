@@ -140,7 +140,8 @@ export interface IPublicCertificatePayload {
 }
 
 export interface IUploadFileToLocalStorage {
-  ItemId: string;
+  /** Omitted for a new file. */
+  ItemId?: string;
   File: File;
   MetaData: string;
   Name: string;
@@ -149,6 +150,15 @@ export interface IUploadFileToLocalStorage {
   AccessModifier: string;
   ConfigurationName: string;
   ProjectKey: string;
+  /** "Creator" or "Organization". Omitted preserves the pre-existing (allow-all) default. */
+  ObjectAccessLevel?: string;
+}
+
+export interface IUploadFileToLocalStorageResponse {
+  errors: unknown;
+  isSuccess: boolean;
+  fileId: string;
+  fileVersion?: number;
 }
 
 export interface IDeleteResourceBasePayload {

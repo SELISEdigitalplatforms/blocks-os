@@ -1159,6 +1159,7 @@ export function StorageDetail() {
           open={isUploadModalOpen}
           onOpenChange={setIsUploadModalOpen}
           name={storage.name}
+          storageStrategy={storage.storageStrategy}
           parentId={currentParentId}
           dmsWorkspaceId={storageId}
           dmsWorkspaceName={storage.name}

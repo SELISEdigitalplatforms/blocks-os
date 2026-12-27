@@ -5,6 +5,7 @@ import { STORAGE_FILE_ENDPOINTS } from "@/modules/data/storage/constants/endpoin
 import {
   IPublicCertificatePayload,
   IUploadFileToLocalStorage,
+  IUploadFileToLocalStorageResponse,
   IUploadImagePayload,
 } from "@/modules/data/storage/models/storage.model";
 
@@ -28,11 +29,16 @@ export class StorageService {
     );
   }
 
-  uploadFileToLocalStorage(payload: IUploadFileToLocalStorage): Promise<unknown> {
+  uploadFileToLocalStorage(
+    payload: IUploadFileToLocalStorage,
+  ): Promise<IUploadFileToLocalStorageResponse> {
     const formData = (Object.keys(payload) as (keyof IUploadFileToLocalStorage)[]).reduce(
       (acc, key) => {
         const value = payload[key];
-        acc.append(key, value instanceof Blob ? value : value.toString());
+        if (value === undefined) return acc;
+        if (value instanceof Blob) acc.append(key, value);
+        // The server reads tags as a JSON array; an empty form value would be refused as missing.
+        else acc.append(key, Array.isArray(value) ? JSON.stringify(value) : value);
         return acc;
       },
       new FormData(),
