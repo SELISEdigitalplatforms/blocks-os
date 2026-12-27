@@ -3,6 +3,7 @@ using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Entities;
 using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
+using Identifier.DomainService.Shared.Utilities;
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -57,7 +58,7 @@ namespace Identifier.DomainService.People
 
         public async Task<GetPeoplesResponse> GetPeoplesAsync(GetPeoplesRequest request)
         {
-            _logger.LogInformation("GetPeoplesAsync started for GroupId: {GroupId}", request?.ProjectGroupId);
+            _logger.LogInformation("GetPeoplesAsync started for GroupId: {GroupId}", LogValue.Clean(request?.ProjectGroupId));
 
             if (request == null || string.IsNullOrWhiteSpace(request.ProjectGroupId))
             {
@@ -127,7 +128,7 @@ namespace Identifier.DomainService.People
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error occurred while getting peoples for GroupId: {GroupId}", request.ProjectGroupId);
+                _logger.LogError(ex, "Error occurred while getting peoples for GroupId: {GroupId}", LogValue.Clean(request.ProjectGroupId));
                 throw;
             }
         }
@@ -147,7 +148,7 @@ namespace Identifier.DomainService.People
                 };
             }
 
-            _logger.LogInformation("InvitePeoplesAsync started for GroupId: {GroupId}", request.GroupId);
+            _logger.LogInformation("InvitePeoplesAsync started for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
 
             try
             {
@@ -155,7 +156,7 @@ namespace Identifier.DomainService.People
 
                 if (tenants == null || tenants.Count == 0)
                 {
-                    _logger.LogWarning("No tenants found for GroupId: {GroupId}", request.GroupId);
+                    _logger.LogWarning("No tenants found for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                     return new InviteResponse
                     {
                         IsSuccess = false,
@@ -187,7 +188,7 @@ namespace Identifier.DomainService.People
                 {
                     _logger.LogWarning(
                         "InvitePeoplesAsync rejected: environments {TenantIds} do not belong to GroupId: {GroupId}",
-                        string.Join(", ", foreignTenantIds), request.GroupId);
+                        LogValue.Clean(string.Join(", ", foreignTenantIds)), LogValue.Clean(request.GroupId));
 
                     return new InviteResponse
                     {
@@ -224,14 +225,14 @@ namespace Identifier.DomainService.People
                 {
                     if (email == callerEmail)
                     {
-                        _logger.LogWarning("Skipping self invitation for email: {Email}", email);
+                        _logger.LogWarning("Skipping the caller's own invitation for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                         results[email] = InvitationOutcomes.SkippedSelf;
                         continue;
                     }
 
                     if (envDetails == null || envDetails.Count == 0)
                     {
-                        _logger.LogWarning("No valid project keys found for email: {Email}", email);
+                        _logger.LogWarning("No valid project keys found for one invitation in GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                         results[email] = InvitationOutcomes.SkippedNoEnvironments;
                         continue;
                     }
@@ -240,13 +241,13 @@ namespace Identifier.DomainService.People
                 }
 
                 _logger.LogInformation("InvitePeoplesAsync completed for GroupId: {GroupId}. Outcomes: {Outcomes}",
-                    request.GroupId, string.Join(", ", results.Select(r => $"{r.Key}={r.Value}")));
+                    LogValue.Clean(request.GroupId), string.Join(", ", results.Values.GroupBy(outcome => outcome).Select(g => $"{g.Key}={g.Count()}")));
 
                 return new InviteResponse { IsSuccess = true, Results = results };
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error occurred while inviting peoples for GroupId: {GroupId}", request.GroupId);
+                _logger.LogError(ex, "Error occurred while inviting peoples for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                 throw;
             }
         }
@@ -332,7 +333,7 @@ namespace Identifier.DomainService.People
             // No account yet: IAM has to create it before any project people row may reference it.
             if (user == null)
             {
-                _logger.LogInformation("User not found for email: {Email}. Creating new user.", email);
+                _logger.LogInformation("The invited address has no account yet. Creating new user.");
                 await RequestInvitationFromIam(email, enviromentDetails, forceInvitation: false);
                 return InvitationOutcomes.UserCreationRequested;
             }
@@ -343,7 +344,7 @@ namespace Identifier.DomainService.People
 
             if (newEnviroments.Count == 0)
             {
-                _logger.LogInformation("User {Email} already has access to all requested projects", user.Email);
+                _logger.LogInformation("User {UserId} already has access to all requested projects", user.ItemId);
                 return InvitationOutcomes.AlreadyHasAccess;
             }
 
@@ -354,7 +355,7 @@ namespace Identifier.DomainService.People
             if (hasAcceptedInvitation)
             {
                 await _peopleRepository.InsertPeoplesAsync(BuildProjectPeoples(user, newEnviroments, isInvitationConfirmed: true, existingPeople));
-                _logger.LogInformation("Granted {Count} environments to already-accepted user: {Email}", newEnviroments.Count, user.Email);
+                _logger.LogInformation("Granted {Count} environments to already-accepted user: {UserId}", newEnviroments.Count, user.ItemId);
                 return InvitationOutcomes.AccessGranted;
             }
 
@@ -362,7 +363,7 @@ namespace Identifier.DomainService.People
             // IAM answers on the queue and the post-event handler creates the rows and sends the mail.
             if (NeedsActivationKey(user))
             {
-                _logger.LogInformation("User {Email} is not activated; requesting an activation key from IAM", user.Email);
+                _logger.LogInformation("User {UserId} is not activated; requesting an activation key from IAM", user.ItemId);
                 await RequestInvitationFromIam(user.Email, newEnviroments, forceInvitation: false);
                 return InvitationOutcomes.InvitationRequested;
             }
@@ -371,7 +372,7 @@ namespace Identifier.DomainService.People
             var projectPeoples = BuildProjectPeoples(user, newEnviroments, isInvitationConfirmed: false, existingPeople);
 
             await _peopleRepository.InsertPeoplesAsync(projectPeoples);
-            _logger.LogInformation("Inserted {Count} project people records for email: {Email}", projectPeoples.Count, email);
+            _logger.LogInformation("Inserted {Count} project people records for user: {UserId}", projectPeoples.Count, user.ItemId);
 
             var project = await _peopleRepository.GetProjectByIdAsync(newEnviroments[0].TenantId);
 
@@ -513,12 +514,12 @@ namespace Identifier.DomainService.People
 
                 await _invitationMessenger.SendInvitationRequestToIamAsync(createUserCommand);
 
-                _logger.LogInformation("Invitation request sent to IAM for email: {Email}, ForceInvitation: {ForceInvitation}", email, forceInvitation);
+                _logger.LogInformation("Invitation request sent to IAM for environments: {TenantIds}, ForceInvitation: {ForceInvitation}", LogValue.Clean(string.Join(", ", tenantIds)), forceInvitation);
                 return true;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error sending invitation request to IAM for email: {Email}", email);
+                _logger.LogError(ex, "Error sending invitation request to IAM for {Count} environments", environments.Count);
                 throw;
             }
         }
@@ -543,22 +544,22 @@ namespace Identifier.DomainService.People
             // person looking like a member while being unable to sign in, and that cannot be undone from the UI.
             if (invitationLifetimeSeconds <= 0)
             {
-                _logger.LogError("Activation key for {Email} expires at {Expiry}, which has already passed; not sending an invitation",
-                    user.Email, keyExpiresAtUtc);
+                _logger.LogError("Activation key for user {UserId} expires at {Expiry}, which has already passed; not sending an invitation",
+                    user.ItemId, keyExpiresAtUtc);
                 return false;
             }
 
             try
             {
                 var invitationCode = await SendInvitationEmail(user, project);
-                _logger.LogInformation("Invitation sent to {Email} for project {ProjectName}, valid for {LifetimeSeconds}s",
-                    user.Email, project.Name, invitationLifetimeSeconds);
+                _logger.LogInformation("Invitation sent to user {UserId} for project {ProjectName}, valid for {LifetimeSeconds}s",
+                    user.ItemId, project.Name, invitationLifetimeSeconds);
                 await CacheInvitation(ids, activationKey, invitationCode, user.ItemId, project.TenantGroupId, invitationLifetimeSeconds);
                 return true;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error processing invitation for user: {Email}", user.Email);
+                _logger.LogError(ex, "Error processing invitation for user: {UserId}", user.ItemId);
                 throw;
             }
         }
@@ -606,7 +607,7 @@ namespace Identifier.DomainService.People
 
             if (tenants == null || tenants.Count == 0)
             {
-                _logger.LogWarning("No tenants found for GroupId: {GroupId}", request.GroupId);
+                _logger.LogWarning("No tenants found for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                 return new InviteResponse
                 {
                     IsSuccess = false,
@@ -625,7 +626,7 @@ namespace Identifier.DomainService.People
                 request.TenantIds = request.TenantIds.Where(pk => tenants.Contains(pk)).ToList();
                 if (request.TenantIds.Count == 0)
                 {
-                    _logger.LogWarning("No valid project keys found for GroupId: {GroupId}", request.GroupId);
+                    _logger.LogWarning("No valid project keys found for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                     return new BaseResponse
                     {
                         IsSuccess = false,
@@ -640,7 +641,7 @@ namespace Identifier.DomainService.People
 
                 if (user == null)
                 {
-                    _logger.LogWarning("User not found with email: {Email}", request.Email);
+                    _logger.LogWarning("No user has the requested address. GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                     return new BaseResponse
                     {
                         IsSuccess = false,
@@ -658,7 +659,7 @@ namespace Identifier.DomainService.People
 
                 var result = await _peopleRepository.RemovePeoplesAsync(request.Email, request.TenantIds);
 
-                _logger.LogInformation("Access removed for Email: {Email}, Result: {Result}", request.Email, result);
+                _logger.LogInformation("Access removed for user: {UserId}, Result: {Result}", user.ItemId, result);
 
                 if (result && _notificationSender is not null)
                 {
@@ -681,7 +682,7 @@ namespace Identifier.DomainService.People
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error removing access for Email: {Email}", request.Email);
+                _logger.LogError(ex, "Error removing access for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                 throw;
             }
         }
@@ -764,7 +765,7 @@ namespace Identifier.DomainService.People
                 // Nothing new to create. A resend still has to go out; a redelivery must not.
                 if (projectPeoples.Count == 0 && !@event.ForceInvitation)
                 {
-                    _logger.LogInformation("User {Email} already has project people records for every requested environment; skipping invitation", user.Email);
+                    _logger.LogInformation("User {UserId} already has project people records for every requested environment; skipping invitation", user.ItemId);
                     return true;
                 }
 
@@ -781,7 +782,7 @@ namespace Identifier.DomainService.People
 
                 var result = await ProcessInvitation(user, projectPeopleIds, project, @event.Key, @event.KeyExpiresAtUtc);
 
-                _logger.LogInformation("Project invitation sent to {Email}, Result: {Result}", user.Email, result);
+                _logger.LogInformation("Project invitation sent to user {UserId}, Result: {Result}", user.ItemId, result);
                 return result;
             }
             catch (Exception ex)
@@ -922,8 +923,8 @@ namespace Identifier.DomainService.People
 
             request.Email = NormalizeEmail(request.Email);
 
-            _logger.LogInformation("ResendInvitationAsync started for Email: {Email}, GroupId: {GroupId}",
-                request.Email, request.GroupId);
+            _logger.LogInformation("ResendInvitationAsync started for GroupId: {GroupId}",
+                LogValue.Clean(request.GroupId));
 
             try
             {
@@ -931,7 +932,7 @@ namespace Identifier.DomainService.People
 
                 if (tenants == null || tenants.Count == 0)
                 {
-                    _logger.LogWarning("No tenants found for GroupId: {GroupId}", request.GroupId);
+                    _logger.LogWarning("No tenants found for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                     return new BaseResponse
                     {
                         IsSuccess = false,
@@ -950,7 +951,7 @@ namespace Identifier.DomainService.People
 
                 if (user == null)
                 {
-                    _logger.LogWarning("User not found with email: {Email}", request.Email);
+                    _logger.LogWarning("No user has the requested address. GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                     return new BaseResponse
                     {
                         IsSuccess = false,
@@ -970,7 +971,7 @@ namespace Identifier.DomainService.People
 
                 if (existingPeople == null || existingPeople.Count == 0)
                 {
-                    _logger.LogWarning("No invitations found for email: {Email}", request.Email);
+                    _logger.LogWarning("No invitations found for user: {UserId}", user.ItemId);
                     return new BaseResponse
                     {
                         IsSuccess = false,
@@ -985,7 +986,7 @@ namespace Identifier.DomainService.People
                 // it answers on the queue, and the post-event handler sends the mail.
                 if (NeedsActivationKey(user))
                 {
-                    _logger.LogInformation("User {Email} is not activated; requesting a fresh activation key from IAM for the resend", request.Email);
+                    _logger.LogInformation("User {UserId} is not activated; requesting a fresh activation key from IAM for the resend", user.ItemId);
 
                     // Preserve the roles already recorded on the existing rows so the resend re-provisions them
                     // consistently rather than dropping them.
@@ -1022,13 +1023,13 @@ namespace Identifier.DomainService.People
 
                 var result = await ProcessInvitation(user, projectPeopleIds, project, string.Empty, null);
 
-                _logger.LogInformation("Invitation resent to {Email}, Result: {Result}", request.Email, result);
+                _logger.LogInformation("Invitation resent to user {UserId}, Result: {Result}", user.ItemId, result);
 
                 return new ResendInvitationResponse { IsSuccess = result };
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error resending invitation to {Email}", request.Email);
+                _logger.LogError(ex, "Error resending an invitation for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                 throw;
             }
         }
