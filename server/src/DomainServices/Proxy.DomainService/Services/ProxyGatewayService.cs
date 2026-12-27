@@ -253,7 +253,7 @@ namespace Proxy.DomainService.Services
                 stopwatch.Stop();
                 _logger.LogWarning(
                     "Proxy gateway: upstream {Host} for slug '{Slug}' (tenant {TenantId}) resolves to a blocked address; returning 502.",
-                    upstreamHost, config.Slug, request.TenantId);
+                    LogSafe.Value(upstreamHost), config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, route, BuildFailure(
                     ProxyExecutionOutcome.UpstreamBlocked, 502, startedAt, stopwatch, storedUrl, upstreamHost,
                     injectedHeaderKeys, injectedQueryKeys, "The upstream endpoint is not an allowed destination"));
@@ -272,7 +272,7 @@ namespace Proxy.DomainService.Services
                 _logger.LogWarning(
                     "Proxy gateway: circuit open for upstream {Host} on slug '{Slug}' (tenant {TenantId}); "
                     + "returning 503 without calling it.",
-                    upstreamHost, config.Slug, request.TenantId);
+                    LogSafe.Value(upstreamHost), config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, route, BuildFailure(
                     ProxyExecutionOutcome.UpstreamUnavailable, 503, startedAt, stopwatch, storedUrl, upstreamHost,
                     injectedHeaderKeys, injectedQueryKeys,
@@ -362,7 +362,7 @@ namespace Proxy.DomainService.Services
                 _logger.LogWarning(
                     "Proxy gateway: upstream {Host} did not respond within {Timeout}s for slug '{Slug}' "
                     + "(tenant {TenantId}); returning 504.",
-                    upstreamHost, effective.Resilience?.TimeoutSeconds ?? 30, config.Slug, request.TenantId);
+                    LogSafe.Value(upstreamHost), effective.Resilience?.TimeoutSeconds ?? 30, config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, route, BuildFailure(
                     ProxyExecutionOutcome.Timeout, 504, startedAt, stopwatch, storedUrl, upstreamHost,
                     injectedHeaderKeys, injectedQueryKeys, "Upstream did not respond in time"));
@@ -374,7 +374,7 @@ namespace Proxy.DomainService.Services
                 stopwatch.Stop();
                 _logger.LogWarning(
                     "Proxy gateway: upstream {Host} for slug '{Slug}' (tenant {TenantId}) was refused at connect time (blocked address); returning 502.",
-                    upstreamHost, config.Slug, request.TenantId);
+                    LogSafe.Value(upstreamHost), config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, route, BuildFailure(
                     ProxyExecutionOutcome.UpstreamBlocked, 502, startedAt, stopwatch, storedUrl, upstreamHost,
                     injectedHeaderKeys, injectedQueryKeys, "The upstream endpoint is not an allowed destination"));
@@ -384,7 +384,7 @@ namespace Proxy.DomainService.Services
                 stopwatch.Stop();
                 _logger.LogWarning(
                     "Proxy gateway: upstream {Host} response exceeded the {Cap} byte cap for slug '{Slug}' (tenant {TenantId}); returning 502.",
-                    upstreamHost, MaxResponseBodyBytes, config.Slug, request.TenantId);
+                    LogSafe.Value(upstreamHost), MaxResponseBodyBytes, config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, route, BuildFailure(
                     ProxyExecutionOutcome.UpstreamResponseTooLarge, 502, startedAt, stopwatch, storedUrl, upstreamHost,
                     injectedHeaderKeys, injectedQueryKeys, "Upstream response exceeded the 5 MB limit"));
@@ -395,7 +395,7 @@ namespace Proxy.DomainService.Services
                 RecordUpstreamFailure(effective, breakerScope, upstreamHost);
                 _logger.LogWarning(ex,
                     "Proxy gateway: upstream {Host} unreachable for slug '{Slug}' (tenant {TenantId}); returning 502.",
-                    upstreamHost, config.Slug, request.TenantId);
+                    LogSafe.Value(upstreamHost), config.Slug, request.TenantId);
                 return await FinalizeAsync(request, config, route, BuildFailure(
                     ProxyExecutionOutcome.UpstreamUnreachable, 502, startedAt, stopwatch, storedUrl, upstreamHost,
                     injectedHeaderKeys, injectedQueryKeys, "Could not connect to the upstream endpoint"));
