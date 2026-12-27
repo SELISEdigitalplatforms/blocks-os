@@ -29,7 +29,15 @@ import {
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { EllipsisVertical, ArrowRightLeft, Mail, RefreshCw, User, UserMinus } from "lucide-react";
+import {
+  EllipsisVertical,
+  ArrowRightLeft,
+  History,
+  Mail,
+  RefreshCw,
+  User,
+  UserMinus,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
@@ -117,6 +125,12 @@ export const PeopleTable = ({
   const openResendActivationDialog = (rowData: PeopleGroupedByEnvironments) => {
     setIsResendActivationDialogOpen(true);
     setSelectedPeopleData(rowData);
+  };
+
+  // One person's history: the tab with only their entries (SPEC38 §4 One person, H8).
+  const openAccessHistory = (userId: string) => {
+    const search = new URLSearchParams({ tab: "history", person: userId });
+    navigate({ search: `?${search.toString()}` });
   };
 
   const openTransferOwnershipDialog = (rowData: PeopleGroupedByEnvironments) => {
@@ -365,22 +379,25 @@ export const PeopleTable = ({
                 const isRowUserOwner = row.original.sharedEnviroments.some((env) => env.isCreator);
                 if (isRowUserOwner) return null;
 
-                // A deactivated user has no actions: access cannot change and mail would bounce.
-                if (row.original.peopleDetails.isActive === false) return null;
+                // A deactivated user has no actions: access cannot change and mail would bounce. The
+                // owner can still read their access history (SPEC38 §4).
+                const isDeactivated = row.original.peopleDetails.isActive === false;
+                if (isDeactivated && !isViewerOwner) return null;
 
                 const hasPending = row.original.sharedEnviroments.some(
                   (env) => !env.isInvitationConfirmed,
                 );
                 const isOwner = row.original.sharedEnviroments.some((env) => env.isCreator);
-                const showResendInvite = hasPending && !isOwner && canInvite;
+                const showResendInvite = !isDeactivated && hasPending && !isOwner && canInvite;
                 const showResendActivation =
+                  !isDeactivated &&
                   canInvite &&
                   row.original.peopleDetails.allowResendActivation &&
                   row.original.sharedEnviroments.some((env) => env.isInvitationConfirmed);
 
                 // The owner row is already skipped above; never offer a person removing themselves.
                 const showRemoveAccess =
-                  canRemove && row.original.peopleDetails.userId !== viewerUserId;
+                  !isDeactivated && canRemove && row.original.peopleDetails.userId !== viewerUserId;
 
                 if (
                   !showResendInvite &&
@@ -432,7 +449,18 @@ export const PeopleTable = ({
                           <span>{t("PEOPLE_TABLE.REMOVE_ACCESS")}</span>
                         </DropdownMenuItem>
                       )}
-                      {!showResendInvite && isViewerOwner && (
+                      {isViewerOwner && (
+                        <DropdownMenuItem
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openAccessHistory(row.original.peopleDetails.userId);
+                          }}
+                        >
+                          <History className="mr-2 h-4 w-4" />
+                          <span>{t("ACCESS_HISTORY.ROW_MENU")}</span>
+                        </DropdownMenuItem>
+                      )}
+                      {!isDeactivated && !showResendInvite && isViewerOwner && (
                         <DropdownMenuItem
                           onClick={(e) => {
                             e.stopPropagation();

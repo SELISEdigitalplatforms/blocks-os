@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  emailTab: undefined as string | undefined,
   navigate: vi.fn(),
   setQueryParams: vi.fn(),
   setEmailUsageQueryParams: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock("nuqs", async () => {
   const React = await import("react");
   return {
     useQueryState: (_key: string, opts?: { defaultValue?: string }) =>
-      React.useState(opts?.defaultValue ?? ""),
+      React.useState(h.emailTab ?? opts?.defaultValue ?? ""),
   };
 });
 
@@ -75,10 +76,12 @@ vi.mock("@blocks-communication/mail/email/email-usage/email-usage-list", () => (
 }));
 
 import { EmailServiceTable } from "./email-service-table";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 describe("EmailServiceTable", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.emailTab = undefined;
     h.templates = { isLoading: false, data: { templates: [{ id: 1 }], totalCount: 0 } };
     h.configs = { isLoading: false, data: [] };
     h.languages = { isLoading: false, data: [] };
@@ -140,5 +143,39 @@ describe("EmailServiceTable", () => {
     expect(screen.getByTestId("usage-list").textContent).toBe("inbound");
     expect(h.setQueryParams).toHaveBeenCalledWith(null);
     expect(h.setEmailUsageQueryParams).toHaveBeenCalledWith(null);
+  });
+});
+
+describe("EmailServiceTable, the mailbox (SPEC38 §4, H13, C16)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.emailTab = undefined;
+    h.templates = { isLoading: false, data: { templates: [{ id: 1 }], totalCount: 0 } };
+    h.configs = { isLoading: false, data: [] };
+    h.languages = { isLoading: false, data: [] };
+  });
+
+  it("view only: no Incoming or Outgoing Mails, and no mailbox list even when the address names it", () => {
+    h.emailTab = "Inbox";
+    render(
+      <WithGrants grants={["email-management::view"]}>
+        <EmailServiceTable />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("tab", { name: "Incoming Mails" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Outgoing Mails" })).toBeNull();
+    expect(screen.queryByTestId("usage-list")).toBeNull();
+    expect(screen.getByText("Email Templates")).toBeTruthy();
+  });
+
+  it("with email-management::mailbox both tabs are there", () => {
+    h.emailTab = "Outgoingmails";
+    render(
+      <WithGrants grants={["email-management::view", "email-management::mailbox"]}>
+        <EmailServiceTable />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("tab", { name: "Incoming Mails" })).toBeTruthy();
+    expect(screen.getByTestId("usage-list").textContent).toBe("outbound");
   });
 });

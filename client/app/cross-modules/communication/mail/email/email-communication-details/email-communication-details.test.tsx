@@ -64,6 +64,7 @@ vi.mock("react-router", async () => {
 });
 
 import { EmailCommunicationDetails } from "./email-communication-details";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const renderPage = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -198,5 +199,34 @@ describe("EmailCommunicationDetails", () => {
     await user.click(within(dialog).getByRole("button", { name: "Send" }));
 
     await waitFor(() => expect(h.showErrorToast).toHaveBeenCalled());
+  });
+});
+
+describe("EmailCommunicationDetails, Send test Email (SPEC38 §4, H13)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.template = template();
+    h.isLoading = false;
+    h.isFetching = false;
+    h.configs = [{ itemId: "conf-1", name: "Default SMTP" }];
+    h.userDetails = { email: "me@acme.io" };
+  });
+
+  it("is not offered with Edit templates alone", () => {
+    renderPage(
+      <WithGrants grants={["email-management::view", "email-management::manage"]}>
+        <EmailCommunicationDetails params={{ id: "tpl-1" }} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: /Send test Email/i })).toBeNull();
+  });
+
+  it("is offered with email-management::send-any", () => {
+    renderPage(
+      <WithGrants grants={["email-management::view", "email-management::send-any"]}>
+        <EmailCommunicationDetails params={{ id: "tpl-1" }} />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: /Send test Email/i })).toBeTruthy();
   });
 });

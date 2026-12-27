@@ -18,6 +18,7 @@ import {
   featureForPage,
   isGroupRedirect,
 } from "@/lib/feature-access/page-features";
+import { canOpenPage, operationsForPage } from "@/lib/feature-access/page-operations";
 import type { Menu } from "@/models/menu-models";
 
 const I18N_MODULE = "os.shared";
@@ -124,6 +125,7 @@ const NoMenusHint = ({
  * always open (Overview, AI Credits, profile, unlisted) render as before. An owner passes through.
  */
 export const EnvironmentFeatureGuard = () => {
+  const { t } = useT(I18N_MODULE);
   const { itemId = "" } = useParams();
   const { pathname } = useLocation();
   const access = useFeatureAccess();
@@ -170,6 +172,19 @@ export const EnvironmentFeatureGuard = () => {
     return (
       <NoAccessPage
         menuName={menuNameForFeature(ALL_MENUS, feature) ?? feature}
+        environment={environmentName}
+        ownerName={access.ownerName}
+        itemId={itemId}
+        holdsAny={access.holdsAny}
+      />
+    );
+  }
+  // The page of one mail or one user needs one of its own operations too (SPEC38 §4, C15, C16).
+  const pageRule = operationsForPage(relative);
+  if (pageRule && !canOpenPage(pageRule, access.can)) {
+    return (
+      <NoAccessPage
+        menuName={t(pageRule.nameKey)}
         environment={environmentName}
         ownerName={access.ownerName}
         itemId={itemId}

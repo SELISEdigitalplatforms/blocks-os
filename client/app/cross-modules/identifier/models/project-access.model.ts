@@ -97,3 +97,54 @@ export const toPolicy = (menuId: string, action: string) => `${menuId}::${action
 
 /** The read action. Implied by holding any other action on the same menu. */
 export const VIEW_ACTION = "view";
+
+/** The kinds of change in the access history (SPEC38 §6.1). */
+export const ACCESS_CHANGE_KINDS = [
+  "AccessChanged",
+  "Invited",
+  "Joined",
+  "Removed",
+  "OwnershipTransferred",
+] as const;
+
+export type AccessChangeKind = (typeof ACCESS_CHANGE_KINDS)[number];
+
+/** One environment of an entry: its name then, and the row's grants before and after. */
+export interface IAccessHistoryEnvironment {
+  tenantId: string;
+  name?: string | null;
+  before?: string[] | null;
+  after?: string[] | null;
+}
+
+/** One entry of the access history, as recorded at the time of the change. */
+export interface IAccessHistoryEntry {
+  itemId: string;
+  kind: AccessChangeKind | string;
+  createdDate: string;
+  person: { userId: string; name?: string | null; email?: string | null; inProject: boolean };
+  changedBy?: { userId: string; name?: string | null; email?: string | null } | null;
+  environments: IAccessHistoryEnvironment[];
+  project?: { before: string[]; after: string[] } | null;
+  sensitive: boolean;
+  alreadyMember: boolean;
+  stillMember: boolean;
+}
+
+export interface IAccessHistoryQuery {
+  projectGroupId: string;
+  page: number;
+  pageSize: number;
+  userId?: string;
+  search?: string;
+  searchField?: "name" | "email";
+  environments?: string[];
+  changes?: string[];
+}
+
+export interface IGetAccessHistoryResponse {
+  isSuccess: boolean;
+  totalCount: number;
+  changes: IAccessHistoryEntry[];
+  errors?: Record<string, string>;
+}

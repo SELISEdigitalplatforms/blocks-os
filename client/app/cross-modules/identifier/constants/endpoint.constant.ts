@@ -29,6 +29,8 @@ export const PROJECT_ACCESS_ENDPOINTS = {
   FEATURES: `/api${PROJECT_ACCESS_SUBPATH}/Features`,
   /** Saves a person's project page and environment grants. Owner only. */
   SAVE: `/api${PROJECT_ACCESS_SUBPATH}/Save`,
+  /** The project's access history (SPEC38). Owner only. */
+  HISTORY: `/api${PROJECT_ACCESS_SUBPATH}/History`,
 } as const;
 
 // ─── Project endpoints ────────────────────────────────────────────────────────
