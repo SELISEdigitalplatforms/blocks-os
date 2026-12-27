@@ -100,18 +100,18 @@ namespace Identifier.DomainService.Migration
                 });
 
                 await _cacheClient.AddStringValueAsync(verificationId, serializedData, 600);
-                _logger.LogInformation("Migration OTP cached successfully. VerificationId: {VerificationId}, Email: {Email}, ExpirySeconds: {ExpirySeconds}",
-                    verificationId, userDetails.Email, 600);
+                _logger.LogInformation("Migration OTP cached successfully. VerificationId: {VerificationId}, ExpirySeconds: {ExpirySeconds}",
+                    verificationId, 600);
 
-                var result = await SendMfaCodeAsync(userDetails.Email, code, "en-US");
+                var result = await SendMfaCodeAsync(userDetails.Email, code, "en-US", verificationId);
                 if (!result)
                 {
-                    _logger.LogError("Failed to send MFA OTP email. VerificationId: {VerificationId}, Email: {Email}", verificationId, userDetails.Email);
+                    _logger.LogError("Failed to send MFA OTP email. VerificationId: {VerificationId}", verificationId);
                 }
                 else
                 {
-                    _logger.LogInformation("Migration OTP email sent successfully. VerificationId: {VerificationId}, Email: {Email}",
-                        verificationId, userDetails.Email);
+                    _logger.LogInformation("Migration OTP email sent successfully. VerificationId: {VerificationId}",
+                        verificationId);
                 }
 
                 return new MigrationOtpGenerationResponse { VerificationId = verificationId, IsSuccess = result };
@@ -132,9 +132,10 @@ namespace Identifier.DomainService.Migration
             return number.ToString();
         }
 
-        private async Task<bool> SendMfaCodeAsync(string email, string code, string language)
+        // The logs name the mail by its verification id, never by the recipient's address.
+        private async Task<bool> SendMfaCodeAsync(string email, string code, string language, string verificationId)
         {
-            _logger.LogDebug("Preparing MFA email. Email: {Email}, Purpose: MfaViaEmail, Language: {Language}", email, language ?? "en-US");
+            _logger.LogDebug("Preparing MFA email. VerificationId: {VerificationId}, Purpose: MfaViaEmail, Language: {Language}", verificationId, language ?? "en-US");
 
             var sendMailCommand = new SendMail
             {
@@ -155,7 +156,7 @@ namespace Identifier.DomainService.Migration
                 _dbContextProvider, _dataAccess, sendMailCommand.Purpose, sendMailCommand.Language, sendMailCommand.To, sendPhoneNumberAsEmail: false, sendMailCommand.BodyDataContext);
             if (failedCheck != null)
             {
-                _logger.LogError("MailDriver failed to send MFA email. Email: {Email}, Purpose: {Purpose}, FailedCheck: {FailedCheck}", email, sendMailCommand.Purpose, failedCheck);
+                _logger.LogError("MailDriver failed to send MFA email. VerificationId: {VerificationId}, Purpose: {Purpose}, FailedCheck: {FailedCheck}", verificationId, sendMailCommand.Purpose, failedCheck);
                 return false;
             }
 
@@ -170,11 +171,11 @@ namespace Identifier.DomainService.Migration
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to queue MFA email. Email: {Email}, Purpose: {Purpose}", email, sendMailCommand.Purpose);
+                _logger.LogError(ex, "Failed to queue MFA email. VerificationId: {VerificationId}, Purpose: {Purpose}", verificationId, sendMailCommand.Purpose);
                 return false;
             }
 
-            _logger.LogDebug("MFA email dispatched via MailDriver successfully. Email: {Email}", email);
+            _logger.LogDebug("MFA email dispatched via MailDriver successfully. VerificationId: {VerificationId}", verificationId);
 
             return true;
         }
