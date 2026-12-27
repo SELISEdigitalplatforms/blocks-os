@@ -6,6 +6,7 @@ using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using DataGateway.DomainService;
 using DataGateway.DomainService.Entities;
+using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.GraphQL;
 using DataGateway.DomainService.Middlewares;
 using DataGateway.DomainService.Services;
@@ -49,6 +50,7 @@ public static class DataArea
         UseDataViewForRegexAssistant(services, dataConfiguration);
         services.AddDataGatewayGraphQL();
         services.AddDataGatewayRest(dataConfiguration);
+        services.AddDataGatewayRateLimit(dataConfiguration);
         services.AddStorageDomainServices();
         return services;
     }

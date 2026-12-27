@@ -149,6 +149,20 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Repointed in the appsettings (was carried to Phase 5).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). The Api's `appsettings.dev.json` and `appsettings.stg.json` and the worker's own appsettings now name the os host's data route, `https://<env>-os.../api/data/files/DownloadFile`, instead of the old logic host's `/api/Files/DownloadFile` (which the logic host never served). `NotificationServiceUrl` (`Areas:Data:*`, `Areas:Localization:*`, and the worker's appsettings) now names `https://<env>-os.../api/logic/Notifier/SendSecretNotification` (prod `https://os.seliseblocks.com/...`). **Devops:** a value in the secret document or gitops overrides these files; check that any such value (prod `DownloadFilesControllerUrl` lives there) names the os host too.
 
+**Data gateway rate limit.** GraphQL, REST, `gateway:batch` and `schema-exchange/import-data` count each HTTP request once
+(a batch is one request, whatever it holds):
+
+- **Signed-in users and clients** share the Api's `UserRateLimitPerSecond` count with every other call they make to the
+  Api; over it they are refused for 30 seconds. Gateway calls were not counted before, so **check the value against the
+  real gateway traffic per user and per client before the release** and raise it where one caller sends more: an app's
+  backend or a workflow's Data Action with one client credential is one caller. The Data Action step does not retry a
+  429: each refused item becomes an error item.
+- **Anonymous callers** of a project share one count, `DataGateway:RateLimits:AnonymousPerMinute`; over it they are refused
+  until the minute ends.
+- A refused request gets 429 with `Retry-After`; REST and batch use the gateway's problem body with code `RATE_LIMITED`.
+  Counted answers, refused or not, carry `RateLimit-Policy` and `RateLimit`. When Redis cannot answer, requests run
+  uncounted and without these headers.
+
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
 | Key | Where | Note |
@@ -156,6 +170,8 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
 | `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
+| `DataGateway:RateLimits:Enabled` | secret document or appsettings (optional) | default `true`; `false` stops limiting the data gateway only (one warning in the startup log). See "Data gateway rate limit" below |
+| `DataGateway:RateLimits:AnonymousPerMinute` | secret document or appsettings (optional) | default 6000: requests per minute all anonymous callers of one project may make together; 0 is no anonymous limit; a negative value stops the start |
 | `DataGateway:SchemaImport:PreviewDuplicateCheckBudgetSeconds` | Api appsettings (optional) | the overall time, in seconds, of one import review's unique-index duplicate checks; missing or not positive means 20 |
 | `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | the worker (data part) and the Api |
 | `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant. `AiCompletionUrl` and `ChatGptTemperature` may be kept per area (`Areas:Data:*`, `Areas:Localization:*`) when data's and localization's old values differ: the regex assistant reads data's view, localization's assistant reads localization's |
@@ -568,7 +584,7 @@ in `.github/images.json` and its values file in the three clusters of `l0-yml-ar
 | `env: Worker__Modules` | `blocks-os-net-react-worker` | unset (all parts); `monitor` only during rollout step 3c | which parts run (see "Worker hosts: two instead of nine") |
 | `terminationGracePeriodSeconds` | Api | not set: Kubernetes' default 30 s | the Api's host shutdown timeout is the default 30 s, so Kestrel stops waiting for in-flight requests after 30 s whatever the grace period; a longer grace buys nothing unless that timeout is raised too. Ordinary requests end well within it (uploads are capped at 101 MiB, webhooks at 51 MiB). The only longer requests are streams: `GET /api/data/objects/download-zip` (a zip built on the fly) and logic's SSE `Functions/StreamRun`, which may run for minutes, longer than any reasonable grace; a client that loses one retries, as with the old data and logic Apis, whose values files are not in this repository (devops: if the old `blocks-os`, `blocks-data` or `blocks-logic` values set a grace period, keep the largest here and raise `HostOptions.ShutdownTimeout` to match) |
 | `BLOCKS_VAULT_TYPE` | Api and both workers | as on the old services today | which vault Genesis reads (`docs/rollout.md` preconditions) |
-| `UserRateLimitPerSecond` | Api | the sum of the five old services' values | one shared per-user budget (`docs/rollout.md` preconditions) |
+| `UserRateLimitPerSecond` | Api | the sum of the five old services' values | one shared per-user budget (`docs/rollout.md` preconditions); signed-in data gateway calls count against it too ("Data gateway rate limit") |
 
 `env` is written as a list of `name`/`value` pairs; if the chart uses another key form, convert it and keep the
 values. Keep the other `env` entries the old `blocks-os` values files carry (vault, rate limit).
