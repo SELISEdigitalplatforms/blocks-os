@@ -58,6 +58,17 @@ namespace Storage.DomainService.Utilities
             return sanitized.Length == 0 ? Replacement.ToString() : sanitized;
         }
 
+        /// <summary>
+        /// Whether <paramref name="value"/> is one usable segment of a file path. Used where a value must be refused
+        /// instead of replaced, because the same path is built again later from the stored value. Other unusual characters
+        /// are accepted, so files stored before the name rules keep working.
+        /// </summary>
+        internal static bool IsPathSegment(string? value) =>
+            !string.IsNullOrWhiteSpace(value)
+            && !value.Contains('/', StringComparison.Ordinal)
+            && !value.Contains('\0', StringComparison.Ordinal)
+            && !value.Split('\\').Any(part => part.Trim() is "." or "..");
+
         private static bool IsOnlyDots(string value)
         {
             foreach (var ch in value)

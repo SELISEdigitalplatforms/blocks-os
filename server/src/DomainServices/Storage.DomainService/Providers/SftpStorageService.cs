@@ -56,25 +56,45 @@ namespace DomainService.Storage.Services
             return new SftpClient(_sftpHost, port, _sftpUsername, _sftpPassword);
         }
 
+        /// <summary>
+        /// <c>{base}/{projectKey}/{itemId}/{versionId}</c> and the file in it, or null when a part is not one path segment.
+        /// An empty project key is a call without a tenant and adds no folder.
+        /// </summary>
+        private (string Directory, string File)? BuildRemotePath(string fileName, string? projectKey, string? itemId, string? versionId)
+        {
+            var name = fileName?.TrimStart('/');
+            var valid = (string.IsNullOrEmpty(projectKey) || StorageKeySanitizer.IsPathSegment(projectKey))
+                && StorageKeySanitizer.IsPathSegment(itemId)
+                && StorageKeySanitizer.IsPathSegment(versionId)
+                && StorageKeySanitizer.IsPathSegment(name);
+            if (!valid)
+                return null;
+
+            var directory = $"{_remoteBasePath}/{projectKey}/{itemId}/{versionId}";
+            return (directory, $"{directory}/{name}");
+        }
+
         public async Task<bool> UploadFileToSftpAsync(string fileName, string projectKey, string itemId, string versionId, IFormFile file)
         {
+            if (BuildRemotePath(fileName, projectKey, itemId, versionId) is not { } remotePath)
+            {
+                _logger.LogWarning("SFTP upload refused: the file path is not valid");
+                return false;
+            }
+
             try
             {
                 using var client = CreateSftpClient();
                 client.Connect();
 
-                // Prepare remote directory and file path
-                string remoteDirectory = $"{_remoteBasePath.TrimEnd('/')}/{projectKey}/{itemId}/{versionId}";
-                string remoteFilePath = $"{remoteDirectory}/{fileName.TrimStart('/')}";
-
                 // Ensure the remote directory exists (create if not)
-                EnsureRemoteDirectoryExists(client, remoteDirectory);
+                EnsureRemoteDirectoryExists(client, remotePath.Directory);
 
                 using var fileStream = file.OpenReadStream();
 
                 await Task.Run(() =>
                 {
-                    client.UploadFile(fileStream, remoteFilePath, true);
+                    client.UploadFile(fileStream, remotePath.File, true);
                 });
 
                 client.Disconnect();
@@ -112,18 +132,22 @@ namespace DomainService.Storage.Services
                 return null;
             }
 
+            if (BuildRemotePath(fileName, projectKey, itemId, versionId) is not { } remotePath)
+            {
+                _logger.LogWarning("SFTP download refused: the file path is not valid");
+                return null;
+            }
+
             try
             {
                 using var client = CreateSftpClient();
                 client.Connect();
 
-                string remoteFilePath = $"{_remoteBasePath.TrimEnd('/')}/{projectKey}/{itemId}/{versionId}/{fileName.TrimStart('/')}";
-
                 var memoryStream = new MemoryStream();
 
                 await Task.Run(() =>
                 {
-                    client.DownloadFile(remoteFilePath, memoryStream);
+                    client.DownloadFile(remotePath.File, memoryStream);
                 });
 
                 memoryStream.Position = 0; // Reset position so the caller can read
@@ -139,28 +163,31 @@ namespace DomainService.Storage.Services
             }
         }
 
+        /// <summary>
+        /// The folder of one file, from <c>{tenantId}/{itemId}</c> or <c>{itemId}</c>, or null for any other shape. The item
+        /// id is never optional: without it the folder would be the tenant's, and the delete is recursive.
+        /// </summary>
+        private string? BuildDeleteDirectory(string fileInfo)
+        {
+            var parts = (fileInfo ?? string.Empty).TrimStart('/').Split('/');
+            return parts.Length is 1 or 2 && parts.All(StorageKeySanitizer.IsPathSegment)
+                ? $"{_remoteBasePath}/{string.Join('/', parts)}"
+                : null;
+        }
+
         public async Task<bool> DeleteFileAsync(string fileInfo)
         {
+            var remoteDirectory = BuildDeleteDirectory(fileInfo);
+            if (remoteDirectory == null)
+            {
+                _logger.LogWarning("SFTP delete skipped: the file path has an unexpected format");
+                return false;
+            }
+
             try
             {
                 using var client = CreateSftpClient();
                 client.Connect();
-
-                var parts = fileInfo.Split('/', StringSplitOptions.RemoveEmptyEntries);
-
-                string? remoteDirectory = parts.Length switch
-                {
-                    2 => $"{_remoteBasePath.TrimEnd('/')}/{parts[0]}/{parts[1]}",
-                    1 => $"{_remoteBasePath.TrimEnd('/')}/{parts[0]}",
-                    _ => null
-                };
-
-                if (remoteDirectory == null)
-                {
-                    _logger.LogWarning("SFTP delete skipped: the file path has an unexpected format");
-                    client.Disconnect();
-                    return false;
-                }
 
                 await Task.Run(() =>
                 {
