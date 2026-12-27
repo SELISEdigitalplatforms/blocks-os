@@ -4,6 +4,7 @@ import {
   DATA_TRANSFER_MODULE,
   TransferActions,
 } from "@/components/data-transfer";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { api } from "@/lib/http-client";
 
 /** Storage configurations on the shared flow (story #258): `/api/os/StorageConfigTransfer/*`. */
@@ -22,11 +23,14 @@ export const StorageConfigTransferActions = ({
   onExported?: () => void;
 }>) => {
   const { t } = useT(DATA_TRANSFER_MODULE);
+  // An import writes configurations: `storage::edit` (SPEC37 H13). Exporting needs no edit access.
+  const canEdit = useCan()("storage", "edit");
   return (
     <TransferActions
       api={storageConfigTransferApi}
       importTitle={t("IMPORT.TITLE.storage-config")}
       canExport={canExport}
+      exportOnly={!canEdit}
       selectedIds={selectedIds}
       onExported={onExported}
     />
