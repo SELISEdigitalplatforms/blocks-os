@@ -170,7 +170,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
 | `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
-| `DataGateway:RateLimits:Enabled` | secret document or appsettings (optional) | default `true`; `false` stops limiting the data gateway only (one warning in the startup log). See "Data gateway rate limit" below |
+| `DataGateway:RateLimits:Enabled` | secret document or appsettings (optional) | default `true`; `false` stops limiting the data gateway only (one warning in the startup log). See "Data gateway rate limit" above |
 | `DataGateway:RateLimits:AnonymousPerMinute` | secret document or appsettings (optional) | default 6000: requests per minute all anonymous callers of one project may make together; 0 is no anonymous limit; a negative value stops the start |
 | `DataGateway:SchemaImport:PreviewDuplicateCheckBudgetSeconds` | Api appsettings (optional) | the overall time, in seconds, of one import review's unique-index duplicate checks; missing or not positive means 20 |
 | `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | the worker (data part) and the Api |
