@@ -124,6 +124,34 @@ namespace Identifier.DomainService.Tests.Services
                 It.IsAny<System.Func<It.IsAnyType, System.Exception?, string>>()), Times.Once);
         }
 
+        [Fact]
+        public async Task History_WhenALaterPersonsInvitationFails_TheEntriesSoFarAreStillWritten_InOneInsert()
+        {
+            using var _ = new BlocksTestContext(userId: "mira", userName: "owner@x.com");
+            InviteSetup([ActiveUser("u2", "a@x.com"), ActiveUser("u3", "b@x.com")], []);
+            _peopleRepo.Setup(r => r.GetProjectPeoplesAsync("u3", It.IsAny<List<string>>())).ThrowsAsync(new System.TimeoutException("db"));
+
+            var invite = () => HistoryService().InvitePeoplesAsync(Invite(("a@x.com", "t1"), ("b@x.com", "t1")));
+
+            await invite.Should().ThrowAsync<System.TimeoutException>();
+            _recordCalls.Should().Be(1);
+            _recorded.Should().ContainSingle().Which.UserId.Should().Be("u2");
+        }
+
+        [Fact]
+        public async Task History_RemovingStillWorks_WhenTheRowsCannotBeReadForTheHistory()
+        {
+            using var _ = new BlocksTestContext(userId: "mira");
+            RemoveSetup([]);
+            _peopleRepo.Setup(r => r.GetProjectPeoplesAsync("u2", It.IsAny<List<string>>())).ThrowsAsync(new System.TimeoutException());
+
+            var response = await HistoryService().RemoveAccessFromProjectAsync(Remove("t1"));
+
+            response.IsSuccess.Should().BeTrue();
+            _peopleRepo.Verify(r => r.RemovePeoplesAsync("tomas@x.com", It.IsAny<List<string>>()), Times.Once);
+            _recordCalls.Should().Be(0);
+        }
+
         // ---------- Invited (by the Worker) ----------
 
         private CreateUserByEmailPostEvent WorkerEvent(bool? success = null, bool force = false) => new()

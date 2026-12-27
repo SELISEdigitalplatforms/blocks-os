@@ -232,27 +232,33 @@ namespace Identifier.DomainService.People
                 var results = new Dictionary<string, string>();
                 var invited = new List<ProjectAccessAudit>();
 
-                foreach (var (email, envDetails) in request.Invitations)
+                try
                 {
-                    if (email == callerEmail)
+                    foreach (var (email, envDetails) in request.Invitations)
                     {
-                        _logger.LogWarning("Skipping the caller's own invitation for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
-                        results[email] = InvitationOutcomes.SkippedSelf;
-                        continue;
-                    }
+                        if (email == callerEmail)
+                        {
+                            _logger.LogWarning("Skipping the caller's own invitation for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
+                            results[email] = InvitationOutcomes.SkippedSelf;
+                            continue;
+                        }
 
-                    if (envDetails == null || envDetails.Count == 0)
-                    {
-                        _logger.LogWarning("No valid project keys found for one invitation in GroupId: {GroupId}", LogValue.Clean(request.GroupId));
-                        results[email] = InvitationOutcomes.SkippedNoEnvironments;
-                        continue;
-                    }
+                        if (envDetails == null || envDetails.Count == 0)
+                        {
+                            _logger.LogWarning("No valid project keys found for one invitation in GroupId: {GroupId}", LogValue.Clean(request.GroupId));
+                            results[email] = InvitationOutcomes.SkippedNoEnvironments;
+                            continue;
+                        }
 
-                    results[email] = await ProcessInvitationForEmail(email, envDetails, tenants, invited);
+                        results[email] = await ProcessInvitationForEmail(email, envDetails, tenants, invited);
+                    }
                 }
-
-                // One entry per person whose rows this request created, all in one insert (SPEC38 §6.2).
-                await RecordAsync(invited, request.GroupId);
+                finally
+                {
+                    // One entry per person whose rows this request created, all in one insert (SPEC38 §6.2), also
+                    // when a later person's invitation fails: the rows created before it stay.
+                    await RecordAsync(invited, request.GroupId);
+                }
 
                 _logger.LogInformation("InvitePeoplesAsync completed for GroupId: {GroupId}. Outcomes: {Outcomes}",
                     LogValue.Clean(request.GroupId), string.Join(", ", results.Values.GroupBy(outcome => outcome).Select(g => $"{g.Key}={g.Count()}")));
