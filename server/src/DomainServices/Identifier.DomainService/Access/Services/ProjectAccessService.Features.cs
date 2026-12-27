@@ -2,6 +2,7 @@ using Blocks.DataAccess.Notifications;
 using Blocks.Genesis;
 using Blocks.Notifications;
 using Identifier.DomainService.People;
+using Identifier.DomainService.Shared.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Identifier.DomainService.Access.Services
@@ -125,7 +126,8 @@ namespace Identifier.DomainService.Access.Services
                 await NotifyAccessChangedAsync(request.ProjectGroupId, request.UserId, cancellationToken);
                 _logger.LogInformation(
                     "Project access changed by {ChangedBy} for {UserId} in project group {ProjectGroupId}: environments [{Environments}], project pages {ProjectPagesChanged}",
-                    BlocksContext.GetContext()?.UserId, request.UserId, request.ProjectGroupId, string.Join(", ", grants.Keys), project is not null);
+                    BlocksContext.GetContext()?.UserId, LogValue.Clean(request.UserId), LogValue.Clean(request.ProjectGroupId),
+                    LogValue.Clean(string.Join(", ", grants.Keys)), project is not null);
             }
 
             return new SaveProjectAccessResponse { IsSuccess = true, Project = project, Environments = grants };

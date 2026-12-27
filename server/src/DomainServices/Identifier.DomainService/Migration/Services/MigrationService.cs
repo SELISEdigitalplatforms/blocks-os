@@ -4,6 +4,7 @@ using Identifier.DomainService.Migration.Services;
 using Identifier.DomainService.Shared;
 using FluentValidation;
 using Identifier.DomainService.Shared.Dtos;
+using Identifier.DomainService.Shared.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
@@ -282,7 +283,7 @@ namespace Identifier.DomainService.Migration
 
             var enforce = _memberAccessMode == MemberAccessMode.Enforce;
             _logger.LogWarning("Migration {Step} {Outcome}: user {UserId} lacks full access in {Environments}",
-                step, enforce ? "refused" : "audited", userId, string.Join(", ", lacking));
+                step, enforce ? "refused" : "audited", userId, LogValue.Clean(string.Join(", ", lacking)));
             return !enforce;
         }
 
