@@ -59,6 +59,22 @@ export async function setAllConsoleMenusFlow(page: Page, environment: string, le
   await page.getByRole("option", { name: level, exact: true }).click();
 }
 
+/** The menu list scrolls with the mouse wheel inside its own pane on a wide screen. */
+export async function expectMenuListScrolls(page: Page) {
+  const list = page.getByRole("button", { name: "All console menus" });
+  const scrollTop = () =>
+    list.evaluate((element) => {
+      let pane = element.parentElement;
+      while (pane && getComputedStyle(pane).overflowY !== "auto") pane = pane.parentElement;
+      return pane?.scrollTop ?? 0;
+    });
+  await list.hover();
+  await page.mouse.wheel(0, 200);
+  await expect.poll(scrollTop).toBeGreaterThan(0);
+  await page.mouse.wheel(0, -1000);
+  await expect.poll(scrollTop).toBe(0);
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

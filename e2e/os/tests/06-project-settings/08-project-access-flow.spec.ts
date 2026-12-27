@@ -12,6 +12,7 @@ import {
 import {
   cell,
   clearSearchFlow,
+  expectMenuListScrolls,
   expectNoSidewaysScroll,
   menuRow,
   openEnvironmentRoute,
@@ -56,6 +57,10 @@ test.describe("project access screen (#543)", () => {
 
       await test.step("The card says when the choice applies and lists the menus (H1, H9)", async () => {
         await verifyCardForPendingPersonFlow(page);
+      });
+
+      await test.step("The menu list scrolls inside the card", async () => {
+        await expectMenuListScrolls(page);
       });
 
       await test.step("Search 'rotate' lists only Secret (H5)", async () => {
