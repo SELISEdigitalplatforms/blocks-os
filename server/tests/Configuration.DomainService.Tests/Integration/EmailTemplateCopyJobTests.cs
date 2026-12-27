@@ -133,7 +133,7 @@ namespace Configuration.DomainService.Tests.Integration
                 copy.CreatedDate.Should().BeAfter(DateTime.UtcNow.AddMinutes(-5));
             }
 
-            var sent = _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished);
+            var sent = _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished);
             sent.ConfigurationName.Should().Be("os-email-template-copy-finished");
             sent.Event.Should().Be("finished");
             sent.IsSuccess.Should().BeTrue();
@@ -165,7 +165,7 @@ namespace Configuration.DomainService.Tests.Integration
             umbrella.CreatedFromDefault.Should().BeFalse();
             umbrella.LastUpdatedBy.Should().Be(User);
             (await CopiesAsync()).Should().HaveCount(4);
-            _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished).Description
+            _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished).Description
                 .Should().Be("OrderConfirmation · en-US: 3 created, 1 replaced, 0 kept, 0 skipped, 0 failed.");
         }
 
@@ -217,7 +217,7 @@ namespace Configuration.DomainService.Tests.Integration
             result.Created.Should().Be(1);
             result.Skipped.Should().Be(2);
             (await CopiesAsync()).Select(c => c.OrganizationId).Should().Equal("acme");
-            _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished).Description
+            _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished).Description
                 .Should().Be("OrderConfirmation · en-US: 1 created, 0 replaced, 0 kept, 2 skipped, 0 failed.");
         }
 
@@ -273,7 +273,7 @@ namespace Configuration.DomainService.Tests.Integration
 
             result.Failed.Should().Be(100);
             result.Created.Should().Be(50);
-            var sent = _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished);
+            var sent = _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished);
             sent.IsSuccess.Should().BeFalse();
             sent.Event.Should().Be("finished-with-errors");
             sent.Description.Should().Be("OrderConfirmation · en-US: 50 created, 0 replaced, 0 kept, 0 skipped, 100 failed.");
@@ -289,7 +289,7 @@ namespace Configuration.DomainService.Tests.Integration
 
             result.SourceFound.Should().BeFalse();
             (await Templates.CountDocumentsAsync(FilterDefinition<EmailTemplate>.Empty)).Should().Be(0);
-            var sent = _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished);
+            var sent = _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished);
             sent.IsSuccess.Should().BeFalse();
             sent.Event.Should().Be("finished-with-errors"); // §6.3 knows only finished / finished-with-errors
             sent.Ids["templateId"].Should().Be("deleted");
@@ -307,7 +307,7 @@ namespace Configuration.DomainService.Tests.Integration
 
             result.SourceFound.Should().BeFalse();
             (await Templates.CountDocumentsAsync(t => t.OrganizationId == "globex")).Should().Be(0);
-            _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished).IsSuccess.Should().BeFalse();
+            _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished).IsSuccess.Should().BeFalse();
         }
 
         [Fact] // C7: a notification that can't be sent never undoes the copy
@@ -334,7 +334,7 @@ namespace Configuration.DomainService.Tests.Integration
 
             await Job().RunAsync(command);
 
-            _sender.Single(BuiltInNotificationNames.EmailTemplateCopyFinished).TenantId.Should().Be(Tenant);
+            _sender.Single(BuiltInNotificationNames.MailTemplateCopyFinished).TenantId.Should().Be(Tenant);
         }
 
         [Fact] // §6.2 read: only organization copies with the same Name + Language, among the given organizations

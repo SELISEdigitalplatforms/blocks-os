@@ -185,7 +185,7 @@ public sealed class MfaMailTemplates(IDbContextProvider db, IBlocksDataAccess da
     private async Task<BsonDocument?> FirstAsync(FilterDefinition<BsonDocument> filter, string callSite, CancellationToken ct)
     {
         filter &= new BsonDocument("OrganizationId", new BsonDocument("$in", _defaultOrganization));
-        var scope = await dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, callSite).ConfigureAwait(false);
+        var scope = await dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, callSite).ConfigureAwait(false);
         return scope.Granted
             ? await scope.Apply(db.GetCollection<BsonDocument>("EmailTemplates")).Sort(Builders<BsonDocument>.Sort.Ascending("_id")).Limit(1).FirstOrDefaultAsync(ct).ConfigureAwait(false)
             : null;

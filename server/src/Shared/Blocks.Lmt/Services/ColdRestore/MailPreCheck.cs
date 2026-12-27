@@ -99,7 +99,7 @@ namespace Blocks.Lmt.Services.ColdRestore
             var filter = Builders<BsonDocument>.Filter.Eq("Name", purpose)
                          & Builders<BsonDocument>.Filter.Eq("Language", language)
                          & OfDefaultOrganization;
-            var scope = await dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, "MailPreCheck.FindTemplateAsync");
+            var scope = await dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, "MailPreCheck.FindTemplateAsync");
             return scope.Granted
                 ? await scope.Apply(templates).Sort(Builders<BsonDocument>.Sort.Ascending("_id")).Limit(1).FirstOrDefaultAsync()
                 : null;

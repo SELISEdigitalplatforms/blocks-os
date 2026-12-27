@@ -83,7 +83,7 @@ namespace Configuration.DomainService.Tests.Integration
         private async Task<List<string>> RemainingIdsAsync() =>
             (await Templates.Find(FilterDefinition<EmailTemplate>.Empty).ToListAsync()).Select(t => t.ItemId).OrderBy(id => id, StringComparer.Ordinal).ToList();
 
-        private BuiltInNotification Notification() => _sender.Single(BuiltInNotificationNames.EmailTemplateDeleteFinished);
+        private BuiltInNotification Notification() => _sender.Single(BuiltInNotificationNames.MailTemplateDeleteFinished);
 
         [Fact] // H3, H5, example 1
         public async Task ASelectedOrganization_LosesItsCopy_AndTheRequesterIsNotified()

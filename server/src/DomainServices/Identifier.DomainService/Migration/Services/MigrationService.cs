@@ -4,6 +4,7 @@ using Identifier.DomainService.Migration.Services;
 using Identifier.DomainService.Shared;
 using FluentValidation;
 using Identifier.DomainService.Shared.Dtos;
+using Identifier.DomainService.Shared.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
@@ -70,10 +71,10 @@ namespace Identifier.DomainService.Migration
                 {
                     var validationErrors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
                     _logger.LogWarning("Migration request validation failed. ProjectKey: {ProjectKey}, Errors: {@ValidationErrors}",
-                        request?.ProjectKey, validationErrors);
+                        LogValue.Clean(request?.ProjectKey), validationErrors);
                     return new MigrationOtpGenerationResponse { IsSuccess = false, Errors = validationErrors };
                 }
-                _logger.LogDebug("Migration request validation succeeded for ProjectKey: {ProjectKey}", request.ProjectKey);
+                _logger.LogDebug("Migration request validation succeeded for ProjectKey: {ProjectKey}", LogValue.Clean(request.ProjectKey));
 
                 var bc = BlocksContext.GetContext();
 
@@ -82,7 +83,7 @@ namespace Identifier.DomainService.Migration
                 if (userDetails == null || string.IsNullOrEmpty(userDetails.Email))
                 {
                     _logger.LogWarning("User details not found or missing email during migration. ProjectKey: {ProjectKey}, UserId: {UserId}",
-                        request.ProjectKey, bc.UserId);
+                        LogValue.Clean(request.ProjectKey), bc.UserId);
                     return new MigrationOtpGenerationResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { ErrorMessageKey, "user_details_not_found" } } };
                 }
 
@@ -119,7 +120,7 @@ namespace Identifier.DomainService.Migration
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Unexpected error occurred during migration OTP generation. ProjectKey: {ProjectKey}, TargetedProjectKey: {TargetedProjectKey}",
-                    request?.ProjectKey, request?.TargetedProjectKey);
+                    LogValue.Clean(request?.ProjectKey), LogValue.Clean(request?.TargetedProjectKey));
                 throw;
             }
         }
@@ -523,24 +524,9 @@ namespace Identifier.DomainService.Migration
         {
             var incompleteServices = new List<MigrationServiceNames>();
 
-            // Map each service property to its corresponding enum and check if it uses GenericMigrationQueue
-            var serviceMapping = new Dictionary<MigrationServiceNames, ServiceMigrationStatus?>
+            foreach (var serviceName in Enum.GetValues<MigrationServiceNames>())
             {
-                { MigrationServiceNames.Authentication, tracker.Authentication },
-                { MigrationServiceNames.IAM, tracker.IAM },
-                { MigrationServiceNames.MFA, tracker.MFA },
-                { MigrationServiceNames.CAPTCHA, tracker.CAPTCHA },
-                { MigrationServiceNames.Email, tracker.Email },
-                { MigrationServiceNames.DataGateway, tracker.DataGateway },
-                { MigrationServiceNames.Notifications, tracker.Notifications },
-                { MigrationServiceNames.Storage, tracker.Storage },
-                { MigrationServiceNames.Language, tracker.LanguageService }
-            };
-
-            foreach (var kvp in serviceMapping)
-            {
-                var serviceName = kvp.Key;
-                var serviceStatus = kvp.Value;
+                var serviceStatus = GetServiceStatus(tracker, serviceName);
 
                 // Check if service is tracked and not completed
                 if (serviceStatus != null && !serviceStatus.IsCompleted)
@@ -556,6 +542,21 @@ namespace Identifier.DomainService.Migration
 
             return incompleteServices;
         }
+
+        private static ServiceMigrationStatus? GetServiceStatus(MigrationTracker tracker, MigrationServiceNames serviceName) =>
+            serviceName switch
+            {
+                MigrationServiceNames.Authentication => tracker.Authentication,
+                MigrationServiceNames.IAM => tracker.IAM,
+                MigrationServiceNames.MFA => tracker.MFA,
+                MigrationServiceNames.CAPTCHA => tracker.CAPTCHA,
+                MigrationServiceNames.Email => tracker.Email,
+                MigrationServiceNames.DataGateway => tracker.DataGateway,
+                MigrationServiceNames.Notifications => tracker.Notifications,
+                MigrationServiceNames.Storage => tracker.Storage,
+                MigrationServiceNames.Language => tracker.LanguageService,
+                _ => null
+            };
 
         private static List<string> GetRequiredCollectionsForService(MigrationServiceNames serviceName)
         {

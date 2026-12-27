@@ -493,7 +493,7 @@ namespace Identifier.DomainService.Shared
                    // copy. --keep-until-expiring makes a non-interactive re-run reinstall
                    // an existing, unexpired cert rather than erroring on the
                    // reinstall/renew prompt it cannot answer.
-                   $"sudo certbot --webroot -w {IdentifierConstants.CertbotWebrootPath} --installer nginx -d '{domain}' --cert-name '{domain}' --email {IdentifierConstants.CertbotEmail} --agree-tos --keep-until-expiring --redirect --non-interactive -v",
+                   $"sudo certbot --webroot -w {IdentifierConstants.CertbotWebrootPath} --installer nginx -d '{domain}' --cert-name '{domain}' --email {IdentifierConstants.CertbotContact} --agree-tos --keep-until-expiring --redirect --non-interactive -v",
             };
         }
 

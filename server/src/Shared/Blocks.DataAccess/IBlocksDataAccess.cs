@@ -7,7 +7,7 @@ namespace Blocks.DataAccess;
 /// <summary>Schema names of the Genesis system entities that os owns (= entity class names).</summary>
 public static class OsSchemas
 {
-    public const string EmailTemplate = "EmailTemplate";
+    public const string MailTemplate = "EmailTemplate";
     public const string IntegrationSetup = "IntegrationSetup";
     public const string ThirdPartyJWTClaims = "ThirdPartyJWTClaims";
     public const string MailServerConfiguration = "MailServerConfiguration";

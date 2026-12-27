@@ -200,27 +200,27 @@ namespace Blocks.Lmt.Services.ColdRestore
             Message = $"Restore request is already {status} and cannot be cancelled."
         };
 
-        private async Task<bool> SendEmailAsync(string email, string tier, string status, CancellationToken ct = default)
+        private async Task<bool> SendRestoreNoticeAsync(string requestId, string address, string tier, string status, CancellationToken ct = default)
         {
             try
             {
                 var configuration = await GetEmailTemplateConfig(ct);
                 if (string.IsNullOrEmpty(configuration.TemplateName))
                 {
-                    _logger.LogWarning("Email template name is not configured. Skipping email notification for {Email}.", email);
+                    _logger.LogWarning("Email template name is not configured. Skipping email notification for RequestId {RequestId}.", requestId);
                     return false;
                 }
-                if (string.IsNullOrEmpty(email))
+                if (string.IsNullOrEmpty(address))
                 {
-                    _logger.LogWarning("User email is not provided. Skipping email notification.");
+                    _logger.LogWarning("User email is not provided. Skipping email notification for RequestId {RequestId}.", requestId);
                     return false;
                 }
                 if (string.IsNullOrEmpty(tier) || string.IsNullOrEmpty(status))
                 {
-                    _logger.LogWarning("Data tier or status information is missing for {Email}. Skipping email notification.", email);
+                    _logger.LogWarning("Data tier or status information is missing for RequestId {RequestId}. Skipping email notification.", requestId);
                     return false;
                 }
-                _logger.LogInformation("Sending email notification to {Email} with tier {Tier} and status {Status}.", email, tier, status);
+                _logger.LogInformation("Sending email notification for RequestId {RequestId} with tier {Tier} and status {Status}.", requestId, tier, status);
 
                 var sendMailCommand = new SendMail
                 {
@@ -234,7 +234,7 @@ namespace Blocks.Lmt.Services.ColdRestore
 
                     Purpose = configuration.TemplateName,
                     Language = "en-US",
-                    To = [email],
+                    To = [address],
                     SendPhoneNumberAsEmail = true
                 };
 
@@ -243,7 +243,7 @@ namespace Blocks.Lmt.Services.ColdRestore
                     _dbContextProvider, _dataAccess, sendMailCommand.Purpose, sendMailCommand.Language, sendMailCommand.To, sendMailCommand.SendPhoneNumberAsEmail, sendMailCommand.BodyDataContext);
                 if (failedCheck != null)
                 {
-                    _logger.LogError("Email notification to {Email} not queued: pre-check failed ({FailedCheck}).", email, failedCheck);
+                    _logger.LogError("Email notification for RequestId {RequestId} not queued: pre-check failed ({FailedCheck}).", requestId, failedCheck);
                     return false;
                 }
 
@@ -253,12 +253,12 @@ namespace Blocks.Lmt.Services.ColdRestore
                         ConsumerName = Constants.MailQueue,
                         Payload = sendMailCommand
                     });
-                _logger.LogInformation("Email notification sent to {Email} with tier {Tier} and status {Status}. Success: {IsSuccess}", email, tier, status, true);
+                _logger.LogInformation("Email notification sent for RequestId {RequestId} with tier {Tier} and status {Status}. Success: {IsSuccess}", requestId, tier, status, true);
                 return true;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to send email notification to {Email} with tier {Tier} and status {Status}.", email, tier, status);
+                _logger.LogError(ex, "Failed to send email notification for RequestId {RequestId} with tier {Tier} and status {Status}.", requestId, tier, status);
                 return false;
             }
 
@@ -447,8 +447,8 @@ namespace Blocks.Lmt.Services.ColdRestore
 
             if (!string.IsNullOrEmpty(requestRecord.UserEmail))
             {
-                var emailed = await SendEmailAsync(requestRecord.UserEmail, requestRecord.SourceType.ToString(), finalStatus.ToString(), ct);
-                _logger.LogInformation("Email sent status {Result} for RequestId {RequestId}", emailed, requestId);
+                var notified = await SendRestoreNoticeAsync(requestId, requestRecord.UserEmail, requestRecord.SourceType.ToString(), finalStatus.ToString(), ct);
+                _logger.LogInformation("Email sent status {Result} for RequestId {RequestId}", notified, requestId);
             }
 
 

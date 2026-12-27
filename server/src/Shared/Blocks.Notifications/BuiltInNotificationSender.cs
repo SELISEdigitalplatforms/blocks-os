@@ -21,8 +21,8 @@ public static class BuiltInNotificationNames
     public const string ProjectOwnershipTransferred = "os-project-ownership-transferred";
     public const string ProjectAccessChanged = "os-project-access-changed";
     public const string CustomDomainStatus = "os-custom-domain-status";
-    public const string EmailTemplateCopyFinished = "os-email-template-copy-finished";
-    public const string EmailTemplateDeleteFinished = "os-email-template-delete-finished";
+    public const string MailTemplateCopyFinished = "os-email-template-copy-finished";
+    public const string MailTemplateDeleteFinished = "os-email-template-delete-finished";
 
     public const string WorkflowRunFailed = "logic-workflow-run-failed";
     public const string ScheduledTriggerDropped = "logic-scheduled-trigger-dropped";
