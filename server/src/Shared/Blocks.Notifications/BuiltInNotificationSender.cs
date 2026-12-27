@@ -40,7 +40,8 @@ public static class BuiltInNotificationNames
 
 /// <summary>
 /// One built-in notification (os form). The payload carries ids and short text only, never values, passwords,
-/// tokens, certificate content, error messages or other people's emails.
+/// tokens, certificate content, error messages or other people's emails. One exception: a refused invitation names the
+/// invited address to the person who typed it, or to the project's owners.
 /// </summary>
 public sealed class BuiltInNotification
 {
