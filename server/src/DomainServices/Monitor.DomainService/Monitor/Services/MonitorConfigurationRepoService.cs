@@ -40,7 +40,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return false;
             }
         }
@@ -57,7 +57,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return null;
             }
         }
@@ -76,7 +76,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return null;
             }
         }
@@ -92,7 +92,7 @@ namespace Monitor.DomainService.Monitor.Services
                 {
                     if (!Enum.TryParse<MonitorSourceTypes>(monitorSourceType, true, out var parsedType))
                     {
-                        _logger.LogWarning("Invalid MonitorSourceType value: {MonitorSourceType}", monitorSourceType);
+                        _logger.LogWarning("Invalid MonitorSourceType value: {MonitorSourceType}", LogValue.Clean(monitorSourceType));
                         return (new List<MonitorConfiguration>(), 0);
                     }
 
@@ -165,8 +165,8 @@ namespace Monitor.DomainService.Monitor.Services
             {
                 _logger.LogError(ex,
                     "Error retrieving MonitorConfigurations for TenantId {TenantId} and MonitorSourceType {MonitorSourceType}",
-                    tenantId,
-                    monitorSourceType);
+                    LogValue.Clean(tenantId),
+                    LogValue.Clean(monitorSourceType));
 
                 return (new List<MonitorConfiguration>(), 0);
             }
@@ -246,7 +246,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfigurations for TenantId {TenantId}", tenantId);
+                _logger.LogError(ex, "Error retrieving MonitorConfigurations for TenantId {TenantId}", LogValue.Clean(tenantId));
                 return new List<MonitorConfiguration>();
             }
         }
@@ -400,7 +400,7 @@ namespace Monitor.DomainService.Monitor.Services
             {
                 _logger.LogError(ex,
                     "Error retrieving MonitorConfiguration for ExternalServiceId {ExternalServiceId}",
-                    externalServiceId);
+                    LogValue.Clean(externalServiceId));
 
                 return null;
             }

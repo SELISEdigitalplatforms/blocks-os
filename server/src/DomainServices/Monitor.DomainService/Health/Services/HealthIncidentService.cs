@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿using Monitor.DomainService.Shared.Utilities;
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -67,13 +68,13 @@ namespace Monitor.DomainService.Health.Services
             var healthConfiguration = await _healthConfigurationRepoService.GetConfigurationAsync(itemId);
             if (healthConfiguration == null)
             {
-                _logger.LogWarning("[HealthCheck] MonitorConfiguration not found for {ItemId}. Cannot resolve incident.", itemId);
+                _logger.LogWarning("[HealthCheck] MonitorConfiguration not found for {ItemId}. Cannot resolve incident.", LogValue.Clean(itemId));
                 return;
             }
 
             await ResolveIncidentAsync(healthConfiguration);
 
-            _logger.LogInformation("[HealthCheck] Resolved incident for {ItemId}.", itemId);
+            _logger.LogInformation("[HealthCheck] Resolved incident for {ItemId}.", LogValue.Clean(itemId));
         }
 
         /// <summary>

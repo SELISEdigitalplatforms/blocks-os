@@ -47,7 +47,7 @@ export class ImportSchemaModal {
   /** The review row of one schema (import-review-row.tsx: data-schema = schema name). */
   getRow(schemaName: string): Locator {
     return this.getDialog().locator(
-      `[data-testid="import-review-row"][data-schema="${schemaName.replace(/"/g, '\\"')}"]`,
+      `[data-testid="import-review-row"][data-schema="${schemaName.replace(/["\\]/g, "\\$&")}"]`,
     );
   }
 

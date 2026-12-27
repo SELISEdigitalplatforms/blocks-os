@@ -1,3 +1,4 @@
+using Monitor.DomainService.Shared.Utilities;
 using Monitor.DomainService.Health.HealthWorkerService;
 using Monitor.DomainService.Health.Models;
 using Blocks.Genesis.Entities.Monitor;
@@ -328,7 +329,7 @@ namespace Monitor.DomainService.Health.Services
                 {
                     // The ping is still accepted, as before the shared store existed. Only the type is logged:
                     // a store exception can carry the connection string.
-                    _logger.LogWarning("[HealthCheck] Heartbeat store unavailable for {ItemId}; ping kept in this process only ({ErrorType})", itemId, ex.GetType().Name);
+                    _logger.LogWarning("[HealthCheck] Heartbeat store unavailable for {ItemId}; ping kept in this process only ({ErrorType})", LogValue.Clean(itemId), ex.GetType().Name);
                 }
             }
 
@@ -342,7 +343,7 @@ namespace Monitor.DomainService.Health.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "[HealthCheck] Failed to handle ping event for {ItemId}", itemId);
+                    _logger.LogError(ex, "[HealthCheck] Failed to handle ping event for {ItemId}", LogValue.Clean(itemId));
                 }
             });
         }

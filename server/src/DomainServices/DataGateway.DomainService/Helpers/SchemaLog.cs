@@ -33,7 +33,7 @@ public static class SchemaLog
         {
             ["Pod"] = Pod,
             ["SchemaOperation"] = operation,
-            ["TenantId"] = tenantId
+            ["TenantId"] = LogMasking.OneLine(tenantId)
         };
         if (version is not null)
         {
@@ -43,11 +43,11 @@ public static class SchemaLog
         return logger.BeginScope(state);
     }
 
-    /// <summary>The user making the current request: their id, and their email masked.</summary>
-    public static (string UserId, string MaskedEmail) CurrentUser()
+    /// <summary>The user making the current request: their id, and their email address masked.</summary>
+    public static (string UserId, string MaskedAddress) CurrentUser()
     {
         var context = BlocksContext.GetContext();
-        return (context?.UserId ?? string.Empty, LogMasking.MaskEmail(context?.Email));
+        return (context?.UserId ?? string.Empty, LogMasking.MaskAddress(context?.Email));
     }
 
     public static long ElapsedMs(long startedTimestamp) =>

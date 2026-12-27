@@ -412,7 +412,7 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", key.KeyName, key.ModuleId, ex.Message);
+                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", LogSafe.Value(key.KeyName), LogSafe.Value(key.ModuleId), ex.Message);
                     errors[index] = KeyErrorLine(key, ex.Message);
                 }
             }
@@ -575,7 +575,7 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", save.Key.KeyName, save.Key.ModuleId, ex.Message);
+                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", LogSafe.Value(save.Key.KeyName), LogSafe.Value(save.Key.ModuleId), ex.Message);
                     errors[save.Index] = KeyErrorLine(save.Key, ex.Message);
                 }
             }
@@ -3316,7 +3316,7 @@ namespace Localization.DomainService.Services
 
             if (invalidCollections.Any())
             {
-                _logger.LogWarning("Delete collections operation ended - Invalid collections specified: {InvalidCollections}", string.Join(", ", invalidCollections));
+                _logger.LogWarning("Delete collections operation ended - Invalid collections specified: {InvalidCollections}", LogSafe.Value(string.Join(", ", invalidCollections)));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -3333,7 +3333,7 @@ namespace Localization.DomainService.Services
 
                 var totalDeleted = deleteResults.Values.Sum();
                 _logger.LogInformation("Delete collections operation completed successfully. Collections: {Collections}, Total records deleted: {TotalDeleted}",
-                    string.Join(", ", request.Collections), totalDeleted);
+                    LogSafe.Value(string.Join(", ", request.Collections)), totalDeleted);
 
                 return new BaseMutationResponse
                 {
@@ -3356,7 +3356,7 @@ namespace Localization.DomainService.Services
 
         public async Task<BaseMutationResponse> RollbackAsync(RollbackRequest request)
         {
-            _logger.LogInformation("Rollback operation started for ItemId: {ItemId}", request.ItemId);
+            _logger.LogInformation("Rollback operation started for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
 
             try
             {
@@ -3365,7 +3365,7 @@ namespace Localization.DomainService.Services
 
                 if (timeline == null)
                 {
-                    _logger.LogWarning("Rollback failed - No timeline found for ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback failed - No timeline found for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3378,7 +3378,7 @@ namespace Localization.DomainService.Services
 
                 if (timeline.LogFrom == LogFromConstants.KeyBulkMove)
                 {
-                    _logger.LogWarning("Rollback rejected - Move entries cannot be rolled back. ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback rejected - Move entries cannot be rolled back. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3391,7 +3391,7 @@ namespace Localization.DomainService.Services
 
                 if (timeline.PreviousData == null || string.IsNullOrEmpty(timeline.PreviousData.ItemId))
                 {
-                    _logger.LogWarning("Rollback failed - No previous data available for ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback failed - No previous data available for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3423,7 +3423,7 @@ namespace Localization.DomainService.Services
                 if (string.IsNullOrEmpty(entryModuleId)) entryModuleId = currentKey.ModuleId;
                 if (!string.IsNullOrEmpty(timeline.PreviousData.ModuleId) && timeline.PreviousData.ModuleId != entryModuleId)
                 {
-                    _logger.LogWarning("Rollback rejected - the entry moved the key to another module. ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback rejected - the entry moved the key to another module. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3439,7 +3439,7 @@ namespace Localization.DomainService.Services
                     var holder = await _keyRepository.GetKeyByNameAsync(timeline.PreviousData.KeyName, currentKey.ModuleId);
                     if (holder != null && holder.ItemId != currentKey.ItemId)
                     {
-                        _logger.LogWarning("Rollback rejected - another key holds the previous name. ItemId: {ItemId}", request.ItemId);
+                        _logger.LogWarning("Rollback rejected - another key holds the previous name. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                         return RollbackDuplicateNameFailure();
                     }
                 }
@@ -3459,7 +3459,7 @@ namespace Localization.DomainService.Services
                 {
                     if (!await _keyRepository.ReplaceKeyByIdAsync(currentKey, upsert: false))
                     {
-                        _logger.LogWarning("Rollback failed - Key was deleted meanwhile. ItemId: {ItemId}", request.ItemId);
+                        _logger.LogWarning("Rollback failed - Key was deleted meanwhile. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                         return new BaseMutationResponse
                         {
                             IsSuccess = false,
@@ -3479,7 +3479,7 @@ namespace Localization.DomainService.Services
                 // Create timeline entry for the rollback operation
                 await CreateKeyTimelineEntryAsync(rollbackFromKey, currentKey, LogFromConstants.Rollback);
 
-                _logger.LogInformation("Rollback operation completed successfully for ItemId: {ItemId}", request.ItemId);
+                _logger.LogInformation("Rollback operation completed successfully for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
 
                 return new BaseMutationResponse
                 {
@@ -3488,7 +3488,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Rollback operation failed for ItemId: {ItemId}", request.ItemId);
+                _logger.LogError(ex, "Rollback operation failed for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,

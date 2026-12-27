@@ -148,7 +148,7 @@ public sealed class DataImportRequestService(
         });
 
         logger.LogInformation("Data import queued: fileId={FileId}, projectKey={ProjectKey}, schemaName={SchemaName}",
-            LogMasking.OneLine(fileId), caller.TenantId, entity.Schema.SchemaName);
+            LogMasking.OneLine(fileId), LogMasking.OneLine(caller.TenantId), entity.Schema.SchemaName);
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = fileId, TotalImpactedData = 0 });
     }
 

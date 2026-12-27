@@ -100,7 +100,7 @@ public sealed class SchemaVersionTracker
 
             var currentVersion = await _versionStore.GetAsync(tenantId, cancellationToken);
             _logger.LogDebug("Schema version check for tenant {TenantId}: this pod serves {ServingVersion}, Redis has {CachedVersion}, MongoDB has {Version}",
-                tenantId, builtVersion, cachedVersion, currentVersion);
+                LogMasking.OneLine(tenantId), builtVersion, cachedVersion, currentVersion);
             if (currentVersion != builtVersion)
             {
                 RequestRebuild(tenantId, currentVersion, builtVersion, check, now, "version check");
@@ -110,7 +110,7 @@ public sealed class SchemaVersionTracker
         {
             // The pod keeps serving what it has and checks again after the poll interval.
             _logger.LogWarning(ex, "Could not check the published schema version for tenant {TenantId}; this pod keeps serving version {ServingVersion}",
-                tenantId, builtVersion);
+                LogMasking.OneLine(tenantId), builtVersion);
         }
         finally
         {
@@ -199,13 +199,13 @@ public sealed class SchemaVersionTracker
             // Asked for this version before and still not serving it: the earlier build failed.
             check.Attempts++;
             _logger.LogWarning("Tenant {TenantId} is still on published version {ServingVersion} on this pod; retrying the rebuild to version {Version} (attempt {Attempt}). The build error is logged before this line",
-                tenantId, servingVersion, version, check.Attempts);
+                LogMasking.OneLine(tenantId), servingVersion, version, check.Attempts);
         }
         else
         {
             check.Attempts = 1;
             _logger.LogInformation("Rebuilding GraphQL schema for tenant {TenantId} from published version {ServingVersion} to {Version} (trigger: {Trigger})",
-                tenantId, servingVersion, version, trigger);
+                LogMasking.OneLine(tenantId), servingVersion, version, trigger);
         }
 
         check.RequestedVersion = version;
