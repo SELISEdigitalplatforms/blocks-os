@@ -207,6 +207,85 @@ public sealed class MemberAccessPipelineTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task The_mailbox_needs_the_mailbox_action_SPEC38_C17()
+    {
+        const string Mailbox = "/api/os/Mail/GetMailBoxMails?page=0&pageSize=10";
+        var reader = await PersonAsync(owner: false, "email-management::view", "email-management::mailbox");
+        var templatesOnly = await PersonAsync(owner: false, "email-management::view");
+
+        using var allowed = await WaitForTheListAsync(Mailbox, reader);
+        using var refused = await GetAsync(Mailbox, templatesOnly);
+
+        await ShouldNotBeRefused(allowed);
+        await ShouldBeRefused(refused);
+    }
+
+    /// <summary>
+    /// SPEC38 C2: the access history answers the project's owner only; a member, also one with Full, and a former owner
+    /// get the owner check's 403 <c>own_project</c>. A plain console token, so only the owner check decides.
+    /// </summary>
+    [Fact]
+    public async Task The_access_history_answers_the_owner_only_also_not_a_former_owner_SPEC38_C2()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..12];
+        var group = "history-group-" + suffix;
+        var tenant = "history-tenant-" + suffix;
+        await api.RootDatabase.GetCollection<BsonDocument>("Tenants").InsertOneAsync(new BsonDocument
+        {
+            { "_id", tenant }, { "TenantId", tenant }, { "TenantGroupId", group }, { "Name", "history" }, { "IsDisabled", true },
+        });
+        async Task<string> Row(string prefix, bool owner, params string[] grants)
+        {
+            var userId = prefix + suffix;
+            var row = new BsonDocument
+            {
+                { "_id", Guid.NewGuid().ToString("N") }, { "UserId", userId }, { "TenantId", tenant },
+                { "IsCreator", owner }, { "IsInvitationConfirmed", true },
+            };
+            if (grants.Length > 0) row["FeatureGrants"] = new BsonArray(grants);
+            await api.RootDatabase.GetCollection<BsonDocument>("ProjectPeoples").InsertOneAsync(row);
+            return userId;
+        }
+
+        var owner = await Row("history-owner-", owner: true);
+        var member = await Row("history-member-", owner: false, "*");
+        // Demoted by a transfer: a member with full access, no longer the owner (E12).
+        var formerOwner = await Row("history-former-", owner: false, "*");
+
+        async Task<HttpResponseMessage> History(string userId, string query)
+        {
+            using var client = api.CreateTenantClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.TestToken(userId));
+            client.DefaultRequestHeaders.Add("x-blocks-key", api.TenantId);
+            return await client.GetAsync("/api/os/ProjectAccess/History" + query);
+        }
+
+        using var asOwner = await History(owner, $"?projectGroupId={group}&pageSize=500");
+        var ownerBody = await asOwner.Content.ReadAsStringAsync();
+        asOwner.StatusCode.Should().Be(HttpStatusCode.OK, ownerBody);
+        var page = JsonNode.Parse(ownerBody)!;
+        page["isSuccess"]!.GetValue<bool>().Should().BeTrue();
+        page["totalCount"]!.GetValue<long>().Should().Be(0);
+        page["changes"]!.AsArray().Should().BeEmpty();
+
+        foreach (var refusedUser in new[] { member, formerOwner })
+        {
+            using var refused = await History(refusedUser, $"?projectGroupId={group}");
+            var body = await refused.Content.ReadAsStringAsync();
+            refused.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+            body.Should().Contain("own_project").And.NotContain("\"changes\"");
+        }
+
+        using var missing = await History(owner, "");
+        missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await missing.Content.ReadAsStringAsync()).Should().Contain("property_missing");
+
+        using var unknownChange = await History(owner, $"?projectGroupId={group}&changes=Deleted");
+        unknownChange.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await unknownChange.Content.ReadAsStringAsync()).Should().Contain("invalid_filter").And.Contain("Deleted");
+    }
+
+    [Fact]
     public async Task A_person_without_a_row_is_refused()
     {
         using var response = await GetAsync(SecretList, "stranger-" + Guid.NewGuid().ToString("N")[..12]);
@@ -257,6 +336,8 @@ public static class MemberAccessTestList
             {
                 { "blocks-os::secret::gets", new BsonArray { "secrets::view" } },
                 { "blocks-os::secret::get-value", new BsonArray { "secrets::reveal" } },
+                // SPEC38 §6.6: the mailbox is its own action.
+                { "blocks-os::mailbox::gets", new BsonArray { "email-management::mailbox" } },
                 { "blocks-os::notification::gets", new BsonArray { "notification::view", "workflows::view", "functions::view" } },
                 { "GET /api/os/Notification/Gets", new BsonArray { "open" } },
             }

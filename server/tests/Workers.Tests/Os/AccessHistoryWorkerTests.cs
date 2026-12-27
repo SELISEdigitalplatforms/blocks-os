@@ -102,8 +102,9 @@ public sealed class AccessHistoryWorkerTests
         using var host = WorkerHostFactory.BuildFor<global::Worker.Program>();
 
         // Resolving needs the database handles Genesis registers when the worker starts; the registration is what counts.
-        host.Services.Should().ContainSingle(d => d.ServiceType == typeof(IProjectAccessHistory))
-            .Which.Should().Match<ServiceDescriptor>(d => d.ImplementationType == typeof(ProjectAccessHistory) && d.Lifetime == ServiceLifetime.Singleton);
+        // The Worker runs the shared registrations more than once, as for every other identifier service.
+        host.Services.Where(d => d.ServiceType == typeof(IProjectAccessHistory)).Should().NotBeEmpty()
+            .And.OnlyContain(d => d.ImplementationType == typeof(ProjectAccessHistory) && d.Lifetime == ServiceLifetime.Singleton);
         host.Services.Should().Contain(d => d.ServiceType == typeof(IPeopleService));
     }
 }
