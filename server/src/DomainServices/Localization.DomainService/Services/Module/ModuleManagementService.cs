@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Shared;
+using Localization.DomainService.Shared.Utilities;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.Extensions.Logging;
@@ -193,7 +194,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Module {ModuleId} was deleted, but its glossaries were not updated", moduleId);
+                _logger.LogError(ex, "Module {ModuleId} was deleted, but its glossaries were not updated", LogSafe.Value(moduleId));
             }
         }
 

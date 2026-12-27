@@ -42,7 +42,7 @@ public class SchemaChangeLogService : ISchemaChangeLogService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error occurred while creating schema change log for schema: {SchemaId}", schemaId);
+            _logger.LogError(ex, "Error occurred while creating schema change log for schema: {SchemaId}", LogMasking.OneLine(schemaId));
             return null;
         }
     }

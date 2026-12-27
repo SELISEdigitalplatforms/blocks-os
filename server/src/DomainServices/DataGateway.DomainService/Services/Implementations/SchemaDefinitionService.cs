@@ -871,7 +871,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         }
         await _repository.UpdateManyAsync(validations);
         _logger.LogInformation("Reference validations on {Count} fields now point at {NewName} (was {PreviousName})",
-            validations.Count, newName, previousName);
+            validations.Count, LogMasking.OneLine(newName), LogMasking.OneLine(previousName));
     }
 
     /// <summary>
@@ -919,7 +919,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
                 if (attempt == MaxRenameAttempts)
                 {
                     _logger.LogWarning("Policy {PolicyId} kept changing while {PreviousName} was renamed to {NewName}; its cross-schema rules were not rewritten",
-                        id, previousName, newName);
+                        id, LogMasking.OneLine(previousName), LogMasking.OneLine(newName));
                     break;
                 }
                 var current = await _repository.GetItemsAsync(collection,
@@ -934,7 +934,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
             await _schemaChangeLogService.CreateSchemaChangeLogAsync(schemaId, SchemaChangeType.SchemaPolicyUpdate);
         if (changed > 0)
             _logger.LogInformation("Cross-schema access rules on {Count} policies now point at {NewName} (was {PreviousName})",
-                changed, newName, previousName);
+                changed, LogMasking.OneLine(newName), LogMasking.OneLine(previousName));
     }
 
     private const int MaxRenameAttempts = 3;
