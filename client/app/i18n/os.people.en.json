@@ -1,9 +1,10 @@
 {
   "ACCESS_HISTORY.ACCESS_NOW_APPLIES": "Access chosen before this now applies",
+  "ACCESS_HISTORY.ACTION_WARNING": "{{action}}: {{warning}}",
   "ACCESS_HISTORY.ADDED": "Added:",
   "ACCESS_HISTORY.ALL_ENVIRONMENTS": "All environments",
   "ACCESS_HISTORY.BEFORE_HISTORY_NOTE": "Changes made before the history was added are not listed.",
-  "ACCESS_HISTORY.CHANGED_BY": "Changed by {{person}}",
+  "ACCESS_HISTORY.CHANGED_BY": "by {{person}}",
   "ACCESS_HISTORY.CHANGE_ACCESS_CHANGED": "Access changed",
   "ACCESS_HISTORY.CHANGE_INVITED": "Invited",
   "ACCESS_HISTORY.CHANGE_JOINED": "Joined",

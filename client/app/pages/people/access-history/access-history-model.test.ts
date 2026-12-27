@@ -98,8 +98,8 @@ describe("describeEntry, the texts of one history entry (SPEC38 §4)", () => {
     expect(diff.heading).toBe("Email Management in Staging");
     expect(diff.added).toEqual(["Read mailbox", "Send to any address"]);
     expect(diff.warnings).toEqual([
-      "Opens sent and received emails",
-      "Can email people outside this project",
+      "Read mailbox: Opens sent and received emails",
+      "Send to any address: Can email people outside this project",
     ]);
   });
 
@@ -128,7 +128,14 @@ describe("describeEntry, the texts of one history entry (SPEC38 §4)", () => {
       FEATURES,
     );
     expect(view.line).toBe("Full access given");
-    expect(view.details).toEqual([{ kind: "full", heading: "Staging", text: "Full access given" }]);
+    expect(view.details).toEqual([
+      {
+        kind: "full",
+        heading: "Staging",
+        text: "Full access, also to menus added later",
+        note: "Includes every sensitive action, such as reading secret values, the mailbox and logs",
+      },
+    ]);
   });
 
   it("E5: from Full to a list counts only what was taken away", () => {
@@ -262,5 +269,16 @@ describe("describeEntry, the texts of one history entry (SPEC38 §4)", () => {
 
   it("an unknown kind shows its name", () => {
     expect(describeEntry(entry({ kind: "Later" }), FEATURES).title).toBe("Later");
+  });
+
+  it("C12: an entry from Full shows no actions while the list cannot be read, not wrong ones", () => {
+    const view = describeEntry(
+      entry({ environments: [staging(["*"], ["secrets::view", "secrets::rotate"])] }),
+      [],
+    );
+    expect(view.title).toBe("Access changed");
+    expect(view.line).toBeNull();
+    expect(view.details).toEqual([]);
+    expect(view.environments).toEqual(["Staging"]);
   });
 });

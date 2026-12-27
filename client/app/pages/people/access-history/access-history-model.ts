@@ -25,7 +25,7 @@ import {
   textOf,
 } from "../project-access/access-labels";
 
-const text = (key: string, params?: Record<string, unknown>) =>
+const text = (key: string, params?: Readonly<Record<string, string | number>>) =>
   tStatic(I18N_MODULE, `ACCESS_HISTORY.${key}`, params);
 
 /** What changed for one menu in one place (an environment, or the whole project). */
@@ -35,13 +35,13 @@ export interface MenuDiff {
   heading: string;
   added: string[];
   removed: string[];
-  /** The warning of each added action that has one. */
+  /** "Read mailbox: Opens sent and received emails" for each added action with a warning. */
   warnings: string[];
 }
 
 /** One block of "Show details". */
 export type DetailBlock =
-  { kind: "menu"; diff: MenuDiff } | { kind: "full"; heading: string; text: string };
+  { kind: "menu"; diff: MenuDiff } | { kind: "full"; heading: string; text: string; note?: string };
 
 export interface EntryView {
   title: string;
@@ -84,6 +84,8 @@ const environmentDiffs = (
   environment: IAccessHistoryEnvironment,
   features: readonly IProjectFeature[],
 ): MenuDiff[] => {
+  // Without the list, "*" cannot be expanded: show no actions rather than wrong ones (C12).
+  if (features.length === 0 && (isFull(environment.before) || isFull(environment.after))) return [];
   const before = expand(environment.before, features);
   const after = expand(environment.after, features);
   const byFeature = new Map<string, { added: string[]; removed: string[] }>();
@@ -111,7 +113,10 @@ const environmentDiffs = (
       const warnings = change.added
         .map((grant) => {
           const found = findOperation(features, featureId, splitGrant(grant).operation);
-          return found.feature ? operationWarning(featureId, found.operation) : null;
+          const warning = found.feature ? operationWarning(featureId, found.operation) : null;
+          return warning
+            ? text("ACTION_WARNING", { action: operationName(featureId, found.operation), warning })
+            : null;
         })
         .filter((warning): warning is string => Boolean(warning));
       return {
@@ -162,10 +167,12 @@ const countLine = (diff: MenuDiff) => {
   return text("MENU_ACTIONS_REMOVED", { menu: diff.menu, count: diff.removed.length });
 };
 
+/** An environment that became Full, with the design's text of the confirmation box. */
 const fullBlock = (environment: IAccessHistoryEnvironment): DetailBlock => ({
   kind: "full",
   heading: placeName(environment),
-  text: text("FULL_ACCESS_GIVEN"),
+  text: tStatic(I18N_MODULE, "SENSITIVE_CONFIRM.FULL_ACCESS"),
+  note: tStatic(I18N_MODULE, "SENSITIVE_CONFIRM.FULL_INCLUDES"),
 });
 
 const accessChanged = (entry: IAccessHistoryEntry, features: readonly IProjectFeature[]) => {

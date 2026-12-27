@@ -284,6 +284,7 @@ export const PeopleAccessTab = ({
   const [confirming, setConfirming] = useState(false);
   // One request per click on "Save changes", also when it is clicked twice (C14).
   const savingRef = useRef(false);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
 
   // Project menus as features of one "environment", so every rule is the same.
   const projectFeatures: ProjectMenuRow[] = useMemo(
@@ -836,7 +837,12 @@ export const PeopleAccessTab = ({
           >
             {t("common:CANCEL")}
           </Button>
-          <Button className="min-h-11" disabled={!isDirty || isSaving} onClick={onSaveClick}>
+          <Button
+            ref={saveButtonRef}
+            className="min-h-11"
+            disabled={!isDirty || isSaving}
+            onClick={onSaveClick}
+          >
             {isSaving ? t("PEOPLE_ACCESS_TAB.SAVING") : t("common:SAVE_CHANGES")}
           </Button>
         </div>
@@ -849,6 +855,7 @@ export const PeopleAccessTab = ({
         isSaving={isSaving}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void onConfirmSave()}
+        returnFocusRef={saveButtonRef}
       />
     </Card>
   );

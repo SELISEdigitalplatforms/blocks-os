@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IProjectFeature } from "@blocks-identifier/models/project-access.model";
@@ -673,4 +673,21 @@ describe("PeopleAccessTab, confirmation before sensitive access (SPEC38 §4, §6
     await act(async () => resolve({ isSuccess: true }));
     expect(h.save).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["Cancel", "Escape"])(
+    "focus goes back to Save changes when the box closes with %s (§4 Accessibility)",
+    async (how) => {
+      render(<PeopleAccessTab {...props()} />);
+      openMenu("Secret");
+      fireEvent.click(cell("Reveal value", "Production"));
+      await clickSave();
+      const box = screen.getByRole("dialog");
+      if (how === "Cancel") fireEvent.click(within(box).getByRole("button", { name: "Cancel" }));
+      else fireEvent.keyDown(box, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save changes" })),
+      );
+    },
+  );
 });

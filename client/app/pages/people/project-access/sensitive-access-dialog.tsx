@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
@@ -22,6 +23,8 @@ export interface SensitiveAccessDialogProps {
   isSaving: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  /** Where the focus goes back when the box closes: the page's "Save changes" (§4 Accessibility). */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 const Block = ({ block }: { block: SensitiveBlock }) => {
@@ -77,6 +80,7 @@ export const SensitiveAccessDialog = ({
   isSaving,
   onCancel,
   onConfirm,
+  returnFocusRef,
 }: SensitiveAccessDialogProps) => {
   const { t } = useT(I18N_MODULE);
   return (
@@ -86,7 +90,15 @@ export const SensitiveAccessDialog = ({
         if (!next && !isSaving) onCancel();
       }}
     >
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg flex-col gap-4 rounded-md">
+      <DialogContent
+        // The box opens without a trigger, so Radix would focus nothing on close.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          document.body.style.pointerEvents = "";
+          returnFocusRef?.current?.focus();
+        }}
+        className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg flex-col gap-4 rounded-md"
+      >
         <DialogHeader>
           <DialogTitle className="pr-6 text-left text-lg font-semibold">
             {t("SENSITIVE_CONFIRM.TITLE", { person: personName })}

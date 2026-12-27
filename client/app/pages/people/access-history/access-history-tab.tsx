@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, History, Mail, User, X } from "lucide-react";
 import { parseAsArrayOf, parseAsInteger, parseAsString, useQueryStates } from "nuqs";
 import { useT } from "@seliseblocks/genesis-os";
@@ -75,6 +75,12 @@ const Detail = ({ block }: { block: DetailBlock }) => {
       <li className="border-t py-2 first:border-t-0">
         <p className="font-medium">{block.heading}</p>
         <p>{block.text}</p>
+        {block.note && (
+          <p className="flex items-start gap-1.5 text-xs text-warning-700">
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+            {block.note}
+          </p>
+        )}
       </li>
     );
   }
@@ -376,7 +382,8 @@ export const AccessHistoryTab = ({ projectGroupId }: AccessHistoryTabProps) => {
   );
 
   const body = () => {
-    if (history.isLoading) return <LoadingRows />;
+    // The entries are worked out with the list of actions: wait for it (an unreadable list still shows them).
+    if (history.isLoading || featuresQuery.isLoading) return <LoadingRows />;
     if (failed) {
       return (
         <div role="alert" className="flex flex-col items-start gap-3 py-6">
@@ -448,8 +455,8 @@ export const AccessHistoryTab = ({ projectGroupId }: AccessHistoryTabProps) => {
         <ul className="flex flex-col gap-3 md:hidden">
           {views.map(({ entry, view }) => (
             <li key={entry.itemId} className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
-              <When value={entry.createdDate} />
               <PersonCell entry={entry} view={view} />
+              <When value={entry.createdDate} />
               <WhatChanged
                 entry={entry}
                 view={view}
@@ -467,14 +474,15 @@ export const AccessHistoryTab = ({ projectGroupId }: AccessHistoryTabProps) => {
     );
   };
 
-  const showFooter = !history.isLoading && !failed && (entries.length > 0 || filtered);
+  const loading = history.isLoading || featuresQuery.isLoading;
+  const showFooter = !loading && !failed && (entries.length > 0 || filtered);
 
   return (
     <Card>
       <CardHeader>{toolbar}</CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <Fragment>{body()}</Fragment>
-        {!history.isLoading && !failed && entries.length > 0 && (
+        {body()}
+        {!loading && !failed && entries.length > 0 && (
           <div className="flex justify-end">
             <Pagination
               page={q.historyPage}

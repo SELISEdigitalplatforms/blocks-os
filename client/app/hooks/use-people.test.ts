@@ -1,4 +1,6 @@
+import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createWrapper } from "@/test-utils/test-providers/query-client";
 import { mockProjectStoreFactory } from "@/test-utils/__mocks__";
@@ -106,5 +108,57 @@ describe("use-people hooks", () => {
     const { result } = renderHook(hook, { wrapper: createWrapper() });
     await result.current.mutateAsync({ payload: "x" });
     expect(fn).toHaveBeenCalled();
+  });
+
+  describe("refreshing the access history (SPEC38 review points 1 and 2)", () => {
+    const withClient = () => {
+      const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children);
+      return { invalidate, wrapper };
+    };
+
+    it.each([
+      { name: "useRemoveAccess", hook: useRemoveAccess, fn: vi.mocked(peopleService.removeAccess) },
+      {
+        name: "useRemoveEnvironmentAccess",
+        hook: useRemoveEnvironmentAccess,
+        fn: vi.mocked(peopleService.removeEnvironmentAccess),
+      },
+    ])("$name refreshes the history", async ({ hook, fn }) => {
+      fn.mockResolvedValue({ isSuccess: true } as never);
+      const { invalidate, wrapper } = withClient();
+      const { result } = renderHook(hook, { wrapper });
+      await result.current.mutateAsync({ payload: "x" } as never);
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["identifier", "project-access", "history"],
+      });
+    });
+
+    it("useInvitePeople refreshes the history after its wait", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(peopleService.invitePeople).mockResolvedValue({ isSuccess: true } as never);
+        const { invalidate, wrapper } = withClient();
+        const { result } = renderHook(useInvitePeople, { wrapper });
+        const done = result.current.mutateAsync({ payload: "x" } as never);
+        await vi.advanceTimersByTimeAsync(3000);
+        await done;
+        expect(invalidate).toHaveBeenCalledWith({
+          queryKey: ["identifier", "project-access", "history"],
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("useTransferOwnership refreshes all project access, the old owner's own access included (E12)", async () => {
+      vi.mocked(peopleService.transferOwnership).mockResolvedValue({ isSuccess: true } as never);
+      const { invalidate, wrapper } = withClient();
+      const { result } = renderHook(useTransferOwnership, { wrapper });
+      await result.current.mutateAsync({ payload: "x" } as never);
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["identifier", "project-access"] });
+    });
   });
 });

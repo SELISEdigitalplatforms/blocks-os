@@ -18,6 +18,7 @@ vi.stubGlobal("matchMedia", (query: string) => ({
 }));
 
 const h = vi.hoisted(() => ({
+  featuresLoading: false,
   history: {
     data: undefined as unknown,
     isLoading: false,
@@ -35,6 +36,7 @@ vi.mock("@/hooks/use-project-access", () => ({
     return h.history;
   },
   useProjectFeatures: () => ({
+    isLoading: h.featuresLoading,
     data: {
       features: [
         {
@@ -114,6 +116,7 @@ const renderTab = (search = "", onUrlUpdate?: (event: UrlUpdateEvent) => void) =
 describe("AccessHistoryTab (SPEC38 §4)", () => {
   beforeEach(() => {
     h.queries = [];
+    h.featuresLoading = false;
     h.people = { data: undefined };
     withEntries([changed, removed]);
   });
@@ -146,7 +149,7 @@ describe("AccessHistoryTab (SPEC38 §4)", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(within(table).getByText("Email Management in Staging")).toBeTruthy();
     expect(within(table).getByText("Read mailbox")).toBeTruthy();
-    expect(within(table).getByText("Opens sent and received emails")).toBeTruthy();
+    expect(within(table).getByText("Read mailbox: Opens sent and received emails")).toBeTruthy();
     fireEvent.click(within(table).getByRole("button", { name: "Hide details" }));
     expect(within(table).queryByText("Read mailbox")).toBeNull();
   });
@@ -250,6 +253,13 @@ describe("AccessHistoryTab (SPEC38 §4)", () => {
       .getAllByRole("listitem")
       .filter((item) => item.className.includes("rounded-lg"));
     expect(blocks).toHaveLength(2);
-    expect(within(blocks[0]).getByText("Changed by Mira Castellan")).toBeTruthy();
+    expect(within(blocks[0]).getByText("by Mira Castellan")).toBeTruthy();
+  });
+
+  it("waits for the list of actions before showing the entries (review point 5)", () => {
+    h.featuresLoading = true;
+    const { container } = renderTab();
+    expect(container.querySelector('[aria-busy="true"]')).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
   });
 });
