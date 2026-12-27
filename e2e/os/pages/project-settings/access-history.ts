@@ -1,0 +1,179 @@
+import { expect, type Locator, type Page, type Request } from "@playwright/test";
+import { navigateToPeopleFlow } from "./people";
+
+/**
+ * Page object of the owner's "Access history" tab, the confirmation box of the access page and
+ * the history endpoint (SPEC38 §10). Next to project-access.ts.
+ */
+
+const HISTORY_PATH = /\/api\/(os\/)?ProjectAccess\/History/i;
+const SAVE_PATH = /\/ProjectAccess\/Save/i;
+
+export async function openAccessHistoryTabFlow(page: Page) {
+  const tab = page.getByRole("tab", { name: "Access history" });
+  await expect(tab).toBeVisible({ timeout: 30_000 });
+  const answered = page.waitForResponse((response) => HISTORY_PATH.test(response.url()));
+  await tab.click();
+  expect((await answered).status()).toBe(200);
+  await expect(page).toHaveURL(/[?&]tab=history/);
+}
+
+/** The newest entry of one person, in the table of a wide screen. */
+export const newestEntryOf = (page: Page, text: string): Locator =>
+  page.getByRole("table").getByRole("row").filter({ hasText: text }).first();
+
+/** Opens the history of one person from their row menu on the People list (H8). */
+export async function openPersonHistoryFromRowMenuFlow(page: Page, email: string) {
+  await page.getByRole("tab", { name: "People" }).click();
+  const row = page.getByRole("row").filter({ hasText: email });
+  await row.getByRole("button", { name: "Open menu" }).click();
+  const answered = page.waitForResponse((response) => HISTORY_PATH.test(response.url()));
+  await page.getByRole("menuitem", { name: "Access history" }).click();
+  expect((await answered).status()).toBe(200);
+  await expect(page).toHaveURL(/[?&]person=/);
+}
+
+export async function showEveryoneFlow(page: Page) {
+  const answered = page.waitForResponse(
+    (response) => HISTORY_PATH.test(response.url()) && !/[?&]userId=/.test(response.url()),
+  );
+  await page.getByRole("button", { name: "Show everyone" }).click();
+  await answered;
+}
+
+/** Picks one value of a filter of the tab (Environment or Change). */
+export async function pickFilterFlow(page: Page, filter: string, value: string) {
+  await page
+    .getByRole("button", { name: new RegExp(`^${filter}`) })
+    .first()
+    .click();
+  await page.getByRole("option", { name: value, exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+export async function searchHistoryFlow(page: Page, field: "Name" | "Email", text: string) {
+  const search = page.getByPlaceholder("Minimum 3 characters…").first();
+  await search.fill(text);
+  if (field === "Email") {
+    await page
+      .getByRole("combobox")
+      .filter({ hasText: /Name|Email/ })
+      .first()
+      .click();
+    await page.getByRole("option", { name: "Email" }).click();
+  }
+}
+
+export async function resetHistoryFiltersFlow(page: Page) {
+  await page.getByRole("button", { name: "Reset" }).first().click();
+  await expect(page).not.toHaveURL(/historyChanges=|historySearch=/);
+}
+
+/** Clicks "Save changes" on the access page, expecting the confirmation box instead of a request. */
+export async function openConfirmationBoxFlow(page: Page): Promise<Locator> {
+  const saves: string[] = [];
+  const onRequest = (request: Request) => {
+    if (SAVE_PATH.test(request.url()) && request.method() === "POST") saves.push(request.url());
+  };
+  page.on("request", onRequest);
+  try {
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const box = page.getByRole("dialog");
+    await expect(box.getByText(/^Give .+ sensitive access\?$/)).toBeVisible({ timeout: 15_000 });
+    expect(saves).toHaveLength(0);
+    return box;
+  } finally {
+    page.off("request", onRequest);
+  }
+}
+
+/** Cancel in the box sends nothing (C13). */
+export async function cancelConfirmationBoxFlow(page: Page, box: Locator) {
+  const saves: string[] = [];
+  const onRequest = (request: Request) => {
+    if (SAVE_PATH.test(request.url()) && request.method() === "POST") saves.push(request.url());
+  };
+  page.on("request", onRequest);
+  try {
+    await box.getByRole("button", { name: "Cancel" }).click();
+    await expect(box).toBeHidden();
+    expect(saves).toHaveLength(0);
+  } finally {
+    page.off("request", onRequest);
+  }
+}
+
+/** "Save changes" in the box: exactly one Save request, answered 200 (H10, C14). */
+export async function confirmInBoxFlow(page: Page, box: Locator) {
+  const saves: string[] = [];
+  const onRequest = (request: Request) => {
+    if (SAVE_PATH.test(request.url()) && request.method() === "POST") saves.push(request.url());
+  };
+  page.on("request", onRequest);
+  try {
+    const saved = page.waitForResponse(
+      (response) => SAVE_PATH.test(response.url()) && response.request().method() === "POST",
+    );
+    await box.getByRole("button", { name: "Save changes" }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(box).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByText("Saved. Takes effect within 30 seconds.")).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(saves).toHaveLength(1);
+  } finally {
+    page.off("request", onRequest);
+  }
+}
+
+type ApiHeaders = Record<string, string>;
+
+/** The console's own People/Gets call: its headers and the project group it asks for. */
+export async function capturePeopleSession(
+  page: Page,
+): Promise<{ headers: ApiHeaders; groupId: string }> {
+  let captured: { headers: ApiHeaders; groupId: string } | null = null;
+  const onRequest = (request: Request) => {
+    if (!/\/api\/(os\/)?People\/Gets\/?$/i.test(request.url()) || request.method() !== "POST") {
+      return;
+    }
+    const body = (request.postDataJSON() ?? {}) as { projectGroupId?: string };
+    if (!body.projectGroupId) return;
+    const source = request.headers();
+    const headers: ApiHeaders = {};
+    for (const key of ["authorization", "x-blocks-key", "x-requested-with"]) {
+      if (source[key]) headers[key] = source[key];
+    }
+    captured = { headers, groupId: body.projectGroupId };
+  };
+  page.on("request", onRequest);
+  try {
+    await navigateToPeopleFlow(page);
+    await expect.poll(() => captured !== null, { timeout: 30_000 }).toBe(true);
+  } finally {
+    page.off("request", onRequest);
+  }
+  return captured!;
+}
+
+/** `GET ProjectAccess/History` with the owner's session, from inside the page. */
+export async function historyRequest(
+  page: Page,
+  headers: ApiHeaders,
+  query: string,
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  return page.evaluate(
+    async ({ path, headers }) => {
+      const response = await fetch(path, { method: "GET", headers, credentials: "include" });
+      const text = await response.text();
+      let json: Record<string, unknown> = {};
+      try {
+        json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      } catch {
+        json = { raw: text };
+      }
+      return { status: response.status, json };
+    },
+    { path: `/api/os/ProjectAccess/History${query}`, headers },
+  );
+}

@@ -304,6 +304,12 @@ export const OS_FEATURES = [
     spec: "os/tests/06-project-settings/08-project-access-flow.spec.ts",
   },
   {
+    id: "project-access-history",
+    name: "Project Settings — Access history, confirmation and sensitive actions (#575)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/09-project-access-history.spec.ts",
+  },
+  {
     id: "migration",
     name: "Project Settings — Start migration",
     enabled: true,
