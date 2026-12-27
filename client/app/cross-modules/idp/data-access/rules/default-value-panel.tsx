@@ -37,6 +37,7 @@ import {
   templateVariables,
   type DraftItem,
 } from "./default-value-fields";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 export interface DefaultValuePanelProps {
   /** The property; a nested one by its full dotted path, e.g. Read.Roles. */
@@ -131,6 +132,9 @@ export function DefaultValuePanel({
   savedLabel,
 }: Readonly<DefaultValuePanelProps>) {
   const { t } = useT("os.idp.rules");
+  const can = useCan();
+  // A default value changes the field's rules (SPEC37 Appendix B, as a validation rule change).
+  const canChange = can("data-gateway", "edit") || can("data-access", "manage");
   const kinds = allowedDefaultKinds(fieldType, isArray);
   // What's stored now: the schema response's value, then whatever this panel last saved.
   const [saved, setSaved] = useState<IFieldDefaultValue | null>(initialDefault);
@@ -295,7 +299,7 @@ export function DefaultValuePanel({
           <span className="flex-1 text-xs text-muted-foreground">
             {t("DEFAULT_VALUE_PANEL.APPLIES_FROM_NOW")}
           </span>
-          {saved && (
+          {canChange && saved && (
             <Button
               type="button"
               size="sm"
@@ -306,14 +310,16 @@ export function DefaultValuePanel({
               {t("common:CLEAR")}
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            disabled={isPending || Boolean(draftError && touched) || !isDirty}
-            onClick={handleSave}
-          >
-            {isPending ? t("DEFAULT_VALUE_PANEL.SAVING") : t("common:SAVE")}
-          </Button>
+          {canChange && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isPending || Boolean(draftError && touched) || !isDirty}
+              onClick={handleSave}
+            >
+              {isPending ? t("DEFAULT_VALUE_PANEL.SAVING") : t("common:SAVE")}
+            </Button>
+          )}
         </div>
       </div>
     </>

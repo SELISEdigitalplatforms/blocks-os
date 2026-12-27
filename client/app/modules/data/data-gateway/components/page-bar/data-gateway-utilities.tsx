@@ -18,6 +18,7 @@ import { useNavigate } from "react-router";
 import ExportSchemaModal from "@/modules/data/data-gateway/components/export-schema/export-schema-modal";
 import ImportSchemaModal from "@/modules/data/data-gateway/components/import-schema-modal";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type Utility = {
   label: string;
@@ -40,13 +41,19 @@ export const DataGatewayUtilities = () => {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importModalInstance, setImportModalInstance] = useState(0);
+  const can = useCan();
+  // SPEC37 H13: import and export need `data-gateway::transfer`, configuring `data-gateway::edit`.
+  const needs: Record<string, boolean> = {
+    [t("DATA_GATEWAY_UTILITIES.IMPORT")]: can("data-gateway", "transfer"),
+    [t("DATA_GATEWAY_UTILITIES.EXPORT")]: can("data-gateway", "transfer"),
+    [t("DATA_GATEWAY_UTILITIES.CONFIGURE")]: can("data-gateway", "edit"),
+  };
 
-  const utilities: Utility[] = [
+  const allUtilities: Utility[] = [
     {
       label: t("DATA_GATEWAY_UTILITIES.API_DOCS"),
       icon: <BookOpen className="h-4 w-4" />,
-      onClick: () =>
-        window.open(getAreaSwaggerUrl("data"), "_blank"),
+      onClick: () => window.open(getAreaSwaggerUrl("data"), "_blank"),
     },
     {
       label: t("DATA_GATEWAY_UTILITIES.IMPORT"),
@@ -69,6 +76,7 @@ export const DataGatewayUtilities = () => {
       onClick: () => navigate(`${dataGatewayPath}/configuration`),
     },
   ];
+  const utilities = allUtilities.filter(({ label }) => needs[label] ?? true);
 
   return (
     <>
@@ -88,11 +96,7 @@ export const DataGatewayUtilities = () => {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             {utilities.map(({ label, icon, onClick }) => (
-              <DropdownMenuItem
-                key={label}
-                className="cursor-pointer gap-2"
-                onClick={onClick}
-              >
+              <DropdownMenuItem key={label} className="cursor-pointer gap-2" onClick={onClick}>
                 {icon} {label}
               </DropdownMenuItem>
             ))}

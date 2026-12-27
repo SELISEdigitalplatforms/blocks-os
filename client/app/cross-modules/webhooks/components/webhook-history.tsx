@@ -38,6 +38,7 @@ import { getErrorCode, webhookErrorMessages } from "../utils/webhook-errors";
 import { DeliveryDetails } from "./delivery-details";
 import { DeliveryStatusBadge } from "./delivery-status-badge";
 import { SectionCardHeader } from "./section-card-header";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const ALL = "all";
 const RESENDABLE: ReadonlySet<DeliveryStatus> = new Set<DeliveryStatus>(["Delivered", "Failed"]);
@@ -257,6 +258,8 @@ function DeliveryRow({
   onResend,
 }: Readonly<DeliveryRowProps>) {
   const { t } = useT(WEBHOOKS_I18N_MODULE);
+  // Resending a delivery calls the webhook again (SPEC37 H13).
+  const canResend = useCan()("webhooks", "manage");
   const reason = lastError(delivery);
   const lastTry = delivery.attempts.at(-1)?.at ?? delivery.lastUpdatedDate;
   const panelId = `delivery-${delivery.id}`;
@@ -297,7 +300,7 @@ function DeliveryRow({
         <TableCell className="tabular-nums">{delivery.attempts.length}</TableCell>
         <TableCell className="whitespace-nowrap text-sm">{formatDateTime(lastTry)}</TableCell>
         <TableCell className="text-right">
-          {RESENDABLE.has(delivery.status) && (
+          {canResend && RESENDABLE.has(delivery.status) && (
             <Button
               variant="ghost"
               size="xs"

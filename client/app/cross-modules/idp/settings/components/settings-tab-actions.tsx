@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type SettingsFormTabButtonsProps = {
   onReset: () => void;
@@ -25,6 +26,9 @@ export const SettingsFormTabButtons = ({
   saveDisabled = false,
 }: SettingsFormTabButtonsProps) => {
   const { t } = useT("os.idp.settings");
+  // Saving a settings tab needs `iam-settings::manage` (SPEC37 H13).
+  const canManage = useCan()("iam-settings", "manage");
+  if (!canManage) return null;
   return (
     <>
       <Button

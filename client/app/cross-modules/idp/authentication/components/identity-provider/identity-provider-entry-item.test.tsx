@@ -38,6 +38,7 @@ vi.mock("./identity-provider-form-dialog", () => ({
 }));
 
 import { ProviderEntryItem } from "./identity-provider-entry-item";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import type { IdentityProvider } from "@blocks-idp/authentication/models/identity-provider.model";
 
 const provider = {
@@ -243,5 +244,27 @@ describe("ProviderEntryItem", () => {
       );
       expect(screen.queryByText("Domains")).toBeNull();
     });
+  });
+});
+
+describe("ProviderEntryItem access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <ul>
+          <ProviderEntryItem item={provider} />
+        </ul>
+      </WithGrants>,
+    );
+
+  it("view only: no edit, status or delete control", () => {
+    renderAs(["identity-providers::view"]);
+    expect(screen.queryByRole("button", { name: "Edit provider" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disable provider" })).toBeNull();
+  });
+
+  it("manage brings the controls", () => {
+    renderAs(["identity-providers::view", "identity-providers::manage"]);
+    expect(screen.getByRole("button", { name: "Edit provider" })).toBeTruthy();
   });
 });

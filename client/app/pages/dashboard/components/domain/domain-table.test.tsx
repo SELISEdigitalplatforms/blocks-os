@@ -63,6 +63,18 @@ vi.mock("../domain-setup", () => ({
 
 import { createRef } from "react";
 import { DomainTable, type DomainTableHandle } from "./domain-table";
+import { accessFromGrants, type FeatureAccess } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
+
+const memberWith = (grants: string[]): FeatureAccess => ({
+  status: "ready",
+  isOwner: false,
+  ownerName: null,
+  environment: "prod",
+  retry: () => undefined,
+  ...accessFromGrants(grants, false),
+});
+
 import type { IDomain } from "@/models/project.model";
 import type { IDomainCertificateItem } from "@/models/domain-certificate.model";
 import type { CertificatesView } from "./certificate-lock";
@@ -749,5 +761,25 @@ describe("DomainTable certificates", () => {
       act(() => ref.current?.show("missing.com"));
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+  });
+
+  it("without Set up domains: no delete, configure or set-up buttons (SPEC37 Appendix B)", () => {
+    render(
+      <FeatureAccessContext.Provider value={memberWith(["secrets::view"])}>
+        <DomainTable data={domains} />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.queryAllByTitle("Delete domain")).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: "Configure domain" })).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: "Set up domain" })).toHaveLength(0);
+  });
+
+  it("with Set up domains the buttons are there", () => {
+    render(
+      <FeatureAccessContext.Provider value={memberWith(["overview::domains"])}>
+        <DomainTable data={domains} />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.getAllByTitle("Delete domain").length).toBeGreaterThan(0);
   });
 });

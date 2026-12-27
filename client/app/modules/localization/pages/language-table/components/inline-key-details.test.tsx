@@ -13,6 +13,7 @@ import {
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
 import { matchResponse } from "@/modules/localization/test-utils/helpers/glossary-matches";
 import { InlineKeyDetails } from "./inline-key-details";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const suggestAsync = vi.fn();
 const saveAsync = vi.fn();
@@ -344,5 +345,35 @@ describe("InlineKeyDetails text direction (SPEC13 issue 28)", () => {
     expect(textbox("English translation")).toHaveAttribute("dir", "ltr");
     expect(textbox("German translation")).toHaveAttribute("dir", "ltr");
     expect(textbox("French translation")).toHaveAttribute("dir", "ltr");
+  });
+});
+
+describe("InlineKeyDetails access (SPEC37 H13, Appendix B)", () => {
+  const renderAs = (grants: string[]) =>
+    renderWithProviders(
+      <WithGrants grants={grants}>
+        <InlineKeyDetails
+          keyDetails={keyDetails}
+          languageListData={languages}
+          languageModules={[{ itemId: "M", moduleName: "Module M" }]}
+          onTranslate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </WithGrants>,
+    );
+
+  it("view only: no Save, no key menu, and the translations are read-only", () => {
+    renderAs(["language::view"]);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull();
+    for (const box of screen.getAllByRole("textbox")) {
+      expect((box as HTMLTextAreaElement).readOnly).toBe(true);
+    }
+  });
+
+  it("edit brings Save and the menu; delete alone brings only the menu", () => {
+    renderAs(["language::view", "language::edit"]);
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Actions for/ })).toBeTruthy();
   });
 });

@@ -34,6 +34,7 @@ vi.mock("../../components/webhook-form-dialog", () => ({
 }));
 
 import { WebhookDetailsPage } from "./webhook-details-page";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const RESEND_FIRST = "Resend evt_01A";
 
@@ -679,4 +680,40 @@ describe("WebhookDetailsPage layout (#748)", () => {
     // Rendering 50 expanded rows (50 attempts tables and 8 KB bodies) takes several seconds in
     // jsdom under coverage, so this boundary test gets more than the default 5 s.
   }, 30_000);
+});
+
+describe("WebhookDetailsPage access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    deliveries = [makeDelivery({ id: "dl-2", eventId: "evt_02B", status: "Failed" })];
+    serve();
+  });
+  const renderAs = (grants: string[]) => {
+    const Wrapper = createWrapper();
+    return render(
+      <WithGrants grants={grants}>
+        <Wrapper>
+          <MemoryRouter initialEntries={["/webhooks/wh-1"]}>
+            <Routes>
+              <Route path="/webhooks/:id" element={<WebhookDetailsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </Wrapper>
+      </WithGrants>,
+    );
+  };
+
+  it("view only: no Send test, Edit, Resend or More actions", async () => {
+    renderAs(["webhooks::view"]);
+    expect(await screen.findByText("evt_02B")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Resend evt_02B" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+  });
+
+  it("manage brings Send test, Edit and Resend", async () => {
+    renderAs(["webhooks::view", "webhooks::manage"]);
+    expect(await screen.findByRole("button", { name: "Send test" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Resend evt_02B" })).toBeTruthy();
+  });
 });

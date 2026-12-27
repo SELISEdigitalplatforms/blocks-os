@@ -71,6 +71,7 @@ vi.mock("nuqs", () => {
 
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { Certificates } from "./certificates";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const provider = {
   itemId: "provider-1",
@@ -560,5 +561,26 @@ describe("Certificates", () => {
       await waitFor(() => expect(trustSwitch().getAttribute("data-state")).toBe("unchecked"));
       expect(showSuccessToast).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("Certificates access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    h.providers = [];
+    h.isProvidersLoading = false;
+    h.projectData = { data: { isThirdPartyJwtEnabled: false } };
+    h.isProjectLoading = false;
+    h.isProjectError = false;
+    h.query = {};
+  });
+
+  it("view only: no Add provider and the trust switch is locked", () => {
+    render(
+      <WithGrants grants={["external-idp::view"]}>
+        <Certificates />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: "Add provider" })).toBeNull();
+    expect(screen.getByRole("switch").hasAttribute("disabled")).toBe(true);
   });
 });

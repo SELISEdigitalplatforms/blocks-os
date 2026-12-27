@@ -35,6 +35,7 @@ vi.mock("@/components/filter-toolbar", () => ({
 }));
 
 import { OrganizationUsersTable } from "./organization-users-table";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const user = (over: Record<string, unknown> = {}) =>
   ({
@@ -171,5 +172,31 @@ describe("OrganizationUsersTable", () => {
     await waitFor(() => expect(screen.getByText("Revoke access")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByText("Revoke access")).toBeNull());
+  });
+});
+
+describe("OrganizationUsersTable access (SPEC37 Appendix B)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <MemoryRouter>
+          <OrganizationUsersTable
+            users={[user()]}
+            isLoading={false}
+            organizationId="org-1"
+            projectKey="p1"
+          />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+
+  it("without users::revoke there is no Revoke", () => {
+    renderAs(["organizations::view", "users::view"]);
+    expect(screen.queryAllByLabelText("Revoke from organization")).toHaveLength(0);
+  });
+
+  it("users::revoke brings Revoke", () => {
+    renderAs(["organizations::view", "users::revoke"]);
+    expect(screen.getAllByLabelText("Revoke from organization").length).toBeGreaterThan(0);
   });
 });

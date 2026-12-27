@@ -64,30 +64,37 @@ vi.mock("@/modules/data/data-gateway/components/schema-access-control/rule-set-f
     </div>
   ),
 }));
-vi.mock("@/modules/data/data-gateway/components/schema-access-control/schema-access-control-accordion", () => ({
-  SchemaAccessControlAccordion: ({
-    policies,
-    onAddRuleSet,
-    onEditPolicy,
-    onDeleteSuccess,
-    onDeleteError,
-  }: {
-    policies?: unknown[];
-    onAddRuleSet?: () => void;
-    onEditPolicy?: (p: unknown) => void;
-    onDeleteSuccess?: () => void;
-    onDeleteError?: (errors: unknown) => void;
-  }) => (
-    <div data-testid="accordion">
-      policies:{policies?.length ?? 0}
-      <button onClick={() => onAddRuleSet?.()}>add-rule</button>
-      <button onClick={() => onEditPolicy?.({ itemId: "e1" })}>edit-policy</button>
-      <button onClick={() => onDeleteSuccess?.()}>delete-policy</button>
-      <button onClick={() => onDeleteError?.(["bad"])}>delete-policy-fail</button>
-    </div>
-  ),
-}));
-import { SchemaAccessControlView, type SchemaAccessControlViewHandle } from "@/modules/data/data-gateway/components/schema-access-control/schema-access-control-view";
+vi.mock(
+  "@/modules/data/data-gateway/components/schema-access-control/schema-access-control-accordion",
+  () => ({
+    SchemaAccessControlAccordion: ({
+      policies,
+      onAddRuleSet,
+      onEditPolicy,
+      onDeleteSuccess,
+      onDeleteError,
+    }: {
+      policies?: unknown[];
+      onAddRuleSet?: () => void;
+      onEditPolicy?: (p: unknown) => void;
+      onDeleteSuccess?: () => void;
+      onDeleteError?: (errors: unknown) => void;
+    }) => (
+      <div data-testid="accordion">
+        policies:{policies?.length ?? 0}
+        <button onClick={() => onAddRuleSet?.()}>add-rule</button>
+        <button onClick={() => onEditPolicy?.({ itemId: "e1" })}>edit-policy</button>
+        <button onClick={() => onDeleteSuccess?.()}>delete-policy</button>
+        <button onClick={() => onDeleteError?.(["bad"])}>delete-policy-fail</button>
+      </div>
+    ),
+  }),
+);
+import {
+  SchemaAccessControlView,
+  type SchemaAccessControlViewHandle,
+} from "@/modules/data/data-gateway/components/schema-access-control/schema-access-control-view";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture ??= vi.fn(() => false) as never;
@@ -686,5 +693,25 @@ describe("SchemaAccessControlView — imperative handle", () => {
       "aria-checked",
       "true",
     );
+  });
+});
+
+describe("SchemaAccessControlView access (SPEC37 Appendix B)", () => {
+  it("view only: the policies are read-only", () => {
+    const { container } = render(
+      <WithGrants grants={["data-gateway::view"]}>
+        <SchemaAccessControlView {...baseProps} />
+      </WithGrants>,
+    );
+    expect(container.querySelector("fieldset")).toBeDisabled();
+  });
+
+  it.each([["data-gateway::edit"], ["data-access::manage"]])("%s may change them", (grant) => {
+    const { container } = render(
+      <WithGrants grants={[grant]}>
+        <SchemaAccessControlView {...baseProps} />
+      </WithGrants>,
+    );
+    expect(container.querySelector("fieldset")).not.toBeDisabled();
   });
 });

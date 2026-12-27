@@ -7,6 +7,8 @@ import {
   buildSchema,
   introspectionFromSchema,
 } from "graphql";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
+import { memberAccess } from "@/test-utils/test-providers/feature-access";
 import { createWrapper } from "@/test-utils/test-providers/query-client";
 import { mockHttpClientFactory } from "@/test-utils/__mocks__";
 import { HttpError } from "@/modules/data/lib/http";
@@ -743,6 +745,82 @@ describe("use-configuration hooks", () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data).toEqual(introspectionResult);
+    });
+  });
+
+  // The introspection is a query on the gateway: a member who holds no operation on records is
+  // refused, so it is not sent (#563).
+  describe("introspection for a member of the environment (#563)", () => {
+    const wrapperWith = (grants: string[]) => {
+      const Queries = createWrapper();
+      return function Wrapper({ children }: { children: React.ReactNode }) {
+        return React.createElement(
+          FeatureAccessContext.Provider,
+          { value: memberAccess(grants) },
+          React.createElement(Queries, null, children),
+        );
+      };
+    };
+    const renderReaders = (grants: string[]) =>
+      renderHook(
+        () => ({
+          raw: useRawIntrospectionQuery({ projectKey: "t1" }),
+          built: useGraphQLIntrospection({ projectShortKey: "slug1" }),
+        }),
+        { wrapper: wrapperWith(grants) },
+      );
+
+    beforeEach(() => {
+      vi.mocked(configurationService.executeGraphQLOperation).mockResolvedValue(
+        introspectionResult,
+      );
+    });
+
+    it("does not ask without an operation on records", () => {
+      const { result } = renderReaders(["data-gateway::view", "data-gateway::edit"]);
+
+      expect(result.current.raw.fetchStatus).toBe("idle");
+      expect(result.current.built.fetchStatus).toBe("idle");
+      expect(configurationService.executeGraphQLOperation).not.toHaveBeenCalled();
+    });
+
+    it.each(["data-gateway::read-records", "data-gateway::change-records"])(
+      "asks with %s",
+      async (grant) => {
+        const { result } = renderReaders(["data-gateway::view", grant]);
+
+        await waitFor(() => expect(result.current.raw.isSuccess).toBe(true));
+        await waitFor(() => expect(result.current.built.isSuccess).toBe(true));
+      },
+    );
+
+    it("publishes and rolls back without asking, so the refusal does not look like a failure", async () => {
+      vi.mocked(configurationService.executeGraphQLOperation).mockRejectedValue(
+        new Error("Feature_Access_Denied"),
+      );
+      vi.mocked(configurationService.reloadSchemas).mockResolvedValue({ isSuccess: true } as never);
+      vi.mocked(configurationService.rollbackSchemaVersion).mockResolvedValue({
+        isSuccess: true,
+      } as never);
+      vi.mocked(configurationService.getSchemaVersionHistory).mockResolvedValue({
+        isSuccess: true,
+      } as never);
+      const { result } = renderHook(
+        () => ({
+          publish: useSchemasReload(),
+          rollback: useSchemaRollback(),
+          history: useSchemaVersionHistory({ projectKey: "t1" }),
+        }),
+        { wrapper: wrapperWith(["data-gateway::view", "data-gateway::edit"]) },
+      );
+      await waitFor(() => expect(result.current.history.isSuccess).toBe(true));
+      vi.mocked(configurationService.getSchemaVersionHistory).mockClear();
+
+      await act(() => result.current.publish.mutateAsync());
+      expect(configurationService.getSchemaVersionHistory).toHaveBeenCalledTimes(1);
+      await act(() => result.current.rollback.mutateAsync(3));
+      expect(configurationService.getSchemaVersionHistory).toHaveBeenCalledTimes(2);
+      expect(configurationService.executeGraphQLOperation).not.toHaveBeenCalled();
     });
   });
 

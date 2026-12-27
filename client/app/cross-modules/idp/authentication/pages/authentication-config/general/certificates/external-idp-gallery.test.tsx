@@ -18,6 +18,7 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
 }));
 
 import { ExternalIdpGallery, ExternalIdpGallerySkeleton } from "./external-idp-gallery";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const LABELS = ["Keycloak", "Okta", "Auth0", "Microsoft Entra ID (Azure AD)", "Others"];
 
@@ -272,5 +273,41 @@ describe("ExternalIdpGallerySkeleton", () => {
     for (const skeletonCard of Array.from(grid.children)) {
       expect(skeletonCard.querySelector(".h-10.w-10")).toBeTruthy();
     }
+  });
+});
+
+describe("ExternalIdpGallery access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <ExternalIdpGallery
+          providers={[entry("kc-main", "Keycloak")]}
+          isTogglingActive={false}
+          onAdd={vi.fn()}
+          onToggleActive={vi.fn()}
+          onOpen={vi.fn()}
+          onEdit={vi.fn()}
+          onMapClaims={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </WithGrants>,
+    );
+
+  it("view only: Details stays; no add, map, status, edit or delete control", () => {
+    renderAs(["external-idp::view"]);
+    expect(screen.getByRole("button", { name: /kc-main/ })).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("button")
+        .filter((b) => /Add|Edit|Delete|Map/.test(b.getAttribute("aria-label") ?? "")),
+    ).toHaveLength(0);
+  });
+
+  it("manage brings the controls", () => {
+    renderAs(["external-idp::view", "external-idp::manage"]);
+    const edits = screen
+      .getAllByRole("button")
+      .filter((b) => /Edit/.test(b.getAttribute("aria-label") ?? ""));
+    expect(edits).toHaveLength(1);
   });
 });

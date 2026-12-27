@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui-kits/button/button";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Input } from "@/components/ui-kits/input/input";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -56,6 +57,8 @@ const LoadingRows = () => (
 
 const AlertRecipientsPage = () => {
   const { t } = useT("monitor.alert-recipients");
+  // Adding, editing, removing and restoring recipients need `monitor::manage` (SPEC37 H13).
+  const canManage = useCan()("monitor", "manage");
   const project = useProjectStore()?.selectedProject;
   const projectKey = project?.tenantId || "";
   const projectName = project?.name || t("ALERT_RECIPIENTS_PAGE.THIS_PROJECT");
@@ -197,10 +200,12 @@ const AlertRecipientsPage = () => {
           <p className="font-medium text-foreground">
             {t("ALERT_RECIPIENTS_PAGE.NO_RECIPIENTS_YET")}
           </p>
-          <Button type="button" onClick={() => setDialog({ mode: "add" })} className="gap-1">
-            <Plus aria-hidden="true" size={16} />
-            {t("ALERT_RECIPIENTS_PAGE.ADD_RECIPIENT")}
-          </Button>
+          {canManage && (
+            <Button type="button" onClick={() => setDialog({ mode: "add" })} className="gap-1">
+              <Plus aria-hidden="true" size={16} />
+              {t("ALERT_RECIPIENTS_PAGE.ADD_RECIPIENT")}
+            </Button>
+          )}
         </div>
       );
     }
@@ -236,15 +241,17 @@ const AlertRecipientsPage = () => {
             {t("ALERT_RECIPIENTS_PAGE.SUBTITLE", { projectName })}
           </p>
         </div>
-        <Button
-          type="button"
-          className="gap-1"
-          disabled={!hasData || !hasMonitors}
-          onClick={() => setDialog({ mode: "add" })}
-        >
-          <Plus aria-hidden="true" size={16} />
-          {t("ALERT_RECIPIENTS_PAGE.ADD_RECIPIENT")}
-        </Button>
+        {canManage && (
+          <Button
+            type="button"
+            className="gap-1"
+            disabled={!hasData || !hasMonitors}
+            onClick={() => setDialog({ mode: "add" })}
+          >
+            <Plus aria-hidden="true" size={16} />
+            {t("ALERT_RECIPIENTS_PAGE.ADD_RECIPIENT")}
+          </Button>
+        )}
       </div>
 
       {/* Always mounted, so screen readers announce the notice when its text appears. */}
@@ -252,7 +259,7 @@ const AlertRecipientsPage = () => {
         {notice && (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 py-2 pl-4 pr-2 text-sm text-foreground">
             <span className="flex-1">{removedNotice(notice.email, notice.removed)}</span>
-            {canUndo && (
+            {canManage && canUndo && (
               <Button
                 ref={undoButtonRef}
                 type="button"

@@ -32,6 +32,7 @@ import { PushMessageField } from "./notification-form/push-message-field";
 import { PushOptionsRows, PushPlatformsRow } from "./notification-form/push-extra-rows";
 import { DeveloperNotes } from "./notification-form/developer-notes";
 import { NotificationPageHeader } from "./notification-page-header";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 interface NotificationConfigFormProps {
   /** The row being edited; none for a new notification. */
@@ -145,6 +146,7 @@ export function NotificationConfigForm({
   onSetUpPush,
 }: Readonly<NotificationConfigFormProps>) {
   const { t } = useNotificationT();
+  const canManage = useCan()("notification", "manage");
   const isEdit = !!previous;
   const locked = isEdit && !!previous?.audienceLocked;
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
@@ -277,9 +279,11 @@ export function NotificationConfigForm({
               <Button type="button" variant="outline" disabled={isPending} onClick={onClose}>
                 {NOTIFICATION_TEXT.cancel}
               </Button>
-              <Button type="submit" disabled={isPending || errors.length > 0}>
-                {isPending ? NOTIFICATION_TEXT.saving : NOTIFICATION_TEXT.save}
-              </Button>
+              {canManage && (
+                <Button type="submit" disabled={isPending || errors.length > 0}>
+                  {isPending ? NOTIFICATION_TEXT.saving : NOTIFICATION_TEXT.save}
+                </Button>
+              )}
             </div>
           </div>
         </form>

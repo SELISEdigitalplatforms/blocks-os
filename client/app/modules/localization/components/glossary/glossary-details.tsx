@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { useNavigate } from "react-router";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
 import { Button } from "@/components/ui-kits/button/button";
@@ -176,7 +177,11 @@ const withTranslation = (
     translation.language.toLowerCase() === code.toLowerCase();
   const existing =
     translations.find((translation) => translation.language === code) ?? translations.find(isCode);
-  const updated = { language: code, value: trimmed, forbiddenValues: existing?.forbiddenValues ?? [] };
+  const updated = {
+    language: code,
+    value: trimmed,
+    forbiddenValues: existing?.forbiddenValues ?? [],
+  };
   const others = translations.filter((translation) => !isCode(translation));
   return trimmed || updated.forbiddenValues.length > 0 ? [...others, updated] : others;
 };
@@ -199,6 +204,8 @@ const TranslationsTable = ({
   defaultLanguage,
 }: Readonly<TranslationsTableProps>) => {
   const { t } = useT(LOCALIZATION_GLOSSARY_MODULE);
+  // Suggesting and editing a translation change the term: `glossary::manage` (SPEC37 H13).
+  const canManage = useCan()("glossary", "manage");
   const showTranslation = meta.rule === "translate";
   const [editing, setEditing] = useState<{ code: string; value: string } | null>(null);
   const [hasConflict, setHasConflict] = useState(false);
@@ -233,7 +240,11 @@ const TranslationsTable = ({
         showErrorToast({ errors: res?.validationErrors?.[0]?.errorMessage || res?.errorMessage });
       }
     } catch (error) {
-      toast({ variant: "destructive", title: t("common:ERROR"), description: formatErrorMessage(error) });
+      toast({
+        variant: "destructive",
+        title: t("common:ERROR"),
+        description: formatErrorMessage(error),
+      });
     }
   };
 
@@ -244,7 +255,11 @@ const TranslationsTable = ({
       await fetchLatestGlossary(glossary.itemId);
       setHasConflict(false);
     } catch (error) {
-      toast({ variant: "destructive", title: t("common:ERROR"), description: formatErrorMessage(error) });
+      toast({
+        variant: "destructive",
+        title: t("common:ERROR"),
+        description: formatErrorMessage(error),
+      });
     } finally {
       setIsReloading(false);
     }
@@ -323,7 +338,7 @@ const TranslationsTable = ({
               <TriangleAlert className="h-3 w-3" aria-hidden="true" />
               {t("GLOSSARY_DETAILS.MISSING")}
             </Badge>
-            {defaultLanguage && (
+            {canManage && defaultLanguage && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -341,16 +356,18 @@ const TranslationsTable = ({
             )}
           </>
         )}
-        <Button
-          size="icon"
-          variant="ghost"
-          className="h-7 w-7"
-          aria-label={t("GLOSSARY_DETAILS.EDIT_TRANSLATION_ARIA", { language: languageName })}
-          onClick={() => setEditing({ code: languageCode, value: value ?? "" })}
-          disabled={!!editing}
-        >
-          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-        </Button>
+        {canManage && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7"
+            aria-label={t("GLOSSARY_DETAILS.EDIT_TRANSLATION_ARIA", { language: languageName })}
+            onClick={() => setEditing({ code: languageCode, value: value ?? "" })}
+            disabled={!!editing}
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        )}
       </div>
     );
   };
@@ -371,7 +388,9 @@ const TranslationsTable = ({
                 onClick={() => void reloadLatest()}
                 disabled={isReloading}
               >
-                {isReloading && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {isReloading && (
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                )}
                 {t("GLOSSARY_DETAILS.RELOAD_LATEST")}
               </Button>
             </AlertDescription>
@@ -403,7 +422,9 @@ const TranslationsTable = ({
                 </TableCell>
                 {showTranslation && <TableCell>{renderTranslationCell(language)}</TableCell>}
                 <TableCell>
-                  <ForbiddenList values={findCultureEntry(meta.forbidden, language.languageCode) ?? []} />
+                  <ForbiddenList
+                    values={findCultureEntry(meta.forbidden, language.languageCode) ?? []}
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -450,7 +471,10 @@ function renderTranslationsContent(
   );
 }
 
-const TaggedKeyIssue = ({ glossaryKey, glossaryId }: Readonly<{ glossaryKey: IBlocksLanguageKey; glossaryId: string }>) => {
+const TaggedKeyIssue = ({
+  glossaryKey,
+  glossaryId,
+}: Readonly<{ glossaryKey: IBlocksLanguageKey; glossaryId: string }>) => {
   const { t } = useT(LOCALIZATION_GLOSSARY_MODULE);
   const violations = (glossaryKey.glossaryViolations ?? []).filter(
     (violation) => violation.glossaryId === glossaryId,
@@ -531,6 +555,8 @@ const getNoKeysText = (t: TFunction, glossary: IGlossary, hasModuleScope: boolea
 
 const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
   const { t } = useT(LOCALIZATION_GLOSSARY_MODULE);
+  // Edit, deprecate and delete need `glossary::manage` (SPEC37 H13).
+  const canManageTerm = useCan()("glossary", "manage");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const {
@@ -616,7 +642,11 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
     return (
       <div className="mt-10 flex flex-col items-center gap-3 text-center">
         <p className="text-medium-emphasis">{t("GLOSSARY_DETAILS.NOT_FOUND")}</p>
-        <Button type="button" variant="outline" onClick={() => navigate(scoped("services/glossary"))}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => navigate(scoped("services/glossary"))}
+        >
           {t("GLOSSARY_DETAILS.BACK_TO_GLOSSARY")}
         </Button>
       </div>
@@ -663,7 +693,11 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
         showErrorToast({ errors: res?.validationErrors?.[0]?.errorMessage || res?.errorMessage });
       }
     } catch (error) {
-      toast({ variant: "destructive", title: t("common:ERROR"), description: getHttpErrorMessage(error) });
+      toast({
+        variant: "destructive",
+        title: t("common:ERROR"),
+        description: getHttpErrorMessage(error),
+      });
     }
   };
 
@@ -683,7 +717,10 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
           setKeysPage(0);
         }}
       >
-        <SelectTrigger aria-label={t("GLOSSARY_DETAILS.COLUMN_MODULE")} className="h-9 w-full md:w-48">
+        <SelectTrigger
+          aria-label={t("GLOSSARY_DETAILS.COLUMN_MODULE")}
+          className="h-9 w-full md:w-48"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -697,7 +734,10 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
       </Select>
       {targetLanguages.length > 0 && (
         <Select value={selectedTarget?.languageCode} onValueChange={setTargetCode}>
-          <SelectTrigger aria-label={t("GLOSSARY_DETAILS.SHOW_TRANSLATION_IN")} className="h-9 w-full md:w-52">
+          <SelectTrigger
+            aria-label={t("GLOSSARY_DETAILS.SHOW_TRANSLATION_IN")}
+            className="h-9 w-full md:w-52"
+          >
             <SelectValue placeholder={t("GLOSSARY_DETAILS.SHOW_TRANSLATION_IN")} />
           </SelectTrigger>
           <SelectContent>
@@ -806,7 +846,10 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
                           <span className="flex flex-wrap items-center gap-2">
                             {key.keyName}
                             {hasModuleScope && (
-                              <Badge variant="outline" className="w-fit px-1.5 py-0 font-sans font-medium">
+                              <Badge
+                                variant="outline"
+                                className="w-fit px-1.5 py-0 font-sans font-medium"
+                              >
                                 {key.glossaryIds?.includes(glossary.itemId)
                                   ? t("GLOSSARY_DETAILS.KEY_SOURCE_TAGGED")
                                   : t("GLOSSARY_DETAILS.KEY_SOURCE_MODULE")}
@@ -860,63 +903,69 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
 
       <div className="mt-5 flex items-start justify-between gap-4">
         <h1 className="min-w-0 break-words text-2xl font-semibold">{glossary.name}</h1>
-        <div className="flex shrink-0 gap-2">
-          <GlossaryEditorSheet
-            open={editModalOpen}
-            onOpenChange={setEditModalOpen}
-            glossary={glossary}
-            trigger={
-              <Button size="default" variant="outline" className="gap-2">
-                <Pencil className="h-4 w-4" />
-                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-                  {t("common:EDIT")}
-                </span>
-              </Button>
-            }
-          />
+        {canManageTerm && (
+          <div className="flex shrink-0 gap-2">
+            <GlossaryEditorSheet
+              open={editModalOpen}
+              onOpenChange={setEditModalOpen}
+              glossary={glossary}
+              trigger={
+                <Button size="default" variant="outline" className="gap-2">
+                  <Pencil className="h-4 w-4" />
+                  <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
+                    {t("common:EDIT")}
+                  </span>
+                </Button>
+              }
+            />
 
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="outline" aria-label={t("GLOSSARY_DETAILS.MORE_ACTIONS")}>
-                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {status !== "deprecated" && !isUnsupported && (
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  disabled={isDeprecating}
-                  onSelect={() => void deprecate()}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label={t("GLOSSARY_DETAILS.MORE_ACTIONS")}
                 >
-                  <Archive className="mr-2 h-4 w-4" aria-hidden="true" />
-                  <span>{t("GLOSSARY_DETAILS.DEPRECATE")}</span>
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {status !== "deprecated" && !isUnsupported && (
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    disabled={isDeprecating}
+                    onSelect={() => void deprecate()}
+                  >
+                    <Archive className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <span>{t("GLOSSARY_DETAILS.DEPRECATE")}</span>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="cursor-pointer text-error"
+                  onSelect={() => setDeleteModalOpen(true)}
+                >
+                  <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
+                  <span>{t("common:DELETE")}</span>
                 </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="cursor-pointer text-error"
-                onSelect={() => setDeleteModalOpen(true)}
-              >
-                <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
-                <span>{t("common:DELETE")}</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
-          <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
-            {deleteModalOpen && (
-              <DeleteGlossary
-                itemId={glossary.itemId}
-                glossaryName={glossary.name}
-                glossary={glossary}
-                onClose={() => {
-                  setDeleteModalOpen(false);
-                  navigate(scoped("services/glossary"));
-                }}
-              />
-            )}
-          </Dialog>
-        </div>
+            <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+              {deleteModalOpen && (
+                <DeleteGlossary
+                  itemId={glossary.itemId}
+                  glossaryName={glossary.name}
+                  glossary={glossary}
+                  onClose={() => {
+                    setDeleteModalOpen(false);
+                    navigate(scoped("services/glossary"));
+                  }}
+                />
+              )}
+            </Dialog>
+          </div>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -967,7 +1016,11 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
               </DetailField>
               <DetailField label={t("GLOSSARY_DETAILS.PART_OF_SPEECH")}>
                 <DetailValue
-                  value={glossary.partOfSpeech ? GLOSSARY_PART_OF_SPEECH_LABELS[glossary.partOfSpeech] : undefined}
+                  value={
+                    glossary.partOfSpeech
+                      ? GLOSSARY_PART_OF_SPEECH_LABELS[glossary.partOfSpeech]
+                      : undefined
+                  }
                 />
               </DetailField>
               <DetailField label={t("GLOSSARY_DETAILS.CREATED_ON")}>
@@ -1042,7 +1095,11 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
                       <Info className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="top" align="start" className="max-w-72 text-left text-xs font-normal">
+                  <TooltipContent
+                    side="top"
+                    align="start"
+                    className="max-w-72 text-left text-xs font-normal"
+                  >
                     {t("GLOSSARY_DETAILS.INTERNAL_NOTE_TOOLTIP")}
                   </TooltipContent>
                 </Tooltip>

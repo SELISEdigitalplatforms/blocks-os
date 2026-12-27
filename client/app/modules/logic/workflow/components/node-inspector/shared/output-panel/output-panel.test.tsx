@@ -6,6 +6,7 @@ import { OutputPanel } from "@/modules/logic/workflow/components/node-inspector/
 import { NodeExecutionStatus } from "@/modules/logic/workflow/utils/workflow-execution-editor.util";
 
 const toasts = vi.hoisted(() => ({
+  showAccessDeniedToast: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
   showInfoToast: vi.fn(),

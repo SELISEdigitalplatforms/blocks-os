@@ -17,6 +17,9 @@ namespace Identifier.DomainService.Dtos
         /// <summary>The grants stored on this row. Unioned per person by the service.</summary>
         public List<string> AccessPolicies { get; set; } = [];
 
+        /// <summary>The environment grants stored on this row; <c>null</c> when the row does not have the field.</summary>
+        public List<string>? FeatureGrants { get; set; }
+
         public PeopleDetails peopleDetails { get; set; }
     }
 

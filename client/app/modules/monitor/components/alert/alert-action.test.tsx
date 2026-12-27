@@ -25,6 +25,7 @@ vi.mock("react-router", async (o) => {
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AlertAction from "@/modules/monitor/components/alert/alert-action";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { QueryWrapper } from "@/modules/monitor/test-utils/test-utils";
 
 const renderAction = (props: Partial<React.ComponentProps<typeof AlertAction>> = {}) =>
@@ -236,5 +237,20 @@ describe("AlertAction refreshes the views after pause and resume", () => {
 
     await waitFor(() => expect(invalidate).toHaveBeenCalled());
     expect(keysFrom(invalidate)).toContain(JSON.stringify(["get-monitor-by-id", "m1"]));
+  });
+});
+
+describe("AlertAction access (SPEC37 H13)", () => {
+  it("renders nothing without monitor::manage", () => {
+    render(
+      <WithGrants grants={["monitor::view"]}>
+        <QueryWrapper>
+          <AlertAction monitorId="m1" isActive={true} name="Monitor" request projectKey="p1">
+            <button>Actions</button>
+          </AlertAction>
+        </QueryWrapper>
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
   });
 });

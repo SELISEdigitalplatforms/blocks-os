@@ -11,6 +11,7 @@ vi.mock("./identity-provider-entry-item", () => ({
 }));
 
 import { IdentityProviderGallery } from "./identity-provider-gallery";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import type { IdentityProvider } from "@blocks-idp/authentication/models/identity-provider.model";
 
 const googleEntry = {
@@ -204,5 +205,25 @@ describe("IdentityProviderGallery", () => {
     expect(onSelectBlocksOidc).toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /Add Bring your own SSO/ }));
     expect(onSelectByos).toHaveBeenCalled();
+  });
+});
+
+describe("IdentityProviderGallery access (SPEC37 H13)", () => {
+  it("view only: no Add control", () => {
+    render(
+      <WithGrants grants={["identity-providers::view"]}>
+        <IdentityProviderGallery {...baseProps} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: /Add Google/ })).toBeNull();
+  });
+
+  it("manage brings the Add control", () => {
+    render(
+      <WithGrants grants={["identity-providers::manage"]}>
+        <IdentityProviderGallery {...baseProps} />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: /Add Google/ })).toBeTruthy();
   });
 });

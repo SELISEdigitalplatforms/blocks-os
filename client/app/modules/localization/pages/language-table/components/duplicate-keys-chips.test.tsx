@@ -4,9 +4,12 @@ import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OPEN_ACCESS } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
 import { TooltipProvider } from "@/modules/localization/components/shared/tooltip/tooltip";
 import type { IDuplicateSummary } from "@/modules/localization/models/language";
 import * as hooks from "@/modules/localization/hooks/use-language-manager";
+import { memberAccess } from "@/test-utils/test-providers/feature-access";
 import { DuplicateKeysChips, enforceUniquenessFlag } from "./duplicate-keys-chips";
 
 vi.mock("@seliseblocks/genesis-os", async () => ({
@@ -40,12 +43,14 @@ const summary = (overrides: Partial<IDuplicateSummary> = {}): IDuplicateSummary 
 const withSummary = (data: IDuplicateSummary | undefined, isError = false) =>
   h.useGetDuplicateSummary.mockReturnValue({ data, isError } as never);
 
-const renderChips = (searchParams = "") =>
+const renderChips = (searchParams = "", access = OPEN_ACCESS) =>
   render(<DuplicateKeysChips />, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={(e) => urlUpdates.push(e)}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </NuqsTestingAdapter>
+      <FeatureAccessContext.Provider value={access}>
+        <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={(e) => urlUpdates.push(e)}>
+          <TooltipProvider>{children}</TooltipProvider>
+        </NuqsTestingAdapter>
+      </FeatureAccessContext.Provider>
     ),
   });
 
@@ -194,6 +199,16 @@ describe("DuplicateKeysChips", () => {
     it("asks when only the modules are clean and unprotected", () => {
       withSummary(summary({ moduleUniquenessEnforced: false }));
       renderChips();
+      expect(enforce).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks only for a member who may delete translations (#563)", () => {
+      withSummary(summary({ keyGroupCount: 0, duplicateKeyRowCount: 0, extraKeyCount: 0 }));
+      renderChips("", memberAccess(["language::view", "language::edit"])).unmount();
+      expect(enforce).not.toHaveBeenCalled();
+      expect(window.sessionStorage.getItem(enforceUniquenessFlag("tenant-1"))).toBeNull();
+
+      renderChips("", memberAccess(["language::view", "language::delete"]));
       expect(enforce).toHaveBeenCalledTimes(1);
     });
 

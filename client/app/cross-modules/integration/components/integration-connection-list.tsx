@@ -9,6 +9,7 @@ import { checkValidDate, formatFullDate } from "@/lib/utils";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { IIntegrationConnection } from "@/cross-modules/integration/models/integration.model";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.integration";
 
@@ -96,6 +97,8 @@ export function IntegrationConnectionList({
   onSelectedIdsChange,
 }: Readonly<IntegrationConnectionListProps>) {
   const { t } = useT(I18N_MODULE);
+  // Regenerate and disconnect change the connection (SPEC37 H13).
+  const canManage = useCan()("integrations", "manage");
   const [pending, setPending] = useState<PendingAction | null>(null);
 
   const closeConfirm = () => setPending(null);
@@ -179,7 +182,7 @@ export function IntegrationConnectionList({
                 {connection.createdBy || "—"}
               </Detail>
             </dl>
-            {connection.status === "active" && (
+            {canManage && connection.status === "active" && (
               <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background/40 px-5 py-3">
                 <Button
                   size="sm"

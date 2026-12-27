@@ -148,14 +148,15 @@ export async function findConfigRowFlow(page: Page, configName: string): Promise
   await expect(configRow).toBeVisible({ timeout: 15000 });
   await expect(configRow.getByText("Custom", { exact: true })).toBeVisible();
   const cells = configRow.getByRole("cell");
+  // Cell 0 is the export checkbox (c988f7ec), cell 1 the name.
   // Recipients: who gets it, above the audience (the old Receivers and Send to columns).
-  await expect(cells.nth(1).getByText("All users", { exact: true })).toBeVisible();
-  await expect(cells.nth(1).getByText("Consumer users", { exact: true })).toBeVisible();
-  const channels = cells.nth(4); // Delivery channels: one named icon per channel
+  await expect(cells.nth(2).getByText("All users", { exact: true })).toBeVisible();
+  await expect(cells.nth(2).getByText("Consumer users", { exact: true })).toBeVisible();
+  const channels = cells.nth(5); // Delivery channels: one named icon per channel
   await expect(channels.getByTitle("In-app: on", { exact: true })).toBeVisible();
   await expect(channels.getByTitle("Push: off", { exact: true })).toBeVisible();
   await expect(channels.getByTitle("Offline: on", { exact: true })).toBeVisible();
-  await expect(cells.nth(5)).toHaveText("Active");
+  await expect(cells.nth(6)).toHaveText("Active");
   return configRow;
 }
 
@@ -213,7 +214,7 @@ export async function editNotificationConfigAndSaveFlow(
     timeout: 15000,
   });
   await expect(
-    configRow.getByRole("cell").nth(1).getByText("Targeted: owner", { exact: true }),
+    configRow.getByRole("cell").nth(2).getByText("Targeted: owner", { exact: true }),
   ).toBeVisible({
     timeout: 15000,
   });

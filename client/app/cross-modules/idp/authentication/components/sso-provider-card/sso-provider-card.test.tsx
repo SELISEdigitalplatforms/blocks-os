@@ -49,6 +49,7 @@ vi.mock("../sso-provider-status-toggle", () => ({
 }));
 
 const { SSOProviderCard, SSOProviderCardSkelton } = await import("./sso-provider-card");
+const { WithGrants } = await import("@/test-utils/test-providers/feature-access");
 
 type Config = Parameters<typeof SSOProviderCard>[0]["configuration"];
 
@@ -122,5 +123,27 @@ describe("SSOProviderCard", () => {
     await waitFor(() => {
       expect(screen.getByTestId("status-toggle").getAttribute("data-open")).toBe("true");
     });
+  });
+});
+
+describe("SSOProviderCard access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <MemoryRouter>
+          <SSOProviderCard configuration={makeConfig()} />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+
+  it("view only: the card shows without its menu", () => {
+    renderAs(["identity-providers::view"]);
+    expect(screen.getByText("Google")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("manage brings the menu", () => {
+    renderAs(["identity-providers::view", "identity-providers::manage"]);
+    expect(screen.getByRole("button")).toBeTruthy();
   });
 });

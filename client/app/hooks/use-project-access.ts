@@ -2,6 +2,7 @@ import { projectAccessService } from "@blocks-identifier/services/project-access
 import {
   IMenuGrant,
   ISaveAccessPolicyPayload,
+  ISaveProjectAccessPayload,
   VIEW_ACTION,
 } from "@blocks-identifier/models/project-access.model";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -72,5 +73,33 @@ export const useSaveAccessPolicy = () => {
       queryClient.invalidateQueries({ queryKey: ACCESS_KEY });
       queryClient.invalidateQueries({ queryKey: ["people"] });
     },
+  });
+};
+
+/** What an owner can grant per environment (SPEC36 `ProjectAccess/Features`). Owner only. */
+export const useProjectFeatures = (projectGroupId?: string, enabled = true) =>
+  useQuery({
+    queryKey: [...ACCESS_KEY, "features", projectGroupId],
+    queryFn: () => projectAccessService.getFeatures(projectGroupId as string),
+    enabled: enabled && Boolean(projectGroupId),
+    // The list changes only when a service's list document does.
+    staleTime: 5 * 60 * 1000,
+  });
+
+/** Saves a person's access from the owner's screen; refreshes people and access as before. */
+export const useSaveProjectAccess = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: [...ACCESS_KEY, "save-project-access"],
+    mutationFn: (payload: ISaveProjectAccessPayload) =>
+      projectAccessService.saveProjectAccess(payload),
+    // Returned, so mutateAsync resolves only once the person's rows are fresh: an edit right after the save starts
+    // from the saved state, not from the list before it. A failed refetch does not reject (throwOnError is off).
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ACCESS_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["people"] }),
+      ]),
   });
 };

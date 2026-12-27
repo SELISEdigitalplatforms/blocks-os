@@ -43,6 +43,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { InviteOrganizationUser } from "./invite-organization-user";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const renderInvite = () =>
   render(<InviteOrganizationUser organizationId="org-1" />, { wrapper: createWrapper() });
@@ -348,5 +349,27 @@ describe("InviteOrganizationUser", () => {
 
     await user.click(screen.getByRole("button", { name: /cancel/i }));
     await waitFor(() => expect(h.orgQueryOptions?.enabled).toBe(false));
+  });
+});
+
+describe("InviteOrganizationUser access (SPEC37 Appendix B)", () => {
+  it("renders nothing without users::create", () => {
+    render(
+      <WithGrants grants={["organizations::view", "users::view"]}>
+        <InviteOrganizationUser organizationId="org-1" />
+      </WithGrants>,
+      { wrapper: createWrapper() },
+    );
+    expect(screen.queryByRole("button", { name: /invite member/i })).toBeNull();
+  });
+
+  it("users::create brings Invite member", () => {
+    render(
+      <WithGrants grants={["organizations::view", "users::create"]}>
+        <InviteOrganizationUser organizationId="org-1" />
+      </WithGrants>,
+      { wrapper: createWrapper() },
+    );
+    expect(screen.getByRole("button", { name: /invite member/i })).toBeTruthy();
   });
 });

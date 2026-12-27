@@ -15,6 +15,7 @@ vi.mock("@/components/filter-toolbar", async (importOriginal) => {
 });
 
 import { StorageFiltersToolbar } from "@/modules/data/storage/pages/storage/components/storage-filters-toolbar/storage-filters-toolbar";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 function renderToolbar(overrides = {}) {
   const props = {
@@ -59,5 +60,30 @@ describe("StorageFiltersToolbar", () => {
     await user.click(screen.getByRole("button", { name: /^Add$/ }));
     await user.click(await screen.findByText("Add Configuration"));
     expect(props.onAddConfiguration).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("StorageFiltersToolbar access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <StorageFiltersToolbar
+          filters={{ search: "", providers: [], types: [] }}
+          onChange={vi.fn()}
+          onReset={vi.fn()}
+          onAddConfiguration={vi.fn()}
+          onConnectStorage={vi.fn()}
+        />
+      </WithGrants>,
+    );
+
+  it("view only: no Add", () => {
+    renderAs(["storage::view"]);
+    expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
+  });
+
+  it("storage::edit brings Add", () => {
+    renderAs(["storage::view", "storage::edit"]);
+    expect(screen.getByRole("button", { name: /Add/ })).toBeInTheDocument();
   });
 });

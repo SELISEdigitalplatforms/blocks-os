@@ -23,6 +23,7 @@ import { FilterControls } from "@/components/filter-toolbar";
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { NotifyUserCheckbox } from "@blocks-idp/iam/components/notify-user-checkbox";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const KEY_REVOKE_ARIA = "ORGANIZATION_USERS_TABLE.REVOKE_ARIA";
 
@@ -95,6 +96,8 @@ export const OrganizationUsersTable = ({
   organizationId,
 }: OrganizationUsersTableProps) => {
   const { t } = useT("os.idp.organizations");
+  // Removing a member's access needs `users::revoke` (SPEC37 Appendix B).
+  const canRevoke = useCan()("users", "revoke");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { sortQueryParams, setSortQueryParams } = useOrganizationUsersSortQueryParams();
@@ -237,22 +240,24 @@ export const OrganizationUsersTable = ({
                         </div>
                       )}
                     </div>
-                    <div
-                      className="shrink-0 md:hidden"
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
-                    >
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t(KEY_REVOKE_ARIA)}
-                        title={t(KEY_REVOKE_ARIA)}
-                        className="h-7 w-7 text-destructive hover:bg-destructive/10"
-                        onClick={() => setConfirmRevoke(user)}
+                    {canRevoke && (
+                      <div
+                        className="shrink-0 md:hidden"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
                       >
-                        <UserMinus className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={t(KEY_REVOKE_ARIA)}
+                          title={t(KEY_REVOKE_ARIA)}
+                          className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                          onClick={() => setConfirmRevoke(user)}
+                        >
+                          <UserMinus className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Email, desktop only. The cell itself always renders:
@@ -294,22 +299,24 @@ export const OrganizationUsersTable = ({
                   </div>
 
                   {/* Revoke, desktop only (mobile has its own copy inline with the name) */}
-                  <div
-                    className="hidden md:block md:shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  >
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t(KEY_REVOKE_ARIA)}
-                      title={t(KEY_REVOKE_ARIA)}
-                      className="h-6 w-6 text-destructive hover:bg-destructive/10"
-                      onClick={() => setConfirmRevoke(user)}
+                  {canRevoke && (
+                    <div
+                      className="hidden md:block md:shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
                     >
-                      <UserMinus className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={t(KEY_REVOKE_ARIA)}
+                        title={t(KEY_REVOKE_ARIA)}
+                        className="h-6 w-6 text-destructive hover:bg-destructive/10"
+                        onClick={() => setConfirmRevoke(user)}
+                      >
+                        <UserMinus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               );
             })}

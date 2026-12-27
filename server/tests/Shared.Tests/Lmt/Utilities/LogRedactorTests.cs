@@ -16,6 +16,43 @@ namespace Shared.Tests.Lmt.Utilities
             result.Should().Be("User login failed for ***REDACTED*** on attempt 3");
         }
 
+        [Theory]
+        [InlineData("GET /users/exists?email=jane.doe%40example.com - 200", "GET /users/exists?email=***REDACTED*** - 200")]
+        [InlineData("GET /users/exists?email=jane.doe%2540example.com&x=1", "GET /users/exists?email=***REDACTED***&x=1")]
+        public void Redact_UrlEncodedEmail_IsMasked(string input, string expected)
+        {
+            LogRedactor.Redact(input).Should().Be(expected);
+        }
+
+        // Test values are made up.
+        [Theory]
+        [InlineData(
+            "Executing RedirectResult, redirecting to \"https://app.test/cb?code=hNO1j7_h-D&state=st1&tenant_id=t1\".",
+            "Executing RedirectResult, redirecting to \"https://app.test/cb?code=***REDACTED***&state=st1&tenant_id=t1\".")]
+        [InlineData("/cb?state=st1&code=hNO1j7", "/cb?state=st1&code=***REDACTED***")]
+        [InlineData("/cb#access_token=opaque1&expires_in=60", "/cb#access_token=***REDACTED***&expires_in=60")]
+        [InlineData("/login?next=%2Fcb%3Fcode%3DhNO1j7%26state%3Dst1", "/login?next=%2Fcb%3Fcode%3D***REDACTED***%26state%3Dst1")]
+        [InlineData("{\"url\":\"/cb?state=1\\u0026code=hNO1j7\\u0026x=2\"}", "{\"url\":\"/cb?state=1\\u0026code=***REDACTED***\\u0026x=2\"}")]
+        [InlineData(
+            "body grant_type=refresh_token&refresh_token=opaque2&client_secret=s3cret",
+            "body grant_type=refresh_token&refresh_token=***REDACTED***&client_secret=***REDACTED***")]
+        [InlineData("client_secret=s3cret sent", "client_secret=***REDACTED*** sent")]
+        public void Redact_SignInCredentialInUrl_MasksValueButKeepsName(string input, string expected)
+        {
+            LogRedactor.Redact(input).Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("Upstream failed with status code=500 after 3 tries")]
+        [InlineData("GET /countries?countryCode=CH&state=ZH")]
+        [InlineData("response_type=code&scope=openid")]
+        [InlineData("Error {\"code\":\"invalid_request\"}")]
+        [InlineData("Disk 40% full, 100%40 of example.quota")]
+        public void Redact_OrdinaryCodesAndPercentSigns_AreUnchanged(string input)
+        {
+            LogRedactor.Redact(input).Should().Be(input);
+        }
+
         [Fact]
         public void Redact_BearerToken_IsMasked()
         {

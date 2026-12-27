@@ -13,15 +13,24 @@ import {
 import { CleanTestDataModal } from "@/modules/data/data-gateway/components/graphql-playground/clean-test-data-modal";
 import { GraphQLWorkspace } from "@/modules/data/data-gateway/components/graphql-playground/graphql-playground-page";
 import { RequestsDrawer } from "@/modules/data/data-gateway/components/rest-playground/requests-drawer";
-import { requestToDraft, RestWorkspace, type RestDraft } from "@/modules/data/data-gateway/components/rest-playground/rest-workspace";
-import { ProtocolSwitch, type Protocol } from "@/modules/data/data-gateway/components/playground/protocol-switch";
+import {
+  requestToDraft,
+  RestWorkspace,
+  type RestDraft,
+} from "@/modules/data/data-gateway/components/rest-playground/rest-workspace";
+import {
+  ProtocolSwitch,
+  type Protocol,
+} from "@/modules/data/data-gateway/components/playground/protocol-switch";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type Incoming = { draft: RestDraft; nonce: number };
 type InitialState = { tab: Protocol; incoming?: Incoming; initialQuery?: string };
 
 /** REST is the default; a handoff selects the tab it names. */
 const initialStateFrom = (handoff: PlaygroundHandoff | null): InitialState => {
-  if (handoff?.protocol === "rest") return { tab: "rest", incoming: { draft: requestToDraft(handoff), nonce: 1 } };
+  if (handoff?.protocol === "rest")
+    return { tab: "rest", incoming: { draft: requestToDraft(handoff), nonce: 1 } };
   if (handoff?.protocol === "graphql") return { tab: "graphql", initialQuery: handoff.query };
   return { tab: "rest" };
 };
@@ -29,6 +38,8 @@ const initialStateFrom = (handoff: PlaygroundHandoff | null): InitialState => {
 /** The playground: one header with the REST | GraphQL switch, and both workspaces kept mounted. */
 export function PlaygroundPage() {
   const { t } = useT("data.gateway.schema");
+  // Cleaning the test (mock) data deletes records: `data-gateway::change-records` (SPEC37 Appendix B).
+  const canChangeRecords = useCan()("data-gateway", "change-records");
 
   // Peeked, not removed: a render React discards before mounting must not lose the handoff, and
   // StrictMode's second initialiser call sees the same value. It is cleared once, after mount.
@@ -94,15 +105,17 @@ export function PlaygroundPage() {
                 {t("GRAPHQL_PLAYGROUND_PAGE.SCHEMAS")}
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setIsCleanDataModalOpen(true)}
-              className="h-7 gap-1.5 px-3 text-xs text-muted-foreground hover:border-rose-500/30 hover:text-rose-500"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("GRAPHQL_PLAYGROUND_PAGE.CLEAN_TEST_DATA")}
-            </Button>
+            {canChangeRecords && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsCleanDataModalOpen(true)}
+                className="h-7 gap-1.5 px-3 text-xs text-muted-foreground hover:border-rose-500/30 hover:text-rose-500"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t("GRAPHQL_PLAYGROUND_PAGE.CLEAN_TEST_DATA")}
+              </Button>
+            )}
           </div>
         </div>
 

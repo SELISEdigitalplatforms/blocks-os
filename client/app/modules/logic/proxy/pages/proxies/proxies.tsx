@@ -11,9 +11,12 @@ import { ProxyList } from "@/modules/logic/proxy/components/proxy-list";
 import { ProxyFilterToolBar } from "@/modules/logic/proxy/components/proxy-filter-toolbar";
 import { VariablesButton } from "@/modules/logic/proxy/components/variables-button";
 import { ProxyImportDialog } from "@/modules/logic/proxy/components/proxy-import-dialog";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 export const Proxies = () => {
   const { t } = useT("logic.proxy");
+  // Import and adding a proxy need `proxies::manage` (SPEC37 H13).
+  const canManage = useCan()("proxies", "manage");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { queryParams, setQueryParams } = useProxyFilterQueryParams();
@@ -55,16 +58,18 @@ export const Proxies = () => {
         <div className="flex shrink-0 items-center gap-2">
           <VariablesButton className="hidden" />
           {/* Import is always offered: an empty environment is exactly where a file is brought in. */}
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            onClick={() => setIsImportOpen(true)}
-          >
-            <FileUp className="h-4 w-4" />
-            {t("PROXIES.IMPORT")}
-          </Button>
-          {showCreateButton && (
+          {canManage && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setIsImportOpen(true)}
+            >
+              <FileUp className="h-4 w-4" />
+              {t("PROXIES.IMPORT")}
+            </Button>
+          )}
+          {canManage && showCreateButton && (
             <Button size="sm" className="gap-1.5" onClick={() => navigate(scoped("proxy/new"))}>
               <Plus className="h-4 w-4" />
               {t("PROXIES.ADD_PROXY")}

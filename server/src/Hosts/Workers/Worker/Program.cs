@@ -61,6 +61,11 @@ public sealed class Program : IWorkerHost
             })
             .ConfigureServices((context, services) =>
             {
+                // Member access check mode (Off unless set) from the secret document or appsettings, as the Api does; a pod
+                // environment variable still wins. Before the services: Genesis reads it when the settings are resolved, and
+                // the invitation consumer creates rows with or without FeatureGrants by it (SPEC37 §6.4, H17).
+                MemberAccessModeSetting.Apply(context.Configuration);
+
                 var modules = WorkerModules.Parse(context.Configuration[WorkerModules.SectionKey], WorkerComposition.Modules);
                 var parts = WorkerComposition.Select(WorkerComposition.Create(cloudBuildSecret, localizationSecret), modules);
                 var areas = new AreaConfiguration(context.Configuration);

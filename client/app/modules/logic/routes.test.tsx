@@ -34,7 +34,8 @@ vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({
   },
 }));
 vi.mock("@/modules/logic/workflow/hooks/use-workflow-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/modules/logic/workflow/hooks/use-workflow-api")>();
+  const actual =
+    await importOriginal<typeof import("@/modules/logic/workflow/hooks/use-workflow-api")>();
   return {
     ...actual,
     useGetWorkflows: () => ({
@@ -57,13 +58,22 @@ vi.mock("@/modules/logic/workflow/hooks/use-workflow-api", async (importOriginal
   };
 });
 // The canvas and the other tabs are covered by their own tests.
-vi.mock("@/modules/logic/workflow/components/workflow-editor", () => ({ WorkflowEditor: () => null }));
-vi.mock("@/modules/logic/workflow/components/workflow-version", () => ({ WorkflowVersions: () => null }));
-vi.mock("@/modules/logic/workflow/components/publish-workflow-action", () => ({ PublishWorkflowAction: () => null }));
-vi.mock("@/modules/logic/workflow/components/workflow-execution", () => ({ WorkflowExecutions: () => null }));
+vi.mock("@/modules/logic/workflow/components/workflow-editor", () => ({
+  WorkflowEditor: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/workflow-version", () => ({
+  WorkflowVersions: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/publish-workflow-action", () => ({
+  PublishWorkflowAction: () => null,
+}));
+vi.mock("@/modules/logic/workflow/components/workflow-execution", () => ({
+  WorkflowExecutions: () => null,
+}));
 
 vi.mock("@/modules/logic/scheduler/hooks/use-schedule-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/modules/logic/scheduler/hooks/use-schedule-api")>();
+  const actual =
+    await importOriginal<typeof import("@/modules/logic/scheduler/hooks/use-schedule-api")>();
   const schedule = {
     itemId: "s-1",
     organizationId: "o-1",
@@ -75,22 +85,34 @@ vi.mock("@/modules/logic/scheduler/hooks/use-schedule-api", async (importOrigina
   };
   return {
     ...actual,
-    useGetSchedules: () => ({ data: { data: [schedule], totalCount: 1 }, isLoading: false, isFetching: false }),
+    useGetSchedules: () => ({
+      data: { data: [schedule], totalCount: 1 },
+      isLoading: false,
+      isFetching: false,
+    }),
     useGetScheduleById: () => ({ data: schedule, isLoading: false, isFetched: true }),
   };
 });
-vi.mock("@/modules/logic/scheduler/components/schedule-executions-tab/schedule-executions-tab", () => ({
-  ScheduleExecutionsTab: () => null,
-}));
+vi.mock(
+  "@/modules/logic/scheduler/components/schedule-executions-tab/schedule-executions-tab",
+  () => ({
+    ScheduleExecutionsTab: () => null,
+  }),
+);
 // Monaco itself (a large ESM tree and its workers) is not loaded in jsdom: the routes only import its setup.
 vi.mock("@/lib/monaco-bundled", () => ({}));
-vi.mock("@monaco-editor/react", () => ({ default: () => null, DiffEditor: () => null, loader: { init: vi.fn(), config: vi.fn() } }));
+vi.mock("@monaco-editor/react", () => ({
+  default: () => null,
+  DiffEditor: () => null,
+  loader: { init: vi.fn(), config: vi.fn() },
+}));
 
 // The Functions page reads the workspace; the routes only need a link that opens a function's page.
 vi.mock("@/modules/logic/function-app/pages/functions-page/functions-page", async () => {
   const { useNavigate } = await import("react-router");
   const { useScopedPath } = await import("@seliseblocks/genesis-os");
-  const { FUNCTION_APP_ROUTES } = await import("@/modules/logic/function-app/constants/function-app.constant");
+  const { FUNCTION_APP_ROUTES } =
+    await import("@/modules/logic/function-app/constants/function-app.constant");
   return {
     FunctionsPage: () => {
       const navigate = useNavigate();
@@ -103,12 +125,16 @@ vi.mock("@/modules/logic/function-app/pages/functions-page/functions-page", asyn
     },
   };
 });
-vi.mock("@/modules/logic/function-app/pages/app-function-detail-page/app-function-detail-page", () => ({
-  AppFunctionDetailPage: () => <main data-testid="function-detail-page" />,
-}));
+vi.mock(
+  "@/modules/logic/function-app/pages/app-function-detail-page/app-function-detail-page",
+  () => ({
+    AppFunctionDetailPage: () => <main data-testid="function-detail-page" />,
+  }),
+);
 
 vi.mock("@/modules/logic/proxy/services", async () => ({
-  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service")).mockProxyService,
+  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service"))
+    .mockProxyService,
 }));
 
 type Route = RouteObject & { children?: Route[] };
@@ -122,12 +148,20 @@ const flatten = (routes: Route[]): Route[] =>
   routes.flatMap((route) => [route, ...flatten(route.children ?? [])]);
 
 beforeAll(async () => {
-  const [{ router }, { routes }] = await Promise.all([import("@/router"), import("@/modules/logic/routes")]);
+  const [{ router }, { routes }] = await Promise.all([
+    import("@/router"),
+    import("@/modules/logic/routes"),
+  ]);
   appRoutes = router.routes as Route[];
   const itemId = flatten(appRoutes).find((route) => route.path === ":itemId");
   if (!itemId) throw new Error("router.tsx has no :itemId route");
-  environmentRoute = itemId;
-  logicRoutes = (itemId.children ?? []).filter((child) => routes.some((r) => r.path === child.path));
+  // SPEC37: the environment's pages sit under one pathless layout, the feature guard.
+  const pages =
+    itemId.children?.length === 1 && !itemId.children[0].path
+      ? itemId.children[0].children
+      : itemId.children;
+  environmentRoute = { ...itemId, children: pages };
+  logicRoutes = (pages ?? []).filter((child) => routes.some((r) => r.path === child.path));
   if (logicRoutes.length !== routes.length) {
     throw new Error("router.tsx no longer spreads the logic routes under :itemId");
   }
@@ -222,13 +256,19 @@ describe("logic routes: each section's internal link resolves through the real r
     expect(branch(href)).toEqual(["/app", ":itemId", "proxy/:proxyId"]);
     expect(screen.queryByTestId("catch-all")).not.toBeInTheDocument();
     // The details page shows the name in its breadcrumb and its heading.
-    await waitFor(() => expect(screen.queryAllByText("Stripe Payments").length).toBeGreaterThan(0), LAZY_PAGE);
+    await waitFor(
+      () => expect(screen.queryAllByText("Stripe Payments").length).toBeGreaterThan(0),
+      LAZY_PAGE,
+    );
   }, 30_000);
 
   it("the old open-in-os/actions bookmark redirects to os's Actions page", async () => {
     const router = renderAt(`${ENV}/open-in-os/actions`);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${ENV}/secret-management/actions`), LAZY_PAGE);
+    await waitFor(
+      () => expect(router.state.location.pathname).toBe(`${ENV}/secret-management/actions`),
+      LAZY_PAGE,
+    );
   });
 
   it("the old :itemId/profile bookmark redirects to os's profile page", async () => {
@@ -249,7 +289,9 @@ describe("logic mount: no path collides with another area", () => {
 
   it("shares no first segment with os, data, localization or monitor under the environment route", () => {
     const own = new Set(logicRoutes);
-    const others = new Set(firstSegments((environmentRoute.children ?? []).filter((route) => !own.has(route))));
+    const others = new Set(
+      firstSegments((environmentRoute.children ?? []).filter((route) => !own.has(route))),
+    );
     const logic = new Set(firstSegments(logicRoutes));
 
     expect([...logic].filter((segment) => others.has(segment))).toEqual([]);

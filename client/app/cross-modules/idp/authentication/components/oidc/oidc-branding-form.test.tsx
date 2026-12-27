@@ -81,6 +81,7 @@ vi.mock("./oidc-template-preview", () => ({
 }));
 
 import { OidcBrandingForm } from "./oidc-branding-form";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { DEFAULT_OIDC_UI_TEMPLATE } from "./oidc-template-defaults";
 import { validateOidcUiTemplate } from "./oidc-template-validation";
 
@@ -1394,6 +1395,31 @@ describe("Email first page (#414)", () => {
     expect(h.showErrorToast).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(h.showErrorToast.mock.calls[0][0])).toContain(
       "Email first · Redirecting message",
+    );
+  });
+});
+
+describe("OidcBrandingForm access (SPEC37 Appendix B)", () => {
+  const renderAs = async (grants: string[]) => {
+    render(
+      <WithGrants grants={grants}>
+        <NuqsTestingAdapter hasMemory searchParams="">
+          <OidcBrandingForm />
+        </NuqsTestingAdapter>
+      </WithGrants>,
+    );
+    await screen.findByRole("tab", { name: "Branding" });
+  };
+
+  it("view only: no logo upload", async () => {
+    await renderAs(["oidc::view"]);
+    expect(screen.queryAllByRole("button", { name: /Browse files/ })).toHaveLength(0);
+  });
+
+  it("oidc::manage brings the logo upload", async () => {
+    await renderAs(["oidc::view", "oidc::manage"]);
+    expect((await screen.findAllByRole("button", { name: /Browse files/ })).length).toBeGreaterThan(
+      0,
     );
   });
 });

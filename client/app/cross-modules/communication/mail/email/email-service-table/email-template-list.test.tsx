@@ -54,6 +54,7 @@ import {
   mailTemplateTransferApi,
 } from "@blocks-communication/mail/components/mail-template-transfer/mail-template-transfer-actions";
 import { EmailTemplateList } from "./email-template-list";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import type { IEmailConfig, IEmailTemplate } from "@blocks-communication/mail/models/email";
 
 const emailConfigsData = [{ itemId: "cfg-1", name: "Primary SMTP" }] as unknown as IEmailConfig[];
@@ -235,5 +236,25 @@ describe("EmailTemplateList export selection", () => {
 
     await user.click(screen.getByRole("checkbox", { name: "Select all" }));
     expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
+  });
+});
+
+describe("EmailTemplateList access (SPEC37 Appendix B)", () => {
+  it("view only: the row menu offers only View details", async () => {
+    const user = userEvent.setup();
+    render(
+      <WithGrants grants={["email-management::view"]}>
+        <EmailTemplateList
+          templates={templates}
+          isLoading={false}
+          emailConfigsData={emailConfigsData}
+          onRowClick={vi.fn()}
+        />
+      </WithGrants>,
+    );
+    await user.click(screen.getAllByRole("button", { name: /Open menu/i })[1]);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
+      "View details",
+    ]);
   });
 });

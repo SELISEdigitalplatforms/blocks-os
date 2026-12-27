@@ -107,6 +107,7 @@ vi.mock("../update-role/update-role", () => ({
 }));
 
 import { RolesList } from "./roles-list";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import {
   clearIamTransferSelection,
   IamTransferActions,
@@ -145,7 +146,13 @@ describe("RolesList", () => {
   });
 
   describe("Managed by column", () => {
-    const child = { ...role, itemId: "role-child", name: "Member", slug: "member", parentRoleSlug: "administrator" } as IRole;
+    const child = {
+      ...role,
+      itemId: "role-child",
+      name: "Member",
+      slug: "member",
+      parentRoleSlug: "administrator",
+    } as IRole;
 
     it("is left out while the grant scope is not loaded and no role has a parent", () => {
       render(<RolesList roles={[role]} isLoading={false} />);
@@ -553,5 +560,25 @@ describe("RolesList export selection", () => {
     expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
     await user.click(screen.getByRole("checkbox", { name: "Select all" }));
     expect(exportButton().getAttribute("aria-label")).toBe("Export all");
+  });
+});
+
+describe("RolesList access (SPEC37 H13)", () => {
+  it("without roles::manage there is no Edit or Archive", () => {
+    render(
+      <WithGrants grants={["roles::view"]}>
+        <RolesList roles={[role]} isLoading={false} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: EDIT_ADMIN })).toBeNull();
+  });
+
+  it("roles::manage brings Edit", () => {
+    render(
+      <WithGrants grants={["roles::view", "roles::manage"]}>
+        <RolesList roles={[role]} isLoading={false} />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: EDIT_ADMIN })).toBeTruthy();
   });
 });

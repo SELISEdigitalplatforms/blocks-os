@@ -584,7 +584,8 @@ namespace Api.Tests.Logic.Controllers
             using var response = await client.PostAsync(Path, content);
 
             response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
-            (await response.Content.ReadAsStringAsync()).Should().Contain(missing);
+            // Genesis.OS 4.7.4 and later no longer echo the System.Text.Json message (which named the member) in a 400.
+            (await response.Content.ReadAsStringAsync()).Should().Contain("The input was not valid.").And.NotContain(missing);
         }
 
         [Fact] // C3

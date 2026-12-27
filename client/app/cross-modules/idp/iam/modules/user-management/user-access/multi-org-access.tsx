@@ -30,6 +30,7 @@ import { RolesPermissionsPillEditor } from "./roles-permissions-pill-editor";
 import { UserOrganizationRow } from "./user-organizations-list";
 import { IMembership } from "@blocks-idp/iam/models/user";
 import { useT } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type MultiOrgAccessProps = {
   userId: string;
@@ -45,6 +46,8 @@ const decodeOrgSelection = (value: string): { userId: string; orgId: string } | 
 
 export const MultiOrgAccess = ({ userId, projectKey }: MultiOrgAccessProps) => {
   const { t } = useT("os.idp.users");
+  // Removing a person from an organization needs `users::revoke` (SPEC37 H13).
+  const canRevoke = useCan()("users", "revoke");
   // Persist the per-user organization selection in the URL so it survives
   // tab switches, navigation back/forth, and reloads, but resets when the
   // user id changes (encoded value mismatch).
@@ -299,7 +302,7 @@ export const MultiOrgAccess = ({ userId, projectKey }: MultiOrgAccessProps) => {
                   </SelectContent>
                 </Select>
               </div>
-              {selectedOrgRow && (
+              {selectedOrgRow && canRevoke && (
                 <TooltipProvider>
                   <Tooltip>
                     <TooltipTrigger asChild>

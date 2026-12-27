@@ -1,5 +1,7 @@
 import { test, expect } from "../../support/test-base";
 import { ExportKeysDialog } from "../../support/components/export-keys-dialog";
+import { BulkKeyApi } from "../../support/bulk-key-api";
+import { ImportReviewApi } from "../../support/import-review-api";
 import {
   TranslationsPage,
   KeyDetailsPage,
@@ -228,7 +230,8 @@ test.describe("Translations", () => {
       throw new Error("Missing fixtures/localization-project.json — run suite setup first.");
     let keyId: string | undefined;
     page.on("response", async (response) => {
-      if (response.url().includes("/api/Key/Gets") && !keyId) {
+      // The merged Api serves the area path /api/localization/Key/Gets (ad979768); the legacy path is kept.
+      if (/\/api\/(localization\/)?Key\/Gets/.test(response.url()) && !keyId) {
         try {
           const json = (await response.json()) as { keys?: { itemId: string }[] };
           if (json.keys?.length) keyId = json.keys[0].itemId;
@@ -239,7 +242,9 @@ test.describe("Translations", () => {
     });
 
     await test.step("Translations Module loads", async () => {
-      await openTranslations(page);
+      // Opens Translations. Import keys reopens the newest open review (D17): end any an earlier spec
+      // left, so the import steps below start on the file step.
+      await new ImportReviewApi(await BulkKeyApi.capture(page)).cancelOpenReviews();
       await translations.expectPageLoaded();
     });
 
@@ -382,7 +387,8 @@ test.describe("Translations", () => {
       await expect(routesHeading).toBeVisible();
       await expect(addRouteButton).toBeVisible();
       await page
-        .getByRole("link", { name: "Language Translation Keys" })
+        .getByRole("navigation", { name: "breadcrumb" })
+        .getByRole("link", { name: "Translations", exact: true })
         .click({ timeout: 15_000 });
     });
 
@@ -392,7 +398,8 @@ test.describe("Translations", () => {
       await translations.fillFirstRoute(`e2e-route-${Date.now()}/{{ dynamic_routing }}`);
       await translations.removeFirstRoute();
       await page
-        .getByRole("link", { name: "Language Translation Keys" })
+        .getByRole("navigation", { name: "breadcrumb" })
+        .getByRole("link", { name: "Translations", exact: true })
         .click({ timeout: 15_000 });
     });
 

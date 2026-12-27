@@ -4,6 +4,7 @@ using Identifier.DomainService.Entities;
 using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
 using MongoDB.Bson;
+using Microsoft.Extensions.Configuration;
 using MongoDB.Driver;
 using System.Text.RegularExpressions;
 using Blocks.Genesis.Entities.Iam;
@@ -16,6 +17,7 @@ namespace Identifier.DomainService.People
         private readonly ITenants _tenants;
         private readonly IProjectRepository _projectRepository;
         private readonly IMongoDatabase _rootDb;
+        private readonly IConfiguration? _configuration;
 
         private const string _userCollectionName = "Users";
         private const string _peopleCollectionName = "ProjectPeoples";
@@ -62,8 +64,10 @@ namespace Identifier.DomainService.People
         public PeopleRepository(IDbContextProvider dbContextProvider,
                                ITenants tenants,
                                IProjectRepository projectRepository,
-                               IBlocksSecret blocksSecret)
+                               IBlocksSecret blocksSecret,
+                               IConfiguration? configuration = null)
         {
+            _configuration = configuration;
             _dbContextProvider = dbContextProvider;
             _tenants = tenants;
             _projectRepository = projectRepository;
@@ -189,6 +193,7 @@ namespace Identifier.DomainService.People
                         IsInvitationConfirmed = x.IsInvitationConfirmed,
                         IsCreator = x.IsCreator,
                         AccessPolicies = x.AccessPolicies ?? [],
+                        FeatureGrants = x.FeatureGrants,
                         Enviroment = _tenants.GetTenantByID(x.TenantId)?.Environment ?? string.Empty,
                     };
 
@@ -319,6 +324,70 @@ namespace Identifier.DomainService.People
         {
             var filter = Builders<ProjectPeople>.Filter.Eq(x => x.TenantId, tenantId) & Builders<ProjectPeople>.Filter.Eq(x => x.UserId, userId);
             return await PeopleCollection.Find(filter).FirstOrDefaultAsync();
+        }
+
+        public async Task<bool> SaveGrantsAsync(IReadOnlyList<ProjectPeopleGrantUpdate> updates)
+        {
+            var now = DateTime.UtcNow;
+            var updatedBy = BlocksContext.GetContext()?.UserId;
+            var models = new List<WriteModel<ProjectPeople>>();
+
+            foreach (var row in updates ?? [])
+            {
+                if (row.AccessPolicies is null && row.FeatureGrants is null) continue;
+
+                var update = Builders<ProjectPeople>.Update
+                    .Set(x => x.LastUpdatedDate, now)
+                    .Set(x => x.LastUpdatedBy, updatedBy);
+                if (row.AccessPolicies is not null) update = update.Set(x => x.AccessPolicies, row.AccessPolicies);
+                if (row.FeatureGrants is not null) update = update.Set(x => x.FeatureGrants, row.FeatureGrants);
+
+                models.Add(new UpdateOneModel<ProjectPeople>(Builders<ProjectPeople>.Filter.Eq(x => x.ItemId, row.ItemId), update));
+            }
+
+            if (models.Count == 0) return false;
+
+            var result = await PeopleCollection.BulkWriteAsync(models);
+            return result.MatchedCount > 0;
+        }
+
+        public async Task<bool> DemoteOwnerRowsAsync(List<string> ids)
+        {
+            if (ids is null || ids.Count == 0) return false;
+
+            var filter = Builders<ProjectPeople>.Filter.In(x => x.ItemId, ids);
+            var update = Builders<ProjectPeople>.Update
+                .Set(x => x.IsCreator, false)
+                .Set(x => x.FeatureGrants, new List<string> { "*" })
+                .Set(x => x.IsInvitationConfirmed, true)
+                .Set(x => x.IsInvitationSent, true)
+                .Set(x => x.LastUpdatedDate, DateTime.UtcNow)
+                .Set(x => x.LastUpdatedBy, BlocksContext.GetContext()?.UserId);
+            var result = await PeopleCollection.UpdateManyAsync(filter, update);
+            return result.IsAcknowledged;
+        }
+
+        public async Task<string?> GetOwnerUserIdAsync(List<string> tenantIds)
+        {
+            if (tenantIds is null || tenantIds.Count == 0) return null;
+
+            var filter = Builders<ProjectPeople>.Filter.In(x => x.TenantId, tenantIds)
+                       & Builders<ProjectPeople>.Filter.Eq(x => x.IsCreator, true);
+            return await PeopleCollection.Find(filter).Project(x => x.UserId).FirstOrDefaultAsync();
+        }
+
+        public async Task<User?> GetRootUserByIdAsync(string userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId)) return null;
+
+            // Console users live in the root tenant's database. Without a configured root tenant this falls back to the
+            // token's tenant, which is the root tenant for a root session.
+            var rootTenantId = _configuration?["RootTenantId"];
+            var users = string.IsNullOrWhiteSpace(rootTenantId)
+                ? _dbContextProvider.GetCollection<User>(_userCollectionName)
+                : _dbContextProvider.GetDatabase(rootTenantId).GetCollection<User>(_userCollectionName);
+
+            return await users.Find(Builders<User>.Filter.Eq(x => x.ItemId, userId)).FirstOrDefaultAsync();
         }
 
         public async Task<User> GetUserByEmailAsync(string email)

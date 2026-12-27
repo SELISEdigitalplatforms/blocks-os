@@ -38,6 +38,7 @@ vi.mock("@/modules/monitor/components/monitor/form/add-monitor-form", () => ({
 }));
 
 import MonitorPage from "@/modules/monitor/pages/monitor";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const renderPage = () =>
   render(
@@ -119,5 +120,31 @@ describe("MonitorPage", () => {
       monitorSourceType: "2",
       name: "Blocks services",
     });
+  });
+});
+
+describe("MonitorPage access (SPEC37 H13)", () => {
+  it("view only: no Add monitor", () => {
+    h.healthData = { data: { data: [{ itemId: "a1" }], totalCount: 1 }, isLoading: false };
+    render(
+      <WithGrants grants={["monitor::view"]}>
+        <NuqsTestingAdapter>
+          <MonitorPage />
+        </NuqsTestingAdapter>
+      </WithGrants>,
+    );
+    expect(screen.queryByTestId("add-monitor-button")).toBeNull();
+  });
+
+  it("monitor::manage brings Add monitor", () => {
+    h.healthData = { data: { data: [{ itemId: "a1" }], totalCount: 1 }, isLoading: false };
+    render(
+      <WithGrants grants={["monitor::view", "monitor::manage"]}>
+        <NuqsTestingAdapter>
+          <MonitorPage />
+        </NuqsTestingAdapter>
+      </WithGrants>,
+    );
+    expect(screen.getByTestId("add-monitor-button")).toBeInTheDocument();
   });
 });

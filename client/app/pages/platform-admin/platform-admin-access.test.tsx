@@ -20,6 +20,12 @@ vi.mock("@/pages/platform-admin/platform-admin.service", async (importOriginal) 
 }));
 
 // Genesis's DashboardRoute renders the real sidebar; here only the menus it is handed matter.
+// SPEC37: the sidebar also follows the member's access; these tests are about the platform admin role, so the
+// caller is the project owner, who holds every menu.
+vi.mock("@/hooks/use-environment-access", async () => {
+  const { OPEN_ACCESS } = await import("@/lib/feature-access/feature-access");
+  return { useEnvironmentAccess: () => OPEN_ACCESS };
+});
 vi.mock("@seliseblocks/genesis-os/layouts", () => ({
   DashboardRoute: ({ navigationMenus: menus }: { navigationMenus: { id: string }[] }) => {
     h.dashboardMenus = menus;

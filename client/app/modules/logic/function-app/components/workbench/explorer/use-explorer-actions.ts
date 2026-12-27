@@ -3,10 +3,23 @@ import { useT } from "@seliseblocks/genesis-os";
 import { showErrorToast, showInfoToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { openFile } from "@/modules/logic/function-app/components/workbench/extensions";
-import { moveFiles, planDelete, planMove, type IMove } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
+import {
+  moveFiles,
+  planDelete,
+  planMove,
+  type IMove,
+} from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
-import { flushDrafts, useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
-import { refreshWorkspace, useDeleteFiles, useSaveFiles, WORKSPACE_QUERY_KEY } from "@/modules/logic/function-app/hooks/use-workspace";
+import {
+  flushDrafts,
+  useEditorStatus,
+} from "@/modules/logic/function-app/components/workbench/state/status-store";
+import {
+  refreshWorkspace,
+  useDeleteFiles,
+  useSaveFiles,
+  WORKSPACE_QUERY_KEY,
+} from "@/modules/logic/function-app/hooks/use-workspace";
 import { useIdleReady } from "@/modules/logic/function-app/hooks/use-idle-ready";
 import { useWorkspaceSnapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-app.types";
@@ -17,8 +30,10 @@ import { functionIdOf } from "@/modules/logic/function-app/utils/workspace";
 import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { parseMiddlewareSettings } from "@/modules/logic/function-app/utils/settings-files";
 import { middlewareNameOfSettings } from "@/modules/logic/function-app/utils/workspace";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
-const isUnder = (path: string, target: string) => (target.endsWith("/") ? path.startsWith(target) : path === target);
+const isUnder = (path: string, target: string) =>
+  target.endsWith("/") ? path.startsWith(target) : path === target;
 
 /**
  * Create, rename/move and delete in the explorer. Open drafts are saved first, so a rename never loses typing and an
@@ -32,32 +47,46 @@ export const useExplorerActions = () => {
   const idle = useIdleReady();
   const { workspace, snapshot } = useWorkspaceSnapshot({ enabled: idle });
   const saveFiles = useSaveFiles();
-  const canCreatePermission = useSystemOnlyReason() === undefined;
+  // A function's permission is created through the permissions' API: `permissions::manage` too (SPEC37 Appendix B).
+  const canManagePermissions = useCan()("permissions", "manage");
+  const canCreatePermission = useSystemOnlyReason() === undefined && canManagePermissions;
   const deleteFiles = useDeleteFiles();
   const move = useMutation({
-    mutationFn: ({ moves, expectedVersion }: { moves: IMove[]; expectedVersion: number }) => moveFiles(moves, expectedVersion),
+    mutationFn: ({ moves, expectedVersion }: { moves: IMove[]; expectedVersion: number }) =>
+      moveFiles(moves, expectedVersion),
     onSettled: () => refreshWorkspace(queryClient),
   });
 
   const fail = (error: unknown, fallbackKey: string) =>
-    showErrorToast({ errors: isStaleVersion(error) ? t("WORKBENCH.CHANGED_ELSEWHERE") : (errorInfo(error).message ?? t(fallbackKey)) });
+    showErrorToast({
+      errors: isStaleVersion(error)
+        ? t("WORKBENCH.CHANGED_ELSEWHERE")
+        : (errorInfo(error).message ?? t(fallbackKey)),
+    });
 
   /** The working copy as cached now: a draft saved a moment ago already moved its version on. */
   const latestCopy = () => queryClient.getQueryData<IWorkingCopy>(WORKSPACE_QUERY_KEY) ?? workspace;
 
   const middlewareOrders = () =>
-    [...snapshot.keys()].filter((path) => middlewareNameOfSettings(path)).map((path) => parseMiddlewareSettings(snapshot.get(path)).order);
+    [...snapshot.keys()]
+      .filter((path) => middlewareNameOfSettings(path))
+      .map((path) => parseMiddlewareSettings(snapshot.get(path)).order);
 
   /** Creates a file (with its settings file for a function or middleware) and opens it. */
   const create = async (path: string) => {
     if (!latestCopy()) return false;
     const functionId = functionIdOf(path);
-    const made = functionId ? await newFunctionSettings(functionId, canCreatePermission) : undefined;
+    const made = functionId
+      ? await newFunctionSettings(functionId, canCreatePermission)
+      : undefined;
     const settings = made?.settings;
     const copy = latestCopy();
     if (!copy) return false;
     try {
-      await saveFiles.mutateAsync({ files: newFileContents(path, middlewareOrders(), settings), expectedVersion: copy.version });
+      await saveFiles.mutateAsync({
+        files: newFileContents(path, middlewareOrders(), settings),
+        expectedVersion: copy.version,
+      });
       if (made?.noRights) showInfoToast({ description: t("WHO_CAN_CALL.NO_RIGHTS") });
       openFile(path);
       return true;
@@ -101,5 +130,11 @@ export const useExplorerActions = () => {
     }
   };
 
-  return { workspace, create, rename, remove, isBusy: saveFiles.isPending || deleteFiles.isPending || move.isPending };
+  return {
+    workspace,
+    create,
+    rename,
+    remove,
+    isBusy: saveFiles.isPending || deleteFiles.isPending || move.isPending,
+  };
 };

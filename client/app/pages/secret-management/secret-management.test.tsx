@@ -103,6 +103,17 @@ vi.mock("@/components/ui-kits/dialog/dialog", () => ({
 }));
 
 import SecretManagementLayout from "./secret-management";
+import { accessFromGrants, type FeatureAccess } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
+
+const memberWith = (grants: string[]): FeatureAccess => ({
+  status: "ready",
+  isOwner: false,
+  ownerName: null,
+  environment: "prod",
+  retry: () => undefined,
+  ...accessFromGrants(grants, false),
+});
 
 const ADD_CONFIGURATION = "Add Configuration";
 const ADD_NOTIFICATION = "Add notification";
@@ -329,5 +340,28 @@ describe("SecretManagementLayout", () => {
     render(<SecretManagementLayout />);
     expect(screen.queryByText("Save")).toBeNull();
     expect(screen.queryByText("Undo")).toBeNull();
+  });
+
+  it.each([
+    ["/app/proj/secret-management/secret", "create-secret-button"],
+    ["/app/proj/secret-management/notification", "notification-config-transfer"],
+  ])("hides the header action on %s without its operation (SPEC37 H13)", (path, testId) => {
+    h.pathname = path;
+    render(
+      <FeatureAccessContext.Provider value={memberWith(["secrets::view", "notification::view"])}>
+        <SecretManagementLayout />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.queryByTestId(testId)).toBeNull();
+  });
+
+  it("shows the header action with its operation", () => {
+    h.pathname = "/app/proj/secret-management/secret";
+    render(
+      <FeatureAccessContext.Provider value={memberWith(["secrets::view", "secrets::edit"])}>
+        <SecretManagementLayout />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.getByTestId("create-secret-button")).toBeTruthy();
   });
 });

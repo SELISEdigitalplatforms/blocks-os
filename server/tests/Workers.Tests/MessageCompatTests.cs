@@ -182,12 +182,25 @@ public class MessageCompatTests
     }
 
     [Fact]
+    public async Task Issue555_a_refused_invitation_names_the_address_and_the_inviter()
+    {
+        var refused = (CreateUserByEmailPostEvent)await DeliverAsync("CreateUserByEmailPostEvent.refused");
+
+        refused.Should().BeEquivalentTo(new CreateUserByEmailPostEvent
+        {
+            Key = "", UserId = "", EventType = "ProjectInvitation", TenantId = "tenant-1;tenant-2",
+            Success = false, FailureReason = "email_not_allowed", Email = "invitee@example.test", RequestedByUserId = "user-1",
+        });
+    }
+
+    [Fact]
     public async Task Legacy_bodies_get_the_defaults_of_the_missing_properties()
     {
         var user = (CreateUserByEmailPostEvent)await DeliverAsync("CreateUserByEmailPostEvent.legacy");
         user.Success.Should().BeNull();
         user.FailureReason.Should().BeNull();
         user.KeyExpiresAtUtc.Should().BeNull();
+        (user.Email, user.RequestedByUserId).Should().Be((null, null));
 
         var copy = (EmailTemplateCopyCommand)await DeliverAsync("EmailTemplateCopyCommand.legacy");
         copy.Existing.Should().Be(EmailTemplateCopyExisting.Keep);

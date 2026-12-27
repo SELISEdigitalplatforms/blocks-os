@@ -7,8 +7,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Copy, MoreVertical, Trash } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Copy,
+  MoreVertical,
+  Trash,
+} from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 interface SchemaStructureHeaderProps {
   isEditMode: boolean;
@@ -57,6 +65,11 @@ export function SchemaStructureHeader({
   const TAB_TRIGGER_CLASS =
     "dg-interactive relative h-8 rounded-none border-b-2 border-transparent bg-transparent px-4 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none";
 
+  // SPEC37 H13, Appendix B: editing the structure needs `data-gateway::edit`; the records tab
+  // needs `data-gateway::read-records`.
+  const can = useCan();
+  const canEdit = can("data-gateway", "edit");
+  const canReadRecords = can("data-gateway", "read-records");
   const SchemaTabs = (
     <Tabs
       value={activeTab}
@@ -66,7 +79,7 @@ export function SchemaStructureHeader({
         <TabsTrigger value="attribute" className={TAB_TRIGGER_CLASS}>
           {t("SCHEMA_STRUCTURE_HEADER.ATTRIBUTE")}
         </TabsTrigger>
-        {schemaType !== 2 && (
+        {schemaType !== 2 && canReadRecords && (
           <TabsTrigger value="data" className={TAB_TRIGGER_CLASS}>
             {t("SCHEMA_STRUCTURE_HEADER.DATA")}
           </TabsTrigger>
@@ -92,11 +105,23 @@ export function SchemaStructureHeader({
         <div className="flex items-center gap-2">
           {!isEditMode && activeTab === "attribute" && onExpandAll && onCollapseAll && (
             <div className="flex items-center">
-              <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground" onClick={onExpandAll}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground"
+                onClick={onExpandAll}
+              >
                 <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden />
                 {t("SCHEMA_STRUCTURE_HEADER.EXPAND_ALL")}
               </Button>
-              <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground" onClick={onCollapseAll}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground"
+                onClick={onCollapseAll}
+              >
                 <ChevronsDownUp className="h-3.5 w-3.5" aria-hidden />
                 {t("SCHEMA_STRUCTURE_HEADER.COLLAPSE_ALL")}
               </Button>
@@ -104,7 +129,9 @@ export function SchemaStructureHeader({
           )}
           {isEditMode && hasSelectedRows && (
             <span className="text-xs text-muted-foreground">
-              {t("SCHEMA_STRUCTURE_HEADER.SELECTEDFIELDENTRIESLENGTH_SELECTED", { selectedFieldEntriesLength })}
+              {t("SCHEMA_STRUCTURE_HEADER.SELECTEDFIELDENTRIESLENGTH_SELECTED", {
+                selectedFieldEntriesLength,
+              })}
             </span>
           )}
           {isEditMode && (
@@ -140,7 +167,7 @@ export function SchemaStructureHeader({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          {(isEditMode || activeTab === "attribute") && (
+          {(isEditMode || (activeTab === "attribute" && canEdit)) && (
             <Button type="button" variant="outline" size="sm" onClick={onEditToggle}>
               {isEditMode ? t("common:CANCEL") : t("common:EDIT")}
             </Button>
@@ -158,13 +185,17 @@ export function SchemaStructureHeader({
           <>
             {/* First Line: Title */}
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">{t("SCHEMA_STRUCTURE_HEADER.SCHEMA_STRUCTURE")}</h2>
+              <h2 className="text-lg font-semibold">
+                {t("SCHEMA_STRUCTURE_HEADER.SCHEMA_STRUCTURE")}
+              </h2>
             </div>
 
             {/* Second Line: Action Buttons */}
             {hasSelectedRows && (
               <p className="mt-2 text-xs text-muted-foreground">
-                {t("SCHEMA_STRUCTURE_HEADER.SELECTEDFIELDENTRIESLENGTH_SELECTED", { selectedFieldEntriesLength })}
+                {t("SCHEMA_STRUCTURE_HEADER.SELECTEDFIELDENTRIESLENGTH_SELECTED", {
+                  selectedFieldEntriesLength,
+                })}
               </p>
             )}
             <div className="mt-3 flex gap-2">
@@ -226,7 +257,7 @@ export function SchemaStructureHeader({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-40">
-                  {activeTab === "attribute" && (
+                  {activeTab === "attribute" && canEdit && (
                     <DropdownMenuItem className="cursor-pointer" onSelect={onEditToggle}>
                       {t("common:EDIT")}
                     </DropdownMenuItem>
@@ -240,7 +271,6 @@ export function SchemaStructureHeader({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-
           </>
         )}
       </div>

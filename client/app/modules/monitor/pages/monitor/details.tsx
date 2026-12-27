@@ -1,5 +1,6 @@
 "use client";
 import { BackIconButton } from "@/modules/monitor/components/common/back-buttons";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
@@ -243,6 +244,8 @@ const MonitorSummary = ({
 
 const MonitorDetailsPage = () => {
   const { t } = useT("monitor.monitors");
+  // Configuring, pausing and deleting a monitor need `monitor::manage` (SPEC37 H13).
+  const canManage = useCan()("monitor", "manage");
   const navigate = useNavigate();
   const scoped = useMonitorPath();
   const { id } = useParams();
@@ -323,7 +326,7 @@ const MonitorDetailsPage = () => {
             <span className="hidden sm:inline">{t("EXPORT_REPORT.BUTTON")}</span>
           </Button>
           {/* Blocks-managed monitors (Infrastructure, Blocks services) cannot be changed (Rollbar #420/#1945). */}
-          {!isManagedByBlocks(monitorSourceType) && (
+          {canManage && !isManagedByBlocks(monitorSourceType) && (
             <>
               <Button
                 variant="outline"

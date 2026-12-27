@@ -21,6 +21,7 @@ import {
   sendToLabel,
   serviceLabel,
 } from "../utils/notification-labels";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const EMPTY = "–";
 
@@ -99,6 +100,10 @@ export function NotificationConfigRow({
   select,
 }: Readonly<NotificationConfigRowProps>) {
   const { t } = useNotificationT();
+  const can = useCan();
+  // Edit needs `notification::manage`, delete `notification::delete` (SPEC37 H13).
+  const canManage = can("notification", "manage");
+  const canDelete = can("notification", "delete");
   const channels = channelFlags(config);
   return (
     <TableRow
@@ -152,30 +157,36 @@ export function NotificationConfigRow({
         </Badge>
       </TableCell>
       <TableCell onClick={(event) => event.stopPropagation()}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              className="h-5 w-5 p-0"
-              aria-label={t("NOTIFICATION_CONFIG_ROW.ACTIONS_FOR", { name: config.name })}
-            >
-              <EllipsisVertical width={20} height={20} />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem className="cursor-pointer" onClick={() => onEdit(config)}>
-              <Pencil className="mr-2 h-4 w-4" />
-              <span>{t("common:EDIT")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="cursor-pointer text-error"
-              onClick={() => onDelete(config)}
-            >
-              <Trash className="mr-2 h-4 w-4" />
-              <span>{t("common:DELETE")}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {(canManage || canDelete) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                className="h-5 w-5 p-0"
+                aria-label={t("NOTIFICATION_CONFIG_ROW.ACTIONS_FOR", { name: config.name })}
+              >
+                <EllipsisVertical width={20} height={20} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {canManage && (
+                <DropdownMenuItem className="cursor-pointer" onClick={() => onEdit(config)}>
+                  <Pencil className="mr-2 h-4 w-4" />
+                  <span>{t("common:EDIT")}</span>
+                </DropdownMenuItem>
+              )}
+              {canDelete && (
+                <DropdownMenuItem
+                  className="cursor-pointer text-error"
+                  onClick={() => onDelete(config)}
+                >
+                  <Trash className="mr-2 h-4 w-4" />
+                  <span>{t("common:DELETE")}</span>
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </TableCell>
     </TableRow>
   );

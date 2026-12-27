@@ -39,6 +39,7 @@ import {
   togglePermissionSelection,
 } from "./permission-selection.utils";
 import { GrantHint } from "@blocks-idp/iam/components/grant-hint";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type AddOrganizationPermissionProps = {
   permissions: IPermission[];
@@ -59,6 +60,8 @@ export const AddOrganizationPermission = ({
   organizationId,
 }: AddOrganizationPermissionProps) => {
   const { t } = useT("os.idp.users");
+  // Changing a person's roles or permissions needs `users::roles` (SPEC37 H13, Appendix B).
+  const canChangeRoles = useCan()("users", "roles");
   const tenantId = useProjectStore().selectedProject?.tenantId || "";
   const scopeKey = organizationId || tenantId;
   const [open, setOpen] = useState<boolean>(false);
@@ -139,6 +142,7 @@ export const AddOrganizationPermission = ({
     );
   };
 
+  if (!canChangeRoles) return null;
   return (
     <Dialog
       open={open}

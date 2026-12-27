@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Blocks.Lmt.Utilities
 {
     /// <summary>
-    /// Masks sensitive substrings (emails, tokens, passwords, connection-string
+    /// Masks sensitive substrings (emails, tokens, sign-in codes in URLs, passwords, connection-string
     /// credentials, credit-card-like numbers) in log text before it leaves the
     /// backend. Applied at read time only -- stored log documents are never modified.
     /// </summary>
@@ -18,7 +18,7 @@ namespace Blocks.Lmt.Utilities
         // Per-match limit for every pattern below. Ordinary log messages and exception stack
         // traces are matched in well under a millisecond; the limit only bounds pathological
         // input. A timeout makes Redact fail closed (see ApplyFailClosed).
-        private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+        internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
         private static readonly Regex BearerTokenRegex = new(
             @"\bBearer\s+[A-Za-z0-9\-._~+/]+=*",
@@ -36,9 +36,18 @@ namespace Blocks.Lmt.Utilities
             RegexOptions.Compiled,
             MatchTimeout);
 
+        // The '@' may be URL-encoded, once or more (%40, %2540): request logs carry the raw query string.
         private static readonly Regex EmailRegex = new(
-            @"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+            @"\b[A-Za-z0-9._%+-]+(?:@|%(?:25)*40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
             RegexOptions.Compiled,
+            MatchTimeout);
+
+        // Sign-in credentials passed as name=value, name kept: ?code=..., &access_token=..., also inside a
+        // URL-encoded URL (%26code%3D...) or a JSON string (\u0026). "code" and "token" are ordinary words
+        // ("status code=500"), so they count only as a URL parameter; the longer names count anywhere.
+        private static readonly Regex _urlCredentialRegex = new(
+            @"((?:[?&#]|%3F|%26|%23|\\u0026)(?:code|token)|(?:[?&#]|%3F|%26|%23|\\u0026|\b)(?:access_?token|refresh_?token|id_?token(?:_hint)?|client_?secret|client_?assertion|code_?verifier|device_?code))(=|%3D)(?:(?!%26|%23|\\u0026)[^&#\s""'<>;,])+",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled,
             MatchTimeout);
 
         // JSON-style "password": "value" (any casing / pwd / passwd), value redacted, key kept.
@@ -95,6 +104,7 @@ namespace Blocks.Lmt.Utilities
             var result = text;
             result = BearerTokenRegex.Replace(result, Placeholder);
             result = JwtRegex.Replace(result, Placeholder);
+            result = _urlCredentialRegex.Replace(result, $"$1$2{Placeholder}");
             result = EmailRegex.Replace(result, Placeholder);
             result = JsonPasswordRegex.Replace(result, $"$1{Placeholder}$2");
             result = KeyValuePasswordRegex.Replace(result, m => $"{m.Groups[1].Value}={Placeholder}");

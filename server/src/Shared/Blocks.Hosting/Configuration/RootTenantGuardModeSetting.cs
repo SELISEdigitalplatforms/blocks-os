@@ -26,23 +26,5 @@ public static class RootTenantGuardModeSetting
         IConfiguration configuration,
         Func<string, string?>? readEnvironment = null,
         Action<string, string?>? writeEnvironment = null)
-    {
-        ArgumentNullException.ThrowIfNull(configuration);
-        readEnvironment ??= Environment.GetEnvironmentVariable;
-        writeEnvironment ??= Environment.SetEnvironmentVariable;
-
-        if (!string.IsNullOrWhiteSpace(readEnvironment(Key)))
-        {
-            return null;
-        }
-
-        var configured = configuration[Key]?.Trim();
-        if (string.IsNullOrEmpty(configured))
-        {
-            return null;
-        }
-
-        writeEnvironment(Key, configured);
-        return configured;
-    }
+        => EnvironmentModeSetting.Apply(Key, configuration, readEnvironment, writeEnvironment);
 }

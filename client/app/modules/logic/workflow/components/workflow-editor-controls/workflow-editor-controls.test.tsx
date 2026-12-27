@@ -15,7 +15,7 @@ vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({
     manualRun: vi.fn().mockResolvedValue({ isSuccess: true, itemId: "e9" }),
   },
 }));
-const toast = vi.hoisted(() => ({ showErrorToast: vi.fn() }));
+const toast = vi.hoisted(() => ({ showErrorToast: vi.fn(), showAccessDeniedToast: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => toast);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
