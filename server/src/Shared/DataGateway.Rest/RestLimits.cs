@@ -14,7 +14,7 @@ public sealed class RestLimits
     /// <summary>The page size when the request names none.</summary>
     public int DefaultPageSize { get; set; } = 10;
 
-    /// <summary>The most records one bulk insert may carry.</summary>
+    /// <summary>The most records one bulk insert may carry, over REST and in a GraphQL <c>insertMany</c>.</summary>
     public int MaxBulkItems { get; set; } = 1000;
 
     /// <summary>The largest request body accepted, in bytes (10 MB).</summary>

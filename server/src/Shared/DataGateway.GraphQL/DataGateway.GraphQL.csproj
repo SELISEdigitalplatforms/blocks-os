@@ -6,6 +6,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\DomainServices\DataGateway.DomainService\DataGateway.DomainService.csproj" />
+    <!-- For RestLimits: both transports read the bulk insert limit from the same setting. -->
+    <ProjectReference Include="..\DataGateway.Rest\DataGateway.Rest.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The unit tests cover a few internal members directly (e.g. GraphqlSchemaBuilder's repository constructor). -->
