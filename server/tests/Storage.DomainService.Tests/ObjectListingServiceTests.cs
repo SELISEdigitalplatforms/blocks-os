@@ -383,6 +383,34 @@ public class ObjectListingServiceTests : IDisposable
         page.Items.Select(i => i.ItemId).Should().Equal("file-00", "file-04", "file-08");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_page_whose_reads_run_out_can_be_followed_to_the_visible_children_546(bool hiddenDirectories)
+    {
+        // More hidden children than one page may read (20 reads of 2 rows at this limit).
+        for (var i = 0; i < 45; i++)
+        {
+            if (hiddenDirectories) await AddDirectory($"hidden-{i:D2}", $"doc-{i:D2}", inherits: false);
+            else await AddFile($"hidden-{i:D2}", $"doc-{i:D2}.txt", inherits: false);
+            await Grant($"hidden-{i:D2}", ObjectPermission.View, principalId: "user-2");
+        }
+        await AddFile("visible", "z.txt", createdBy: "user-1");
+
+        var first = await _listing.GetVisibleChildrenAsync("root", limit: 1);
+
+        first.Items.Should().BeEmpty();
+        first.HasMore.Should().BeTrue();
+        first.NextCursor.Should().NotBeNull();
+        ObjectCursor.Decode(first.NextCursor)!.Name.Should().BeEmpty("the caller may not see the last row read");
+
+        var second = await _listing.GetVisibleChildrenAsync("root", first.NextCursor, limit: 1);
+
+        second.Items.Select(i => i.ItemId).Should().Equal("visible");
+        second.HasMore.Should().BeFalse();
+        second.NextCursor.Should().BeNull();
+    }
+
     [Fact]
     public async Task The_type_filter_restricts_the_listing_and_the_count()
     {

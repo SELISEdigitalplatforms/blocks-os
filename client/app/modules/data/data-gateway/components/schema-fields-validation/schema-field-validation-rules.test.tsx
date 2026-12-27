@@ -24,10 +24,17 @@ const schemaList = {
 const useSchemaList = vi.fn((_: unknown) => ({ data: { data: schemaList }, isLoading: false }));
 // The target picker reads its schemas from schemas/reference-targets (validation and access rules plan, section 8).
 const referenceTargets = {
-  entities: schemaList.items.map((s) => ({ schemaName: s.schemaName, isSystemEntity: false, fields: s.fields.map((f) => ({ ...f, isPIIData: false, isUniqueData: false })) })),
+  entities: schemaList.items.map((s) => ({
+    schemaName: s.schemaName,
+    isSystemEntity: false,
+    fields: s.fields.map((f) => ({ ...f, isPIIData: false, isUniqueData: false })),
+  })),
   systemEntities: [],
 };
-const useReferenceTargets = vi.fn((_: string) => ({ data: { data: referenceTargets }, isLoading: false }));
+const useReferenceTargets = vi.fn((_: string) => ({
+  data: { data: referenceTargets },
+  isLoading: false,
+}));
 
 vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
   useGetSchemaFieldValidation: () => ({ data: undefined, isLoading: false, isFetching: false }),
@@ -51,11 +58,22 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
 vi.mock("@/hooks/use-toast", () => ({ showErrorToast: vi.fn(), showSuccessToast: vi.fn() }));
 
 import { SchemaFieldValidationPanel } from "@/modules/data/data-gateway/components/schema-fields-validation/schema-field-validation-panel";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const notEmpty = { type: 0, value: null, secondaryValue: null, errorMessage: "", isActive: true };
-const maxLength = { type: 3, value: 50, secondaryValue: null, errorMessage: "Too long", isActive: true };
+const maxLength = {
+  type: 3,
+  value: 50,
+  secondaryValue: null,
+  errorMessage: "Too long",
+  isActive: true,
+};
 
-function renderPanel(fieldType: string, validations: unknown[] | null, extra: { enumValues?: string[] } = {}) {
+function renderPanel(
+  fieldType: string,
+  validations: unknown[] | null,
+  extra: { enumValues?: string[] } = {},
+) {
   render(
     <TooltipProvider>
       <SchemaFieldValidationPanel
@@ -133,7 +151,15 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
         expect.objectContaining({
           itemId: "v1",
           // The existing rule is sent back untouched (no version added); only the new one is version 1.
-          validations: [notEmpty, expect.objectContaining({ type: 2, value: 3, secondaryValue: null, evaluationVersion: 3 })],
+          validations: [
+            notEmpty,
+            expect.objectContaining({
+              type: 2,
+              value: 3,
+              secondaryValue: null,
+              evaluationVersion: 3,
+            }),
+          ],
         }),
       ),
     );
@@ -162,7 +188,10 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
 
     await waitFor(() =>
       expect(updateValidation).toHaveBeenCalledWith(
-        expect.objectContaining({ itemId: "v1", validations: [notEmpty, { ...maxLength, isActive: false }] }),
+        expect.objectContaining({
+          itemId: "v1",
+          validations: [notEmpty, { ...maxLength, isActive: false }],
+        }),
       ),
     );
     expect(await screen.findByText("Validation switched off")).toBeInTheDocument();
@@ -189,7 +218,9 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
     await user.click(document.querySelectorAll("svg.lucide-trash")[0].closest("button")!);
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() =>
-      expect(updateValidation).toHaveBeenCalledWith(expect.objectContaining({ validations: [maxLength] })),
+      expect(updateValidation).toHaveBeenCalledWith(
+        expect.objectContaining({ validations: [maxLength] }),
+      ),
     );
     expect(deleteValidation).not.toHaveBeenCalled();
   });
@@ -201,7 +232,9 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
     await user.click(document.querySelector("svg.lucide-trash")!.closest("button")!);
     await user.click(await screen.findByRole("button", { name: "Delete" }));
 
-    await waitFor(() => expect(deleteValidation).toHaveBeenCalledWith(expect.objectContaining({ id: "v1" })));
+    await waitFor(() =>
+      expect(deleteValidation).toHaveBeenCalledWith(expect.objectContaining({ id: "v1" })),
+    );
     expect(updateValidation).not.toHaveBeenCalled();
   });
 
@@ -216,13 +249,17 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
 
     // Only Entity schemas are searched, and the field list keeps to text fields plus ItemId.
     expect(useReferenceTargets).toHaveBeenCalled();
-    expect(within(screen.getByRole("combobox", { name: "Target field" })).getByText("ItemId")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("combobox", { name: "Target field" })).getByText("ItemId"),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Add validation" }));
     await waitFor(() =>
       expect(createValidation).toHaveBeenCalledWith(
         expect.objectContaining({
-          validations: [expect.objectContaining({ type: 12, value: "Department", secondaryValue: "ItemId" })],
+          validations: [
+            expect.objectContaining({ type: 12, value: "Department", secondaryValue: "ItemId" }),
+          ],
         }),
       ),
     );
@@ -230,7 +267,9 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
 
   it("offers Reference only once per field", async () => {
     const user = userEvent.setup();
-    renderPanel("String", [{ type: 12, value: "Department", secondaryValue: "ItemId", errorMessage: "", isActive: true }]);
+    renderPanel("String", [
+      { type: 12, value: "Department", secondaryValue: "ItemId", errorMessage: "", isActive: true },
+    ]);
 
     expect(screen.getByText("Must exist in Department.ItemId")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add validation" }));
@@ -242,7 +281,13 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
       const user = userEvent.setup();
       render(
         <TooltipProvider>
-          <SchemaFieldValidationPanel fieldName="Salary" schemaId="emp" projectKey="pk" fieldType="Float" initialValidationData={null} />
+          <SchemaFieldValidationPanel
+            fieldName="Salary"
+            schemaId="emp"
+            projectKey="pk"
+            fieldType="Float"
+            initialValidationData={null}
+          />
         </TooltipProvider>,
       );
       await user.click(screen.getByRole("button", { name: "Add validation" }));
@@ -252,12 +297,18 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
 
       await user.type(screen.getByLabelText("Value"), "100");
       expect(message).toHaveValue("Salary must be greater than 100");
-      expect(screen.getByText("Written from the validation. Change it if you like.")).toBeInTheDocument();
+      expect(
+        screen.getByText("Written from the validation. Change it if you like."),
+      ).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Add validation" }));
       await waitFor(() =>
         expect(createValidation).toHaveBeenCalledWith(
-          expect.objectContaining({ validations: [expect.objectContaining({ errorMessage: "Salary must be greater than 100" })] }),
+          expect.objectContaining({
+            validations: [
+              expect.objectContaining({ errorMessage: "Salary must be greater than 100" }),
+            ],
+          }),
         ),
       );
     });
@@ -266,7 +317,13 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
       const user = userEvent.setup();
       render(
         <TooltipProvider>
-          <SchemaFieldValidationPanel fieldName="Salary" schemaId="emp" projectKey="pk" fieldType="Float" initialValidationData={null} />
+          <SchemaFieldValidationPanel
+            fieldName="Salary"
+            schemaId="emp"
+            projectKey="pk"
+            fieldType="Float"
+            initialValidationData={null}
+          />
         </TooltipProvider>,
       );
       await user.click(screen.getByRole("button", { name: "Add validation" }));
@@ -287,9 +344,13 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
 
     it("suggests a message for a saved validation that has none", async () => {
       const user = userEvent.setup();
-      renderPanel("Float", [{ type: 7, value: 100, secondaryValue: null, errorMessage: "", isActive: true }]);
+      renderPanel("Float", [
+        { type: 7, value: 100, secondaryValue: null, errorMessage: "", isActive: true },
+      ]);
       await user.click(screen.getByRole("button", { name: "Edit validation" }));
-      expect(screen.getByLabelText("Message shown when it fails")).toHaveValue("DepartmentId must be greater than 100");
+      expect(screen.getByLabelText("Message shown when it fails")).toHaveValue(
+        "DepartmentId must be greater than 100",
+      );
     });
 
     it("keeps a saved validation's own message when it is opened", async () => {
@@ -304,7 +365,13 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
     function renderField(fieldName: string, fieldType: string) {
       render(
         <TooltipProvider>
-          <SchemaFieldValidationPanel fieldName={fieldName} schemaId="emp" projectKey="pk" fieldType={fieldType} initialValidationData={null} />
+          <SchemaFieldValidationPanel
+            fieldName={fieldName}
+            schemaId="emp"
+            projectKey="pk"
+            fieldType={fieldType}
+            initialValidationData={null}
+          />
         </TooltipProvider>,
       );
     }
@@ -324,7 +391,10 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
       expect(screen.queryByRole("group", { name: "Value source" })).not.toBeInTheDocument();
       // Same kind only, and never the property itself.
       // Plus a date relative to now on date-time comparisons (validation and access rules plan, section 3).
-      expect(await pickFromExpression(user, "Value")).toEqual(["StartDateEmployee.StartDate", "Nownow, or an amount before or after it"]);
+      expect(await pickFromExpression(user, "Value")).toEqual([
+        "StartDateEmployee.StartDate",
+        "Nownow, or an amount before or after it",
+      ]);
       await user.click(screen.getByRole("option", { name: /StartDate/ }));
 
       // The property replaces the box, with a way back to a fixed value.
@@ -335,7 +405,13 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
       await waitFor(() =>
         expect(createValidation).toHaveBeenCalledWith(
           expect.objectContaining({
-            validations: [expect.objectContaining({ type: 7, value: "{{Employee.StartDate}}", evaluationVersion: 3 })],
+            validations: [
+              expect.objectContaining({
+                type: 7,
+                value: "{{Employee.StartDate}}",
+                evaluationVersion: 3,
+              }),
+            ],
           }),
         ),
       );
@@ -355,7 +431,10 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
     });
 
     it.each([
-      ["{{Auth.UserId}}", "Auth values aren't available in validation rules at position 1: use an access policy"],
+      [
+        "{{Auth.UserId}}",
+        "Auth values aren't available in validation rules at position 1: use an access policy",
+      ],
       ["{{Name}}", "Missing prefix at position 1: write {{Employee.Name}}"],
       ["{{Employee.Age}}", "Employee.Age is a number at position 1: text is expected"],
     ])("shows the error for a typed %s and disables Add (UC22, UC23)", async (typed, message) => {
@@ -365,7 +444,10 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
       await chooseRuleType(user, "Equals");
 
       // userEvent treats "{" as a key descriptor; "{{" types one brace.
-      await user.type(screen.getByLabelText("Value"), typed.replaceAll("{", "{{").replaceAll("[", "[["));
+      await user.type(
+        screen.getByLabelText("Value"),
+        typed.replaceAll("{", "{{").replaceAll("[", "[["),
+      );
       expect(screen.getByText(message)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Add validation" })).toBeDisabled();
     });
@@ -383,10 +465,51 @@ describe("SchemaFieldValidationPanel: rule types and several rules", () => {
       await waitFor(() =>
         expect(createValidation).toHaveBeenCalledWith(
           expect.objectContaining({
-            validations: [expect.objectContaining({ type: 11, value: 1, secondaryValue: "{{Employee.Age}}" })],
+            validations: [
+              expect.objectContaining({ type: 11, value: 1, secondaryValue: "{{Employee.Age}}" }),
+            ],
           }),
         ),
       );
     });
+  });
+});
+
+describe("SchemaFieldValidationPanel access (SPEC37 Appendix B)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <TooltipProvider>
+          <SchemaFieldValidationPanel
+            fieldName="DepartmentId"
+            schemaId="emp"
+            projectKey="pk"
+            fieldType="String"
+            initialValidationData={{ itemId: "v1", validations: [maxLength] } as never}
+          />
+        </TooltipProvider>
+      </WithGrants>,
+    );
+
+  it("view only: the rule shows, without add, edit or delete, and its switch is locked", () => {
+    renderAs(["data-gateway::view"]);
+    expect(screen.getByText(/Too long/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add validation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit validation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete validation" })).toBeNull();
+    expect(screen.getByRole("switch")).toBeDisabled();
+  });
+
+  it("data-access::manage may change a rule but not add or delete one", () => {
+    renderAs(["data-access::manage"]);
+    expect(screen.getByRole("button", { name: "Edit validation" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete validation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add validation" })).toBeNull();
+  });
+
+  it("data-gateway::edit may add, change and delete", () => {
+    renderAs(["data-gateway::edit"]);
+    expect(screen.getByRole("button", { name: "Add validation" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete validation" })).toBeInTheDocument();
   });
 });

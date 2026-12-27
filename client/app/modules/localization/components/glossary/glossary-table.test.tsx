@@ -3,8 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/modules/localization/test-utils/render";
-import { useGetGlossaries, useGetLanguages } from "@/modules/localization/hooks/use-language-manager";
+import {
+  useGetGlossaries,
+  useGetLanguages,
+} from "@/modules/localization/hooks/use-language-manager";
 import GlossaryTable from "./glossary-table";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const navigate = vi.fn();
 
@@ -247,5 +251,33 @@ describe("components/glossary/glossary-table", () => {
     const { container } = renderWithProviders(<GlossaryTable />);
     // Row action menu button present confirms a data row rendered.
     expect(within(container).getByText("A")).toBeTruthy();
+  });
+});
+
+describe("GlossaryTable access (SPEC37 H13)", () => {
+  it("view only: no New Glossary", () => {
+    mockGlossaries.mockReturnValue({
+      data: { items: [], totalCount: 0 },
+      isLoading: false,
+    } as never);
+    renderWithProviders(
+      <WithGrants grants={["glossary::view"]}>
+        <GlossaryTable />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: /New Glossary/ })).toBeNull();
+  });
+
+  it("glossary::manage brings New Glossary", () => {
+    mockGlossaries.mockReturnValue({
+      data: { items: [], totalCount: 0 },
+      isLoading: false,
+    } as never);
+    renderWithProviders(
+      <WithGrants grants={["glossary::view", "glossary::manage"]}>
+        <GlossaryTable />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: /New Glossary/ })).toBeTruthy();
   });
 });

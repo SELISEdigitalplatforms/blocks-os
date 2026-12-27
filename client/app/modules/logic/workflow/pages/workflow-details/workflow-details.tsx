@@ -51,6 +51,7 @@ import { WorkflowSettings } from "@/modules/logic/workflow/components/workflow-s
 import { useWorkflowExport } from "@/modules/logic/workflow/hooks/use-workflow-transfer";
 import { EXECUTION_ID_PARAM } from "@/modules/logic/workflow/constants/workflow-execution.constant";
 import { Workflow, WorkflowEdge } from "@/modules/logic/workflow/models/workflow.model";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /** An edge as stored: without the colours and markers the executions view puts on a run's edges. */
 const toPlainEdge = (edge: WorkflowEdge): WorkflowEdge => {
@@ -73,6 +74,8 @@ type WorkflowDetailPageProps = {
 
 export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) => {
   const { t } = useT("logic.workflow");
+  // Publish, save, rename, duplicate, settings, export and delete need `workflows::manage` (SPEC37 H13).
+  const canManage = useCan()("workflows", "manage");
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const scoped = useScopedPath();
@@ -267,78 +270,82 @@ export const WorkflowDetailsContent = ({ workflowId }: WorkflowDetailPageProps) 
                       {t("WORKFLOW_DETAILS.UNSAVED_CHANGES")}
                     </span>
                   )}
-                  <Separator orientation="vertical" className="h-4 bg-muted-foreground" />
-                  <div className="flex items-center gap-2">
-                    <PublishWorkflowAction
-                      isDirty={data?.data?.isDirty}
-                      hasUnsavedChanges={hasUnsavedChanges}
-                      isPublished={data?.data?.isPublished}
-                      onActionComplete={() => refetch()}
-                    />
-                  </div>
-                  <Separator orientation="vertical" className="h-4 bg-muted-foreground" />
-                  {/* <Button variant="outline" size="sm" className="gap-2">
+                  {canManage && (
+                    <>
+                      <Separator orientation="vertical" className="h-4 bg-muted-foreground" />
+                      <div className="flex items-center gap-2">
+                        <PublishWorkflowAction
+                          isDirty={data?.data?.isDirty}
+                          hasUnsavedChanges={hasUnsavedChanges}
+                          isPublished={data?.data?.isPublished}
+                          onActionComplete={() => refetch()}
+                        />
+                      </div>
+                      <Separator orientation="vertical" className="h-4 bg-muted-foreground" />
+                      {/* <Button variant="outline" size="sm" className="gap-2">
                   <ScrollText className="h-4 w-4" />
                   Logs
                 </Button> */}
-                  <Button
-                    size="sm"
-                    onClick={handleManualSave}
-                    disabled={isSaving || !hasUnsavedChanges}
-                    className="gap-2"
-                  >
-                    {isSaving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4" />
-                    )}
-                    {t("common:SAVE")}
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                        <EllipsisVertical className="h-4 w-4" />
+                      <Button
+                        size="sm"
+                        onClick={handleManualSave}
+                        disabled={isSaving || !hasUnsavedChanges}
+                        className="gap-2"
+                      >
+                        {isSaving ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Save className="h-4 w-4" />
+                        )}
+                        {t("common:SAVE")}
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={() => setModal("rename")}
-                      >
-                        <Pen className="mr-2 h-4 w-4" />
-                        <span>{t("WORKFLOW_DETAILS.RENAME")}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={() => setModal("duplicate")}
-                      >
-                        <Copy className="mr-2 h-4 w-4" />
-                        <span>{t("WORKFLOW_DETAILS.DUPLICATE")}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={() => setModal("settings")}
-                      >
-                        <Settings2 className="mr-2 h-4 w-4" />
-                        <span>{t("common:SETTINGS")}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        disabled={!!pendingSelection}
-                        onClick={() => void startExport({ workflowIds: [workflowId] })}
-                      >
-                        <Download className="mr-2 h-4 w-4" />
-                        <span>{t("WORKFLOW_DETAILS.EXPORT")}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer text-error"
-                        onClick={() => setModal("delete")}
-                      >
-                        <Trash className="mr-2 h-4 w-4" />
-                        <span>{t("common:DELETE")}</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                            <EllipsisVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            onClick={() => setModal("rename")}
+                          >
+                            <Pen className="mr-2 h-4 w-4" />
+                            <span>{t("WORKFLOW_DETAILS.RENAME")}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            onClick={() => setModal("duplicate")}
+                          >
+                            <Copy className="mr-2 h-4 w-4" />
+                            <span>{t("WORKFLOW_DETAILS.DUPLICATE")}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            onClick={() => setModal("settings")}
+                          >
+                            <Settings2 className="mr-2 h-4 w-4" />
+                            <span>{t("common:SETTINGS")}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            disabled={!!pendingSelection}
+                            onClick={() => void startExport({ workflowIds: [workflowId] })}
+                          >
+                            <Download className="mr-2 h-4 w-4" />
+                            <span>{t("WORKFLOW_DETAILS.EXPORT")}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="cursor-pointer text-error"
+                            onClick={() => setModal("delete")}
+                          >
+                            <Trash className="mr-2 h-4 w-4" />
+                            <span>{t("common:DELETE")}</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </>
+                  )}
                 </div>
               )}
             </div>

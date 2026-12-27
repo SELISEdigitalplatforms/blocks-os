@@ -1,8 +1,17 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
-vi.mock("@/components/ui-kits/tooltip/tooltip", () => import("@/test-utils/__mocks__/tooltip.mock"));
-vi.mock("@blocks-idp/iam/hooks/use-user-manageability", () => import("@/test-utils/__mocks__/user-manageability.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
+vi.mock(
+  "@/components/ui-kits/tooltip/tooltip",
+  () => import("@/test-utils/__mocks__/tooltip.mock"),
+);
+vi.mock(
+  "@blocks-idp/iam/hooks/use-user-manageability",
+  () => import("@/test-utils/__mocks__/user-manageability.mock"),
+);
 
 const h = vi.hoisted(() => ({
   userById: {} as Record<string, unknown>,
@@ -24,8 +33,8 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { UpdateUser } from "./update-user";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { manageability, resetManageability } from "@/test-utils/__mocks__/user-manageability.mock";
-
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,8 +61,14 @@ describe("UpdateUser", () => {
     render(<UpdateUser id="u1" projectKey="p1" />);
     fireEvent.click(screen.getByText("Edit User"));
     await waitFor(() => expect(screen.getByPlaceholderText("Enter first name")).toBeTruthy());
-    fireEvent.input(screen.getByPlaceholderText("Enter first name"), { target: { value: "Grace" } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.input(screen.getByPlaceholderText("Enter first name"), {
+      target: { value: "Grace" },
+    });
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(h.update).toHaveBeenCalledWith(
@@ -68,8 +83,14 @@ describe("UpdateUser", () => {
     render(<UpdateUser id="u1" projectKey="p1" />);
     fireEvent.click(screen.getByText("Edit User"));
     await waitFor(() => expect(screen.getByPlaceholderText("Enter first name")).toBeTruthy());
-    fireEvent.input(screen.getByPlaceholderText("Enter first name"), { target: { value: "Grace" } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.input(screen.getByPlaceholderText("Enter first name"), {
+      target: { value: "Grace" },
+    });
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(h.showError).toHaveBeenCalledWith({ errors: "nope" }));
   });
@@ -87,5 +108,25 @@ describe("UpdateUser", () => {
     );
     expect(screen.getByTestId("disabled-reason")).toBeTruthy();
     expect(screen.queryByPlaceholderText("Enter first name")).toBeNull();
+  });
+});
+
+describe("UpdateUser access (SPEC37 H13)", () => {
+  it("renders nothing without users::edit", () => {
+    const { container } = render(
+      <WithGrants grants={["users::view"]}>
+        <UpdateUser id="u1" projectKey="p1" />
+      </WithGrants>,
+    );
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("users::edit brings Edit User", () => {
+    render(
+      <WithGrants grants={["users::view", "users::edit"]}>
+        <UpdateUser id="u1" projectKey="p1" />
+      </WithGrants>,
+    );
+    expect(screen.getByText("Edit User")).toBeTruthy();
   });
 });

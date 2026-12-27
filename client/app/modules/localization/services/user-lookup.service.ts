@@ -1,5 +1,6 @@
 import { externalClient } from "@/lib/http-client";
 import { getRuntimeEnv } from "@/lib/runtime-env";
+import { isFeatureAccessDenied } from "@/lib/feature-access/access-denied";
 
 export interface LocalizationUser {
   firstName: string;
@@ -85,10 +86,15 @@ class UserLookupService {
       page * this.usersPageSize < totalCount &&
       Object.keys(usersById).length < targetUserIds.size
     ) {
-      const response = await this.getUsers({
-        page,
-        pageSize: this.usersPageSize,
-      });
+      let response: GetUsersResponse;
+      try {
+        response = await this.getUsers({ page, pageSize: this.usersPageSize });
+      } catch (error) {
+        // The user list is open only to actions that pick a person (SPEC37 §6.3): a refused
+        // look-up shows the fallback name, without a toast and without asking again.
+        if (isFeatureAccessDenied(error)) return usersById;
+        throw error;
+      }
 
       totalCount = response.totalCount ?? 0;
 

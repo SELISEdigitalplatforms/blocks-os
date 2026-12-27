@@ -258,6 +258,9 @@ namespace Api.Tests.Os.Controllers
         [InlineData(typeof(MigrationController), nameof(MigrationController.GetMigrationStatus), "blocks-os::migration::gets")]
         [InlineData(typeof(MigrationController), nameof(MigrationController.DataCleanup), "blocks-os::migration::data-cleanup")]
         [InlineData(typeof(PeopleController), nameof(PeopleController.SaveAccessPolicy), "blocks-os::people::save-access-policy")]
+        // SPEC36: the environment grants reuse the permission of SaveAccessPolicy.
+        [InlineData(typeof(ProjectAccessController), nameof(ProjectAccessController.Features), "blocks-os::people::save-access-policy")]
+        [InlineData(typeof(ProjectAccessController), nameof(ProjectAccessController.Save), "blocks-os::people::save-access-policy")]
         [InlineData(typeof(ProjectController), nameof(ProjectController.GetProjectStatus), "blocks-os::project::projects")]
         [InlineData(typeof(ReleaseController), nameof(ReleaseController.IsAuthorized), "blocks-release::auth::authorization-status")]
         [InlineData(typeof(ReleaseController), nameof(ReleaseController.AccessToken), "blocks-release::auth::access-token")]

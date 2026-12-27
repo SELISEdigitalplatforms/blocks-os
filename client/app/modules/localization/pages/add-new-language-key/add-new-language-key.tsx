@@ -1,4 +1,5 @@
 import React, { useRef } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { LocalizationBreadcrumb } from "@/modules/localization/components/shared/localization-breadcrumb/localization-breadcrumb";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
@@ -21,7 +22,11 @@ import {
 } from "@/components/ui-kits/form/form";
 import { Input } from "@/components/ui-kits/input/input";
 import { Label } from "@/components/ui-kits/label/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/modules/localization/components/shared/popover/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/modules/localization/components/shared/popover/popover";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import {
@@ -69,34 +74,36 @@ interface MutationResponse {
 
 const createSchema = (t: TFunction) =>
   z.object({
-  keyName: z
-    .string()
-    .trim()
-    .min(1, { message: t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_REQUIRED") })
-    .min(3, { message: t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_MIN") })
-    .max(100, { message: t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_MAX") }),
-  moduleId: z.string().min(1, { message: t("ADD_NEW_LANGUAGE_KEY.MODULE_REQUIRED") }),
-  resources: z
-    .array(
-      z.object({
-        value: z.string().max(199, {
-          message: t("ADD_NEW_LANGUAGE_KEY.TRANSLATION_TOO_LONG"),
+    keyName: z
+      .string()
+      .trim()
+      .min(1, { message: t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_REQUIRED") })
+      .min(3, { message: t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_MIN") })
+      .max(100, { message: t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_MAX") }),
+    moduleId: z.string().min(1, { message: t("ADD_NEW_LANGUAGE_KEY.MODULE_REQUIRED") }),
+    resources: z
+      .array(
+        z.object({
+          value: z.string().max(199, {
+            message: t("ADD_NEW_LANGUAGE_KEY.TRANSLATION_TOO_LONG"),
+          }),
+          culture: z.string().min(1, { message: t("ADD_NEW_LANGUAGE_KEY.CULTURE_REQUIRED") }),
         }),
-        culture: z.string().min(1, { message: t("ADD_NEW_LANGUAGE_KEY.CULTURE_REQUIRED") }),
+      )
+      .superRefine((resources, ctx) => {
+        if (!resources[0]?.value) {
+          ctx.addIssue({
+            code: "custom",
+            message: t("ADD_NEW_LANGUAGE_KEY.DEFAULT_VALUE_REQUIRED"),
+            path: [0, "value"], // Path to the first resource's value
+          });
+        }
       }),
-    )
-    .superRefine((resources, ctx) => {
-      if (!resources[0]?.value) {
-        ctx.addIssue({
-          code: "custom",
-          message: t("ADD_NEW_LANGUAGE_KEY.DEFAULT_VALUE_REQUIRED"),
-          path: [0, "value"], // Path to the first resource's value
-        });
-      }
-    }),
-  routes: z.array(z.object({ value: z.string().min(1, { message: t("ADD_NEW_LANGUAGE_KEY.ROUTE_REQUIRED") }) })),
-  context: z.string().optional(),
-});
+    routes: z.array(
+      z.object({ value: z.string().min(1, { message: t("ADD_NEW_LANGUAGE_KEY.ROUTE_REQUIRED") }) }),
+    ),
+    context: z.string().optional(),
+  });
 
 type FormValues = z.infer<ReturnType<typeof createSchema>>;
 
@@ -192,6 +199,8 @@ function AddNewLanguageKey() {
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const [isNewModuleDialogOpen, setIsNewModuleDialogOpen] = React.useState(false);
+  // A new module from here calls the modules' API: `modules::manage` (SPEC37 Appendix B).
+  const canManageModules = useCan()("modules", "manage");
   const [open, setOpen] = React.useState(false);
   const inputRef = useRef(null);
   const { isPending, mutateAsync } = useSaveBlocksLanguageKey();
@@ -422,7 +431,9 @@ function AddNewLanguageKey() {
           <Form {...form}>
             <form onSubmit={form.handleSubmit(formSubmitHandler)}>
               <div className="flex items-center justify-between">
-                <h1 className="text-3xl font-semibold">{t("ADD_NEW_LANGUAGE_KEY.CREATE_NEW_KEY")}</h1>
+                <h1 className="text-3xl font-semibold">
+                  {t("ADD_NEW_LANGUAGE_KEY.CREATE_NEW_KEY")}
+                </h1>
                 <div className="flex items-center gap-3">
                   <Button
                     variant="default"
@@ -446,7 +457,8 @@ function AddNewLanguageKey() {
                         render={({ field }) => (
                           <FormItem className="space-y-1">
                             <FormLabel htmlFor="keyName">
-                              {t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_LABEL")} <span className="text-destructive">*</span>
+                              {t("ADD_NEW_LANGUAGE_KEY.KEY_NAME_LABEL")}{" "}
+                              <span className="text-destructive">*</span>
                             </FormLabel>
                             <FormControl>
                               <Input
@@ -471,7 +483,8 @@ function AddNewLanguageKey() {
                           return (
                             <FormItem className="space-y-1">
                               <FormLabel htmlFor="moduleId">
-                                {t("ADD_NEW_LANGUAGE_KEY.MODULE_LABEL")} <span className="text-destructive">*</span>
+                                {t("ADD_NEW_LANGUAGE_KEY.MODULE_LABEL")}{" "}
+                                <span className="text-destructive">*</span>
                               </FormLabel>
                               <Popover open={open} onOpenChange={setOpen}>
                                 <PopoverTrigger asChild>
@@ -483,39 +496,47 @@ function AddNewLanguageKey() {
                                     aria-expanded={open}
                                     className="h-[37px] w-full justify-between text-low-emphasis shadow-none"
                                   >
-                                    {selectedModule?.moduleName || t("ADD_NEW_LANGUAGE_KEY.SELECT_MODULE")}
+                                    {selectedModule?.moduleName ||
+                                      t("ADD_NEW_LANGUAGE_KEY.SELECT_MODULE")}
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                   </Button>
                                 </PopoverTrigger>
                                 <PopoverContent className="p-0 sm:w-[475px]">
                                   <Command>
-                                    <CommandInput placeholder={t("ADD_NEW_LANGUAGE_KEY.SEARCH_MODULE")} ref={inputRef} />
+                                    <CommandInput
+                                      placeholder={t("ADD_NEW_LANGUAGE_KEY.SEARCH_MODULE")}
+                                      ref={inputRef}
+                                    />
                                     <CommandList>
-                                      <CommandEmpty>{t("ADD_NEW_LANGUAGE_KEY.NO_MODULE_FOUND")}</CommandEmpty>
+                                      <CommandEmpty>
+                                        {t("ADD_NEW_LANGUAGE_KEY.NO_MODULE_FOUND")}
+                                      </CommandEmpty>
                                       <CommandGroup>
-                                        <Dialog
-                                          open={isNewModuleDialogOpen}
-                                          onOpenChange={setIsNewModuleDialogOpen}
-                                        >
-                                          <DialogTrigger asChild>
-                                            <button
-                                              type="button"
-                                              aria-expanded={open}
-                                              onClick={() => {
-                                                setIsNewModuleDialogOpen(true);
-                                              }}
-                                              className="ml-8 flex h-[37px] w-full cursor-pointer gap-2 py-2 text-sm text-medium-emphasis"
-                                            >
-                                              <Plus className="h-5 w-5 shrink-0 pl-[-6px] text-medium-emphasis" />
-                                              <div>{t("ADD_NEW_LANGUAGE_KEY.NEW_MODULE")}</div>
-                                            </button>
-                                          </DialogTrigger>
-                                          <NewModule
-                                            onClose={(val) =>
-                                              setIsNewModuleDialogOpen(val ?? false)
-                                            }
-                                          />
-                                        </Dialog>
+                                        {canManageModules && (
+                                          <Dialog
+                                            open={isNewModuleDialogOpen}
+                                            onOpenChange={setIsNewModuleDialogOpen}
+                                          >
+                                            <DialogTrigger asChild>
+                                              <button
+                                                type="button"
+                                                aria-expanded={open}
+                                                onClick={() => {
+                                                  setIsNewModuleDialogOpen(true);
+                                                }}
+                                                className="ml-8 flex h-[37px] w-full cursor-pointer gap-2 py-2 text-sm text-medium-emphasis"
+                                              >
+                                                <Plus className="h-5 w-5 shrink-0 pl-[-6px] text-medium-emphasis" />
+                                                <div>{t("ADD_NEW_LANGUAGE_KEY.NEW_MODULE")}</div>
+                                              </button>
+                                            </DialogTrigger>
+                                            <NewModule
+                                              onClose={(val) =>
+                                                setIsNewModuleDialogOpen(val ?? false)
+                                              }
+                                            />
+                                          </Dialog>
+                                        )}
                                         <h3 className="py-2 pl-8 font-semibold text-high-emphasis">
                                           {t("ADD_NEW_LANGUAGE_KEY.MODULES")}
                                         </h3>
@@ -608,7 +629,9 @@ function AddNewLanguageKey() {
                       name="context"
                       render={({ field }) => (
                         <FormItem className="space-y-1">
-                          <FormLabel htmlFor="context">{t("ADD_NEW_LANGUAGE_KEY.KEY_CONTEXT")}</FormLabel>
+                          <FormLabel htmlFor="context">
+                            {t("ADD_NEW_LANGUAGE_KEY.KEY_CONTEXT")}
+                          </FormLabel>
                           <FormControl>
                             <Textarea
                               id="context"
@@ -655,7 +678,9 @@ function AddNewLanguageKey() {
                               >
                                 <Wand className="h-3.5 w-3.5" />
                                 <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-                                  {isLoading ? t("common:LOADING") : t("ADD_NEW_LANGUAGE_KEY.AUTO_TRANSLATE")}{" "}
+                                  {isLoading
+                                    ? t("common:LOADING")
+                                    : t("ADD_NEW_LANGUAGE_KEY.AUTO_TRANSLATE")}{" "}
                                 </span>
                               </Button>
                             </div>

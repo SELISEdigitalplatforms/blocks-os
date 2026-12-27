@@ -49,6 +49,7 @@ import { describeSecretError } from "@/cross-modules/secrets/utils/secret-error"
 import { UserRolePicker } from "../user-role-picker/user-role-picker";
 import { SecretTagInput } from "../secret-tag-input/secret-tag-input";
 import { useT, tStatic } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.secrets";
 
@@ -144,6 +145,8 @@ interface SecretFormModalProps {
  * discards a previous attempt.
  */
 export function SecretFormModal({ open, onOpenChange, secret }: SecretFormModalProps) {
+  // "Choose who can read" needs its own operation (SPEC37 H13).
+  const canChooseReaders = useCan()("secrets", "access");
   const { t } = useT(I18N_MODULE);
   const isEdit = !!secret;
   const [type, setType] = useState<SecretType>(secret?.type ?? SECRET_TYPE.Api);
@@ -412,7 +415,7 @@ export function SecretFormModal({ open, onOpenChange, secret }: SecretFormModalP
                 />
               </div>
 
-              {isApi && (
+              {isApi && canChooseReaders && (
                 <div className="space-y-2">
                   <Label>{t("SECRET_FORM_MODAL.ACCESS")}</Label>
                   <p className="text-xs text-muted-foreground">

@@ -35,7 +35,9 @@ namespace Identifier.DomainService.People
         private readonly ITenants _tenants;
         private readonly IBuiltInNotificationSender? _notificationSender;
         private readonly ITenantDbConnectionProtector _connectionProtector;
+        private readonly MemberAccessSettings? _memberAccessSettings;
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public PeopleService(
             ILogger<PeopleService> logger,
             IPeopleRepository peopleRepository,
@@ -44,9 +46,11 @@ namespace Identifier.DomainService.People
             IProjectRepository projectRepository,
             ITenants tenants,
             ITenantDbConnectionProtector connectionProtector,
-            IBuiltInNotificationSender? notificationSender = null)
+            IBuiltInNotificationSender? notificationSender = null,
+            MemberAccessSettings? memberAccessSettings = null)
         {
             _connectionProtector = connectionProtector;
+            _memberAccessSettings = memberAccessSettings;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _peopleRepository = peopleRepository ?? throw new ArgumentNullException(nameof(peopleRepository));
             _invitationMessenger = invitationMessenger ?? throw new ArgumentNullException(nameof(invitationMessenger));
@@ -110,7 +114,9 @@ namespace Identifier.DomainService.People
                             IsInvitationSent = p.IsInvitationSent,
                             IsInvitationConfirmed = p.IsInvitationConfirmed,
                             IsCreator = p.IsCreator,
-                            Enviroment = p.Enviroment
+                            Enviroment = p.Enviroment,
+                            // Only the owner sets environment grants, so only the owner is shown them.
+                            FeatureGrants = result.isOwner && p.FeatureGrants is not null ? [.. p.FeatureGrants] : null
                         }).ToList()
                     })
                     .ToList();
@@ -388,7 +394,16 @@ namespace Identifier.DomainService.People
             return invitationSent ? InvitationOutcomes.Invited : InvitationOutcomes.InvitationNotSent;
         }
 
-        private static List<ProjectPeople> BuildProjectPeoples(User user, List<EnviromentDetails> enviromentDetails, bool isInvitationConfirmed, IEnumerable<ProjectPeople>? existingRows = null)
+        /// <summary>
+        /// What a new membership row that is not an owner's holds in its environment (SPEC37 §6.4): nothing (<c>[]</c>)
+        /// while the member access check is on, so the person starts with no console menus until the owner sets them,
+        /// and also when they are added to a further environment (their other environments are not copied). While the
+        /// check is <c>Off</c> the field stays absent (<c>null</c>), so a later seed still finds the person.
+        /// </summary>
+        private List<string>? NewMemberFeatureGrants() =>
+            (_memberAccessSettings?.Mode ?? MemberAccessMode.Off) == MemberAccessMode.Off ? null : [];
+
+        private List<ProjectPeople> BuildProjectPeoples(User user, List<EnviromentDetails> enviromentDetails, bool isInvitationConfirmed, IEnumerable<ProjectPeople>? existingRows = null)
         {
             // Grants are group-wide but the rows are per-environment, so a row added for a
             // further environment inherits what the member already holds elsewhere in the group.
@@ -406,7 +421,8 @@ namespace Identifier.DomainService.People
                     IsInvitationConfirmed = isInvitationConfirmed,
                     UserId = user.ItemId,
                     Roles = env.Roles,
-                    AccessPolicies = [.. seededPolicies]
+                    AccessPolicies = [.. seededPolicies],
+                    FeatureGrants = NewMemberFeatureGrants()
                 })
                 .ToList();
         }
@@ -434,7 +450,8 @@ namespace Identifier.DomainService.People
                 Email = email,
                 IsInvitationSent = true,
                 UserId = user.ItemId,
-                Roles = roles ?? []
+                Roles = roles ?? [],
+                FeatureGrants = NewMemberFeatureGrants()
             };
         }
 
@@ -509,7 +526,9 @@ namespace Identifier.DomainService.People
                     EventQueue = IdentifierConstants.IdentifierQueueName,
                     EventType = IdentifierConstants.ProjectPeopleInvitationMailPurpose,
                     TenantId = string.Join(";", tenantIds),
-                    ForceInvitation = forceInvitation
+                    ForceInvitation = forceInvitation,
+                    ReportFailure = true,
+                    RequestedByUserId = BlocksContext.GetContext()?.UserId
                 };
 
                 await _invitationMessenger.SendInvitationRequestToIamAsync(createUserCommand);
@@ -703,6 +722,7 @@ namespace Identifier.DomainService.People
                     "IAM rejected the invitation for UserId: {UserId}. Reason: {FailureReason}",
                     @event.UserId,
                     string.IsNullOrWhiteSpace(@event.FailureReason) ? "(none provided)" : @event.FailureReason);
+                await HandleRefusedInvitationAsync(@event);
                 return false;
             }
 
@@ -712,8 +732,7 @@ namespace Identifier.DomainService.People
                 return false;
             }
 
-            if (!string.Equals(@event.EventType, IdentifierConstants.ProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(@event.EventType, IdentifierConstants.LegacyProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase))
+            if (!IsProjectInvitation(@event.EventType))
             {
                 _logger.LogInformation("Ignoring CreateUserByEmailPostEvent with unrelated EventType: {EventType}", @event.EventType);
                 return false;
@@ -791,6 +810,104 @@ namespace Identifier.DomainService.People
                 throw;
             }
         }
+
+        private static bool IsProjectInvitation(string? eventType) =>
+            string.Equals(eventType, IdentifierConstants.ProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(eventType, IdentifierConstants.LegacyProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// IAM refused an invitation: the roles kept for it are dropped, and the inviter is told in the console's
+        /// notifications. An inviter who is not (or no longer) a member of these environments is not told; the owners are.
+        /// </summary>
+        private async Task HandleRefusedInvitationAsync(CreateUserByEmailPostEvent @event)
+        {
+            if (!IsProjectInvitation(@event.EventType) || string.IsNullOrWhiteSpace(@event.Email)) return;
+
+            var tenantIds = (@event.TenantId ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct()
+                .ToList();
+
+            // The roles are kept per address. A newer invitation of the same person to another project may have
+            // replaced them and still need them.
+            var cachedRoles = await GetCachedInvitationRolesAsync(@event.Email);
+            if (cachedRoles.Count > 0 && cachedRoles.Keys.All(tenantIds.Contains))
+            {
+                await _cacheClient.RemoveKeyAsync(InvitationRolesCacheKey(@event.Email));
+            }
+
+            if (_notificationSender is null) return;
+
+            // Only environments that still exist, of one project: the text names them.
+            var environments = new List<Tenant>();
+            foreach (var tenantId in tenantIds)
+            {
+                var environment = await _peopleRepository.GetProjectByIdAsync(tenantId);
+                if (environment is not null && (environments.Count == 0 || environment.TenantGroupId == environments[0].TenantGroupId))
+                {
+                    environments.Add(environment);
+                }
+            }
+
+            var recipients = await GetRefusedInvitationRecipientsAsync(@event.RequestedByUserId, environments.ConvertAll(e => e.TenantId));
+            if (recipients.Count == 0)
+            {
+                _logger.LogWarning("Nobody to tell about the refused invitation to {TenantIds}", @event.TenantId);
+                return;
+            }
+
+            await _notificationSender.SendAsync(new BuiltInNotification
+            {
+                ConfigurationName = BuiltInNotificationNames.ProjectAccessChanged,
+                Event = "project-invitation-refused",
+                Title = "Invitation not sent",
+                Description = $"{@event.Email} could not be invited to {DescribeEnvironments(environments)}. {DescribeRefusal(@event.FailureReason)}",
+                IsSuccess = false,
+                Ids = new Dictionary<string, string?>
+                {
+                    ["projectGroupId"] = environments[0].TenantGroupId,
+                    ["projectKeys"] = string.Join(",", environments.Select(e => e.TenantId))
+                },
+                UserIds = recipients
+            });
+        }
+
+        private async Task<List<string>> GetRefusedInvitationRecipientsAsync(string? inviterUserId, List<string> tenantIds)
+        {
+            if (tenantIds.Count == 0) return [];
+
+            if (!string.IsNullOrWhiteSpace(inviterUserId))
+            {
+                var rows = await _peopleRepository.GetProjectPeoplesAsync(inviterUserId, tenantIds) ?? [];
+                if (rows.Exists(r => r.IsCreator || r.IsInvitationConfirmed)) return [inviterUserId];
+            }
+
+            var owners = new List<string>();
+            foreach (var tenantId in tenantIds)
+            {
+                var owner = await _peopleRepository.GetOwnerUserIdAsync([tenantId]);
+                if (!string.IsNullOrWhiteSpace(owner) && !owners.Contains(owner)) owners.Add(owner);
+            }
+
+            return owners;
+        }
+
+        /// <summary>For example <c>Webshop (dev, stg)</c>.</summary>
+        private static string DescribeEnvironments(List<Tenant> environments)
+        {
+            var name = environments.Select(e => e.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "your project";
+            var labels = environments.Select(e => e.Environment).Where(e => !string.IsNullOrWhiteSpace(e)).Distinct().ToList();
+            return labels.Count == 0 ? name : $"{name} ({string.Join(", ", labels)})";
+        }
+
+        /// <summary>IAM's reason in plain words. A reason this version does not know is not repeated.</summary>
+        private static string DescribeRefusal(string? failureReason) => failureReason switch
+        {
+            "too_many_permissions" => "The new account would get more access than the person who invited them may give.",
+            "email_not_allowed" => "This email address is not allowed to have an account.",
+            "signup_policy_not_met" => "This email address does not meet the sign-up rules.",
+            _ => "The account could not be created."
+        };
 
         /// <summary>
         /// Every project people row of <paramref name="userId"/> that is still awaiting confirmation within
@@ -1068,14 +1185,15 @@ namespace Identifier.DomainService.People
             // The ownership half of this check moved to [ProjectPolicy(OwnerOnly = true)] on the
             // endpoint. Refusing a transfer to yourself is a business rule, not authorization,
             // so it stays here.
-            if (NormalizeEmail(bc.UserName) == request.TransferToUserEmail)
+            if (user.ItemId == bc.UserId || NormalizeEmail(bc.UserName) == request.TransferToUserEmail)
             {
                 return new BaseResponse { Errors = new Dictionary<string, string> { { "own_project", "You are not allowed to transfer ownership of this projects" } } };
             }
 
             var ownerProjectPeoples = await _peopleRepository.GetProjectPeoplesAsync(bc.UserId, tenantids);
-            await _peopleRepository.UpdateProjectPeopleOwnerShipAsync([.. ownerProjectPeoples.Select(p => p.ItemId)], false);
 
+            // The new owner becomes the owner everywhere first, and only then is ownership taken from the old one: a
+            // failure in between leaves the project with an owner (two for a moment), never with none.
             List<string> projectPeopleIds = [];
 
             foreach (var tenantdId in tenantids)
@@ -1104,6 +1222,10 @@ namespace Identifier.DomainService.People
 
             if (projectPeopleIds.Count > 0)
                 await _peopleRepository.UpdateProjectPeopleOwnerShipAsync(projectPeopleIds, true);
+
+            // The old owner keeps working in every environment, as a contributor with full access, until the new
+            // owner decides otherwise.
+            await _peopleRepository.DemoteOwnerRowsAsync([.. ownerProjectPeoples.Select(p => p.ItemId)]);
 
             if (_notificationSender is not null)
             {

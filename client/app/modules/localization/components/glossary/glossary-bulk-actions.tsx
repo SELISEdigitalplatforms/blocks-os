@@ -1,8 +1,18 @@
 import { useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { useQuery } from "@tanstack/react-query";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useT } from "@seliseblocks/genesis-os/i18n";
-import { Archive, CheckCircle2, Globe, LoaderCircle, Tag, Trash, TriangleAlert, X } from "lucide-react";
+import {
+  Archive,
+  CheckCircle2,
+  Globe,
+  LoaderCircle,
+  Tag,
+  Trash,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Alert, AlertDescription } from "@/modules/localization/components/shared/alert/alert";
 import { Input } from "@/components/ui-kits/input/input";
@@ -171,8 +181,13 @@ const TagModuleDialog = ({
   const [moduleId, setModuleId] = useState("");
   // Tagging replaces the module's whole list, so it must start from every existing tag (C7).
   // Only data fetched for this dialog counts: a cached list may miss tags added since.
-  const { data: existing, isLoading, isError, isFetching, isFetchedAfterMount } =
-    useGetAllModuleGlossaries(moduleId);
+  const {
+    data: existing,
+    isLoading,
+    isError,
+    isFetching,
+    isFetchedAfterMount,
+  } = useGetAllModuleGlossaries(moduleId);
   const canTag =
     !!moduleId && !isLoading && !isError && !!existing && isFetchedAfterMount && !isFetching;
 
@@ -211,7 +226,12 @@ const TagModuleDialog = ({
         <Button
           type="button"
           disabled={!canTag}
-          onClick={() => onConfirm(moduleId, (existing ?? []).map((glossary) => glossary.itemId))}
+          onClick={() =>
+            onConfirm(
+              moduleId,
+              (existing ?? []).map((glossary) => glossary.itemId),
+            )
+          }
         >
           {t("GLOSSARY_BULK.TAG")}
         </Button>
@@ -253,6 +273,8 @@ const GlossaryBulkActions = ({
   const { run, progress, isRunning } = useGlossaryBulk();
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [failures, setFailures] = useState<GlossaryBulkFailure[]>([]);
+  // Every bulk action changes glossary terms: `glossary::manage` (SPEC37 H13).
+  const canManage = useCan()("glossary", "manage");
 
   const execute = async (action: GlossaryBulkAction) => {
     setDialog(null);
@@ -261,14 +283,20 @@ const GlossaryBulkActions = ({
     try {
       result = await run(action, selected);
     } catch (error) {
-      toast({ variant: "destructive", title: t("common:ERROR"), description: formatErrorMessage(error) });
+      toast({
+        variant: "destructive",
+        title: t("common:ERROR"),
+        description: formatErrorMessage(error),
+      });
       return;
     }
     if (!result) return;
     toast({
       variant: result.failed.length === 0 ? "success" : "destructive",
       title: t(
-        result.failed.length === 0 ? "GLOSSARY_BULK.RESULT_SUCCESS" : "GLOSSARY_BULK.RESULT_PARTIAL",
+        result.failed.length === 0
+          ? "GLOSSARY_BULK.RESULT_SUCCESS"
+          : "GLOSSARY_BULK.RESULT_PARTIAL",
       ),
       description: t(
         action.kind === "delete"
@@ -281,6 +309,7 @@ const GlossaryBulkActions = ({
     onClearSelection();
   };
 
+  if (!canManage) return null;
   return (
     <>
       {selected.length > 0 && (

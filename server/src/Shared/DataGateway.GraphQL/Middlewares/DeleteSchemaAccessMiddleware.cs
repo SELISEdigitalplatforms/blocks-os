@@ -1,6 +1,7 @@
 using Blocks.Genesis.DataAccess.Evaluation;
 using System;
 using DataGateway.DomainService.Entities;
+using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Models;
 using HotChocolate.Resolvers;
 
@@ -25,7 +26,8 @@ public class DeleteSchemaAccessMiddleware
             _next,
             _schema.DeleteAccessLevel,
             nameof(DeleteSchemaAccessMiddleware),
-            _schema.SchemaName);
+            _schema.SchemaName,
+            SchemaAccessIntent.Write);
     }
 
 }

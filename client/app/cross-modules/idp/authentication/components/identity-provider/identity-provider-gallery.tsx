@@ -16,6 +16,7 @@ import {
   PROVIDER_CONFIG,
   SOCIAL_CARD_TAGS,
 } from "./identity-provider-visual.constant";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.identity-provider";
 
@@ -133,6 +134,8 @@ function NotConfiguredPill() {
  */
 function AddProviderButton({ label, onAdd }: { label: string; onAdd: () => void }) {
   const { t } = useT(I18N_MODULE);
+  const can = useCan();
+  if (!can("identity-providers", "manage")) return null;
   return (
     <Button
       type="button"

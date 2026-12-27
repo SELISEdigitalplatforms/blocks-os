@@ -1,7 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
 import { mockProjectStoreFactory } from "@/test-utils/__mocks__";
 import { grant, resetGrant } from "@/test-utils/__mocks__/grant-scope.mock";
 import type { IPolicyItem } from "../../models/data-service";
@@ -15,7 +18,10 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@seliseblocks/genesis-os")>()),
   ...mockProjectStoreFactory(),
 }));
-vi.mock("@/components/ui-kits/tooltip/tooltip", () => import("@/test-utils/__mocks__/tooltip.mock"));
+vi.mock(
+  "@/components/ui-kits/tooltip/tooltip",
+  () => import("@/test-utils/__mocks__/tooltip.mock"),
+);
 vi.mock("@blocks-idp/data-access/gateway/hooks/use-configuration", () => ({
   useGetPolicyData: () => ({
     data: { isSuccess: true, data: h.policies },
@@ -31,6 +37,7 @@ vi.mock("@blocks-idp/data-access/gateway/hooks/use-configuration", () => ({
 }));
 
 import { SchemaAccessControlView } from "./schema-access-control-view";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 // READ, at schema level by default, currently Requester.
 const renderView = ({ level = "row" as "row" | "column", defaultAccessLevel = 1 } = {}) =>
@@ -46,7 +53,8 @@ const renderView = ({ level = "row" as "row" | "column", defaultAccessLevel = 1 
     />,
   );
 
-const tierOptions = () => screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"));
+const tierOptions = () =>
+  screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"));
 
 describe("SchemaAccessControlView: who is allowed", () => {
   beforeEach(() => {
@@ -121,11 +129,22 @@ describe("SchemaAccessControlView: Custom with no rule sets", () => {
     await user.click(await screen.findByRole("button", { name: "Save anyway" }));
 
     await waitFor(() => expect(h.configure).toHaveBeenCalledTimes(1));
-    expect(h.configure).toHaveBeenCalledWith(expect.objectContaining({ schemaId: "role-id", operation: 0, policyType: 0, accessLevel: 3 }));
+    expect(h.configure).toHaveBeenCalledWith(
+      expect.objectContaining({ schemaId: "role-id", operation: 0, policyType: 0, accessLevel: 3 }),
+    );
   });
 
   it("does not ask when a rule set already exists for this operation", async () => {
-    h.policies = [{ itemId: "p1", policyName: "Owner", operation: 0, fieldNames: [], isAllowPolicy: true, ruleGroup: { logicalOperator: 0, rules: [], groups: [] } as never }];
+    h.policies = [
+      {
+        itemId: "p1",
+        policyName: "Owner",
+        operation: 0,
+        fieldNames: [],
+        isAllowPolicy: true,
+        ruleGroup: { logicalOperator: 0, rules: [], groups: [] } as never,
+      },
+    ];
     const user = userEvent.setup();
     renderView();
 
@@ -145,5 +164,36 @@ describe("SchemaAccessControlView: Custom with no rule sets", () => {
 
     await waitFor(() => expect(h.configure).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("SchemaAccessControlView access (SPEC37 Appendix B)", () => {
+  beforeEach(() => {
+    h.policies = [];
+    resetGrant();
+  });
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <SchemaAccessControlView
+          schemaFields={[]}
+          schemaName="Role"
+          schemaId="role-id"
+          level="row"
+          operation={0}
+          fieldNames={[]}
+          defaultAccessLevel={1}
+        />
+      </WithGrants>,
+    );
+
+  it("without data-gateway::edit or data-access::manage the policies are read-only", () => {
+    const { container } = renderAs(["data-access::view", "data-gateway::view"]);
+    expect(container.querySelector("fieldset")?.disabled).toBe(true);
+  });
+
+  it.each([["data-gateway::edit"], ["data-access::manage"]])("%s may change them", (grant) => {
+    const { container } = renderAs([grant]);
+    expect(container.querySelector("fieldset")?.disabled).toBe(false);
   });
 });

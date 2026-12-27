@@ -30,6 +30,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { PlatformTenantsPage } from "@/pages/platform-admin/platform-tenants-page";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const tenant = (overrides: Record<string, unknown> = {}) => ({
   tenantId: "T-1",
@@ -245,5 +246,39 @@ describe("PlatformTenantsPage", () => {
         expect.objectContaining({ title: "Could not renew the certificate" }),
       ),
     );
+  });
+});
+
+describe("PlatformTenantsPage access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) => {
+    const Wrapper = createWrapper();
+    return render(
+      <WithGrants grants={grants}>
+        <Wrapper>
+          <MemoryRouter initialEntries={["/app/env-1/platform-admin/tenants"]}>
+            <Routes>
+              <Route path="/app/:itemId/platform-admin/tenants" element={<PlatformTenantsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </Wrapper>
+      </WithGrants>,
+    );
+  };
+
+  it("the platform role without tenants::renew: no Renew", async () => {
+    h.getAccess.mockResolvedValue(access(true));
+    h.getTenants.mockResolvedValue(page([tenant({ name: "Blocks Cloud" })]));
+    renderAs(["tenants::view"]);
+    expect(await screen.findByText("Blocks Cloud")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Renew certificate/ })).toBeNull();
+  });
+
+  it("tenants::renew with the platform role brings Renew", async () => {
+    h.getAccess.mockResolvedValue(access(true));
+    h.getTenants.mockResolvedValue(page([tenant({ name: "Blocks Cloud" })]));
+    renderAs(["tenants::view", "tenants::renew"]);
+    expect(
+      await screen.findByRole("button", { name: "Renew certificate: Blocks Cloud" }),
+    ).toBeTruthy();
   });
 });

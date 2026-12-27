@@ -1,3 +1,4 @@
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Configuration.DomainService.Mail.RequestModel;
@@ -10,6 +11,8 @@ using Configuration.DomainService.Storage.Entities;
 using Configuration.DomainService.Storage.RequestModel;
 using Configuration.DomainService.Storage.Repositories;
 using Configuration.DomainService.Storage.Validators;
+using Configuration.DomainService.Storage;
+using Configuration.DomainService.Tests.Webhooks;
 using StorageSettings = DomainService.Configuration.StorageSettings;
 using FluentAssertions;
 using Moq;
@@ -22,7 +25,92 @@ namespace Configuration.DomainService.Tests.Validators
     {
         private readonly Mock<IStorageConfigurationRepository> _repo = new();
 
-        private StorageConfigurationValidator Validator() => new(_repo.Object);
+        private readonly TableDnsResolver _dns = new()
+        {
+            Hosts =
+            {
+                ["sftp.example.com"] = [IPAddress.Parse("93.184.216.34")],
+                ["s3.example.com"] = [IPAddress.Parse("93.184.216.34")],
+                ["localhost"] = [IPAddress.Loopback, IPAddress.IPv6Loopback],
+                ["files.internal.example"] = [IPAddress.Parse("10.1.2.3")],
+                ["mixed.example.com"] = [IPAddress.Parse("93.184.216.34"), IPAddress.Parse("192.168.1.5")]
+            }
+        };
+
+        private StorageConfigurationValidator Validator() => new(_repo.Object, _dns);
+
+        private static SaveStorageConfigurationRequest HostRequest(string strategy, string? host) => new()
+        {
+            Name = "own-server",
+            StorageStrategy = strategy,
+            Host = host,
+            UserName = "user",
+            Password = "pass",
+            RemoteBasePath = "/data",
+            AccessKey = "access",
+            SecretKey = "secret"
+        };
+
+        [Theory]
+        [InlineData("SftpStorage", "sftp.example.com")]
+        [InlineData("SftpStorage", "93.184.216.34")]
+        [InlineData("S3Compatible", "https://s3.example.com")]
+        [InlineData("S3Compatible", "http://s3.example.com:9000/")]
+        [InlineData("S3Compatible", "s3.example.com:9000")]
+        public async Task Validate_Create_PublicHost_IsValid(string strategy, string host)
+        {
+            var result = await Validator().ValidateAsync(HostRequest(strategy, host));
+
+            result.IsValid.Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData("SftpStorage", "127.0.0.1")]
+        [InlineData("SftpStorage", "10.255.255.1")]
+        [InlineData("SftpStorage", "2130706433")]
+        [InlineData("SftpStorage", "127.1")]
+        [InlineData("SftpStorage", "localhost")]
+        [InlineData("SftpStorage", "files.internal.example")]
+        [InlineData("SftpStorage", "mixed.example.com")]
+        [InlineData("SftpStorage", "unknown.example.com")]
+        [InlineData("S3Compatible", "http://127.0.0.1:5000")]
+        [InlineData("S3Compatible", "https://169.254.1.1")]
+        [InlineData("S3Compatible", "http://[::1]:9000")]
+        [InlineData("S3Compatible", "http://[::ffff:10.0.0.1]")]
+        [InlineData("S3Compatible", "192.168.1.5:9000")]
+        [InlineData("S3Compatible", "http://user@files.internal.example")]
+        [InlineData("S3Compatible", "https://unknown.example.com")]
+        [InlineData("S3Compatible", "ftp://s3.example.com")]
+        [InlineData("S3Compatible", "https://")]
+        public async Task Validate_Create_HostWithoutPublicAddress_FailsOnHost(string strategy, string host)
+        {
+            var result = await Validator().ValidateAsync(HostRequest(strategy, host));
+
+            result.Errors.Should().ContainSingle().Which.Should().Match<FluentValidation.Results.ValidationFailure>(e =>
+                e.PropertyName == nameof(SaveStorageConfigurationRequest.Host) && e.ErrorMessage == StorageConfigurationMessages.HostNotPublic);
+        }
+
+        [Theory]
+        [InlineData("SftpStorage")]
+        [InlineData("S3Compatible")]
+        public async Task Validate_Create_EmptyHost_ReportsOneError(string strategy)
+        {
+            var result = await Validator().ValidateAsync(HostRequest(strategy, ""));
+
+            result.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Host must not be empty.");
+        }
+
+        [Fact]
+        public async Task Validate_Update_DoesNotCheckTheHost()
+        {
+            var request = HostRequest("SftpStorage", "10.1.2.3");
+            request.UpdateRequest = true;
+            request.ItemId = "existing-id";
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.IsValid.Should().BeTrue();
+        }
 
         [Fact]
         public async Task Validate_Create_NameAlreadyTaken_FailsOnName()

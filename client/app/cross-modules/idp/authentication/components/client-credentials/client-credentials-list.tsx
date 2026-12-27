@@ -38,6 +38,7 @@ import {
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import { KVDetailItem } from "../kv-detail-item";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { OneTimeSecret, OneTimeSecretDialog } from "../one-time-secret-dialog";
 
 const KEY_ERROR_GENERIC = "CLIENT_CREDENTIALS_LIST.ERROR_GENERIC";
@@ -87,7 +88,14 @@ const CREATED_DATE: UiDateFormat = {
 
 const DATE_TIME: UiDateFormat = {
   englishPattern: "dd/MM/yyyy HH:mm",
-  intl: { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  intl: {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  },
 };
 
 const formatDateTime = (value?: string) => {
@@ -227,6 +235,8 @@ const ClientCredentialRow = ({
   onEdit,
 }: ClientCredentialRowProps) => {
   const { t } = useT("os.idp.client-credentials");
+  // Edit, rotate, status and delete all change the credential (SPEC37 H13).
+  const canManage = useCan()("client-credentials", "manage");
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [showStatusDialog, setShowStatusDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -369,87 +379,89 @@ const ClientCredentialRow = ({
           {createdAt}
         </TableCell>
         <TableCell className="py-3.5 pr-4 text-right" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center justify-end gap-1">
-            {onEdit && (
+          {canManage && (
+            <div className="flex items-center justify-end gap-1">
+              {onEdit && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-7 p-0"
+                      aria-label={t("CLIENT_CREDENTIALS_LIST.EDIT")}
+                      onClick={() => onEdit(item)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t("common:EDIT")}</TooltipContent>
+                </Tooltip>
+              )}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 w-7 p-0"
-                    aria-label={t("CLIENT_CREDENTIALS_LIST.EDIT")}
-                    onClick={() => onEdit(item)}
+                    className="h-7 w-7 p-0 text-muted-foreground hover:text-high-emphasis"
+                    aria-label={t("CLIENT_CREDENTIALS_LIST.ROTATE_SECRET_LABEL")}
+                    onClick={() => setShowRotateDialog(true)}
+                    disabled={isRotating}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
+                    <RotateCw className={cn("h-3.5 w-3.5", isRotating && "animate-spin")} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>{t("common:EDIT")}</TooltipContent>
+                <TooltipContent>{t("CLIENT_CREDENTIALS_LIST.ROTATE_SECRET")}</TooltipContent>
               </Tooltip>
-            )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 w-7 p-0 text-muted-foreground hover:text-high-emphasis"
-                  aria-label={t("CLIENT_CREDENTIALS_LIST.ROTATE_SECRET_LABEL")}
-                  onClick={() => setShowRotateDialog(true)}
-                  disabled={isRotating}
-                >
-                  <RotateCw className={cn("h-3.5 w-3.5", isRotating && "animate-spin")} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t("CLIENT_CREDENTIALS_LIST.ROTATE_SECRET")}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={cn(
-                    "h-7 w-7 p-0",
-                    isActive
-                      ? "text-emerald-600 hover:text-destructive"
-                      : "text-muted-foreground hover:text-emerald-600",
-                  )}
-                  aria-label={
-                    isActive
-                      ? t("CLIENT_CREDENTIALS_LIST.DISABLE_LABEL")
-                      : t("CLIENT_CREDENTIALS_LIST.ENABLE_LABEL")
-                  }
-                  onClick={() => setShowStatusDialog(true)}
-                  disabled={isUpdating}
-                >
-                  {isActive ? (
-                    <Power className="h-3.5 w-3.5" />
-                  ) : (
-                    <PowerOff className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {isActive
-                  ? t("CLIENT_CREDENTIALS_LIST.DISABLE")
-                  : t("CLIENT_CREDENTIALS_LIST.ENABLE")}
-              </TooltipContent>
-            </Tooltip>
-            <span className="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                  aria-label={t("CLIENT_CREDENTIALS_LIST.DELETE_LABEL")}
-                  onClick={() => setShowDeleteDialog(true)}
-                  disabled={isDeleting}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t("common:DELETE")}</TooltipContent>
-            </Tooltip>
-          </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={cn(
+                      "h-7 w-7 p-0",
+                      isActive
+                        ? "text-emerald-600 hover:text-destructive"
+                        : "text-muted-foreground hover:text-emerald-600",
+                    )}
+                    aria-label={
+                      isActive
+                        ? t("CLIENT_CREDENTIALS_LIST.DISABLE_LABEL")
+                        : t("CLIENT_CREDENTIALS_LIST.ENABLE_LABEL")
+                    }
+                    onClick={() => setShowStatusDialog(true)}
+                    disabled={isUpdating}
+                  >
+                    {isActive ? (
+                      <Power className="h-3.5 w-3.5" />
+                    ) : (
+                      <PowerOff className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {isActive
+                    ? t("CLIENT_CREDENTIALS_LIST.DISABLE")
+                    : t("CLIENT_CREDENTIALS_LIST.ENABLE")}
+                </TooltipContent>
+              </Tooltip>
+              <span className="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                    aria-label={t("CLIENT_CREDENTIALS_LIST.DELETE_LABEL")}
+                    onClick={() => setShowDeleteDialog(true)}
+                    disabled={isDeleting}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t("common:DELETE")}</TooltipContent>
+              </Tooltip>
+            </div>
+          )}
         </TableCell>
       </TableRow>
 

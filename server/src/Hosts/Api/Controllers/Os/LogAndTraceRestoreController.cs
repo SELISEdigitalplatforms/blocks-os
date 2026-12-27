@@ -93,7 +93,8 @@ namespace Api.Controllers.Os
         /// check, the security context) that the other read paths now mask. Answer 403 until an export that masks
         /// exists; <c>ILogTraceRestoreService.BuildParquetDownloadAsync</c> is kept for that.
         /// </summary>
-        [HttpPost]
+        // Disabled action, always 403, changes no state: antiforgery does not apply.
+        [HttpPost] // nosemgrep: csharp.dotnet.security.mvc-missing-antiforgery.mvc-missing-antiforgery
         [ProtectedEndPoint("blocks-os::lmt-restore::download-parquet")]
         public IActionResult DownloadParquet() =>
             StatusCode(StatusCodes.Status403Forbidden, new { error = "parquet_download_disabled" });

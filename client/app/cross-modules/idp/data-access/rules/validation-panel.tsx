@@ -33,6 +33,7 @@ import {
   type RuleVariableContext,
   type ValidationTypeValue,
 } from "./validation-rules.util";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.rules";
 
@@ -71,8 +72,8 @@ function RuleRow({
 }: Readonly<{
   rule: ISchemaFieldValidation;
   disabled: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }>) {
   const { t } = useT(I18N_MODULE);
   return (
@@ -97,28 +98,32 @@ function RuleRow({
         )}
       </div>
       <div className="flex shrink-0 gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-foreground"
-          aria-label={t("VALIDATION_PANEL.EDIT_RULE", { type: ruleTypeLabel(rule.type) })}
-          disabled={disabled}
-          onClick={onEdit}
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-rose-500"
-          aria-label={t("VALIDATION_PANEL.DELETE_RULE", { type: ruleTypeLabel(rule.type) })}
-          disabled={disabled}
-          onClick={onDelete}
-        >
-          <Trash className="h-3.5 w-3.5" />
-        </Button>
+        {onEdit && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+            aria-label={t("VALIDATION_PANEL.EDIT_RULE", { type: ruleTypeLabel(rule.type) })}
+            disabled={disabled}
+            onClick={onEdit}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        )}
+        {onDelete && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-muted-foreground hover:text-rose-500"
+            aria-label={t("VALIDATION_PANEL.DELETE_RULE", { type: ruleTypeLabel(rule.type) })}
+            disabled={disabled}
+            onClick={onDelete}
+          >
+            <Trash className="h-3.5 w-3.5" />
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -145,6 +150,11 @@ export function ValidationPanel({
   listLabel,
 }: Readonly<ValidationPanelProps>) {
   const { t } = useT(I18N_MODULE);
+  const can = useCan();
+  // SPEC37 Appendix B: changing a rule needs data-gateway::edit or data-access::manage; adding or
+  // deleting one needs data-gateway::edit.
+  const canChange = can("data-gateway", "edit") || can("data-access", "manage");
+  const canAddOrDelete = can("data-gateway", "edit");
   const [rules, setRules] = useState<ISchemaFieldValidation[]>(initialRules);
   const [form, setForm] = useState<(RuleDraft & { editingIndex?: number }) | null>(null);
   const [touched, setTouched] = useState(false);
@@ -203,15 +213,22 @@ export function ValidationPanel({
                   key={`${rule.type}-${index}`}
                   rule={rule}
                   disabled={isPending}
-                  onEdit={() => {
-                    setForm({ ...draftFromRule(rule), editingIndex: index });
-                    setTouched(false);
-                  }}
-                  onDelete={() =>
-                    void save(
-                      rules.filter((_, i) => i !== index),
-                      t("VALIDATION_PANEL.DELETED"),
-                    )
+                  onEdit={
+                    canChange
+                      ? () => {
+                          setForm({ ...draftFromRule(rule), editingIndex: index });
+                          setTouched(false);
+                        }
+                      : undefined
+                  }
+                  onDelete={
+                    canAddOrDelete
+                      ? () =>
+                          void save(
+                            rules.filter((_, i) => i !== index),
+                            t("VALIDATION_PANEL.DELETED"),
+                          )
+                      : undefined
                   }
                 />
               ))
@@ -290,21 +307,23 @@ export function ValidationPanel({
               </div>
             </div>
           ) : (
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full gap-2 border-border text-foreground hover:border-primary/40 hover:text-primary"
-              onClick={() => {
-                const draft = newDraft(fieldType);
-                if (draft.type === VALIDATION_TYPE.Reference && hasOtherReference)
-                  draft.type = typeOptions[0];
-                setForm(draft);
-                setTouched(false);
-              }}
-            >
-              <Plus className="h-4 w-4" />
-              {t("VALIDATION_PANEL.ADD_VALIDATION")}
-            </Button>
+            canAddOrDelete && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full gap-2 border-border text-foreground hover:border-primary/40 hover:text-primary"
+                onClick={() => {
+                  const draft = newDraft(fieldType);
+                  if (draft.type === VALIDATION_TYPE.Reference && hasOtherReference)
+                    draft.type = typeOptions[0];
+                  setForm(draft);
+                  setTouched(false);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                {t("VALIDATION_PANEL.ADD_VALIDATION")}
+              </Button>
+            )
           )}
         </div>
       </ScrollArea>

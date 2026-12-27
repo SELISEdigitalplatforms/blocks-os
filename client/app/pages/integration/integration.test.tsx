@@ -24,6 +24,7 @@ vi.mock("@/cross-modules/integration/components/one-time-secret-dialog", () => (
 }));
 
 import IntegrationPage from "./integration";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { integrationTransferApi } from "@/cross-modules/integration/components/integration-transfer-actions";
 
 const connection = (itemId: string, connectionName: string) => ({
@@ -82,5 +83,23 @@ describe("IntegrationPage export selection", () => {
     expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
     await user.click(screen.getByRole("checkbox", { name: "Select all" }));
     expect(exportButton().getAttribute("aria-label")).toBe("Export all");
+  });
+});
+
+describe("IntegrationPage access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    h.connections = [connection("c1", "Blog")];
+  });
+
+  it("view only: no Add connection, import or export", () => {
+    render(
+      <WithGrants grants={["integrations::view"]}>
+        <QueryClientProvider client={new QueryClient()}>
+          <IntegrationPage />
+        </QueryClientProvider>
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: "Add connection" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
   });
 });

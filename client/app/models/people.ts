@@ -52,6 +52,11 @@ export interface SharedEnvironment {
   isInvitationConfirmed: boolean;
   isCreator: boolean;
   enviroment: string; // Note: API has typo "enviroment" instead of "environment"
+  /**
+   * What the person holds in this environment: `["*"]` full, `[]` nothing, `null` when the row
+   * has no grants field yet. Sent to the project owner only.
+   */
+  featureGrants?: string[] | null;
 }
 
 export interface PeopleDetails {

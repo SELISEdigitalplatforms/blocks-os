@@ -416,7 +416,8 @@ export async function templateLifecycleFlow(page: Page, created: CreatedTemplate
   await expect(tabpanel.getByText(/^\d+–\d+ of \d+$/)).toBeVisible({ timeout: 15_000 });
 
   const source = (await rowsNamed(page, created.name, 1)).first();
-  const sourceLanguage = (await source.getByRole("cell").nth(1).innerText()).trim();
+  // Cell 0 is the export checkbox (c988f7ec), cell 1 the name, cell 2 the language.
+  const sourceLanguage = (await source.getByRole("cell").nth(2).innerText()).trim();
   expect(sourceLanguage, "the Language column shows the template's language").not.toBe("");
 
   // ---------- H9 / C2 / C3 UI: Edit keeps Name and Language read-only ----------

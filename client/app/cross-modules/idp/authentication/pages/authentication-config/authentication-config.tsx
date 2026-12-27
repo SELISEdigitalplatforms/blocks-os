@@ -25,12 +25,15 @@ import {
   OrganizationConfig,
 } from "@blocks-idp/iam/modules/organization-management";
 import { InviteUser } from "@blocks-idp/iam/modules/user-management";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 export const AuthenticationConfigLayout = () => {
   const { t } = useT("os.idp.auth");
   const { pathname } = useLocation();
   const scoped = useScopedPath();
   const currentPath = pathname.split("/").pop() ?? "config";
+  // Header actions only for a member holding the operation they need (SPEC37 H13).
+  const can = useCan();
 
   // Shared via URL — the email-template child route reads the same key to know when to open
   const [configureOpen, setConfigureOpen] = useQueryState(
@@ -68,22 +71,24 @@ export const AuthenticationConfigLayout = () => {
 
   const headerActions = (
     <>
-      {currentPath === "users" && <InviteUser />}
+      {currentPath === "users" && can("users", "create") && <InviteUser />}
       {currentPath === "organizations" && (
         <>
-          <OrganizationConfig />
-          <AddOrganization />
+          {can("organizations", "manage") && <OrganizationConfig />}
+          {can("organizations", "create") && <AddOrganization />}
         </>
       )}
-      {currentPath === "roles" && (
+      {currentPath === "roles" && can("roles", "manage") && (
         <>
           <IamTransferActions />
           <AddRole />
         </>
       )}
-      {currentPath === "signup-link-configurations" && <AddConfigurationHeader />}
+      {currentPath === "signup-link-configurations" && can("signup-links", "manage") && (
+        <AddConfigurationHeader />
+      )}
       {currentPath === "signup-link-activity" && <ActivityRefreshHeader />}
-      {currentPath === "permissions" && (
+      {currentPath === "permissions" && can("permissions", "manage") && (
         <>
           <IamTransferActions />
           <Link to={scoped("iam/permission-detail/new")}>
@@ -91,7 +96,7 @@ export const AuthenticationConfigLayout = () => {
           </Link>
         </>
       )}
-      {currentPath === "email-template" && (
+      {currentPath === "email-template" && can("iam-settings", "manage") && (
         <Button
           variant="outline"
           size="default"

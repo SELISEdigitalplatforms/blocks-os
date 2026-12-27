@@ -32,6 +32,7 @@ import { DependentPermissions } from "../dependent-permissions";
 import { PermissionGroupCombobox } from "@blocks-idp/iam/components/permission-group-combobox/permission-group-combobox";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import { Banner } from "@/components/ui-kits/banner/banner";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 type PermissionFormProps = {
   onSave: (data: PermissionFormSchemaType) => void;
   isPending: boolean;
@@ -50,7 +51,10 @@ export const PermissionForm = ({
   readOnlyReason,
 }: PermissionFormProps) => {
   const { t } = useT("os.idp.permissions");
-  const isReadOnly = isPermissionFormReadOnly(isBuiltIn) || Boolean(readOnlyReason);
+  const isLockedByRule = isPermissionFormReadOnly(isBuiltIn) || Boolean(readOnlyReason);
+  // Without `permissions::manage` the form only shows the permission (SPEC37 H13).
+  const canManage = useCan()("permissions", "manage");
+  const isReadOnly = isLockedByRule || !canManage;
   const form = useForm({
     values: values || permissionFormDefaultValue,
     resolver: zodResolver(permissionFormSchema),
@@ -62,7 +66,7 @@ export const PermissionForm = ({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="grid grid-cols-1 gap-4">
-        {isReadOnly ? (
+        {isLockedByRule ? (
           <Banner
             variant="warning"
             title={t("PERMISSION_FORM.READ_ONLY_TITLE")}
@@ -260,9 +264,11 @@ export const PermissionForm = ({
             )}
           </CardContent>
           <CardFooter className="mt-4 justify-end">
-            <Button className="min-w-[80px]" type="submit" disabled={isPending || isReadOnly}>
-              {t("common:SAVE")}
-            </Button>
+            {canManage && (
+              <Button className="min-w-[80px]" type="submit" disabled={isPending || isReadOnly}>
+                {t("common:SAVE")}
+              </Button>
+            )}
           </CardFooter>
         </Card>
       </form>

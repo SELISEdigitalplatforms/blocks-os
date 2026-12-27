@@ -4,7 +4,10 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TRACE_REQUEST_SOURCE_TYPE, TRACE_REQUEST_STATUS } from "@blocks-lmt/constants/trace.constant";
+import {
+  TRACE_REQUEST_SOURCE_TYPE,
+  TRACE_REQUEST_STATUS,
+} from "@blocks-lmt/constants/trace.constant";
 
 const h = vi.hoisted(() => ({
   getRequestId: vi.fn(),
@@ -35,6 +38,7 @@ vi.mock("@blocks-lmt/hooks/use-trace", () => ({
 }));
 
 import { RestoredTracesTab } from "./restored-traces-tab";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const makeWrapper = () => {
   const Wrapper = ({ children }: { children: ReactNode }) => {
@@ -140,5 +144,42 @@ describe("RestoredTracesTab cancellation", () => {
 
     expect(await screen.findByText(/request cancelled/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: /request cold traces/i })).toBeTruthy();
+  });
+});
+
+describe("RestoredTracesTab access (SPEC37 Appendix B)", () => {
+  beforeEach(() => {
+    h.getRequestId.mockResolvedValue({ requestId: "req-1" });
+    h.getTraceStatus.mockResolvedValue({ status: TRACE_REQUEST_STATUS.processing });
+    h.getRestoredTraces.mockReturnValue({ data: undefined, isLoading: false, isFetching: false });
+    h.getRetentionDays.mockReturnValue({ data: undefined });
+  });
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <RestoredTracesTab
+          sourceType={TRACE_REQUEST_SOURCE_TYPE.cold}
+          projectKey="proj-1"
+          queryParams={{ page: 0, pageSize: 10, search: "" } as never}
+          setQueryParams={vi.fn() as never}
+          sortQueryParams={{ property: "timestamp", isDescending: true }}
+          serviceOptions={[]}
+          serviceLabels={new Map()}
+          selectedServiceNames={[]}
+          hasActiveFilter={false}
+        />
+      </WithGrants>,
+      { wrapper: makeWrapper() },
+    );
+
+  it("without logs::restore a running request shows without Cancel request", async () => {
+    renderAs(["traces::view", "logs::view"]);
+    expect(await screen.findByRole("button", { name: /refresh/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /cancel request/i })).toBeNull();
+  });
+
+  it("logs::restore brings Cancel request", async () => {
+    renderAs(["traces::view", "logs::restore"]);
+    expect(await screen.findByRole("button", { name: /cancel request/i })).toBeTruthy();
   });
 });

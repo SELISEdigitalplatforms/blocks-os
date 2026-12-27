@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Camera } from "lucide-react";
 import {
   useCompleteUpload,
@@ -28,6 +29,8 @@ export const ProfileImageUploader = ({
   containerClassName,
 }: ProfileImageUploaderProps) => {
   const { t } = useT("os.idp.iam-ui");
+  // Uploading a picture is an edit of the person: `users::edit` (SPEC37 Appendix B).
+  const canEdit = useCan()("users", "edit");
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
@@ -127,6 +130,20 @@ export const ProfileImageUploader = ({
     uploadImage(selectedFile);
     event.target.value = "";
   };
+  if (!canEdit) {
+    return (
+      <div className={cn("flex flex-col items-center justify-center", containerClassName)}>
+        <img
+          src={image ?? emptyProfilePhoto}
+          alt={t("PROFILE_IMAGE_UPLOADER.IMAGE_ALT")}
+          className={cn(
+            "aspect-square w-full max-w-[200px] rounded-lg object-cover object-center",
+            className,
+          )}
+        />
+      </div>
+    );
+  }
   return (
     <div className={cn("flex flex-col items-center justify-center", containerClassName)}>
       <input

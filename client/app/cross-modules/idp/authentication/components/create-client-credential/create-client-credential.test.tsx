@@ -9,7 +9,12 @@ const h = vi.hoisted(() => ({
   showSuccessToast: vi.fn(),
   // Multi-org OFF by default keeps the organization picker hidden, so the existing
   // happy paths stay name + lifetime + roles.
-  config: { data: { isMultiOrgEnabled: false }, isLoading: false },
+  config: { data: { isMultiOrgEnabled: false }, isLoading: false } as {
+    data?: { isMultiOrgEnabled: boolean };
+    isLoading: boolean;
+    isError?: boolean;
+  },
+  useConfig: vi.fn(),
 }));
 
 vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
@@ -17,7 +22,10 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
   useProjectStore: () => ({ selectedProject: { tenantId: "tenant-1" } }),
 }));
 vi.mock("@blocks-idp/iam/hooks/use-organization", () => ({
-  useGetOrganizationConfig: () => h.config,
+  useGetOrganizationConfig: (...args: unknown[]) => {
+    h.useConfig(...args);
+    return h.config;
+  },
 }));
 vi.mock("@blocks-idp/iam/components/organization-combobox", () => ({
   OrganizationCombobox: ({ onValueChange }: { onValueChange: (v: string) => void }) => (
@@ -49,6 +57,8 @@ vi.mock("./client-credential-permissions-section", () => ({
 }));
 
 import { CreateClientCredential } from "./create-client-credential";
+import { SILENT_ACCESS_DENIED } from "@/lib/feature-access/access-denied";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import type { IClientCredentialsConfig } from "@blocks-idp/authentication/models/auth.oidc.model";
 
 const FRESH_SECRET = "fresh-secret";
@@ -248,6 +258,42 @@ describe("CreateClientCredential", () => {
 
       await waitFor(() => expect(h.saveClient).toHaveBeenCalledTimes(1));
       expect(h.saveClient.mock.calls[0][0].organizationId).toBe("org-a");
+    });
+
+    it("creates a tenant-wide credential, and says so, when the setting cannot be read (#563)", async () => {
+      // Client Credentials access alone may not open the organization settings.
+      const user = userEvent.setup();
+      h.config = { data: undefined, isLoading: false, isError: true };
+      render(
+        <WithGrants grants={["client-credentials::manage"]}>
+          <CreateClientCredential open hideTrigger />
+        </WithGrants>,
+      );
+
+      expect(screen.getByText(/is created for Default \(tenant-wide\)/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "pick-organization" })).toBeNull();
+
+      await user.type(screen.getByPlaceholderText(NAME_PLACEHOLDER), "My Service");
+      await user.click(screen.getByRole("button", { name: PICK_ROLE }));
+      await user.click(screen.getByRole("button", { name: "Add" }));
+
+      await waitFor(() => expect(h.saveClient).toHaveBeenCalledTimes(1));
+      expect(h.saveClient.mock.calls[0][0].organizationId).toBeUndefined();
+    });
+
+    it("asks for the setting only for a member who can save, without a toast on a refusal (#563)", () => {
+      const renderAs = (grants: string[]) =>
+        render(
+          <WithGrants grants={grants}>
+            <CreateClientCredential open={false} hideTrigger />
+          </WithGrants>,
+        );
+      const asked = (enabled: boolean) => ["tenant-1", { enabled, meta: SILENT_ACCESS_DENIED }];
+
+      renderAs(["client-credentials::view"]);
+      expect(h.useConfig).toHaveBeenLastCalledWith(...asked(false));
+      renderAs(["client-credentials::view", "client-credentials::manage"]);
+      expect(h.useConfig).toHaveBeenLastCalledWith(...asked(true));
     });
 
     it("does not offer to re-scope an existing credential", async () => {

@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-table";
 import { Plug, Settings, ShieldCheck, Trash2 } from "lucide-react";
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { FilterControls } from "@/components/filter-toolbar";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { DASHBOARD_TABLE_PAGE_SIZE } from "../dashboard.constant";
@@ -134,6 +135,7 @@ const buildColumns = (
   guideByDomain: Map<string, IDomainSetupGuideItem>,
   isGuideLoading: boolean,
   certificateState: CertificateCellState,
+  canManageDomains: boolean,
 ) => [
   columnHelper.accessor("domain", {
     header: tStatic(I18N_MODULE, "DOMAIN_TABLE.DOMAIN"),
@@ -170,18 +172,20 @@ const buildColumns = (
       const domain = row.original;
       return (
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            title={tStatic(I18N_MODULE, "DOMAIN_TABLE.DELETE_DOMAIN")}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => onDeleteRequest(domain)}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          <RenderConditionally condition={canManageDomains}>
+            <Button
+              variant="ghost"
+              size="icon"
+              title={tStatic(I18N_MODULE, "DOMAIN_TABLE.DELETE_DOMAIN")}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => onDeleteRequest(domain)}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </RenderConditionally>
 
-          {/* Editing and setup — only while a domain is unverified */}
-          <RenderConditionally condition={!domain.isDomainVerified}>
+          {/* Editing and setup — only while a domain is unverified, and with "Set up domains" */}
+          <RenderConditionally condition={!domain.isDomainVerified && canManageDomains}>
             <Button
               variant="ghost"
               size="icon"
@@ -238,6 +242,7 @@ interface DomainTableProps {
 const NO_CERTIFICATES: CertificatesView = { status: "idle" };
 
 export const DomainTable = ({ data, certificates = NO_CERTIFICATES, ref }: DomainTableProps) => {
+  const canManageDomains = useCan()("overview", "domains");
   const { t } = useT(I18N_MODULE);
   const { mutateAsync, isPending } = useUpdateProject();
   const { data: setupGuide, isLoading: isGuideLoading } = useDomainSetupGuide();
@@ -339,6 +344,7 @@ export const DomainTable = ({ data, certificates = NO_CERTIFICATES, ref }: Domai
       openDomain: openCertificateDomain,
       onOpenChange: handleCertificateOpenChange,
     },
+    canManageDomains,
   );
   const filteredData = useMemo(() => {
     const normalizedSearch = search.toLowerCase();

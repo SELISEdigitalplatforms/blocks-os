@@ -3,6 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useGetRoles } from "@blocks-idp/iam/hooks/use-roles";
 import { userService } from "@blocks-idp/iam/services/user.service";
+import { SILENT_ACCESS_DENIED } from "@/lib/feature-access/access-denied";
 
 /**
  * Resolves the identifiers stored in a secret's access list to readable labels.
@@ -34,6 +35,8 @@ export const useResolvedUserNames = (userIds: string[]): Record<string, string> 
       queryFn: () => userService.getUserById({ id, projectKey: tenantId }),
       retry: false,
       staleTime: 5 * 60 * 1000,
+      // A refused look-up shows the id, without a toast (SPEC37 C12).
+      meta: SILENT_ACCESS_DENIED,
     })),
     combine: (results) => {
       const labels: Record<string, string> = {};

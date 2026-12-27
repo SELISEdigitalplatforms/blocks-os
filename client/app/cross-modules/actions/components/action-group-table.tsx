@@ -16,6 +16,7 @@ import { ACTIONS_I18N_MODULE } from "../constants/actions.constant";
 import { ACTION_TARGETS, type ActionTarget, type IAction } from "../models/actions.model";
 import { buildPayloadExample } from "../utils/action-groups";
 import { isTargetSupported } from "../utils/action-targets";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 interface ActionGroupTableProps {
   title: string;
@@ -199,6 +200,8 @@ function TargetSwitch({
   onTurnOff,
 }: Readonly<TargetSwitchProps>) {
   const { t } = useT(ACTIONS_I18N_MODULE);
+  // Turning an action on or off changes the configuration (SPEC37 H13): locked without `actions::manage`.
+  const canManage = useCan()("actions", "manage");
   if (!isTargetSupported(action, target)) {
     const reason = t("ACTIONS_PAGE.NOT_FOR_FUNCTION_ACTIONS");
     return (
@@ -210,7 +213,7 @@ function TargetSwitch({
   return (
     <Switch
       checked={action[target]}
-      disabled={busy}
+      disabled={busy || !canManage}
       aria-label={label}
       onCheckedChange={(on) => (on ? onTurnOn : onTurnOff)(action, target)}
     />

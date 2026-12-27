@@ -14,6 +14,8 @@ namespace Monitor.DomainService.Health.Services
 {
     public class HealthConfigurationService
     {
+        private const int MinIntervalInSeconds = 30;
+
         private readonly ILogger<HealthConfigurationService> _logger;
         private readonly HealthConfigurationRepoService _healthConfigurationRepoService;
         private readonly HealthCheckService _healthCheckService;
@@ -68,11 +70,15 @@ namespace Monitor.DomainService.Health.Services
                     monitorSourceTypeEnum = parsedEnum;
                 }
 
+                var name = request.Name ?? string.Empty;
+                var refused = RefuseInvalid(name, request.IntervalInSeconds, request.GracePeriodInSeconds);
+                if (refused is not null) return refused;
+
                 var healthConfiguration = new MonitorConfiguration
                 {
                     ItemId = guid,
                     TenantId = request.ProjectKey,
-                    Name = request.Name,
+                    Name = name,
                     RepoName = request.RepoName,
                     RepoId = request.RepoId,
                     Url = url,
@@ -152,6 +158,14 @@ namespace Monitor.DomainService.Health.Services
                     };
                 }
 
+                // An omitted name is null and omitted numbers are 0: those keep the stored value. A value sent back
+                // unchanged is not checked, so a heartbeat saved before these rules can still be paused and edited.
+                var refused = RefuseInvalid(
+                    request.Name == existing.Name ? null : request.Name,
+                    request.IntervalInSeconds == 0 || request.IntervalInSeconds == existing.IntervalInSeconds ? null : request.IntervalInSeconds,
+                    request.GracePeriodInSeconds == existing.GracePeriodInSeconds ? null : request.GracePeriodInSeconds);
+                if (refused is not null) return refused;
+
                 // Update only allowed fields
                 existing.Name = request.Name ?? existing.Name;
                 existing.IntervalInSeconds = request.IntervalInSeconds > 0
@@ -188,6 +202,27 @@ namespace Monitor.DomainService.Health.Services
                     Message = $"Error updating configuration: {ex.Message}"
                 };
             }
+        }
+
+        /// <summary>The answer for values a heartbeat cannot have, one message per field, or null. A null value is not checked.</summary>
+        private static BaseApiResponse? RefuseInvalid(string? name, int? intervalInSeconds, int? gracePeriodInSeconds)
+        {
+            var errors = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (name is not null && string.IsNullOrWhiteSpace(name))
+                errors[nameof(SaveHealthConfigurationRequest.Name)] = "Heartbeat name is required.";
+            if (intervalInSeconds < MinIntervalInSeconds)
+                errors[nameof(SaveHealthConfigurationRequest.IntervalInSeconds)] = $"IntervalInSeconds must be at least {MinIntervalInSeconds}.";
+            if (gracePeriodInSeconds < 0)
+                errors[nameof(SaveHealthConfigurationRequest.GracePeriodInSeconds)] = "GracePeriodInSeconds must be 0 or more.";
+            if (errors.Count == 0) return null;
+
+            return new BaseApiResponse
+            {
+                IsSuccess = false,
+                StatusCode = HttpStatusCode.BadRequest,
+                Message = string.Join(" ", errors.Values),
+                Errors = errors,
+            };
         }
 
         /// <summary>

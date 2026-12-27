@@ -24,6 +24,7 @@ vi.mock("@/components/confirmation-modal/confirmation-modal", () => ({
 }));
 
 import { DeleteOrganizationPermission } from "./delete-organization-permission";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const permission = { itemId: "p1", name: "Read", resource: "read" } as unknown as IPermission;
 
@@ -49,11 +50,7 @@ describe("DeleteOrganizationPermission", () => {
   it("defers the save until after the parent state update", async () => {
     const onSave = vi.fn();
     render(
-      <DeleteOrganizationPermission
-        permission={permission}
-        onDelete={vi.fn()}
-        onSave={onSave}
-      />,
+      <DeleteOrganizationPermission permission={permission} onDelete={vi.fn()} onSave={onSave} />,
     );
     fireEvent.click(screen.getByText("confirm"));
     expect(onSave).not.toHaveBeenCalled();
@@ -65,5 +62,16 @@ describe("DeleteOrganizationPermission", () => {
     render(<DeleteOrganizationPermission permission={permission} onDelete={onDelete} />);
     fireEvent.click(screen.getByText("cancel"));
     expect(onDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe("DeleteOrganizationPermission access (SPEC37 H13)", () => {
+  it("renders nothing without users::roles", () => {
+    const { container } = render(
+      <WithGrants grants={["users::view"]}>
+        <DeleteOrganizationPermission permission={permission} onDelete={vi.fn()} />
+      </WithGrants>,
+    );
+    expect(container.innerHTML).toBe("");
   });
 });

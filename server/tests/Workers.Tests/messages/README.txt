@@ -7,7 +7,8 @@ Add one file per message type; MessageCompatTests picks up the files listed in i
 Genesis version: the old os service used SeliseBlocks.Genesis.OS 4.6.3; the message and envelope types
 (ConsumerMessage<T>, BlocksAction, Tenant) were checked equal to 4.6.4, the version these fixtures use.
 *.legacy.json: bodies from before optional properties existed (CreateUserByEmailPostEvent without Success,
-FailureReason, KeyExpiresAtUtc; EmailTemplateCopyCommand without Existing). *.withsnapshot.json: the
+FailureReason, KeyExpiresAtUtc; EmailTemplateCopyCommand without Existing). CreateUserByEmailPostEvent.refused.json: IAM's
+answer to a refused invitation, with Email and RequestedByUserId (#555). *.withsnapshot.json: the
 BuiltInNotificationConfigurationChangedEvent with a populated Snapshot.
 
 Localization (blocks-localization-worker, 9 messages): GenerateUilmFilesEvent, TranslateAllEvent, TranslateBlocksLanguageKeyEvent,

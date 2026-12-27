@@ -191,7 +191,7 @@ namespace DomainService.Notification
             var context = BlocksContext.GetContext();
             var userId = context?.UserId;
             if (string.IsNullOrWhiteSpace(userId))
-                throw new InvalidOperationException("User context is required to read notifications.");
+                throw new BlocksForbiddenException("Notifications belong to a signed-in user; this token has none.", "USER_REQUIRED");
 
             var organizationIds = await _users.GetOrganizationIdsAsync(userId) ?? [];
             return new InboxViewer(userId, organizationIds, context!.Impersonated ? context.TenantId : null);

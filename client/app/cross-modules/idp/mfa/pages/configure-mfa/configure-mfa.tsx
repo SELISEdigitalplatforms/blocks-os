@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
+import {
+  CellContext,
+  ColumnDef,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
 import { Button } from "@/components/ui-kits/button/button";
 import { EllipsisVertical, ShieldCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
@@ -26,6 +32,7 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { useT } from "@seliseblocks/genesis-os";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 type MethodInfo = {
   enable: boolean;
   name: string;
@@ -40,9 +47,47 @@ const LoadingSkelton = () => {
     </div>
   );
 };
+type MfaMethod = (typeof MFA_PROVIDER_DATA)[number];
+type MfaTableMeta = {
+  allowedMethods: number[];
+  canManage: boolean;
+  onToggle: (method: MfaMethod, enable: boolean) => void;
+};
+
+/** The row menu: enable or disable the method, for a member holding `mfa::manage` (SPEC37 H13). */
+const MfaActionsCell = ({ row, table }: CellContext<MfaMethod, unknown>) => {
+  const { t } = useT("os.idp.mfa");
+  const meta = table.options.meta as MfaTableMeta;
+  if (!meta.canManage) return null;
+  const enabled = meta.allowedMethods.includes(row.original.type);
+  return (
+    <div className="flex items-center justify-end">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className="h-full p-1">
+            <EllipsisVertical className="h-5 w-5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onClick={(e) => {
+              e.stopPropagation();
+              meta.onToggle(row.original, !enabled);
+            }}
+          >
+            {enabled ? t("CONFIGURE_MFA.ACTION_DISABLE") : t("CONFIGURE_MFA.ACTION_ENABLE")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+};
+
 export const ConfigureMFA = () => {
   const { t } = useT("os.idp.mfa");
   const { isLoading, isFetching, data } = useGetMFAConfig();
+  // Enabling or disabling a method changes the configuration (SPEC37 H13).
+  const canManage = useCan()("mfa", "manage");
   const [openEnableDisableModal, setOpenEnableDisableModal] = useState<boolean>(false);
   const [methodInfo, setMethodInfo] = useState<MethodInfo>({
     enable: false,
@@ -76,37 +121,10 @@ export const ConfigureMFA = () => {
       },
       {
         id: "actions",
-        cell: ({ row }) => (
-          <div className="flex items-center justify-end">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-full p-1">
-                  <EllipsisVertical className="h-5 w-5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    setOpenEnableDisableModal(true);
-                    setMethodInfo(() => ({
-                      enable: !data?.allowedMethods.includes(row.original.type),
-                      name: row.original.label,
-                      type: row.original.type,
-                    }));
-                  }}
-                >
-                  {data?.allowedMethods.includes(row.original.type)
-                    ? t("CONFIGURE_MFA.ACTION_DISABLE")
-                    : t("CONFIGURE_MFA.ACTION_ENABLE")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ),
+        cell: MfaActionsCell,
       },
     ],
-    [data?.allowedMethods, t],
+    [t, data?.allowedMethods],
   );
   const { isPending, mutateAsync } = useSaveMFAConfig();
   const onSaveHandler = async (methodInfo: MethodInfo) => {
@@ -137,10 +155,19 @@ export const ConfigureMFA = () => {
     if (!data) return [];
     return MFA_PROVIDER_DATA;
   }, [data]);
+  const meta: MfaTableMeta = {
+    allowedMethods: data?.allowedMethods ?? [],
+    canManage,
+    onToggle: (method, enable) => {
+      setOpenEnableDisableModal(true);
+      setMethodInfo({ enable, name: method.label, type: method.type });
+    },
+  };
   const table = useReactTable({
     data: mfaConfigData,
     columns,
     getCoreRowModel: getCoreRowModel(),
+    meta,
   });
   const loading = isLoading || isFetching;
   return (
