@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { badgeVariants } from "@/components/ui-kits/badge/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/modules/localization/components/shared/tooltip/tooltip";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { cn } from "@/lib/utils";
 import { useKeysFilterQueryParams } from "@/modules/localization/components/language-table-toolbar/language-table-toolbar";
 import {
@@ -48,12 +49,14 @@ export function DuplicateKeysChips() {
   const { queryParams, setQueryParams } = useKeysFilterQueryParams();
   const { data: summary, isError } = useGetDuplicateSummary();
   const { mutate: enforceUniqueness } = useEnforceUniqueness();
+  // The server asks `language::delete` for it (SPEC37 Appendix B).
+  const canEnforce = useCan()("language", "delete");
   const active = Boolean(queryParams.duplicates);
 
-  // A clean tenant gets duplicate prevention turned on, once per browser session. A refusal
-  // (for example 403 for a user without the bulk-delete permission) is ignored silently.
+  // A clean tenant gets duplicate prevention turned on, once per browser session, by a visitor who
+  // may do it. Another refusal (403 for a user without the bulk-delete permission) is ignored silently.
   useEffect(() => {
-    if (!summary || !tenantId) return;
+    if (!summary || !tenantId || !canEnforce) return;
     const ready: Collection[] = [];
     if (summary.extraKeyCount === 0 && !summary.keyUniquenessEnforced) ready.push("keys");
     if (summary.extraModuleCount === 0 && !summary.moduleUniquenessEnforced) ready.push("modules");
@@ -64,7 +67,7 @@ export function DuplicateKeysChips() {
 
     writeRequested(flag, Array.from(new Set([...requested, ...ready])));
     enforceUniqueness(undefined, { onError: () => undefined });
-  }, [summary, tenantId, enforceUniqueness]);
+  }, [summary, tenantId, canEnforce, enforceUniqueness]);
 
   // Once the last duplicate is gone, the filter has nothing left to show.
   useEffect(() => {

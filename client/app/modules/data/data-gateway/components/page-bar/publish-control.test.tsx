@@ -29,6 +29,7 @@ vi.mock("@/modules/data/data-gateway/hooks/use-configuration", () => ({
 }));
 
 import { PublishControl } from "@/modules/data/data-gateway/components/page-bar/publish-control";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 describe("PublishControl", () => {
   beforeEach(() => {
@@ -203,6 +204,44 @@ describe("PublishControl", () => {
       expect(screen.getByText(/Rafi Islam · 1 change$/)).toBeInTheDocument();
       expect(screen.getByText(/First version · from drafts/)).toBeInTheDocument();
       expect(screen.getAllByRole("button", { name: "Roll back" })).toHaveLength(2);
+    });
+
+    it("shows a member without edit the status and the versions, and nothing to change them (#562)", async () => {
+      const user = userEvent.setup();
+      useSchemaVersionHistory.mockReturnValue({ data: history });
+      const viewer = (
+        <WithGrants grants={["data-gateway::view"]}>
+          <PublishControl />
+        </WithGrants>
+      );
+      const { rerender } = render(viewer);
+
+      expect(screen.getByText("Published · v12")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Publish/ })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Version history" }));
+      expect(await screen.findByText("Live")).toBeInTheDocument();
+      expect(screen.getByText(/Rafi Islam · 1 change$/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Roll back" })).not.toBeInTheDocument();
+
+      useGetUnadaptedChangeLogs.mockReturnValue({ data: { data: [{ id: "a" }] } });
+      rerender(<div>{viewer}</div>);
+      expect(screen.getByText(/1 unpublished/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Publish/ })).not.toBeInTheDocument();
+    });
+
+    it("keeps Publish and Roll back for a member with edit (#562)", async () => {
+      const user = userEvent.setup();
+      useSchemaVersionHistory.mockReturnValue({ data: history });
+      render(
+        <WithGrants grants={["data-gateway::view", "data-gateway::edit"]}>
+          <PublishControl />
+        </WithGrants>,
+      );
+
+      expect(screen.getByRole("button", { name: "Publish" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Version history" }));
+      expect(await screen.findAllByRole("button", { name: "Roll back" })).toHaveLength(2);
     });
 
     it("rolls back after the admin confirms", async () => {

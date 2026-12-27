@@ -526,7 +526,9 @@ namespace Identifier.DomainService.People
                     EventQueue = IdentifierConstants.IdentifierQueueName,
                     EventType = IdentifierConstants.ProjectPeopleInvitationMailPurpose,
                     TenantId = string.Join(";", tenantIds),
-                    ForceInvitation = forceInvitation
+                    ForceInvitation = forceInvitation,
+                    ReportFailure = true,
+                    RequestedByUserId = BlocksContext.GetContext()?.UserId
                 };
 
                 await _invitationMessenger.SendInvitationRequestToIamAsync(createUserCommand);
@@ -720,6 +722,7 @@ namespace Identifier.DomainService.People
                     "IAM rejected the invitation for UserId: {UserId}. Reason: {FailureReason}",
                     @event.UserId,
                     string.IsNullOrWhiteSpace(@event.FailureReason) ? "(none provided)" : @event.FailureReason);
+                await HandleRefusedInvitationAsync(@event);
                 return false;
             }
 
@@ -729,8 +732,7 @@ namespace Identifier.DomainService.People
                 return false;
             }
 
-            if (!string.Equals(@event.EventType, IdentifierConstants.ProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(@event.EventType, IdentifierConstants.LegacyProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase))
+            if (!IsProjectInvitation(@event.EventType))
             {
                 _logger.LogInformation("Ignoring CreateUserByEmailPostEvent with unrelated EventType: {EventType}", @event.EventType);
                 return false;
@@ -808,6 +810,104 @@ namespace Identifier.DomainService.People
                 throw;
             }
         }
+
+        private static bool IsProjectInvitation(string? eventType) =>
+            string.Equals(eventType, IdentifierConstants.ProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(eventType, IdentifierConstants.LegacyProjectPeopleInvitationMailPurpose, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// IAM refused an invitation: the roles kept for it are dropped, and the inviter is told in the console's
+        /// notifications. An inviter who is not (or no longer) a member of these environments is not told; the owners are.
+        /// </summary>
+        private async Task HandleRefusedInvitationAsync(CreateUserByEmailPostEvent @event)
+        {
+            if (!IsProjectInvitation(@event.EventType) || string.IsNullOrWhiteSpace(@event.Email)) return;
+
+            var tenantIds = (@event.TenantId ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct()
+                .ToList();
+
+            // The roles are kept per address. A newer invitation of the same person to another project may have
+            // replaced them and still need them.
+            var cachedRoles = await GetCachedInvitationRolesAsync(@event.Email);
+            if (cachedRoles.Count > 0 && cachedRoles.Keys.All(tenantIds.Contains))
+            {
+                await _cacheClient.RemoveKeyAsync(InvitationRolesCacheKey(@event.Email));
+            }
+
+            if (_notificationSender is null) return;
+
+            // Only environments that still exist, of one project: the text names them.
+            var environments = new List<Tenant>();
+            foreach (var tenantId in tenantIds)
+            {
+                var environment = await _peopleRepository.GetProjectByIdAsync(tenantId);
+                if (environment is not null && (environments.Count == 0 || environment.TenantGroupId == environments[0].TenantGroupId))
+                {
+                    environments.Add(environment);
+                }
+            }
+
+            var recipients = await GetRefusedInvitationRecipientsAsync(@event.RequestedByUserId, environments.ConvertAll(e => e.TenantId));
+            if (recipients.Count == 0)
+            {
+                _logger.LogWarning("Nobody to tell about the refused invitation to {TenantIds}", @event.TenantId);
+                return;
+            }
+
+            await _notificationSender.SendAsync(new BuiltInNotification
+            {
+                ConfigurationName = BuiltInNotificationNames.ProjectAccessChanged,
+                Event = "project-invitation-refused",
+                Title = "Invitation not sent",
+                Description = $"{@event.Email} could not be invited to {DescribeEnvironments(environments)}. {DescribeRefusal(@event.FailureReason)}",
+                IsSuccess = false,
+                Ids = new Dictionary<string, string?>
+                {
+                    ["projectGroupId"] = environments[0].TenantGroupId,
+                    ["projectKeys"] = string.Join(",", environments.Select(e => e.TenantId))
+                },
+                UserIds = recipients
+            });
+        }
+
+        private async Task<List<string>> GetRefusedInvitationRecipientsAsync(string? inviterUserId, List<string> tenantIds)
+        {
+            if (tenantIds.Count == 0) return [];
+
+            if (!string.IsNullOrWhiteSpace(inviterUserId))
+            {
+                var rows = await _peopleRepository.GetProjectPeoplesAsync(inviterUserId, tenantIds) ?? [];
+                if (rows.Exists(r => r.IsCreator || r.IsInvitationConfirmed)) return [inviterUserId];
+            }
+
+            var owners = new List<string>();
+            foreach (var tenantId in tenantIds)
+            {
+                var owner = await _peopleRepository.GetOwnerUserIdAsync([tenantId]);
+                if (!string.IsNullOrWhiteSpace(owner) && !owners.Contains(owner)) owners.Add(owner);
+            }
+
+            return owners;
+        }
+
+        /// <summary>For example <c>Webshop (dev, stg)</c>.</summary>
+        private static string DescribeEnvironments(List<Tenant> environments)
+        {
+            var name = environments.Select(e => e.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "your project";
+            var labels = environments.Select(e => e.Environment).Where(e => !string.IsNullOrWhiteSpace(e)).Distinct().ToList();
+            return labels.Count == 0 ? name : $"{name} ({string.Join(", ", labels)})";
+        }
+
+        /// <summary>IAM's reason in plain words. A reason this version does not know is not repeated.</summary>
+        private static string DescribeRefusal(string? failureReason) => failureReason switch
+        {
+            "too_many_permissions" => "The new account would get more access than the person who invited them may give.",
+            "email_not_allowed" => "This email address is not allowed to have an account.",
+            "signup_policy_not_met" => "This email address does not meet the sign-up rules.",
+            _ => "The account could not be created."
+        };
 
         /// <summary>
         /// Every project people row of <paramref name="userId"/> that is still awaiting confirmation within

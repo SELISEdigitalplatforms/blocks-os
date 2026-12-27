@@ -1,9 +1,16 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Blocks.Genesis;
+using Blocks.Genesis.Entities.Os;
+using Configuration.DomainService.Notification.RequestModel;
+using Configuration.DomainService.Notification.ResponseModel;
+using Configuration.DomainService.Shared.Services;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using Moq;
 
 namespace Api.Tests.Os.Controllers;
 
@@ -86,16 +93,7 @@ public sealed class MemberAccessPipelineTests(ApiFactory api)
     {
         var member = await PersonAsync(owner: false, "secrets::view");
 
-        // The list document is read when the host has started, in the background; give the first read a moment.
-        var list = await GetAsync(SecretList, member);
-        for (var attempt = 0; attempt < 20 && (await list.Content.ReadAsStringAsync()).Contains(Refusal); attempt++)
-        {
-            list.Dispose();
-            await Task.Delay(500);
-            list = await GetAsync(SecretList, member);
-        }
-
-        using var _ = list;
+        using var list = await WaitForTheListAsync(SecretList, member);
         using var value = await GetAsync(SecretValue, member);
 
         await ShouldNotBeRefused(list);
@@ -111,6 +109,101 @@ public sealed class MemberAccessPipelineTests(ApiFactory api)
         using var response = await GetAsync("/api/os/People/GetMyAccess?projectGroupId=g1", member);
 
         await ShouldBeRefused(response);
+    }
+
+    [Theory]
+    [InlineData("/api/Notification/Gets")]
+    [InlineData("/api/os/Notification/Gets")]
+    public async Task The_bell_of_a_limited_member_gets_only_the_hub_methods_554(string path)
+    {
+        using var _ = TestOverrides.Use(NotificationConfigurations().Object);
+        var member = await PersonAsync(owner: false, "secrets::view");
+
+        using var response = await WaitForTheListAsync(path + "?page=0&pageSize=100&includeConsoleBuiltIns=true", member);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        body["isSuccess"]!.GetValue<bool>().Should().BeTrue();
+        body["totalCount"]!.GetValue<long>().Should().Be(16);
+        var rows = body["configurations"]!.AsArray();
+        rows.Select(r => r!["notifyMethod"]!.GetValue<string>()).Should().Equal("order-shipped", "schema-import");
+        var empty = JsonSerializer.SerializeToNode(new NotificationConfiguration(), JsonSerializerOptions.Web)!.AsObject();
+        foreach (var row in rows.Select(r => r!.AsObject()))
+        {
+            row.Remove("notifyMethod");
+            foreach (var (name, value) in row) JsonNode.DeepEquals(value, empty[name]).Should().BeTrue($"{name} is not for this member");
+        }
+    }
+
+    [Theory]
+    [InlineData("notification::view")]
+    [InlineData("workflows::view")]
+    [InlineData("functions::view")]
+    [InlineData("*")]
+    [InlineData(null)]
+    public async Task A_member_whose_pages_show_the_configurations_and_the_owner_get_all_of_them_554(string? grant)
+    {
+        using var _ = TestOverrides.Use(NotificationConfigurations().Object);
+        var person = grant is null ? await PersonAsync(owner: true) : await PersonAsync(owner: false, grant);
+
+        using var response = await WaitForTheListAsync("/api/os/Notification/Gets?page=0&pageSize=100", person);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var rows = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["configurations"]!.AsArray();
+        rows.Select(r => r!["name"]!.GetValue<string>()).Should().Equal("order-shipped", "os-schema-import");
+        rows[0]!["description"]!.GetValue<string>().Should().Be("An order left the warehouse.");
+    }
+
+    [Theory]
+    [InlineData("/api/os/Notification/Get?itemId=n-1")]
+    [InlineData("/api/logic/Notification/Gets?Page=0&PageSize=5")]
+    public async Task The_configuration_details_stay_closed_to_a_limited_member_554(string path)
+    {
+        var member = await PersonAsync(owner: false, "secrets::view");
+
+        using var response = await GetAsync(path, member);
+
+        await ShouldBeRefused(response);
+    }
+
+    /// <summary>A project's own configuration and a built-in one of the console.</summary>
+    private static Mock<IConfigurationService> NotificationConfigurations()
+    {
+        var service = new Mock<IConfigurationService>();
+        service.Setup(s => s.GetNotificationConfigurationsAsync(It.IsAny<GetNotificationConfigurationsRequest>()))
+            .ReturnsAsync(new GetNotificationConfigurationsResponse
+            {
+                IsSuccess = true,
+                TotalCount = 16,
+                Configurations =
+                [
+                    new NotificationConfiguration
+                    {
+                        ItemId = "n-1", Name = "order-shipped", NotifyMethod = "order-shipped", Description = "An order left the warehouse.",
+                        NotificationType = NotificationReceiverTypes.FilterSpecificReceiverType, EnablePersistence = true, CreatedBy = "u-1", Tags = ["orders"],
+                    },
+                    new NotificationConfiguration
+                    {
+                        ItemId = "n-2", Name = "os-schema-import", NotifyMethod = "schema-import", Scope = NotificationScope.Console, IsBuiltIn = true,
+                        SourceService = "blocks-data",
+                    },
+                ],
+            });
+        return service;
+    }
+
+    /// <summary>The list document is read when the host has started, in the background; give the first read a moment.</summary>
+    private async Task<HttpResponseMessage> WaitForTheListAsync(string path, string userId)
+    {
+        var response = await GetAsync(path, userId);
+        for (var attempt = 0; attempt < 20 && (await response.Content.ReadAsStringAsync()).Contains(Refusal, StringComparison.Ordinal); attempt++)
+        {
+            response.Dispose();
+            await Task.Delay(500);
+            response = await GetAsync(path, userId);
+        }
+
+        return response;
     }
 
     [Fact]
@@ -136,7 +229,8 @@ public sealed class MemberAccessPipelineTests(ApiFactory api)
 }
 
 /// <summary>
-/// A small list document for the API host tests: two secret operations and the endpoints they open. The full list of
+/// A small list document for the API host tests: two secret operations and the endpoints they open, and the bell's list
+/// of notification configurations, open on the os path only. The full list of
 /// the appendices lives in the database only (SPEC36 D1) and is not copied here.
 /// </summary>
 public static class MemberAccessTestList
@@ -163,6 +257,8 @@ public static class MemberAccessTestList
             {
                 { "blocks-os::secret::gets", new BsonArray { "secrets::view" } },
                 { "blocks-os::secret::get-value", new BsonArray { "secrets::reveal" } },
+                { "blocks-os::notification::gets", new BsonArray { "notification::view", "workflows::view", "functions::view" } },
+                { "GET /api/os/Notification/Gets", new BsonArray { "open" } },
             }
         },
     };

@@ -102,7 +102,10 @@ public sealed class DataTransferJobServiceTests : IDisposable
         await Sut().Invoking(s => s.StartExportAsync(new StartExportJob("proxy", [], null), default)).Should().ThrowAsync<ArgumentException>();
 
         SetContext(authenticated: false);
-        await Sut().Invoking(s => s.StartExportAsync(new StartExportJob(TransferAreas.Scheduler, [], null), default)).Should().ThrowAsync<InvalidOperationException>();
+        var export = await Sut().Invoking(s => s.StartExportAsync(new StartExportJob(TransferAreas.Scheduler, [], null), default)).Should().ThrowAsync<DataTransferException>();
+        var import = await Sut().Invoking(s => s.StartImportAsync(new StartImportJob(TransferAreas.Workflow, "f", "file-1", "h", []), default)).Should().ThrowAsync<DataTransferException>();
+        (export.Which.Code, export.Which.Status).Should().Be((DataTransferCodes.UserRequired, 403));
+        (import.Which.Code, import.Which.Status).Should().Be((DataTransferCodes.UserRequired, 403));
 
         _store.Rows.Should().BeEmpty();
         _sent.Should().BeEmpty();
