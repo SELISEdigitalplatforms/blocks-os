@@ -15,7 +15,7 @@ using Blocks.Genesis.Entities.Iam;
 
 namespace Identifier.DomainService.Tests.Services
 {
-    public class PeopleServiceTests : IDisposable
+    public partial class PeopleServiceTests : IDisposable
     {
         private readonly Mock<ILogger<PeopleService>> _logger = new();
         private readonly Mock<IPeopleRepository> _peopleRepo = new();

@@ -1,5 +1,6 @@
 using Blocks.Genesis;
 using Identifier.DomainService.Access;
+using Identifier.DomainService.Access.History;
 using Identifier.DomainService.Access.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -28,6 +29,20 @@ namespace Api.Controllers.Os
         public async Task<IActionResult> Features([FromQuery] GetProjectFeaturesRequest request)
         {
             var result = await _accessService.GetFeaturesAsync(request.ProjectGroupId, HttpContext.RequestAborted);
+            return result.IsSuccess ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>
+        /// The project's access history, newest first (SPEC38 §6.3). Owner only: nobody else, also no former owner, reads
+        /// it. There is no endpoint that changes or deletes an entry.
+        /// </summary>
+        [HttpGet]
+        [ProtectedEndPoint("blocks-os::people::save-access-policy")]
+        [ProjectPolicy(OwnerOnly = true)]
+        [RootConsoleApi]
+        public async Task<IActionResult> History([FromQuery] GetProjectAccessHistoryRequest request)
+        {
+            var result = await _accessService.GetHistoryAsync(request, HttpContext.RequestAborted);
             return result.IsSuccess ? Ok(result) : BadRequest(result);
         }
 

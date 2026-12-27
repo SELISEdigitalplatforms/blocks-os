@@ -1,3 +1,5 @@
+using Identifier.DomainService.Access.History;
+
 namespace Identifier.DomainService.Access.Services
 {
     public interface IProjectAccessService
@@ -33,6 +35,11 @@ namespace Identifier.DomainService.Access.Services
 
         /// <summary>Replaces a person's project page grants and environment grants, checking everything first.</summary>
         Task<SaveProjectAccessResponse> SaveProjectAccessAsync(SaveProjectAccessRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// One page of a project's access history, newest first (SPEC38 §6.3). The owner check is the endpoint's filter.
+        /// </summary>
+        Task<GetProjectAccessHistoryResponse> GetHistoryAsync(GetProjectAccessHistoryRequest request, CancellationToken cancellationToken = default);
 
         /// <summary>Verifies every <c>[ProjectPolicy]</c> string in the assembly exists in the catalog.</summary>
         Task<IReadOnlyList<string>> FindUnknownPoliciesAsync(IEnumerable<string> declaredPolicies, CancellationToken cancellationToken = default);
