@@ -685,6 +685,42 @@ describe("OidcBrandingForm", { timeout: 15_000 }, () => {
     expect(payload.pages.signup.privacyLinkUrl).toBe("https://acme.example/privacy");
   });
 
+  it("takes a web page or an email address as the support link and blocks anything else", async () => {
+    const user = userEvent.setup();
+    await renderForm();
+    await user.click(screen.getByRole("tab", { name: "Pages" }));
+
+    const supportLink = screen.getByLabelText("Support link");
+    expect(supportLink).toHaveProperty("value", "");
+
+    await user.type(supportLink, "acme support");
+    expect(
+      screen.getByText("Support link must be an http or https address, or an email address"),
+    ).toBeTruthy();
+    expect(latestActions().isValid).toBe(false);
+
+    await user.clear(supportLink);
+    await user.type(supportLink, "support@acme.example");
+    expect(supportLink).toHaveProperty("value", "support@acme.example");
+    expect(latestActions().isValid).toBe(true);
+    await act(async () => latestActions().onSave());
+    expect(h.saveTemplate.mock.calls[0][0].pages.shared.supportLinkUrl).toBe(
+      "mailto:support@acme.example",
+    );
+    expect(supportLink).toHaveProperty("value", "support@acme.example");
+
+    await user.clear(supportLink);
+    await user.type(supportLink, "https://acme.example/support");
+    await act(async () => latestActions().onSave());
+    expect(h.saveTemplate.mock.calls[1][0].pages.shared.supportLinkUrl).toBe(
+      "https://acme.example/support",
+    );
+
+    await user.clear(supportLink);
+    await act(async () => latestActions().onSave());
+    expect(h.saveTemplate.mock.calls[2][0].pages.shared.supportLinkUrl).toBeNull();
+  });
+
   it("shows server field errors beside inputs without accepting the failed save", async () => {
     h.saveTemplate.mockResolvedValue({
       isSuccess: false,

@@ -5,6 +5,7 @@ import {
   PreviewField,
   PreviewHeading,
   PreviewSuccess,
+  PreviewSupport,
   type OidcPagePreviewProps,
 } from "./oidc-preview-shared";
 
@@ -27,6 +28,7 @@ export const OidcActivationPreview = (props: OidcPagePreviewProps) => {
       </div>
       <PreviewButton>{copy.submitButton}</PreviewButton>
       <PreviewSuccess title={copy.successTitle} subtitle={copy.successSubtitle} />
+      <PreviewSupport template={props.template} />
     </OidcPreviewShell>
   );
 };

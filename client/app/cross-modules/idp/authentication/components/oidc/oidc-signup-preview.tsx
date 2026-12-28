@@ -6,6 +6,7 @@ import {
   PreviewHeading,
   PreviewSsoSeparator,
   PreviewSuccess,
+  PreviewSupport,
   type OidcPagePreviewProps,
 } from "./oidc-preview-shared";
 
@@ -46,6 +47,7 @@ export const OidcSignupPreview = (props: OidcPagePreviewProps) => {
       </p>
       <PreviewSuccess title={copy.successTitle} subtitle={copy.successSubtitle} />
       <PreviewSuccess title={copy.emailSentTitle} subtitle={copy.emailSentSubtitle} />
+      <PreviewSupport template={props.template} />
     </OidcPreviewShell>
   );
 };

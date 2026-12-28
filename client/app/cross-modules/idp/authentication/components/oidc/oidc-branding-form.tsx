@@ -44,6 +44,7 @@ import {
 import { storageService } from "@blocks-storage/services/storage.service";
 import { tStatic, useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { OidcTemplatePreview } from "./oidc-template-preview";
+import { toSupportLinkText, toSupportLinkUrl } from "./oidc-support-link";
 import { DEFAULT_OIDC_UI_TEMPLATE, normalizeOidcUiTemplate } from "./oidc-template-defaults";
 import {
   DEFAULT_PAGE_FIELD_MAX_LENGTH,
@@ -520,6 +521,15 @@ export const OidcBrandingForm = () => {
     clearServerFieldError(`pages.${selectedPage}.${field}`);
   };
 
+  const updateSupportLink = (text: string) => {
+    setDraft((current) => {
+      if (!current) return current;
+      const shared = { ...current.pages.shared, supportLinkUrl: toSupportLinkUrl(text) };
+      return { ...current, pages: { ...current.pages, shared } };
+    });
+    clearServerFieldError("pages.shared.supportLinkUrl");
+  };
+
   const applyLogoFile = (mode: OidcPreviewTheme, file: File) => {
     if (!ALLOWED_LOGO_TYPES.includes(file.type)) {
       showErrorToast({ errors: t("OIDC_BRANDING_FORM.ERROR_LOGO_TYPE") });
@@ -838,7 +848,8 @@ export const OidcBrandingForm = () => {
   const sharedFields = [
     { key: "helpPrompt", label: t("OIDC_BRANDING_FORM.SHARED_HELP_PROMPT") },
     { key: "supportLinkText", label: t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_TEXT") },
-  ];
+  ] as const;
+  const supportLinkError = fieldError("pages.shared.supportLinkUrl");
 
   return (
     <Card className="overflow-hidden rounded-xl bg-card p-0 shadow-xs">
@@ -1201,7 +1212,7 @@ export const OidcBrandingForm = () => {
                         </Label>
                         <Input
                           id={`page-shared-${key}`}
-                          value={draft.pages.shared[key as keyof typeof draft.pages.shared]}
+                          value={draft.pages.shared[key]}
                           maxLength={200}
                           onChange={(event) => {
                             setDraft((current) =>
@@ -1233,6 +1244,35 @@ export const OidcBrandingForm = () => {
                         )}
                       </div>
                     ))}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="page-shared-supportLinkUrl" className="text-xs">
+                        {t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL")}
+                      </Label>
+                      <Input
+                        id="page-shared-supportLinkUrl"
+                        value={toSupportLinkText(draft.pages.shared.supportLinkUrl)}
+                        maxLength={DEFAULT_PAGE_FIELD_MAX_LENGTH}
+                        placeholder={t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL_PLACEHOLDER")}
+                        onChange={(event) => updateSupportLink(event.target.value)}
+                        aria-invalid={!!supportLinkError}
+                        aria-describedby="page-shared-supportLinkUrl-hint"
+                        className="bg-background shadow-none"
+                      />
+                      <p
+                        id="page-shared-supportLinkUrl-hint"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL_HINT")}
+                      </p>
+                      {supportLinkError && (
+                        <p className="text-xs text-destructive" role="alert">
+                          {t(KEY_FIELD_ERROR, {
+                            label: t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL"),
+                            error: supportLinkError,
+                          })}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </TabsContent>
 

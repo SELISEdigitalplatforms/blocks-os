@@ -5,6 +5,7 @@ import {
   PreviewField,
   PreviewHeading,
   PreviewSuccess,
+  PreviewSupport,
   type OidcPagePreviewProps,
 } from "./oidc-preview-shared";
 
@@ -19,6 +20,7 @@ export const OidcForgotPasswordPreview = (props: OidcPagePreviewProps) => {
       <PreviewButton>{copy.submitButton}</PreviewButton>
       <p className="mt-3 text-center text-xs text-(--accent) sm:mt-4">{copy.backToLoginButton}</p>
       <PreviewSuccess title={copy.successTitle} subtitle={copy.successSubtitle} />
+      <PreviewSupport template={props.template} />
     </OidcPreviewShell>
   );
 };

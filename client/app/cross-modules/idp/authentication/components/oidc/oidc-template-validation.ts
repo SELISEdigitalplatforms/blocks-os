@@ -3,6 +3,7 @@ import type {
   IOidcUiTemplate,
   IOidcUiThemePalette,
 } from "@blocks-idp/authentication/models/auth.oidc.model";
+import { isMailtoLink } from "./oidc-support-link";
 
 const KEY_FIELD_BACK_TO_LOGIN_BUTTON = "OIDC_TEMPLATE_VALIDATION.FIELD_BACK_TO_LOGIN_BUTTON";
 const KEY_FIELD_EMAIL_LABEL = "OIDC_TEMPLATE_VALIDATION.FIELD_EMAIL_LABEL";
@@ -32,6 +33,8 @@ export const getLongTextMessage = () =>
 /** Most page texts are capped at this many characters; a field can set its own `maxLength`. */
 export const DEFAULT_PAGE_FIELD_MAX_LENGTH = 200;
 export const getUrlMessage = () => tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.MESSAGE_URL");
+export const getSupportLinkMessage = () =>
+  tStatic(I18N_MODULE, "OIDC_TEMPLATE_VALIDATION.MESSAGE_SUPPORT_LINK");
 
 export const isAbsoluteHttpUrl = (value: string) => {
   try {
@@ -646,6 +649,14 @@ export const validateOidcUiTemplate = (template: IOidcUiTemplate) => {
   (["footerText", "helpPrompt", "supportLinkText"] as const).forEach((key) => {
     if (!validText(template.pages.shared[key])) errors[`pages.shared.${key}`] = getTextMessage();
   });
+  const { supportLinkUrl } = template.pages.shared;
+  if (
+    supportLinkUrl !== null &&
+    !isAbsoluteHttpUrl(supportLinkUrl) &&
+    !isMailtoLink(supportLinkUrl)
+  ) {
+    errors["pages.shared.supportLinkUrl"] = getSupportLinkMessage();
+  }
   return errors;
 };
 
@@ -689,6 +700,10 @@ const getTemplateErrorLabels = (): Map<string, string> => {
   add(
     "pages.shared.supportLinkText",
     tStatic(I18N_MODULE, "OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_TEXT"),
+  );
+  add(
+    "pages.shared.supportLinkUrl",
+    tStatic(I18N_MODULE, "OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL"),
   );
   return labels;
 };

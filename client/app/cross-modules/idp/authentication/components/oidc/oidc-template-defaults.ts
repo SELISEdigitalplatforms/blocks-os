@@ -159,6 +159,7 @@ export const DEFAULT_OIDC_UI_TEMPLATE: IOidcUiTemplate = {
       footerText: "(c) {year} SELISE Digital Platforms. All rights reserved.",
       helpPrompt: "Need help?",
       supportLinkText: "Contact support",
+      supportLinkUrl: null,
     },
   },
   layout: { showAnimationPanel: true },

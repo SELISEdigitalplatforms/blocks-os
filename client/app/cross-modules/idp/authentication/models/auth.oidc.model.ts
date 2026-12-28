@@ -264,6 +264,8 @@ export interface IOidcUiTemplate {
       footerText: string;
       helpPrompt: string;
       supportLinkText: string;
+      /** Where the support link points: a web address, or `mailto:` and an email address. Null falls back to the Blocks default. */
+      supportLinkUrl: string | null;
     };
   };
   layout: {
