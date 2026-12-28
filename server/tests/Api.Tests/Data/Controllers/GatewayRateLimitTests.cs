@@ -51,18 +51,14 @@ public sealed class GatewayRateLimitTests
 
     private const string UserKey = "ratelimit:os-test:" + Host.Tenant + ":user:u1";
     private const string ClientKey = "ratelimit:os-test:" + Host.Tenant + ":client:c1";
-    private const string AnonymousKey = "ratelimit:os-test:" + Host.Tenant + ":anonymous:gateway";
 
-    private static readonly RateLimitRule AnonymousDefault = new(6000, 60, 0);
-
-    public static TheoryData<string, string?, string, string> Callers()
+    public static TheoryData<string, string, string, string> Callers()
     {
-        var data = new TheoryData<string, string?, string, string>();
+        var data = new TheoryData<string, string, string, string>();
         foreach (var transport in new[] { GraphQL, Rest, Batch })
         {
             data.Add(transport, User, UserKey, "\"user\";q=7;w=1");
             data.Add(transport, Client, ClientKey, "\"client\";q=7;w=1");
-            data.Add(transport, null, AnonymousKey, "\"anonymous\";q=6000;w=60");
         }
         return data;
     }
@@ -71,15 +67,14 @@ public sealed class GatewayRateLimitTests
 
     [Theory]
     [MemberData(nameof(Callers))]
-    public async Task Allowed_RunsOnce_CountsOnce_AndCarriesTheRateLimitHeaders(string transport, string? caller, string key, string policy)
+    public async Task Allowed_RunsOnce_CountsOnce_AndCarriesTheRateLimitHeaders(string transport, string caller, string key, string policy)
     {
         await using var host = await Host.StartAsync();
 
         using var response = await host.SendAsync(transport, caller);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        host.Limiter.Counted.Should().ContainSingle().Which.Key.Should().Be(key);
-        host.Limiter.Counted.Single().Rule.Should().Be(caller is null ? AnonymousDefault : null, "a signed-in caller has the service's own limit");
+        host.Limiter.Counted.Should().ContainSingle().Which.Should().Be(key);
         Header(response, "RateLimit-Policy").Should().Be(policy);
         Header(response, "RateLimit").Should().EndWith("\";r=3;t=2");
         response.Headers.Contains("Retry-After").Should().BeFalse();
@@ -100,20 +95,18 @@ public sealed class GatewayRateLimitTests
 
     /// <summary>An error answer from past the check was counted, so it carries the headers too.</summary>
     [Theory]
-    [InlineData("GET", "/api/data/gateway/Nope", null, User, 404)]
-    [InlineData("GET", "/api/data/gateway/Nope", null, null, 401)]
-    [InlineData("GET", "/api/data/gateway/Person/bad%20id", null, User, 400)]
-    [InlineData("POST", "/api/data/gateway/Person:query", """{"nope":1}""", null, 400)]
-    [InlineData("POST", "/api/data/gateway:batch", """{"operations":[]}""", User, 400)]
-    [InlineData("POST", "/api/data/gateway:batch", """{"operations":[{"op":"insert","schema":"Nope","input":{"A":1}}]}""", User, 404)]
-    [InlineData("POST", "/api/data/gateway", """{"query":"{ nope }"}""", User, 0)]
-    [InlineData("POST", "/api/data/gateway", """{"query":"{ __schema { queryType { name } } }"}""", null, 401)]
-    [InlineData("POST", "/api/data/schema-exchange/import-data", "{}", null, 401)]
-    public async Task AnErrorAnswer_IsCountedOnce_AndCarriesTheRateLimitHeaders(string method, string path, string? body, string? caller, int status)
+    [InlineData("GET", "/api/data/gateway/Nope", null, 404)]
+    [InlineData("GET", "/api/data/gateway/Person/bad%20id", null, 400)]
+    [InlineData("POST", "/api/data/gateway/Person:query", """{"nope":1}""", 400)]
+    [InlineData("POST", "/api/data/gateway:batch", """{"operations":[]}""", 400)]
+    [InlineData("POST", "/api/data/gateway:batch", """{"operations":[{"op":"insert","schema":"Nope","input":{"A":1}}]}""", 404)]
+    [InlineData("POST", "/api/data/gateway", """{"query":"{ nope }"}""", 0)]
+    [InlineData("POST", "/api/data/schema-exchange/import-data", "{}", 403)]
+    public async Task AnErrorAnswer_IsCountedOnce_AndCarriesTheRateLimitHeaders(string method, string path, string? body, int status)
     {
         await using var host = await Host.StartAsync();
 
-        using var response = await host.SendAsync(new HttpMethod(method), path, body, caller);
+        using var response = await host.SendAsync(new HttpMethod(method), path, body, User);
 
         // GraphQL chooses the status of its own errors (0 here).
         if (status != 0)
@@ -127,7 +120,7 @@ public sealed class GatewayRateLimitTests
 
     [Theory]
     [MemberData(nameof(Callers))]
-    public async Task Refused_Is429WithTheHeaders_AndDoesNoSchemaOrDataWork(string transport, string? caller, string key, string policy)
+    public async Task Refused_Is429WithTheHeaders_AndDoesNoSchemaOrDataWork(string transport, string caller, string key, string policy)
     {
         await using var host = await Host.StartAsync();
         host.Limiter.Refuse = true;
@@ -136,11 +129,10 @@ public sealed class GatewayRateLimitTests
 
         response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
-        host.Limiter.Counted.Should().ContainSingle().Which.Key.Should().Be(key);
+        host.Limiter.Counted.Should().ContainSingle().Which.Should().Be(key);
         Header(response, "RateLimit-Policy").Should().Be(policy);
         Header(response, "RateLimit").Should().EndWith("\";r=0;t=2");
-        // A signed-in caller waits out Genesis's cooldown; anonymous callers only the rest of the window.
-        Header(response, "Retry-After").Should().Be(caller is null ? "2" : "30");
+        Header(response, "Retry-After").Should().Be("30");
         host.ShouldHaveDoneNoWork();
     }
 
@@ -170,22 +162,20 @@ public sealed class GatewayRateLimitTests
         await using var host = await Host.StartAsync();
         host.Limiter.Refuse = true;
 
-        using var response = await host.SendAsync(GraphQL, null);
+        using var response = await host.SendAsync(GraphQL, User);
 
         var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
         problem.GetProperty("title").GetString().Should().Be(UserRateLimitMiddleware.RejectionTitle);
         problem.GetProperty("status").GetInt32().Should().Be(429);
     }
 
-    [Theory]
-    [InlineData(User)]
-    [InlineData(null)]
-    public async Task Refused_Import_Is429InItsOwnShape_NotA401(string? caller)
+    [Fact]
+    public async Task Refused_Import_Is429InItsOwnShape_NotA401()
     {
         await using var host = await Host.StartAsync();
         host.Limiter.Refuse = true;
 
-        using var response = await host.SendAsync(HttpMethod.Post, "/api/data/schema-exchange/import-data", "{}", caller);
+        using var response = await host.SendAsync(HttpMethod.Post, "/api/data/schema-exchange/import-data", "{}", User);
 
         response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         response.Headers.Contains("Retry-After").Should().BeTrue();
@@ -196,52 +186,48 @@ public sealed class GatewayRateLimitTests
         host.ShouldHaveDoneNoWork();
     }
 
-    // ---- settings ----
+    // ---- not signed in ----
 
+    /// <summary>A counter that refuses everyone is never asked, so the request gets the answer it always got.</summary>
     [Theory]
-    [InlineData(GraphQL, User)]
-    [InlineData(GraphQL, null)]
-    [InlineData(Rest, User)]
-    [InlineData(Rest, null)]
-    [InlineData(Batch, User)]
-    [InlineData(Batch, null)]
-    public async Task Disabled_NothingIsCounted(string transport, string? caller)
+    [InlineData("POST", "/api/data/gateway", """{"query":"{ ping }"}""", 200)]
+    [InlineData("GET", "/api/data/gateway/Person", null, 200)]
+    [InlineData("POST", "/api/data/gateway:batch", """{"atomic":false,"operations":[{"op":"insert","schema":"Person","input":{"Name":"a"}}]}""", 200)]
+    [InlineData("GET", "/api/data/gateway/Nope", null, 401)]
+    [InlineData("POST", "/api/data/gateway", """{"query":"{ __schema { queryType { name } } }"}""", 401)]
+    [InlineData("POST", "/api/data/schema-exchange/import-data", "{}", 401)]
+    public async Task Anonymous_IsNotCounted(string method, string path, string? body, int status)
     {
-        await using var host = await Host.StartAsync(("DataGateway:RateLimits:Enabled", "false"));
+        await using var host = await Host.StartAsync();
         host.Limiter.Refuse = true;
 
-        using var response = await host.SendAsync(transport, caller);
+        foreach (var caller in new[] { null, "not-a-valid-token" })
+        {
+            using var response = await host.SendAsync(new HttpMethod(method), path, body, caller);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            ((int)response.StatusCode).Should().Be(status, await response.Content.ReadAsStringAsync());
+            response.Headers.Contains("RateLimit").Should().BeFalse();
+        }
+
         host.Limiter.Counted.Should().BeEmpty();
-        response.Headers.Contains("RateLimit").Should().BeFalse();
     }
+
+    // ---- settings ----
 
     [Theory]
     [InlineData(GraphQL)]
     [InlineData(Rest)]
     [InlineData(Batch)]
-    public async Task AnonymousPerMinuteZero_LimitsSignedInCallersOnly(string transport)
+    public async Task Disabled_NothingIsCounted(string transport)
     {
-        await using var host = await Host.StartAsync(("DataGateway:RateLimits:AnonymousPerMinute", "0"));
+        await using var host = await Host.StartAsync(("DataGateway:RateLimits:Enabled", "false"));
         host.Limiter.Refuse = true;
 
-        using var anonymous = await host.SendAsync(transport, null);
+        using var response = await host.SendAsync(transport, User);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         host.Limiter.Counted.Should().BeEmpty();
-        using var signedIn = await host.SendAsync(transport, User);
-
-        anonymous.StatusCode.Should().Be(HttpStatusCode.OK, await anonymous.Content.ReadAsStringAsync());
-        signedIn.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-    }
-
-    [Fact]
-    public async Task AnonymousPerMinute_IsTheAnonymousLimit()
-    {
-        await using var host = await Host.StartAsync(("DataGateway:RateLimits:AnonymousPerMinute", "42"));
-
-        using var response = await host.SendAsync(Rest, null);
-
-        host.Limiter.Counted.Should().ContainSingle().Which.Rule.Should().Be(new RateLimitRule(42, 60, 0));
+        response.Headers.Contains("RateLimit").Should().BeFalse();
     }
 
     [Fact]
@@ -276,19 +262,15 @@ public sealed class GatewayRateLimitTests
     /// <summary>Records what is counted, and answers every count alike.</summary>
     private sealed class FakeLimiter : IUserRateLimiter
     {
-        public ConcurrentQueue<(string Key, RateLimitRule? Rule)> Counted { get; } = new();
+        public ConcurrentQueue<string> Counted { get; } = new();
 
         public bool Refuse { get; set; }
 
         public bool Undecided { get; set; }
 
-        public Task<RateLimitDecision?> TryAcquireAsync(string key, CancellationToken cancellationToken = default) => Count(key, null);
-
-        public Task<RateLimitDecision?> TryAcquireAsync(string key, RateLimitRule rule, CancellationToken cancellationToken = default) => Count(key, rule);
-
-        private Task<RateLimitDecision?> Count(string key, RateLimitRule? rule)
+        public Task<RateLimitDecision?> TryAcquireAsync(string key, CancellationToken cancellationToken = default)
         {
-            Counted.Enqueue((key, rule));
+            Counted.Enqueue(key);
             return Task.FromResult<RateLimitDecision?>(Undecided ? null : new RateLimitDecision(!Refuse, Refuse ? 0 : 3, 2));
         }
     }

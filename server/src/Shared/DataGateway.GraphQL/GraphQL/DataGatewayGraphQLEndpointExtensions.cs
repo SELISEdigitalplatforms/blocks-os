@@ -53,11 +53,8 @@ public static class DataGatewayGraphQLEndpointExtensions
     {
         var isAuthenticated = await GatewayCallerResolver.AuthenticateAsync(context);
 
-        // Token first (authenticated requests), then the x-blocks-key header.
-        var tenantId = GatewayCallerResolver.ResolveTenantId();
-
         // Before anything reads the request or the schema, so a refused request costs only the count.
-        if (tenantId is not null && !await GatewayRateLimit.TryAcquireAsync(context, tenantId))
+        if (!await GatewayRateLimit.TryAcquireAsync(context))
         {
             LogRejected(GatewayFailureKind.BadRequest, "Too many requests.");
 
@@ -80,6 +77,8 @@ public static class DataGatewayGraphQLEndpointExtensions
             return;
         }
 
+        // Token first (authenticated requests), then the x-blocks-key header.
+        var tenantId = GatewayCallerResolver.ResolveTenantId();
         if (tenantId is null)
         {
             var message = $"Unable to resolve tenant. Provide a valid bearer token or the '{GraphQlConstant.BlocksKeyHeaderKey}' header.";

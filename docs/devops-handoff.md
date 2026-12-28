@@ -149,16 +149,18 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Repointed in the appsettings (was carried to Phase 5).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). The Api's `appsettings.dev.json` and `appsettings.stg.json` and the worker's own appsettings now name the os host's data route, `https://<env>-os.../api/data/files/DownloadFile`, instead of the old logic host's `/api/Files/DownloadFile` (which the logic host never served). `NotificationServiceUrl` (`Areas:Data:*`, `Areas:Localization:*`, and the worker's appsettings) now names `https://<env>-os.../api/logic/Notifier/SendSecretNotification` (prod `https://os.seliseblocks.com/...`). **Devops:** a value in the secret document or gitops overrides these files; check that any such value (prod `DownloadFilesControllerUrl` lives there) names the os host too.
 
-**Data gateway rate limit.** GraphQL, REST, `gateway:batch` and `schema-exchange/import-data` count each HTTP request once
-(a batch is one request, whatever it holds):
+**Data gateway rate limit.** GraphQL, REST, `gateway:batch` and `schema-exchange/import-data` count each HTTP request of a
+signed-in user or client once (a batch is one request, whatever it holds):
 
-- **Signed-in users and clients** share the Api's `UserRateLimitPerSecond` count with every other call they make to the
-  Api; over it they are refused for 30 seconds. Gateway calls were not counted before, so **check the value against the
-  real gateway traffic per user and per client before the release** and raise it where one caller sends more: an app's
-  backend or a workflow's Data Action with one client credential is one caller. The Data Action step does not retry a
-  429: each refused item becomes an error item.
-- **Anonymous callers** of a project share one count, `DataGateway:RateLimits:AnonymousPerMinute`; over it they are refused
-  until the minute ends.
+- They share the Api's `UserRateLimitPerSecond` count with every other call that caller makes to the Api; over it the
+  caller is refused on all of them for 30 seconds. Gateway calls were not counted before, so **check the value against
+  the real gateway traffic per user and per client before switching this on in production** and raise it where one caller
+  sends more: an app's backend or a workflow's Data Action with one client credential is one caller. The Data Action step
+  does not retry a 429: each refused item becomes an error item.
+- **Production starts with it off** (`DataGateway:RateLimits:Enabled` is `false` in `appsettings.prod.json`). Set it to
+  `true` once the value is confirmed.
+- **Anonymous requests** are not counted here; limit them per IP in front of the Api. Workflows call the gateway through
+  its public address, so that limit has to allow the clusters' own outgoing addresses.
 - A refused request gets 429 with `Retry-After`; REST and batch use the gateway's problem body with code `RATE_LIMITED`.
   Counted answers, refused or not, carry `RateLimit-Policy` and `RateLimit`. When Redis cannot answer, requests run
   uncounted and without these headers.
@@ -170,8 +172,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
 | `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache; `MaxBulkItems` (default 1000) also limits a GraphQL `insertMany` |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
-| `DataGateway:RateLimits:Enabled` | secret document or appsettings (optional) | default `true`; `false` stops limiting the data gateway only (one warning in the startup log). See "Data gateway rate limit" above |
-| `DataGateway:RateLimits:AnonymousPerMinute` | secret document or appsettings (optional) | default 6000: requests per minute all anonymous callers of one project may make together; 0 is no anonymous limit; a negative value stops the start |
+| `DataGateway:RateLimits:Enabled` | secret document or appsettings (optional) | default `true`, `false` in `appsettings.prod.json`; `false` stops limiting the data gateway only (one warning in the startup log). See "Data gateway rate limit" above |
 | `DataGateway:SchemaImport:PreviewDuplicateCheckBudgetSeconds` | Api appsettings (optional) | the overall time, in seconds, of one import review's unique-index duplicate checks; missing or not positive means 20 |
 | `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | the worker (data part) and the Api |
 | `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant. `AiCompletionUrl` and `ChatGptTemperature` may be kept per area (`Areas:Data:*`, `Areas:Localization:*`) when data's and localization's old values differ: the regex assistant reads data's view, localization's assistant reads localization's |

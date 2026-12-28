@@ -50,35 +50,13 @@ public sealed class GatewayRateLimitTests : IDisposable
     }
 
     [Fact]
-    public void Options_Default_ToOn_And6000AnonymousPerMinute()
+    public void Enabled_DefaultsToTrue_AndIsBoundFromTheRateLimitsSection()
     {
-        using var provider = Registered(null);
+        using var unset = Registered(null);
+        using var off = Registered(null, ("DataGateway:RateLimits:Enabled", "false"));
 
-        var options = provider.GetRequiredService<IOptions<GatewayRateLimitOptions>>().Value;
-
-        options.Enabled.Should().BeTrue();
-        options.AnonymousPerMinute.Should().Be(6000);
-    }
-
-    [Fact]
-    public void Options_AreBoundFromTheRateLimitsSection()
-    {
-        using var provider = Registered(null, ("DataGateway:RateLimits:Enabled", "false"), ("DataGateway:RateLimits:AnonymousPerMinute", "12"));
-
-        var options = provider.GetRequiredService<IOptions<GatewayRateLimitOptions>>().Value;
-
-        options.Enabled.Should().BeFalse();
-        options.AnonymousPerMinute.Should().Be(12);
-    }
-
-    [Fact]
-    public void Options_NegativeAnonymousLimit_FailsAtStartup()
-    {
-        using var provider = Registered(null, ("DataGateway:RateLimits:AnonymousPerMinute", "-1"));
-
-        provider.Invoking(p => p.GetRequiredService<IStartupValidator>().Validate())
-            .Should().Throw<OptionsValidationException>()
-            .WithMessage("DataGateway:RateLimits:AnonymousPerMinute must not be negative.");
+        unset.GetRequiredService<IOptions<GatewayRateLimitOptions>>().Value.Enabled.Should().BeTrue();
+        off.GetRequiredService<IOptions<GatewayRateLimitOptions>>().Value.Enabled.Should().BeFalse();
     }
 
     [Theory]
@@ -99,14 +77,13 @@ public sealed class GatewayRateLimitTests : IDisposable
 
     // ---- the request log ----
 
-    /// <summary>The batch tests' request, with a counter that refuses everyone.</summary>
-    private static DefaultHttpContext RefusedRequest(string? user)
+    /// <summary>The batch tests' request, from a signed-in user, with a counter that refuses them.</summary>
+    private static DefaultHttpContext RefusedRequest()
     {
-        var http = BatchTestSupport.Request(user);
+        var http = BatchTestSupport.Request("u1");
         var limiter = new Mock<IUserRateLimiter>();
         RateLimitDecision? refused = new RateLimitDecision(false, 0, 5);
         limiter.Setup(l => l.TryAcquireAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(refused);
-        limiter.Setup(l => l.TryAcquireAsync(It.IsAny<string>(), It.IsAny<RateLimitRule>(), It.IsAny<CancellationToken>())).ReturnsAsync(refused);
         var services = new ServiceCollection();
         services.AddSingleton(http.RequestServices.GetRequiredService<Authentication.DataGatewayTokenAuthenticator>());
         services.AddSingleton(limiter.Object);
@@ -130,7 +107,7 @@ public sealed class GatewayRateLimitTests : IDisposable
             Mock.Of<IGatewayDataEngine>(MockBehavior.Strict), Mock.Of<IEntityModelProvider>(MockBehavior.Strict),
             Resolver(), Principals(), Options.Create(new RestLimits()), logger);
 
-        var result = await service.GetAsync(RefusedRequest("u1"), "Person", null);
+        var result = await service.GetAsync(RefusedRequest(), "Person", null);
 
         result.StatusCode.Should().Be(429);
         LogEntry().Should().Contain("FailureKind", GatewayFailureKind.BadRequest).And.Contain("FailureCode", "RATE_LIMITED");
@@ -145,7 +122,7 @@ public sealed class GatewayRateLimitTests : IDisposable
         var service = new GatewayBatchService(
             Mock.Of<IGatewayDataEngine>(MockBehavior.Strict), Steps(new ErrorRecordingLogger<GatewayOperationSteps>()), transactions, logger);
 
-        var result = await service.RunAsync(RefusedRequest(null), BatchTestSupport.Json("""{"operations":[]}"""));
+        var result = await service.RunAsync(RefusedRequest(), BatchTestSupport.Json("""{"operations":[]}"""));
 
         result.StatusCode.Should().Be(429);
         transactions.PinnedRuns.Should().Be(0);
@@ -153,13 +130,11 @@ public sealed class GatewayRateLimitTests : IDisposable
         logger.Errors.Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData("u1")]
-    [InlineData(null)]
-    public async Task RefusedGraphQL_IsLoggedAsARefusal(string? user)
+    [Fact]
+    public async Task RefusedGraphQL_IsLoggedAsARefusal()
     {
         // No schema service is registered, so reaching for one would throw.
-        var http = RefusedRequest(user);
+        var http = RefusedRequest();
 
         await DataGatewayGraphQLEndpointExtensions.HandleDataGatewayRequestAsync(http);
 

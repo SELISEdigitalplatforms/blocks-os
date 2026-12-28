@@ -26,7 +26,7 @@ namespace DataGateway.Rest;
 /// <list type="number">
 /// <item>the <c>x-blocks-key</c> header is required (also the CSRF guard);</item>
 /// <item>the caller is authenticated and the tenant resolved, as GraphQL does, and pinned on the request context;
-/// then the request is counted against the caller's rate limit (429 <c>RATE_LIMITED</c> when over it);</item>
+/// then a signed-in caller's request is counted against their rate limit (429 <c>RATE_LIMITED</c> when over it);</item>
 /// <item>the route's item id is checked;</item>
 /// <item>the entity is loaded: unknown is 401 for an anonymous caller (so entities cannot be enumerated), 404 otherwise;</item>
 /// <item>the access gate checks the operation's access level(s), before any body is read or the engine runs, since
@@ -408,9 +408,9 @@ public sealed partial class GatewayOperationSteps
 
     /// <summary>
     /// Steps 1 and 2: the <c>x-blocks-key</c> header is required, the caller is authenticated and the tenant resolved
-    /// and pinned on the request context for the rest of the request, as the GraphQL entry point does. The request is
-    /// then counted against the caller's rate limit (<see cref="GatewayRateLimit"/>); one over it is refused with
-    /// <c>RATE_LIMITED</c>.
+    /// and pinned on the request context for the rest of the request, as the GraphQL entry point does. A signed-in
+    /// caller's request is then counted against their rate limit (<see cref="GatewayRateLimit"/>); one over it is refused
+    /// with <c>RATE_LIMITED</c>.
     /// </summary>
     internal static async Task<GatewayCaller> AuthenticateAsync(HttpContext http)
     {
@@ -425,7 +425,7 @@ public sealed partial class GatewayOperationSteps
         RequestContextAccessor.Current = requestContext;
 
         // Once per HTTP request: the single routes, the batch (all its operations) and the import each come here once.
-        if (!await GatewayRateLimit.TryAcquireAsync(http, tenantId))
+        if (!await GatewayRateLimit.TryAcquireAsync(http))
             throw new GatewayException(GatewayProblemMapper.RateLimitedCode, RateLimitedMessage);
         return new GatewayCaller(tenantId, isAuthenticated);
     }
