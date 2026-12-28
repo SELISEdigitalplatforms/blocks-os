@@ -6,7 +6,6 @@ import {
   navigateToPeopleFlow,
   openInviteDialogFlow,
   openInvitedPersonDetailsFlow,
-  openPeopleFilteredByEmailFlow,
   openPersonByEmailFlow,
   removeEnvironmentAccessFlow,
   resendInvitationFlow,
@@ -24,6 +23,9 @@ import {
 } from "../../pages/project-settings/people";
 
 test.describe("flows", () => {
+  // A wrong locator fails after 30 s, leaving time for the cleanup in the finally block.
+  test.use({ actionTimeout: 30_000 });
+
   test("People flow: strict validation -> send invite (active or inactive)", async ({ page }) => {
     test.setTimeout(240_000);
 
@@ -79,9 +81,10 @@ test.describe("flows", () => {
         await verifyAlreadyInvitedValidationFlow(page, inviteEmail);
       });
 
-      // The search step ends on the whole list (10 rows a page, sorted by email): filter it again.
+      // The search step ends on the whole list (10 rows a page, sorted by email): filter it again
+      // and wait for the row. The invitation is still pending, so "Resend Invitation" must be there.
       await test.step("Resend Invitation to the still-pending person", async () => {
-        await openPeopleFilteredByEmailFlow(page, inviteEmail);
+        await expectInvitedPersonRowFlow(page, inviteEmail);
         await resendInvitationFlow(page, personRow);
       });
 

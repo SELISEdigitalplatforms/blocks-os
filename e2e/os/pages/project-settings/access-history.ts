@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type Request } from "@playwright/test";
-import { navigateToPeopleFlow } from "./people";
+import { navigateToPeopleFlow, openRowMenuItemFlow } from "./people";
 
 /**
  * Page object of the owner's "Access history" tab, the confirmation box of the access page and
@@ -8,6 +8,8 @@ import { navigateToPeopleFlow } from "./people";
 
 const HISTORY_PATH = /\/api\/(os\/)?ProjectAccess\/History/i;
 const SAVE_PATH = /\/ProjectAccess\/Save/i;
+/** The tab's search box sends its search this long after the last key (`debounceMs`). */
+const SEARCH_DELAY_MS = 2_000;
 
 export async function openAccessHistoryTabFlow(page: Page) {
   const tab = page.getByRole("tab", { name: "Access history" });
@@ -22,30 +24,17 @@ export async function openAccessHistoryTabFlow(page: Page) {
 export const newestEntryOf = (page: Page, text: string): Locator =>
   page.getByRole("table").getByRole("row").filter({ hasText: text }).first();
 
-/** The owner's access summary on an environment chip of a People row (SPEC37 H11). */
-const ROW_ACCESS_SUMMARY = /^(\d+ menus?|Full|View only|Not set)$/;
-
 /**
  * Opens the history of one person from their row menu on the People list (H8).
  *
- * The People table rebuilds its columns when the feature list arrives (a second request, after
- * People/Gets), and the rebuilt action cell is a new component: an open row menu is removed from
- * the page. Post-merge run r3 opened the menu on the freshly loaded filtered list before that
- * answer; Playwright saw the "Access history" item go "not stable", then "detached from the DOM",
- * and the click waited until the test timeout. So wait for the row's access summary (it is shown
- * only once the feature list is there), and open the menu again if a later re-render closed it.
+ * Post-merge run r3 opened the menu on the freshly loaded filtered list before the feature list
+ * arrived; the rebuilt action cell removed the open menu and the click waited until the test
+ * timeout. `openRowMenuItemFlow` waits for the row's access summary and reopens the menu.
  */
 export async function openPersonHistoryFromRowMenuFlow(page: Page, email: string) {
   await page.getByRole("tab", { name: "People" }).click();
   const row = page.getByRole("row").filter({ hasText: email });
-  await expect(row.getByText(ROW_ACCESS_SUMMARY).first()).toBeVisible({ timeout: 30_000 });
-  const item = page.getByRole("menuitem", { name: "Access history" });
-  await expect(async () => {
-    if (!(await item.isVisible())) {
-      await row.getByRole("button", { name: "Open menu" }).click();
-    }
-    await expect(item).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 30_000 });
+  const item = await openRowMenuItemFlow(page, row, "Access history");
   const answered = page.waitForResponse((response) => HISTORY_PATH.test(response.url()));
   await item.click();
   expect((await answered).status()).toBe(200);
@@ -99,7 +88,24 @@ export async function searchHistoryFlow(page: Page, field: "Name" | "Email", tex
   await page.getByRole("option", { name: field, exact: true }).click();
   const search = page.getByPlaceholder("Minimum 3 characters…").first();
   if (text.trim().length < 3) {
-    await search.fill(text);
+    // Nothing may be searched: wait until the delayed call has run, then check that no History
+    // request carried a search. This also lets that call finish before another field is picked.
+    const searched: string[] = [];
+    const onRequest = (request: Request) => {
+      if (HISTORY_PATH.test(request.url()) && new URL(request.url()).searchParams.has("search")) {
+        searched.push(request.url());
+      }
+    };
+    page.on("request", onRequest);
+    try {
+      await search.fill(text);
+      await page.waitForTimeout(SEARCH_DELAY_MS + 500);
+    } finally {
+      page.off("request", onRequest);
+    }
+    expect(searched, "no History request searches a text shorter than 3 characters").toHaveLength(
+      0,
+    );
     return;
   }
   const answered = page.waitForResponse((response) => {

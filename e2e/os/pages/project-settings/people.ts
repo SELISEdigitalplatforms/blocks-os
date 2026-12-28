@@ -194,17 +194,36 @@ export async function verifyAlreadyInvitedValidationFlow(page: Page, inviteEmail
   });
 }
 
-export async function resendInvitationFlow(page: Page, personRow: Locator): Promise<boolean> {
-  const menuButton = personRow.getByRole("button", { name: "Open menu" });
-  if (!(await menuButton.isVisible({ timeout: 5000 }))) {
-    return false;
-  }
-  await menuButton.click();
-  const resendItem = page.getByRole("menuitem", { name: "Resend Invitation" });
-  if (!(await resendItem.isVisible({ timeout: 5000 }))) {
-    await page.keyboard.press("Escape");
-    return false;
-  }
+/** The owner's access summary on an environment chip of a People row (SPEC37 H11). */
+const ROW_ACCESS_SUMMARY = /^(\d+ menus?|Full|View only|Not set)$/;
+
+/**
+ * Opens a People row's menu and waits for one of its items; fails when the item does not appear.
+ *
+ * The People table rebuilds its columns when the feature list arrives (a second request, after
+ * People/Gets), and the rebuilt action cell is a new component: an open row menu is removed from
+ * the page (story #583). So wait for the row's access summary (it is shown only once the feature
+ * list is there), and open the menu again if a later re-render closed it.
+ */
+export async function openRowMenuItemFlow(
+  page: Page,
+  personRow: Locator,
+  itemName: string,
+): Promise<Locator> {
+  await expect(personRow.getByText(ROW_ACCESS_SUMMARY).first()).toBeVisible({ timeout: 30_000 });
+  const item = page.getByRole("menuitem", { name: itemName });
+  await expect(async () => {
+    if (!(await item.isVisible())) {
+      await personRow.getByRole("button", { name: "Open menu" }).click();
+    }
+    await expect(item).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
+  return item;
+}
+
+/** Resends the invitation of a person whose invitation is pending; fails when the item is missing. */
+export async function resendInvitationFlow(page: Page, personRow: Locator) {
+  const resendItem = await openRowMenuItemFlow(page, personRow, "Resend Invitation");
   await resendItem.click();
   await expect(page.getByRole("heading", { name: "Resend Invitation" })).toBeVisible({
     timeout: 10000,
@@ -215,7 +234,6 @@ export async function resendInvitationFlow(page: Page, personRow: Locator): Prom
       .getByRole("region", { name: /Notifications/i })
       .getByText(/Resend invitation mail successfully/, { exact: true }),
   ).toBeVisible({ timeout: 15000 });
-  return true;
 }
 
 export async function openInvitedPersonDetailsFlow(page: Page, personRow: Locator) {
