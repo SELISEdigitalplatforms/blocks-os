@@ -144,8 +144,11 @@ const WhatChanged = ({
           </Button>
           {open && (
             <ul id={detailsId} className="text-sm">
-              {view.details.map((block, index) => (
-                <Detail key={index} block={block} />
+              {view.details.map((block) => (
+                <Detail
+                  key={block.kind === "full" ? block.heading : block.diff.heading}
+                  block={block}
+                />
               ))}
             </ul>
           )}

@@ -51,7 +51,7 @@ export const useInvitePeople = () => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
       queryClient.invalidateQueries({ queryKey: ["subscription-usage"] });
       // The action wrote an access history entry (SPEC38).
-      queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
     },
   });
 };
@@ -72,7 +72,7 @@ export const useRemoveAccess = () => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
       queryClient.invalidateQueries({ queryKey: ["subscription-usage"] });
       // The action wrote an access history entry (SPEC38).
-      queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
     },
   });
 };
@@ -86,7 +86,7 @@ export const useRemoveEnvironmentAccess = () => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
       queryClient.invalidateQueries({ queryKey: ["subscription-usage"] });
       // The action wrote an access history entry (SPEC38).
-      queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
     },
   });
 };
@@ -120,7 +120,7 @@ export const useTransferOwnership = () => {
       queryClient.invalidateQueries({ queryKey: ["identifier", "projects"] });
       // The history has a new entry, and the old owner's own access changed: their history tab
       // goes away at once (SPEC38 E12).
-      queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_KEY });
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_KEY });
     },
   });
 };

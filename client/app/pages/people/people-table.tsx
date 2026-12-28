@@ -130,7 +130,7 @@ export const PeopleTable = ({
   // One person's history: the tab with only their entries (SPEC38 §4 One person, H8).
   const openAccessHistory = (userId: string) => {
     const search = new URLSearchParams({ tab: "history", person: userId });
-    navigate({ search: `?${search.toString()}` });
+    void navigate({ search: `?${search.toString()}` });
   };
 
   const openTransferOwnershipDialog = (rowData: PeopleGroupedByEnvironments) => {

@@ -120,7 +120,8 @@ export interface IAccessHistoryEnvironment {
 /** One entry of the access history, as recorded at the time of the change. */
 export interface IAccessHistoryEntry {
   itemId: string;
-  kind: AccessChangeKind | string;
+  /** One of `ACCESS_CHANGE_KINDS`; a kind added later is shown by its name. */
+  kind: string;
   createdDate: string;
   person: { userId: string; name?: string | null; email?: string | null; inProject: boolean };
   changedBy?: { userId: string; name?: string | null; email?: string | null } | null;
