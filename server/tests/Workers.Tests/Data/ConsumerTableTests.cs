@@ -16,7 +16,9 @@ namespace Workers.Tests.DataHost;
 /// </summary>
 public class ConsumerTableTests
 {
-    public static readonly string[] ConsumedMessages = ["SchemaExportEvent", "SchemaImportEvent", "CreateDefaultDirectoryEvent", "SchemaDataExportEvent", "DataImportEvent"];
+    public static readonly string[] ConsumedMessages = ["SchemaExportEvent", "SchemaImportEvent", "CreateDefaultDirectoryEvent", "SchemaDataExportEvent", "DataImportEvent",
+        // Environment migration: the schemas step runs as a transfer job on the import/export queue.
+        "DataTransferJobMessage"];
 
     // Names verbatim.
     private static readonly string[] Queues = ["blocks_uds_import_export_listener", "blocks_storage_listener"];
@@ -39,7 +41,7 @@ public class ConsumerTableTests
         var routes = new RoutingTable(built.Services).Routes;
 
         routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
-        routes.Should().HaveCount(5).And.NotContainKey(nameof(MigrationCompletionEvent));
+        routes.Should().HaveCount(6).And.NotContainKey(nameof(MigrationCompletionEvent));
     }
 
     [Fact]
@@ -100,7 +102,7 @@ public class ConsumerTableTests
             .Select(d => d.ServiceType)
             .ToList();
         consumerTypes.Select(t => t.GetGenericArguments()[0]).Should().BeEquivalentTo(
-            [typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent), typeof(DataImportEvent)]);
+            [typeof(SchemaExportEvent), typeof(SchemaImportEvent), typeof(CreateDefaultDirectoryEvent), typeof(SchemaDataExportEvent), typeof(DataImportEvent), typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage)]);
 
         foreach (var consumerType in consumerTypes)
         {

@@ -55,6 +55,7 @@ public static class LocalizationArea
         services.AddWithAreaView(view, s => s.AddLocalizationServices(localizationSecret), type => type.Assembly == domainAssembly);
         // Languages and modules import and export (story #258); the jobs run in the localization worker part.
         services.AddLocalizationTransfer();
+        services.AddLocalizationKeysMigration();
         services.AddGlossaryTransfer();
 
         services.AddSingleton<IAssistantService>(sp => ActivatorUtilities.CreateInstance<AssistantService>(
