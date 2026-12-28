@@ -257,7 +257,7 @@ export function RestoredLogsPanel({ sourceType, restore }: RestoredLogsPanelProp
   // would answer with the managed services' rows under the other tab's name.
   const noServices = services.length === 0;
 
-  const { data, isLoading, isFetching } = useGetRestoredLogs(query, {
+  const { data, isLoading, isFetching, isError, refetch } = useGetRestoredLogs(query, {
     enabled: canRead && Boolean(restore.requestId) && !noServices,
   });
 
@@ -457,7 +457,21 @@ export function RestoredLogsPanel({ sourceType, restore }: RestoredLogsPanelProp
             {t("RESTORED_LOGS_PANEL.LOADING_RESTORED_LOGS")}
           </div>
         )}
+        {!loading && isError && (
+          <div
+            role="alert"
+            className="flex min-h-[200px] flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground"
+          >
+            <AlertTriangle className="h-7 w-7" />
+            {t("LOGS_LIST.COULD_NOT_LOAD_LOGS")}
+            <Button size="sm" onClick={() => void refetch()}>
+              <RefreshCw className="mr-2 h-4 w-4" />
+              {t("LOGS_LIST.TRY_AGAIN")}
+            </Button>
+          </div>
+        )}
         {!loading &&
+          !isError &&
           (rows.length === 0 ? (
             <div className="flex min-h-[200px] flex-col items-center justify-center gap-1 text-center">
               <p className="text-sm font-medium text-high-emphasis">{emptyRowsMessage}</p>
