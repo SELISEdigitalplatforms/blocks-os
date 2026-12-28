@@ -110,8 +110,17 @@ const confirmButton = (page: Page) =>
 
 const requestError = (page: Page) => signOutAllDialog(page).getByRole("alert");
 
+/** Below 768 px the profile shows its tabs as a select instead of a tab list. */
 async function openSessionsTab(page: Page) {
-  await switchUserTabFlow(page, "Sessions");
+  const width = page.viewportSize()?.width ?? DESKTOP.width;
+  if (width >= 768) {
+    await switchUserTabFlow(page, "Sessions");
+  } else {
+    const select = page.getByRole("combobox").filter({ visible: true }).first();
+    await select.click();
+    await page.getByRole("option", { name: "Sessions", exact: true }).click();
+    await expect(select).toHaveText(/Sessions/);
+  }
   await expect(signOutAllButton(page)).toBeVisible({ timeout: ACTION_TIMEOUT });
 }
 
