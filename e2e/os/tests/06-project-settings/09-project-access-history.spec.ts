@@ -46,6 +46,9 @@ import {
  * answer (D11: the runner has only an owner account) and checks real pages.
  */
 test.describe("project access history (#575)", () => {
+  // A wrong locator fails after 30 s instead of waiting for the whole test limit.
+  test.use({ actionTimeout: 30_000 });
+
   test("owner reads the history and confirms sensitive access", async ({ page }) => {
     test.setTimeout(420_000);
     const email = uniqueTestEmail("access-history");
@@ -141,22 +144,27 @@ test.describe("project access history (#575)", () => {
       });
 
       await test.step("6. Change = Invited; a short search changes nothing; the email finds the person; reload keeps it; Reset (H7, C8)", async () => {
-        await pickFilterFlow(page, "Change", "Invited");
+        await pickFilterFlow(page, "Change", "Invited", (url) =>
+          url.searchParams.getAll("changes").includes("Invited"),
+        );
         await expect(page).toHaveURL(/historyChanges=Invited/);
         const kinds = page
           .getByRole("table")
           .getByRole("row")
           .filter({ has: page.getByRole("cell") });
         await expect(kinds.first()).toBeVisible({ timeout: 30_000 });
-        for (const text of await kinds.allInnerTexts()) {
-          expect(text).toMatch(/Invited|Added to an environment/);
-        }
+        // The rows of the previous answer stay until the new one is drawn: wait until none is left.
+        await expect(kinds.filter({ hasNotText: /Invited|Added to an environment/ })).toHaveCount(
+          0,
+          { timeout: 15_000 },
+        );
         const before = await kinds.count();
         await searchHistoryFlow(page, "Name", "ac");
         await expect(kinds).toHaveCount(before);
         await searchHistoryFlow(page, "Email", email);
-        await expect(page).toHaveURL(/historySearch=/, { timeout: 15_000 });
+        await expect(page).toHaveURL(/historySearch=/);
         await expect(kinds.filter({ hasNotText: email })).toHaveCount(0, { timeout: 15_000 });
+        await expect(newestEntryOf(page, email)).toBeVisible();
         await page.reload({ waitUntil: "domcontentloaded" });
         await expect(page).toHaveURL(/historyChanges=Invited/);
         await expect(newestEntryOf(page, email)).toBeVisible({ timeout: 30_000 });
@@ -164,8 +172,7 @@ test.describe("project access history (#575)", () => {
       });
 
       await test.step("7. All console menus Full: the box shows the Full block only (H10)", async () => {
-        await page.getByRole("tab", { name: "People" }).click();
-        await openInvitedPersonDetailsFlow(page, page.getByRole("row").filter({ hasText: email }));
+        await openPersonByEmailFlow(page, email);
         await setAllConsoleMenusFlow(page, "Development", "Full");
         const box = await openConfirmationBoxFlow(page);
         await expect(box.getByText(/, the whole environment$/)).toBeVisible();

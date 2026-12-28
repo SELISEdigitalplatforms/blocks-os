@@ -60,25 +60,55 @@ export async function showEveryoneFlow(page: Page) {
   await answered;
 }
 
-/** Picks one value of a filter of the tab (Environment or Change). */
-export async function pickFilterFlow(page: Page, filter: string, value: string) {
-  // The trigger's name starts with the filter's label (a count may follow).
-  await page.getByRole("button", { name: filter }).first().click();
+/**
+ * Picks one value of a filter of the tab (Environment or Change) and waits for the History answer
+ * that uses it (`answeredWith` checks its address).
+ *
+ * The trigger is found by its exact name: post-merge run r4 clicked the header's "Change theme"
+ * button with a prefix match. So call this while the filter has nothing picked yet (a picked value
+ * adds a count to the name). The table keeps the previous rows until the answer arrives
+ * (`keepPreviousData`), so a check of the rows must wait for that answer first.
+ */
+export async function pickFilterFlow(
+  page: Page,
+  filter: "Environment" | "Change",
+  value: string,
+  answeredWith: (url: URL) => boolean,
+) {
+  await page.getByRole("button", { name: filter, exact: true }).click();
+  const answered = page.waitForResponse(
+    (response) => HISTORY_PATH.test(response.url()) && answeredWith(new URL(response.url())),
+  );
   await page.getByRole("option", { name: value, exact: true }).click();
+  expect((await answered).status()).toBe(200);
   await page.keyboard.press("Escape");
 }
 
+/**
+ * Searches the tab: picks the field first, then types. The other order depends on timing: the box
+ * sends its search 2 s after the last key, and a field picked within those 2 s is set back by the
+ * delayed call (story #586). A text of 3 characters or more waits for the History answer that
+ * searches it in that field; a shorter one sends no search.
+ */
 export async function searchHistoryFlow(page: Page, field: "Name" | "Email", text: string) {
+  await page
+    .getByRole("combobox")
+    .filter({ hasText: /Name|Email/ })
+    .first()
+    .click();
+  await page.getByRole("option", { name: field, exact: true }).click();
   const search = page.getByPlaceholder("Minimum 3 characters…").first();
-  await search.fill(text);
-  if (field === "Email") {
-    await page
-      .getByRole("combobox")
-      .filter({ hasText: /Name|Email/ })
-      .first()
-      .click();
-    await page.getByRole("option", { name: "Email" }).click();
+  if (text.trim().length < 3) {
+    await search.fill(text);
+    return;
   }
+  const answered = page.waitForResponse((response) => {
+    if (!HISTORY_PATH.test(response.url())) return false;
+    const params = new URL(response.url()).searchParams;
+    return params.get("search") === text && params.get("searchField") === field.toLowerCase();
+  });
+  await search.fill(text);
+  expect((await answered).status()).toBe(200);
 }
 
 export async function resetHistoryFiltersFlow(page: Page) {

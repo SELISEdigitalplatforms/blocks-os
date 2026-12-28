@@ -1,11 +1,13 @@
 import { test } from "../../../support/test-base";
-import { tryWaitForInvitedPersonRow } from "../../../support/people-helpers";
 import { uniqueTestEmail } from "../../../support/env";
 import {
   exercisePaginationFlow,
+  expectInvitedPersonRowFlow,
   navigateToPeopleFlow,
   openInviteDialogFlow,
   openInvitedPersonDetailsFlow,
+  openPeopleFilteredByEmailFlow,
+  openPersonByEmailFlow,
   removeEnvironmentAccessFlow,
   resendInvitationFlow,
   returnToPeopleListFlow,
@@ -56,52 +58,60 @@ test.describe("flows", () => {
       await sendInviteFlow(page, inviteEmail);
     });
 
-    const personRow = page.getByRole("row").filter({ hasText: inviteEmail });
-    const rowVisible = await tryWaitForInvitedPersonRow(page, personRow);
+    // The row is written asynchronously after People/Invite: wait for it in the list filtered by
+    // the address, or fail. Post-merge run r3 passed without the steps below ("row not yet in
+    // list") and left its person in the project.
+    const personRow =
+      await test.step("The invited person's row appears (wait, or fail)", async () =>
+        expectInvitedPersonRowFlow(page, inviteEmail));
 
-    if (!rowVisible) {
-      test.info().annotations.push({
-        type: "note",
-        description:
-          "Invite sent successfully; ProjectPeople row not yet in list (async IAM) — skipping row follow-ups",
+    let removed = false;
+    try {
+      await test.step("The invited person shows a Pending Invite badge", async () => {
+        await verifyPendingInviteBadgeFlow(page, personRow);
       });
-      return;
+
+      await test.step("Search filters the list by email", async () => {
+        await searchPeopleByEmailFlow(page, personRow, inviteEmail);
+      });
+
+      await test.step("Re-inviting the same email is rejected as already invited", async () => {
+        await verifyAlreadyInvitedValidationFlow(page, inviteEmail);
+      });
+
+      // The search step ends on the whole list (10 rows a page, sorted by email): filter it again.
+      await test.step("Resend Invitation to the still-pending person", async () => {
+        await openPeopleFilteredByEmailFlow(page, inviteEmail);
+        await resendInvitationFlow(page, personRow);
+      });
+
+      await test.step("Open the invited person's details page", async () => {
+        await openInvitedPersonDetailsFlow(page, personRow);
+      });
+
+      await test.step("Details and Environment Access render on one page (no tabs)", async () => {
+        await verifyEnvironmentAccessHeadingFlow(page);
+      });
+
+      await test.step("Mobile: the single-page layout still renders Environment Access", async () => {
+        await verifyMobileEnvironmentAccessLayoutFlow(page);
+      });
+
+      // The person has one environment: after its removal People/Gets has no row for them, so the
+      // page shows "user data not available" instead of the Environment Access card. There is then
+      // nothing to grant back from, and inviting the address again would leave a person behind.
+      await test.step("Remove environment access", async () => {
+        await removeEnvironmentAccessFlow(page);
+        removed = true;
+      });
+    } finally {
+      if (!removed) {
+        await test.step("Cleanup: remove the person's access after a failed step", async () => {
+          await openPersonByEmailFlow(page, inviteEmail);
+          await removeEnvironmentAccessFlow(page);
+        });
+      }
     }
-
-    await test.step("The invited person shows a Pending Invite badge", async () => {
-      await verifyPendingInviteBadgeFlow(page, personRow);
-    });
-
-    await test.step("Search filters the list by email", async () => {
-      await searchPeopleByEmailFlow(page, personRow, inviteEmail);
-    });
-
-    await test.step("Re-inviting the same email is rejected as already invited", async () => {
-      await verifyAlreadyInvitedValidationFlow(page, inviteEmail);
-    });
-
-    await test.step("Resend Invitation to the still-pending person", async () => {
-      await resendInvitationFlow(page, personRow);
-    });
-
-    await test.step("Open the invited person's details page", async () => {
-      await openInvitedPersonDetailsFlow(page, personRow);
-    });
-
-    await test.step("Details and Environment Access render on one page (no tabs)", async () => {
-      await verifyEnvironmentAccessHeadingFlow(page);
-    });
-
-    await test.step("Mobile: the single-page layout still renders Environment Access", async () => {
-      await verifyMobileEnvironmentAccessLayoutFlow(page);
-    });
-
-    // The person has one environment: after its removal People/Gets has no row for them, so the
-    // page shows "user data not available" instead of the Environment Access card. There is then
-    // nothing to grant back from, and inviting the address again would leave a person behind.
-    await test.step("Remove environment access", async () => {
-      await removeEnvironmentAccessFlow(page);
-    });
 
     await test.step("Return to the People list", async () => {
       await returnToPeopleListFlow(page);
