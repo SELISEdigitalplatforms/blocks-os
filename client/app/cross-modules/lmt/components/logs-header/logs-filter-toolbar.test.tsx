@@ -142,6 +142,7 @@ describe("LogsFilterToolbar", () => {
       { label: "INFO", value: "Information" },
       { label: "WARN", value: "Warning" },
       { label: "Error", value: "Error" },
+      { label: "Fatal", value: "Fatal" },
     ]);
   });
 

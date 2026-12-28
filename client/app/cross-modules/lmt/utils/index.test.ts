@@ -3,6 +3,7 @@ import {
   LOG_LEVEL,
   formatDurationMs,
   getLogFormatTimestamp,
+  getLogLevelBadgeVariant,
   getLogLevelClassName,
   getLogLevelLabel,
   getTraceFormatTimestamp,
@@ -16,6 +17,7 @@ describe("lmt/utils index", () => {
         Information: "Information",
         Warning: "Warning",
         Error: "Error",
+        Fatal: "Fatal",
       });
     });
   });
@@ -41,6 +43,24 @@ describe("lmt/utils index", () => {
 
     it("falls back to high-emphasis for unknown levels", () => {
       expect(getLogLevelClassName("Debug")).toBe("text-high-emphasis");
+    });
+  });
+
+  describe("Python level names", () => {
+    it.each([
+      ["INFO", "Information"],
+      ["WARNING", "Warning"],
+      ["ERROR", "Error"],
+      ["CRITICAL", "Fatal"],
+    ])("shows %s the way it shows %s", (python, dotnet) => {
+      expect(getLogLevelLabel(python)).toBe(getLogLevelLabel(dotnet));
+      expect(getLogLevelBadgeVariant(python)).toBe(getLogLevelBadgeVariant(dotnet));
+      expect(getLogLevelClassName(python)).toBe(getLogLevelClassName(dotnet));
+    });
+
+    it("marks errors as errors", () => {
+      expect(getLogLevelBadgeVariant("ERROR")).toBe("error");
+      expect(getLogLevelBadgeVariant("CRITICAL")).toBe("error");
     });
   });
 

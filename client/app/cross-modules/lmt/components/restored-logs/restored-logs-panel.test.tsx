@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { MemoryRouter } from "react-router";
@@ -101,6 +101,23 @@ describe("RestoredLogsPanel", () => {
       isLoading: false,
       isFetching: false,
     });
+  });
+
+  it("shows an error with a retry when the restored logs fail to load", () => {
+    const refetch = vi.fn();
+    h.getRestoredLogs.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      refetch,
+    });
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.getByText("Couldn't load the logs.")).toBeTruthy();
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   describe("when nothing has been restored", () => {
