@@ -622,7 +622,7 @@ test.describe("#760 user status actions (⋮ menu)", () => {
     await switchUserTabFlow(page, "Sessions");
     await expect(
       page
-        .getByRole("button", { name: "Sign out" })
+        .getByRole("button", { name: "Sign out", exact: true })
         .first()
         .or(page.getByText("No sessions").first()),
     ).toBeVisible({ timeout: 15_000 });

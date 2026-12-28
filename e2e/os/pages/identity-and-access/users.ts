@@ -412,7 +412,7 @@ export async function switchUserTabFlow(page: Page, tabName: string) {
 }
 
 export async function signOutSessionFlow(page: Page) {
-  const signOutButton = page.getByRole("button", { name: "Sign out" }).first();
+  const signOutButton = page.getByRole("button", { name: "Sign out", exact: true }).first();
   const emptyState = page.getByText("No sessions");
 
   // isVisible({ timeout }) returns false on timeout without throwing, so
