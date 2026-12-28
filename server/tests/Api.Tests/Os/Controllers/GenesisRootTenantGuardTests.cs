@@ -151,6 +151,7 @@ public sealed class GenesisRootTenantGuardTests(ApiFactory api)
             "Os/Project/Restore",
             "Os/Project/UpdateProjectGroup",
             "Os/ProjectAccess/Features",
+            "Os/ProjectAccess/History",
             "Os/ProjectAccess/Save",
             "Os/Release/AccessToken",
             "Os/Release/GetRepos",

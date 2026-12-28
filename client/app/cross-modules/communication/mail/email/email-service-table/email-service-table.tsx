@@ -238,7 +238,13 @@ interface EmailServiceTableProps {
 }
 export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProps> = {}) {
   const { t } = useT("os.communication.mail");
-  const { tabs, tabMeta } = tabTexts(t);
+  const { tabs: allTabs, tabMeta } = tabTexts(t);
+  // Incoming and Outgoing Mails read the mailbox (SPEC38 §4): without it only the templates show,
+  // whatever tab the address names, and no mailbox request is sent (C16).
+  const { canReadMailbox } = useTemplateAccess();
+  const tabs = canReadMailbox
+    ? allTabs
+    : allTabs.filter(({ value }) => value === DEFAULT_EMAIL_TAB);
   const { queryParams, setQueryParams } = useTemplatesFilterQueryParams();
   const { sortQueryParams } = useTemplatesSortQueryParams();
   const organization = useEmailOrganization();
@@ -274,7 +280,10 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
   const [emailTab, setEmailTab] = useQueryState("emailTab", {
     defaultValue: DEFAULT_EMAIL_TAB,
   });
-  const activeTab: EmailTabKey = isEmailTabKey(emailTab) ? emailTab : DEFAULT_EMAIL_TAB;
+  const activeTab: EmailTabKey =
+    isEmailTabKey(emailTab) && (canReadMailbox || emailTab === DEFAULT_EMAIL_TAB)
+      ? emailTab
+      : DEFAULT_EMAIL_TAB;
   const activeTabMeta = tabMeta[activeTab];
 
   const handleTabChange = (value: string) => {
@@ -422,20 +431,24 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
               )}
             </Card>
           </TabsContent>
-          <TabsContent value="Inbox">
-            <Card className="rounded shadow-none">
-              <CardContent>
-                <EmailUsageList isInbound />
-              </CardContent>
-            </Card>
-          </TabsContent>
-          <TabsContent value="Outgoingmails">
-            <Card className="rounded shadow-none">
-              <CardContent>
-                <EmailUsageList isInbound={false} />
-              </CardContent>
-            </Card>
-          </TabsContent>
+          {canReadMailbox && (
+            <>
+              <TabsContent value="Inbox">
+                <Card className="rounded shadow-none">
+                  <CardContent>
+                    <EmailUsageList isInbound />
+                  </CardContent>
+                </Card>
+              </TabsContent>
+              <TabsContent value="Outgoingmails">
+                <Card className="rounded shadow-none">
+                  <CardContent>
+                    <EmailUsageList isInbound={false} />
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </>
+          )}
         </Tabs>
       </div>
     </main>

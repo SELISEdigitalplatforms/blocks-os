@@ -4,6 +4,8 @@ import {
   PROJECT_ACCESS_ENDPOINTS,
 } from "@blocks-identifier/constants/endpoint.constant";
 import {
+  IAccessHistoryQuery,
+  IGetAccessHistoryResponse,
   IGetMyAccessResponse,
   IGetProjectFeaturesResponse,
   ISaveProjectAccessPayload,
@@ -38,6 +40,23 @@ export class ProjectAccessService {
   /** Saves what changed for one person: project page grants and/or whole environment lists. */
   saveProjectAccess(payload: ISaveProjectAccessPayload): Promise<ISaveProjectAccessResponse> {
     return http.post(PROJECT_ACCESS_ENDPOINTS.SAVE, payload);
+  }
+
+  /** One page of the project's access history, newest first (SPEC38 §6.3). Owner only. */
+  getHistory(query: IAccessHistoryQuery): Promise<IGetAccessHistoryResponse> {
+    const params = new URLSearchParams({
+      projectGroupId: query.projectGroupId,
+      page: String(query.page),
+      pageSize: String(query.pageSize),
+    });
+    if (query.userId) params.set("userId", query.userId);
+    if (query.search) {
+      params.set("search", query.search);
+      params.set("searchField", query.searchField ?? "name");
+    }
+    for (const environment of query.environments ?? []) params.append("environments", environment);
+    for (const change of query.changes ?? []) params.append("changes", change);
+    return http.get(`${PROJECT_ACCESS_ENDPOINTS.HISTORY}?${params.toString()}`);
   }
 }
 

@@ -10,12 +10,11 @@ import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { Button } from "@/components/ui-kits/button/button";
 import { ArrowLeft } from "lucide-react";
 import { useGetPeople } from "@/hooks/use-people";
-import { useGetProjects } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { PeopleGroupedByEnvironments } from "@/models/people";
 import { getUserDisplayName } from "@blocks-idp/iam/utils/user-display-name";
-import { environmentOptions } from "@/constants/environment-options";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
+import { useProjectEnvironments } from "./use-project-environments";
 // Devices tab temporarily disabled.
 // import { UserDevices } from "@blocks-idp/iam/modules/user-management/user-devices"
 // import { getRuntimeEnv } from "@/lib/runtime-env"
@@ -71,10 +70,12 @@ export const PersonDetailPage = () => {
   const member = person?.peopleDetails;
   const fullName = member ? getUserDisplayName(member) : "";
 
-  const { data: environmentList, isLoading: isProjectLoading } = useGetProjects({
-    tenantGroupId: selectedTenantGroup ?? "",
-    enabled: !!selectedTenantGroup,
-  });
+  // Every environment of the project, in the usual order, for the access card's columns.
+  const {
+    environments: projectEnvironments,
+    environmentList,
+    isLoading: isProjectLoading,
+  } = useProjectEnvironments(selectedTenantGroup ?? undefined);
 
   const sharedEnvironments = person?.sharedEnviroments || [];
 
@@ -92,22 +93,6 @@ export const PersonDetailPage = () => {
   const isInactive = !!member && (member.allowResendActivation || member.isActive === false);
 
   const isLoading = isPeopleLoading || (!!member && isProjectLoading);
-
-  // Every environment of the project, in the usual order, for the access card's columns.
-  const projectEnvironments = useMemo(() => {
-    const group = environmentList?.[0];
-    const all = [...(group?.projects ?? []), ...(group?.nonSharedProject ?? [])];
-    const unique = all.filter(
-      (project, index) => all.findIndex((other) => other.tenantId === project.tenantId) === index,
-    );
-    const rank = (environment: string) => {
-      const index = environmentOptions.findIndex((option) => option.value === environment);
-      return index === -1 ? environmentOptions.length : index;
-    };
-    return unique
-      .map((project) => ({ tenantId: project.tenantId, environment: project.environment }))
-      .sort((a, b) => rank(a.environment) - rank(b.environment));
-  }, [environmentList]);
 
   // On a narrow card, the second step (one menu) takes the page: the header, details and
   // Environment Access are hidden until the owner goes back to the menu list (SPEC37 §4 Phone).

@@ -27,6 +27,7 @@ vi.mock("@/components/copy-to-clipboard-button", () => ({
 }));
 
 import { UsersTable } from "./users-table";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import { manageability, resetManageability } from "@/test-utils/__mocks__/user-manageability.mock";
 
 
@@ -310,4 +311,35 @@ describe("UsersTable — selection mode", () => {
       expect(own.title).toBe("You can't change your own roles.");
     });
   });
+});
+
+describe("UsersTable, opening a user (SPEC38 §6.5, H14, C15)", () => {
+  beforeEach(() => resetManageability());
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <MemoryRouter>
+          <UsersTable users={[user()]} isLoading={false} />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+
+  it("users::view alone: a click on the row stays on the list, and the row is no focus stop", () => {
+    renderAs(["users::view"]);
+    const row = screen.getByText("Ada Lovelace").closest(".group") as HTMLElement;
+    expect(row.getAttribute("role")).toBeNull();
+    expect(row.getAttribute("tabindex")).toBeNull();
+    expect(row.className).toContain("cursor-default");
+    fireEvent.click(row);
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(["details", "edit", "roles", "status", "reset", "revoke"])(
+    "users::%s opens the user from the row",
+    (operation) => {
+      renderAs(["users::view", `users::${operation}`]);
+      fireEvent.click(screen.getByText("Ada Lovelace").closest(".group") as HTMLElement);
+      expect(h.navigate).toHaveBeenCalledWith("/base/iam/user-detail/u1");
+    },
+  );
 });

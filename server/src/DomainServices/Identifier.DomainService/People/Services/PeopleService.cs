@@ -11,6 +11,7 @@ using System.Text.Json;
 using Blocks.Genesis.Entities.Iam;
 using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
+using Identifier.DomainService.Access.History;
 
 namespace Identifier.DomainService.People
 {
@@ -36,6 +37,7 @@ namespace Identifier.DomainService.People
         private readonly IBuiltInNotificationSender? _notificationSender;
         private readonly ITenantDbConnectionProtector _connectionProtector;
         private readonly MemberAccessSettings? _memberAccessSettings;
+        private readonly IProjectAccessHistory? _accessHistory;
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public PeopleService(
@@ -47,8 +49,10 @@ namespace Identifier.DomainService.People
             ITenants tenants,
             ITenantDbConnectionProtector connectionProtector,
             IBuiltInNotificationSender? notificationSender = null,
-            MemberAccessSettings? memberAccessSettings = null)
+            MemberAccessSettings? memberAccessSettings = null,
+            IProjectAccessHistory? accessHistory = null)
         {
+            _accessHistory = accessHistory;
             _connectionProtector = connectionProtector;
             _memberAccessSettings = memberAccessSettings;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -226,24 +230,34 @@ namespace Identifier.DomainService.People
                 }
 
                 var results = new Dictionary<string, string>();
+                var invited = new List<ProjectAccessAudit>();
 
-                foreach (var (email, envDetails) in request.Invitations)
+                try
                 {
-                    if (email == callerEmail)
+                    foreach (var (email, envDetails) in request.Invitations)
                     {
-                        _logger.LogWarning("Skipping the caller's own invitation for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
-                        results[email] = InvitationOutcomes.SkippedSelf;
-                        continue;
-                    }
+                        if (email == callerEmail)
+                        {
+                            _logger.LogWarning("Skipping the caller's own invitation for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
+                            results[email] = InvitationOutcomes.SkippedSelf;
+                            continue;
+                        }
 
-                    if (envDetails == null || envDetails.Count == 0)
-                    {
-                        _logger.LogWarning("No valid project keys found for one invitation in GroupId: {GroupId}", LogValue.Clean(request.GroupId));
-                        results[email] = InvitationOutcomes.SkippedNoEnvironments;
-                        continue;
-                    }
+                        if (envDetails == null || envDetails.Count == 0)
+                        {
+                            _logger.LogWarning("No valid project keys found for one invitation in GroupId: {GroupId}", LogValue.Clean(request.GroupId));
+                            results[email] = InvitationOutcomes.SkippedNoEnvironments;
+                            continue;
+                        }
 
-                    results[email] = await ProcessInvitationForEmail(email, envDetails, tenants);
+                        results[email] = await ProcessInvitationForEmail(email, envDetails, tenants, invited);
+                    }
+                }
+                finally
+                {
+                    // One entry per person whose rows this request created, all in one insert (SPEC38 §6.2), also
+                    // when a later person's invitation fails: the rows created before it stay.
+                    await RecordAsync(invited, request.GroupId);
                 }
 
                 _logger.LogInformation("InvitePeoplesAsync completed for GroupId: {GroupId}. Outcomes: {Outcomes}",
@@ -331,7 +345,7 @@ namespace Identifier.DomainService.People
         /// </summary>
         private static bool NeedsActivationKey(User? user) => user == null || !user.Active || !user.IsVerified;
 
-        private async Task<string> ProcessInvitationForEmail(string email, List<EnviromentDetails> enviromentDetails, List<string> tenants)
+        private async Task<string> ProcessInvitationForEmail(string email, List<EnviromentDetails> enviromentDetails, List<string> tenants, List<ProjectAccessAudit> invited)
         {
             var existingUsers = await _peopleRepository.GetUsersByEmailAsync(new List<string> { email });
             var user = existingUsers?.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
@@ -360,7 +374,9 @@ namespace Identifier.DomainService.People
 
             if (hasAcceptedInvitation)
             {
-                await _peopleRepository.InsertPeoplesAsync(BuildProjectPeoples(user, newEnviroments, isInvitationConfirmed: true, existingPeople));
+                var grantedRows = BuildProjectPeoples(user, newEnviroments, isInvitationConfirmed: true, existingPeople);
+                await _peopleRepository.InsertPeoplesAsync(grantedRows);
+                invited.Add(InvitedEntry(user, grantedRows, existingPeople.Count > 0, BlocksContext.GetContext()?.UserId));
                 _logger.LogInformation("Granted {Count} environments to already-accepted user: {UserId}", newEnviroments.Count, user.ItemId);
                 return InvitationOutcomes.AccessGranted;
             }
@@ -379,6 +395,7 @@ namespace Identifier.DomainService.People
 
             await _peopleRepository.InsertPeoplesAsync(projectPeoples);
             _logger.LogInformation("Inserted {Count} project people records for user: {UserId}", projectPeoples.Count, user.ItemId);
+            invited.Add(InvitedEntry(user, projectPeoples, existingPeople.Count > 0, BlocksContext.GetContext()?.UserId));
 
             var project = await _peopleRepository.GetProjectByIdAsync(newEnviroments[0].TenantId);
 
@@ -439,6 +456,55 @@ namespace Identifier.DomainService.People
                 .Select(policy => policy.Trim())
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(policy => policy, StringComparer.Ordinal)];
+        }
+
+        /// <summary>An "Invited" entry for the rows just created for one person; the group is set when it is written.</summary>
+        private static ProjectAccessAudit InvitedEntry(User user, List<ProjectPeople> createdRows, bool alreadyMember, string? invitedBy) => new()
+        {
+            Kind = ProjectAccessChangeKinds.Invited,
+            UserId = user.ItemId,
+            Email = user.Email,
+            ChangedBy = string.IsNullOrWhiteSpace(invitedBy) ? null : new ProjectAccessAuditPerson { UserId = invitedBy },
+            Environments = [.. createdRows.Select(row => new ProjectAccessAuditEnvironment
+            {
+                TenantId = row.TenantId,
+                After = ProjectAccessAuditRules.Copy(row.FeatureGrants),
+            })],
+            AlreadyMember = alreadyMember,
+        };
+
+        /// <summary>Writes history entries of one project after the change; the history never throws (D3).</summary>
+        private Task RecordAsync(List<ProjectAccessAudit> entries, string tenantGroupId)
+        {
+            if (_accessHistory is null || entries.Count == 0) return Task.CompletedTask;
+
+            foreach (var entry in entries) entry.TenantGroupId = tenantGroupId;
+            return _accessHistory.RecordAsync(entries);
+        }
+
+        /// <summary>
+        /// The history of rows the Worker created for a person who had no usable account (§6.2): "Invited" by the one
+        /// who asked for it, and "Added to an environment" when they already held a row of the project. Reading the
+        /// project's rows may fail without stopping the invitation.
+        /// </summary>
+        private async Task RecordInvitedByWorkerAsync(User user, Tenant project, List<ProjectPeople> createdRows, string? requestedBy)
+        {
+            if (_accessHistory is null || string.IsNullOrWhiteSpace(project.TenantGroupId)) return;
+
+            var alreadyMember = false;
+            try
+            {
+                var groupTenants = await _projectRepository.GetProjectIdsByGroupId(project.TenantGroupId) ?? [];
+                var created = createdRows.Select(row => row.ItemId).ToHashSet(StringComparer.Ordinal);
+                var rows = groupTenants.Count == 0 ? [] : await _peopleRepository.GetProjectPeoplesAsync(user.ItemId, groupTenants) ?? [];
+                alreadyMember = rows.Exists(row => !created.Contains(row.ItemId));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "The rows of project {ProjectGroupId} could not be read for the access history", project.TenantGroupId);
+            }
+
+            await RecordAsync([InvitedEntry(user, createdRows, alreadyMember, requestedBy)], project.TenantGroupId);
         }
 
         private ProjectPeople CreateProjectPeople(User user, string tenantId, string email, List<string> roles)
@@ -676,9 +742,15 @@ namespace Identifier.DomainService.People
                     return InactiveUserResponse(nameof(RemoveAccessFromProjectAsync), request.Email);
                 }
 
+                var rowsBefore = await ReadRowsForHistoryAsync(user.ItemId, tenants);
                 var result = await _peopleRepository.RemovePeoplesAsync(request.Email, request.TenantIds);
 
                 _logger.LogInformation("Access removed for user: {UserId}, Result: {Result}", user.ItemId, result);
+
+                if (result)
+                {
+                    await RecordRemovedAsync(user, rowsBefore, request.TenantIds, request.GroupId);
+                }
 
                 if (result && _notificationSender is not null)
                 {
@@ -704,6 +776,54 @@ namespace Identifier.DomainService.People
                 _logger.LogError(ex, "Error removing access for GroupId: {GroupId}", LogValue.Clean(request.GroupId));
                 throw;
             }
+        }
+
+        /// <summary>A person's rows in the project before a change, for its history; <c>null</c> when they cannot be read.</summary>
+        private async Task<List<ProjectPeople>?> ReadRowsForHistoryAsync(string userId, List<string> tenantIds)
+        {
+            if (_accessHistory is null) return null;
+
+            try
+            {
+                return await _peopleRepository.GetProjectPeoplesAsync(userId, tenantIds) ?? [];
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "The rows of user {UserId} could not be read for the access history", userId);
+                return null;
+            }
+        }
+
+        /// <summary>"Removed" with what the person had in each removed environment; no row deleted, no entry (C4).</summary>
+        private Task RecordRemovedAsync(User user, List<ProjectPeople>? rowsBefore, List<string> removedTenantIds, string tenantGroupId)
+        {
+            if (rowsBefore is null) return Task.CompletedTask;
+
+            var removed = rowsBefore.Where(row => removedTenantIds.Contains(row.TenantId)).ToList();
+            if (removed.Count == 0) return Task.CompletedTask;
+
+            return RecordAsync(
+            [
+                new ProjectAccessAudit
+                {
+                    Kind = ProjectAccessChangeKinds.Removed,
+                    UserId = user.ItemId,
+                    Email = user.Email,
+                    ChangedBy = CallerAsChangedBy(),
+                    Environments = [.. removed.Select(row => new ProjectAccessAuditEnvironment
+                    {
+                        TenantId = row.TenantId,
+                        Before = ProjectAccessAuditRules.Copy(row.FeatureGrants),
+                    })],
+                    StillMember = rowsBefore.Exists(row => !removedTenantIds.Contains(row.TenantId)),
+                }
+            ], tenantGroupId);
+        }
+
+        private static ProjectAccessAuditPerson? CallerAsChangedBy()
+        {
+            var userId = BlocksContext.GetContext()?.UserId;
+            return string.IsNullOrWhiteSpace(userId) ? null : new ProjectAccessAuditPerson { UserId = userId };
         }
 
         public async Task<bool> SendProjectInvitationToNewUser(CreateUserByEmailPostEvent @event)
@@ -791,6 +911,7 @@ namespace Identifier.DomainService.People
                 if (projectPeoples.Count > 0)
                 {
                     await _peopleRepository.InsertPeoplesAsync(projectPeoples);
+                    await RecordInvitedByWorkerAsync(user, project, projectPeoples, @event.RequestedByUserId);
                 }
 
                 // One link confirms everything still pending for this person, not just the rows created here.
@@ -938,6 +1059,54 @@ namespace Identifier.DomainService.People
                 .ToList();
         }
 
+        private async Task<List<ProjectPeople>?> ReadRowsByIdsForHistoryAsync(List<string> ids)
+        {
+            if (_accessHistory is null) return null;
+
+            try
+            {
+                return await _peopleRepository.GetProjectPeoplesByIdsAsync(ids) ?? [];
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "The invited rows could not be read for the access history");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// "Joined" when at least one pending row was confirmed (a second click confirms nothing and writes nothing),
+        /// with the person as the one who made the change.
+        /// </summary>
+        private Task RecordJoinedAsync(List<ProjectPeople>? rowsBefore, CacheProjectPeopleInvitation invitation)
+        {
+            var confirmed = (rowsBefore ?? []).Where(row => !row.IsInvitationConfirmed).ToList();
+            if (confirmed.Count == 0) return Task.CompletedTask;
+
+            var userId = string.IsNullOrWhiteSpace(invitation.UserId) ? confirmed[0].UserId : invitation.UserId;
+            var tenantGroupId = string.IsNullOrWhiteSpace(invitation.TenantGroupId)
+                ? _tenants?.GetTenantByID(confirmed[0].TenantId)?.TenantGroupId
+                : invitation.TenantGroupId;
+            if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(tenantGroupId)) return Task.CompletedTask;
+
+            return RecordAsync(
+            [
+                new ProjectAccessAudit
+                {
+                    Kind = ProjectAccessChangeKinds.Joined,
+                    UserId = userId,
+                    Email = confirmed.Select(row => row.Email).FirstOrDefault(email => !string.IsNullOrWhiteSpace(email)),
+                    ChangedBy = new ProjectAccessAuditPerson { UserId = userId },
+                    Environments = [.. confirmed.Select(row => new ProjectAccessAuditEnvironment
+                    {
+                        TenantId = row.TenantId,
+                        Before = ProjectAccessAuditRules.Copy(row.FeatureGrants),
+                        After = ProjectAccessAuditRules.Copy(row.FeatureGrants),
+                    })],
+                }
+            ], tenantGroupId);
+        }
+
         public async Task<ConfirmInvitationResponse> ConfirmInvitationAsync(ConfirmInvitationRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.Code))
@@ -1000,9 +1169,12 @@ namespace Identifier.DomainService.People
                 var pendingIds = await GetPendingProjectPeopleIdsAsync(parsedData.UserId, parsedData.TenantGroupId);
                 ids = ids.Union(pendingIds).ToList();
 
+                var rowsBefore = ids.Count > 0 ? await ReadRowsByIdsForHistoryAsync(ids) : null;
+
                 if (ids.Count > 0)
                 {
                     await _peopleRepository.UpdateProjectPeoples(ids);
+                    await RecordJoinedAsync(rowsBefore, parsedData);
                 }
 
                 await _cacheClient.RemoveKeyAsync(request.Code);
@@ -1226,6 +1398,18 @@ namespace Identifier.DomainService.People
             // The old owner keeps working in every environment, as a contributor with full access, until the new
             // owner decides otherwise.
             await _peopleRepository.DemoteOwnerRowsAsync([.. ownerProjectPeoples.Select(p => p.ItemId)]);
+
+            // One entry for the new owner, made by the old one (SPEC38 §6.2).
+            await RecordAsync(
+            [
+                new ProjectAccessAudit
+                {
+                    Kind = ProjectAccessChangeKinds.OwnershipTransferred,
+                    UserId = user.ItemId,
+                    Email = user.Email,
+                    ChangedBy = string.IsNullOrWhiteSpace(bc.UserId) ? null : new ProjectAccessAuditPerson { UserId = bc.UserId },
+                }
+            ], request.TenantGroupId);
 
             if (_notificationSender is not null)
             {
