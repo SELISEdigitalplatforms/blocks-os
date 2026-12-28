@@ -229,11 +229,60 @@ export async function verifyEnvironmentAccessHeadingFlow(page: Page) {
   });
 }
 
-export async function removeEnvironmentAccessFlow(page: Page): Promise<boolean> {
-  const removeButton = page.getByRole("button", { name: /Remove access from/ }).first();
-  if (!(await removeButton.isVisible({ timeout: 10000 }))) {
-    return false;
+/**
+ * Opens the People list filtered by one address. The list is sorted by email and shows 10 rows a
+ * page, so without the filter a person's row can sit on a later page. The filter is kept in the
+ * address, so a reload keeps it.
+ */
+export async function openPeopleFilteredByEmailFlow(page: Page, email: string) {
+  await navigateToPeopleFlow(page);
+  const url = new URL(page.url());
+  url.searchParams.set("searchField", "email");
+  url.searchParams.set("search", email);
+  url.searchParams.set("page", "0");
+  await page.goto(url.toString(), { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "People" }).first()).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+/**
+ * Waits for the row of a person just invited (the row is written asynchronously after
+ * People/Invite), reloading the filtered list between tries. Fails when the row does not appear.
+ */
+export async function expectInvitedPersonRowFlow(page: Page, email: string): Promise<Locator> {
+  await openPeopleFilteredByEmailFlow(page, email);
+  const row = page.getByRole("row").filter({ hasText: email });
+  let attempt = 0;
+  try {
+    await expect(async () => {
+      if (attempt++ > 0) {
+        await page.reload({ waitUntil: "domcontentloaded" });
+      }
+      await expect(row).toBeVisible({ timeout: 10_000 });
+    }).toPass({ timeout: 60_000, intervals: [3_000] });
+  } catch {
+    throw new Error(
+      "The invited person's row did not appear in the People list filtered by their email " +
+        `within 60 s (${attempt} tries); People/Invite had answered isSuccess.`,
+    );
   }
+  return row;
+}
+
+/** Opens the person page of one address from the filtered People list. */
+export async function openPersonByEmailFlow(page: Page, email: string) {
+  const row = await expectInvitedPersonRowFlow(page, email);
+  await openInvitedPersonDetailsFlow(page, row);
+}
+
+/** Removes the person's first environment row; fails when the button does not appear. */
+export async function removeEnvironmentAccessFlow(page: Page) {
+  const removeButton = page.getByRole("button", { name: /Remove access from/ }).first();
+  // A real wait: isVisible({ timeout }) does not wait and skipped the removal without a word.
+  await expect(removeButton, 'the "Remove access from" button is on the person page').toBeVisible({
+    timeout: 30_000,
+  });
   await removeButton.click();
   // Strict: a hidden "Remove access" icon label also sits in the DOM behind
   // the dialog, and getByText's default case-insensitive match collides with
@@ -247,7 +296,6 @@ export async function removeEnvironmentAccessFlow(page: Page): Promise<boolean> 
       .getByRole("region", { name: /Notifications/i })
       .getByText(/Access removed from/, { exact: true }),
   ).toBeVisible({ timeout: 15000 });
-  return true;
 }
 
 export async function grantEnvironmentAccessFlow(page: Page): Promise<boolean> {

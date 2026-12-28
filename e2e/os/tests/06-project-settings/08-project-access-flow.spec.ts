@@ -1,11 +1,13 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../support/test-base";
-import { tryWaitForInvitedPersonRow } from "../../../support/people-helpers";
 import { uniqueTestEmail } from "../../../support/env";
 import {
+  expectInvitedPersonRowFlow,
   navigateToPeopleFlow,
   openInviteDialogFlow,
   openInvitedPersonDetailsFlow,
+  openPeopleFilteredByEmailFlow,
+  openPersonByEmailFlow,
   removeEnvironmentAccessFlow,
   sendInviteFlow,
 } from "../../pages/project-settings/people";
@@ -24,6 +26,10 @@ import {
   stopSimulatingMemberAccess,
   verifyCardForPendingPersonFlow,
 } from "../../pages/project-settings/project-access";
+import {
+  confirmInBoxFlow,
+  openConfirmationBoxFlow,
+} from "../../pages/project-settings/access-history";
 
 /**
  * #543 (SPEC37 §10) — the owner's "Project access" screen, and the console of a member.
@@ -42,15 +48,9 @@ test.describe("project access screen (#543)", () => {
       await sendInviteFlow(page, email);
     });
 
-    const personRow = page.getByRole("row").filter({ hasText: email });
-    if (!(await tryWaitForInvitedPersonRow(page, personRow))) {
-      test.info().annotations.push({
-        type: "note",
-        description:
-          "Invite sent; the ProjectPeople row is not in the list yet (async IAM). Nothing was granted.",
-      });
-      return;
-    }
+    const personRow =
+      await test.step("The invited person's row appears (wait, or fail)", async () =>
+        expectInvitedPersonRowFlow(page, email));
 
     try {
       await openInvitedPersonDetailsFlow(page, personRow);
@@ -89,7 +89,9 @@ test.describe("project access screen (#543)", () => {
 
       await test.step("All console menus Full, then untick Reveal value: Custom (H3, C5)", async () => {
         await setAllConsoleMenusFlow(page, "Development", "Full");
-        await saveChangesFlow(page);
+        // Full gives sensitive actions, so since #575 this save asks first; the others do not.
+        const box = await openConfirmationBoxFlow(page);
+        await confirmInBoxFlow(page, box);
         await page.reload({ waitUntil: "domcontentloaded" });
         const whole = page.getByRole("combobox", { name: "All console menus in Development" });
         await expect(whole).toContainText("Full", { timeout: 30_000 });
@@ -121,17 +123,17 @@ test.describe("project access screen (#543)", () => {
       });
 
       await test.step("The People list shows the summary on the environment (H11)", async () => {
-        await navigateToPeopleFlow(page);
+        await openPeopleFilteredByEmailFlow(page, email);
         await expect(
           page
             .getByRole("row")
             .filter({ hasText: email })
             .getByText(/Full|View only|\d+ menus/),
         ).toBeVisible({ timeout: 30_000 });
-        await page.getByRole("row").filter({ hasText: email }).click();
       });
     } finally {
       await test.step("Remove the person's access", async () => {
+        await openPersonByEmailFlow(page, email);
         await removeEnvironmentAccessFlow(page);
       });
     }
@@ -145,10 +147,27 @@ test.describe("project access screen (#543)", () => {
       await test.step("Sidebar: Overview, Secrets & Configs → Secret, AI Credits only (H12)", async () => {
         await openEnvironmentRoute(page, "dashboard");
         const nav = page.getByRole("navigation").first();
-        await expect(nav.getByText("Secret", { exact: true })).toBeVisible({ timeout: 30_000 });
-        await expect(nav.getByText("Overview", { exact: true })).toBeVisible();
+        // The shared sidebar opens a group only while one of its pages is active: on the
+        // dashboard "Secrets & Configs" is closed for everyone.
+        const group = nav.getByRole("button", { name: "Secrets & Configs" });
+        await expect(nav.getByText("Overview", { exact: true })).toBeVisible({ timeout: 30_000 });
+        await expect(group).toBeVisible();
         await expect(nav.getByText("AI Credits", { exact: true })).toBeVisible();
         for (const hidden of ["My Services", "Users", "Roles", "Data Gateway", "Storage", "Logs"]) {
+          await expect(nav.getByText(hidden, { exact: true })).toHaveCount(0);
+        }
+        // The group goes to its first entry the member may open.
+        await group.click();
+        await expect(page).toHaveURL(/\/secret-management\/secret/, { timeout: 30_000 });
+        await expect(nav.getByText("Secret", { exact: true })).toBeVisible({ timeout: 30_000 });
+        for (const hidden of [
+          "My Services",
+          "OIDC",
+          "Client Credentials",
+          "Identity Provider",
+          "External IdP",
+          "Captcha",
+        ]) {
           await expect(nav.getByText(hidden, { exact: true })).toHaveCount(0);
         }
       });

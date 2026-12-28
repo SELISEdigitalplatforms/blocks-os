@@ -1,11 +1,13 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../support/test-base";
-import { tryWaitForInvitedPersonRow } from "../../../support/people-helpers";
 import { uniqueTestEmail } from "../../../support/env";
 import {
+  expectInvitedPersonRowFlow,
   navigateToPeopleFlow,
   openInviteDialogFlow,
   openInvitedPersonDetailsFlow,
+  openPeopleFilteredByEmailFlow,
+  openPersonByEmailFlow,
   removeEnvironmentAccessFlow,
   sendInviteFlow,
 } from "../../pages/project-settings/people";
@@ -54,15 +56,9 @@ test.describe("project access history (#575)", () => {
       await sendInviteFlow(page, email);
     });
 
-    const personRow = page.getByRole("row").filter({ hasText: email });
-    if (!(await tryWaitForInvitedPersonRow(page, personRow))) {
-      test.info().annotations.push({
-        type: "note",
-        description:
-          "Invite sent; the ProjectPeople row is not in the list yet (async IAM). Nothing was granted.",
-      });
-      return;
-    }
+    await test.step("The invited person's row appears (wait, or fail)", async () => {
+      await expectInvitedPersonRowFlow(page, email);
+    });
 
     try {
       await test.step("2. The newest entry of the address is Invited, with no menus (H1, H3)", async () => {
@@ -118,8 +114,8 @@ test.describe("project access history (#575)", () => {
         await confirmInBoxFlow(page, again);
       });
 
-      await test.step("5. Row menu: only this person; Access changed, Sensitive, two actions added (H2, H8, H9)", async () => {
-        await navigateToPeopleFlow(page);
+      await test.step("5. Row menu: only this person; Access changed, Sensitive, three actions added (H2, H8, H9)", async () => {
+        await openPeopleFilteredByEmailFlow(page, email);
         await openPersonHistoryFromRowMenuFlow(page, email);
         await expect(page.getByText(/^Person: /)).toBeVisible();
         await expect(page.getByPlaceholder("Minimum 3 characters…")).toHaveCount(0);
@@ -130,10 +126,16 @@ test.describe("project access history (#575)", () => {
         const entry = newestEntryOf(page, email);
         await expect(entry.getByText("Access changed", { exact: true })).toBeVisible();
         await expect(entry.getByText("Sensitive", { exact: true })).toBeVisible();
-        await expect(entry.getByText("Email Management: 2 actions added")).toBeVisible();
+        // The person starts without View templates, so it is added with the two sensitive actions.
+        await expect(entry.getByText("Email Management: 3 actions added")).toBeVisible();
         await entry.getByRole("button", { name: "Show details" }).click();
-        await expect(entry.getByText("Added:")).toBeVisible();
-        await expect(entry.getByText(/Read mailbox, Send to any address/)).toBeVisible();
+        const added = entry
+          .getByRole("paragraph")
+          .filter({ has: page.getByText("Added:", { exact: true }) });
+        await expect(added).toHaveCount(1);
+        for (const action of ["View templates", "Read mailbox", "Send to any address"]) {
+          await expect(added).toContainText(action);
+        }
         await showEveryoneFlow(page);
         await expect(page).not.toHaveURL(/[?&]person=/);
       });
@@ -207,22 +209,24 @@ test.describe("project access history (#575)", () => {
         expect((big.json.changes as unknown[]).length).toBeLessThanOrEqual(100);
       });
     } finally {
-      await test.step("8. Remove the person's access: Removed from the project, Full access, no longer in the project (H5)", async () => {
-        await navigateToPeopleFlow(page);
-        await page.getByRole("row").filter({ hasText: email }).click();
-        if (await removeEnvironmentAccessFlow(page)) {
-          await navigateToPeopleFlow(page);
-          await openAccessHistoryTabFlow(page);
-          const entry = newestEntryOf(page, email);
-          await expect(entry.getByText("Removed from the project")).toBeVisible({
-            timeout: 30_000,
-          });
-          await expect(entry.getByText("No longer in the project")).toBeVisible();
-          await entry.getByRole("button", { name: "Show details" }).click();
-          await expect(entry.getByText("Full access", { exact: true })).toBeVisible();
-        }
+      await test.step("8. Remove the person's access", async () => {
+        await openPersonByEmailFlow(page, email);
+        await removeEnvironmentAccessFlow(page);
       });
     }
+
+    // After the cleanup, and only when the steps above passed (they gave Full access).
+    await test.step("8. The history has the Removed entry: Removed from the project, Full access, no longer in the project (H5)", async () => {
+      await navigateToPeopleFlow(page);
+      await openAccessHistoryTabFlow(page);
+      const entry = newestEntryOf(page, email);
+      await expect(entry.getByText("Removed from the project")).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(entry.getByText("No longer in the project")).toBeVisible();
+      await entry.getByRole("button", { name: "Show details" }).click();
+      await expect(entry.getByText("Full access", { exact: true })).toBeVisible();
+    });
   });
 
   test("a member sees no history and only the sensitive actions they hold", async ({ page }) => {
