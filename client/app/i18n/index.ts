@@ -33,7 +33,7 @@
  * - `os.idp.permissions` (70 keys): idp/iam/modules/permission-management
  * - `os.idp.roles` (106 keys): idp/iam/modules/role-management
  * - `os.idp.rules` (192 keys): idp/data-access/rules
- * - `os.idp.security` (53 keys): idp/iam/security
+ * - `os.idp.security` (67 keys): idp/iam/security
  * - `os.idp.settings` (211 keys): idp/settings
  * - `os.idp.signup-links` (136 keys): idp/iam/modules/signup-link-management
  * - `os.idp.users` (330 keys): cross-modules/idp/iam/modules/user-management
