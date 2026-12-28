@@ -22,13 +22,32 @@ export async function openAccessHistoryTabFlow(page: Page) {
 export const newestEntryOf = (page: Page, text: string): Locator =>
   page.getByRole("table").getByRole("row").filter({ hasText: text }).first();
 
-/** Opens the history of one person from their row menu on the People list (H8). */
+/** The owner's access summary on an environment chip of a People row (SPEC37 H11). */
+const ROW_ACCESS_SUMMARY = /^(\d+ menus?|Full|View only|Not set)$/;
+
+/**
+ * Opens the history of one person from their row menu on the People list (H8).
+ *
+ * The People table rebuilds its columns when the feature list arrives (a second request, after
+ * People/Gets), and the rebuilt action cell is a new component: an open row menu is removed from
+ * the page. Post-merge run r3 opened the menu on the freshly loaded filtered list before that
+ * answer; Playwright saw the "Access history" item go "not stable", then "detached from the DOM",
+ * and the click waited until the test timeout. So wait for the row's access summary (it is shown
+ * only once the feature list is there), and open the menu again if a later re-render closed it.
+ */
 export async function openPersonHistoryFromRowMenuFlow(page: Page, email: string) {
   await page.getByRole("tab", { name: "People" }).click();
   const row = page.getByRole("row").filter({ hasText: email });
-  await row.getByRole("button", { name: "Open menu" }).click();
+  await expect(row.getByText(ROW_ACCESS_SUMMARY).first()).toBeVisible({ timeout: 30_000 });
+  const item = page.getByRole("menuitem", { name: "Access history" });
+  await expect(async () => {
+    if (!(await item.isVisible())) {
+      await row.getByRole("button", { name: "Open menu" }).click();
+    }
+    await expect(item).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   const answered = page.waitForResponse((response) => HISTORY_PATH.test(response.url()));
-  await page.getByRole("menuitem", { name: "Access history" }).click();
+  await item.click();
   expect((await answered).status()).toBe(200);
   await expect(page).toHaveURL(/[?&]person=/);
 }
