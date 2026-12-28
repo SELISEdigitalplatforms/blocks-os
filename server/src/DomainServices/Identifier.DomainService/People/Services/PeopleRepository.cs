@@ -443,7 +443,8 @@ namespace Identifier.DomainService.People
 
             var filter = Builders<ProjectPeople>.Filter.In(x => x.TenantId, tenantIds)
                        & Builders<ProjectPeople>.Filter.In(x => x.UserId, ids);
-            return await PeopleCollection.Distinct(x => x.UserId, filter, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
+            var userIdsCursor = await PeopleCollection.DistinctAsync(x => x.UserId, filter, cancellationToken: cancellationToken);
+            return await userIdsCursor.ToListAsync(cancellationToken);
         }
 
         /// <summary>The filter of one history page: always one project; the search text is escaped, never a pattern.</summary>
