@@ -3,7 +3,6 @@ import { tryWaitForInvitedPersonRow } from "../../../support/people-helpers";
 import { uniqueTestEmail } from "../../../support/env";
 import {
   exercisePaginationFlow,
-  grantEnvironmentAccessFlow,
   navigateToPeopleFlow,
   openInviteDialogFlow,
   openInvitedPersonDetailsFlow,
@@ -93,16 +92,15 @@ test.describe("flows", () => {
       await verifyEnvironmentAccessHeadingFlow(page);
     });
 
-    await test.step("Remove environment access", async () => {
-      await removeEnvironmentAccessFlow(page);
-    });
-
-    await test.step("Grant access back from the 'Without access to' list", async () => {
-      await grantEnvironmentAccessFlow(page);
-    });
-
     await test.step("Mobile: the single-page layout still renders Environment Access", async () => {
       await verifyMobileEnvironmentAccessLayoutFlow(page);
+    });
+
+    // The person has one environment: after its removal People/Gets has no row for them, so the
+    // page shows "user data not available" instead of the Environment Access card. There is then
+    // nothing to grant back from, and inviting the address again would leave a person behind.
+    await test.step("Remove environment access", async () => {
+      await removeEnvironmentAccessFlow(page);
     });
 
     await test.step("Return to the People list", async () => {

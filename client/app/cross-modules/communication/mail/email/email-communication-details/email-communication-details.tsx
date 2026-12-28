@@ -157,7 +157,7 @@ export function EmailCommunicationDetails({
 }>) {
   const { t } = useT("os.communication.mail");
   // SPEC37 Appendix B: changing or deleting a template.
-  const { canSave, canDelete } = useTemplateAccess();
+  const { canSave, canDelete, canSendToAny } = useTemplateAccess();
   const { id } = params;
   const { isLoading, isFetching, data } = useGetEmailTemplate(id);
   const { userDetails } = useUserStore();
@@ -238,7 +238,7 @@ export function EmailCommunicationDetails({
           {canSave && isMultiOrgEnabled && organizationId === DEFAULT_ORGANIZATION_ID ? (
             <CopyToOrganizationsAction template={emailDetails} languageName={languageName} />
           ) : null}
-          {canSave && (
+          {canSendToAny && (
             <Button
               size="default"
               variant="outline"

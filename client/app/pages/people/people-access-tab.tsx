@@ -10,6 +10,10 @@ import type { SharedEnvironment } from "@/models/people";
 import type { IMenuGrant, IProjectFeature } from "@blocks-identifier/models/project-access.model";
 import {
   I18N_MODULE,
+  PROJECT_ACTION_KEYS,
+  PROJECT_MENU_KEYS,
+  PROJECT_WARNING_KEYS,
+  textOf,
   environmentName,
   environmentShortName,
   featureName,
@@ -38,6 +42,8 @@ import {
   type MenuChange,
 } from "./project-access/grant-model";
 import { MenuList, type ProjectMenuRow, type Selection } from "./project-access/menu-list";
+import { SensitiveAccessDialog } from "./project-access/sensitive-access-dialog";
+import { sensitiveChanges } from "./project-access/sensitive-changes";
 
 const PROJECT_KEY = "project";
 const NARROW_PX = 760;
@@ -51,35 +57,6 @@ const PROJECT_MENU_ICONS: Record<string, typeof Package> = {
   repositories: BookMinus,
   settings: Settings,
 };
-
-const PROJECT_MENU_KEYS: Record<string, string> = {
-  environments: "PEOPLE_ACCESS_TAB.ENVIRONMENTS",
-  people: "PEOPLE_ACCESS_TAB.PEOPLE",
-  repositories: "PEOPLE_ACCESS_TAB.REPOSITORIES",
-  settings: "PEOPLE_ACCESS_TAB.PROJECT_SETTINGS",
-};
-
-const PROJECT_ACTION_KEYS: Record<string, string> = {
-  "environments::view": "PEOPLE_ACCESS_TAB.VIEW_ENVIRONMENTS",
-  "environments::migrate": "PEOPLE_ACCESS_TAB.START_MIGRATION",
-  "people::view": "PEOPLE_ACCESS_TAB.VIEW_MEMBERS",
-  "people::invite": "PEOPLE_ACCESS_TAB.INVITE_PEOPLE",
-  "people::remove": "PEOPLE_ACCESS_TAB.REMOVE_ACCESS",
-  "repositories::view": "PEOPLE_ACCESS_TAB.VIEW_REPOSITORIES",
-  "repositories::add": "PEOPLE_ACCESS_TAB.ADD_REPOSITORY",
-  "repositories::delete": "PEOPLE_ACCESS_TAB.DELETE_REPOSITORY",
-  "settings::view": "PEOPLE_ACCESS_TAB.VIEW_SETTINGS",
-  "settings::rename": "PEOPLE_ACCESS_TAB.RENAME_PROJECT",
-};
-
-const PROJECT_WARNING_KEYS: Record<string, string> = {
-  "environments::migrate": "PEOPLE_ACCESS_TAB.OVERWRITES_DATA_IN_THE_TARGET",
-  "people::remove": "PEOPLE_ACCESS_TAB.REVOKES_A_PERSON",
-  "repositories::delete": "PEOPLE_ACCESS_TAB.TEARS_DOWN_RUNNING_DEPLOYMENTS",
-};
-
-const textOf = (keys: Record<string, string>, id: string) =>
-  keys[id] ? tStatic(I18N_MODULE, keys[id]) : null;
 
 export interface ProjectEnvironment {
   tenantId: string;
@@ -304,6 +281,10 @@ export const PeopleAccessTab = ({
   const [showChanges, setShowChanges] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  // One request per click on "Save changes", also when it is clicked twice (C14).
+  const savingRef = useRef(false);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
 
   // Project menus as features of one "environment", so every rule is the same.
   const projectFeatures: ProjectMenuRow[] = useMemo(
@@ -432,6 +413,31 @@ export const PeopleAccessTab = ({
     );
 
   const onSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await sendSave();
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
+  // SPEC38 §6.4: newly given sensitive actions or a whole environment ask first.
+  const sensitive = sensitiveChanges(columns, features);
+  const onSaveClick = () => {
+    if (sensitive.length > 0) {
+      setConfirming(true);
+      return;
+    }
+    void onSave();
+  };
+  // The box closes after the request: on success, and after an error, which the page then shows.
+  const onConfirmSave = async () => {
+    await onSave();
+    setConfirming(false);
+  };
+
+  const sendSave = async () => {
     const payload: {
       projectGroupId: string;
       userId: string;
@@ -831,11 +837,26 @@ export const PeopleAccessTab = ({
           >
             {t("common:CANCEL")}
           </Button>
-          <Button className="min-h-11" disabled={!isDirty || isSaving} onClick={onSave}>
+          <Button
+            ref={saveButtonRef}
+            className="min-h-11"
+            disabled={!isDirty || isSaving}
+            onClick={onSaveClick}
+          >
             {isSaving ? t("PEOPLE_ACCESS_TAB.SAVING") : t("common:SAVE_CHANGES")}
           </Button>
         </div>
       </div>
+      <SensitiveAccessDialog
+        open={confirming}
+        personName={personName}
+        isPending={isPending}
+        blocks={sensitive}
+        isSaving={isSaving}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void onConfirmSave()}
+        returnFocusRef={saveButtonRef}
+      />
     </Card>
   );
 };

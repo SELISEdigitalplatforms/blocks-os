@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Entities;
 using Blocks.Genesis.Entities.Iam;
+using Identifier.DomainService.Access.History;
 
 namespace Identifier.DomainService.People
 {
@@ -58,6 +59,24 @@ namespace Identifier.DomainService.People
         /// user look-ups follow the token's tenant, which is a project's database inside an environment session.
         /// </summary>
         Task<User?> GetRootUserByIdAsync(string userId);
+
+        /// <summary>Console users by id, read from the root tenant's database in one query (see <see cref="GetRootUserByIdAsync"/>).</summary>
+        Task<List<User>> GetRootUsersByIdsAsync(IReadOnlyCollection<string> userIds);
+
+        /// <summary>Project people rows by item id, in one query.</summary>
+        Task<List<ProjectPeople>> GetProjectPeoplesByIdsAsync(IReadOnlyCollection<string> ids);
+
+        /// <summary>
+        /// Writes access history entries (collection <c>ProjectAccessAudits</c>, root database) in one insert. The
+        /// collection's two indexes are created on first use, once per process.
+        /// </summary>
+        Task InsertAccessAuditsAsync(IReadOnlyCollection<ProjectAccessAudit> entries);
+
+        /// <summary>One page of a project's access history, newest first, and the number of entries that match.</summary>
+        Task<(List<ProjectAccessAudit> entries, long totalCount)> GetAccessAuditsAsync(ProjectAccessAuditQuery query, CancellationToken cancellationToken = default);
+
+        /// <summary>Which of the given people hold a row in one of the given environments now.</summary>
+        Task<List<string>> GetMemberUserIdsAsync(List<string> tenantIds, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken = default);
     }
 
     /// <summary>One row's new grants for <see cref="IPeopleRepository.SaveGrantsAsync"/>; <c>null</c> keeps a field.</summary>

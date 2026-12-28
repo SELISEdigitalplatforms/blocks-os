@@ -3,6 +3,7 @@ using Blocks.DataAccess;
 using Blocks.Extension.DependencyInjection;
 using Blocks.Genesis;
 using Identifier.DomainService.Access;
+using Identifier.DomainService.Access.History;
 using Identifier.DomainService.Access.Services;
 using Identifier.DomainService.Certificate;
 using Identifier.DomainService.ManagedService;
@@ -70,6 +71,8 @@ namespace Identifier.DomainService.Shared
             services.AddSingleton<IPeopleService, PeopleService>();
             services.AddSingleton<IPeopleInvitationMessenger, PeopleInvitationMessenger>();
             services.AddSingleton<IPeopleRepository, PeopleRepository>();
+            // The access history of every project (SPEC38), written after each access change.
+            services.AddSingleton<IProjectAccessHistory, ProjectAccessHistory>();
             // Built-in notifications to project owner + caller
 
             // User preferences (the caller's own settings, in the root key-value store)

@@ -18,6 +18,7 @@ import {
   featureForPage,
   isGroupRedirect,
 } from "@/lib/feature-access/page-features";
+import { canOpenPage, operationsForPage } from "@/lib/feature-access/page-operations";
 import type { Menu } from "@/models/menu-models";
 
 const I18N_MODULE = "os.shared";
@@ -119,11 +120,30 @@ const NoMenusHint = ({
 };
 
 /**
+ * The menu name the page without access shows, or null when the page opens: the menu is not held,
+ * or the page of one mail or one user lacks its own operation (SPEC38 §4, C15, C16).
+ */
+const refusedMenuName = (
+  feature: string,
+  relative: string,
+  access: {
+    holdsAny: (feature: string) => boolean;
+    can: (feature: string, operation?: string) => boolean;
+  },
+  t: (key: string) => string,
+): string | null => {
+  if (!access.holdsAny(feature)) return menuNameForFeature(ALL_MENUS, feature) ?? feature;
+  const pageRule = operationsForPage(relative);
+  return pageRule && !canOpenPage(pageRule, access.can) ? t(pageRule.nameKey) : null;
+};
+
+/**
  * Wraps every page of an environment. A page whose menu the member does not hold is replaced by
  * the page without access before it mounts, so none of its requests is sent (C9). Pages that are
  * always open (Overview, AI Credits, profile, unlisted) render as before. An owner passes through.
  */
 export const EnvironmentFeatureGuard = () => {
+  const { t } = useT(I18N_MODULE);
   const { itemId = "" } = useParams();
   const { pathname } = useLocation();
   const access = useFeatureAccess();
@@ -166,10 +186,11 @@ export const EnvironmentFeatureGuard = () => {
 
   if (access.status === "loading") return <AppLoadingSpinner />;
   if (access.status === "error") return <AccessLoadError onRetry={access.retry} />;
-  if (!access.holdsAny(feature)) {
+  const refusedName = refusedMenuName(feature, relative, access, t);
+  if (refusedName) {
     return (
       <NoAccessPage
-        menuName={menuNameForFeature(ALL_MENUS, feature) ?? feature}
+        menuName={refusedName}
         environment={environmentName}
         ownerName={access.ownerName}
         itemId={itemId}

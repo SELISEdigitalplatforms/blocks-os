@@ -1,8 +1,8 @@
 import { expect, type Page, type Request } from "@playwright/test";
 import { test } from "../../../support/test-base";
-import { tryWaitForInvitedPersonRow } from "../../../support/people-helpers";
 import { uniqueTestEmail } from "../../../support/env";
 import {
+  expectInvitedPersonRowFlow,
   navigateToPeopleFlow,
   openInviteDialogFlow,
   sendInviteFlow,
@@ -141,16 +141,9 @@ test.describe("project access API (#542)", () => {
       await sendInviteFlow(page, inviteEmail);
     });
 
-    const personRow = page.getByRole("row").filter({ hasText: inviteEmail });
-    const rowVisible = await tryWaitForInvitedPersonRow(page, personRow);
-    if (!rowVisible) {
-      test.info().annotations.push({
-        type: "note",
-        description:
-          "Invite sent successfully; ProjectPeople row not yet in list (async IAM) — skipping the grant steps",
-      });
-      return;
-    }
+    await test.step("The invited person's row appears (wait, or fail)", async () => {
+      await expectInvitedPersonRowFlow(page, inviteEmail);
+    });
 
     const found = await findPerson(page, headers, groupId, inviteEmail);
     const userId = found.person?.peopleDetails?.userId ?? "";
