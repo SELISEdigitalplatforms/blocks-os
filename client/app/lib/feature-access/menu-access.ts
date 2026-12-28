@@ -1,5 +1,8 @@
 import type { Menu } from "@/models/menu-models";
 
+/** An entry the sidebar draws: it leaves disabled ones out. */
+const isShownEntry = (menu: Menu) => menu.type === "menu" && !menu.disabled;
+
 /**
  * The sidebar for a member (SPEC37 §4 "Sidebar in an environment"): an entry with a `feature` the
  * member does not hold is hidden, and so are groups left without entries and separators without
@@ -15,7 +18,7 @@ export const menusForAccess = (menus: Menu[], holdsAny: (feature: string) => boo
     if (menu.feature && !holdsAny(menu.feature)) continue;
     if (menu.children?.length) {
       const children = menusForAccess(menu.children, holdsAny);
-      if (!children.some((child) => child.type === "menu")) continue;
+      if (!children.some(isShownEntry)) continue;
       kept.push({ ...menu, children });
       continue;
     }
@@ -24,7 +27,7 @@ export const menusForAccess = (menus: Menu[], holdsAny: (feature: string) => boo
   return kept.filter((menu, index) => {
     if (menu.type !== "separator") return true;
     const following = kept.slice(index + 1);
-    const nextMenu = following.findIndex((item) => item.type === "menu");
+    const nextMenu = following.findIndex(isShownEntry);
     const nextSeparator = following.findIndex((item) => item.type === "separator");
     return nextMenu !== -1 && (nextSeparator === -1 || nextMenu < nextSeparator);
   });

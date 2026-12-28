@@ -1,3 +1,4 @@
+using DataGateway.DomainService.Helpers;
 using Blocks.Genesis;
 using Blocks.Secrets;
 using Microsoft.Extensions.DependencyInjection;
@@ -74,7 +75,7 @@ public sealed class DataSourceSecretResolver : IDataSourceSecretResolver
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning("[dsc] secret-read-failed tenant={TenantId} secret={SecretId} error={ErrorType}",
-                tenantId, secretId, ex.GetType().Name);
+                LogMasking.OneLine(tenantId), LogMasking.OneLine(secretId), ex.GetType().Name);
             throw new DataSourceUnavailableException(ex.Message, ex);
         }
     }

@@ -31,7 +31,7 @@ public partial class SchemaImportService
         var analysis = await _analyzer.AnalyzeAsync(file!, tenantId, runDuplicateChecks: true, cancellationToken);
         var preview = analysis.ToPreview(out var compareJson);
         _logger.LogInformation("Schema import preview: fileId={FileId}, projectKey={ProjectKey}, rows={Rows}, blocked={Blocked}, compareJsonIncluded={CompareJsonIncluded}, compareJsonOmitted={CompareJsonOmitted}, compareJsonBytes={CompareJsonBytes}",
-            request.FileId, tenantId, analysis.Rows.Count, analysis.Rows.Count(r => r.IsBlocked), compareJson.Included, compareJson.Omitted, compareJson.UsedBytes);
+            LogMasking.OneLine(request.FileId), tenantId, analysis.Rows.Count, analysis.Rows.Count(r => r.IsBlocked), compareJson.Included, compareJson.Omitted, compareJson.UsedBytes);
         return new ServiceResponse<SchemaImportPreview>().SetSuccess(preview);
     }
 
@@ -99,7 +99,7 @@ public partial class SchemaImportService
             }
         });
 
-        _logger.LogInformation("Schema import initiated: fileId={FileId}, projectKey={ProjectKey}, items={Items}", request.FileId, tenantId, selected.Count);
+        _logger.LogInformation("Schema import initiated: fileId={FileId}, projectKey={ProjectKey}, items={Items}", LogMasking.OneLine(request.FileId), tenantId, selected.Count);
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = request.FileId });
     }
 

@@ -10,6 +10,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Text;
 using System.Threading.Tasks;
+using Blocks.Lmt.Utilities;
 
 namespace Blocks.Lmt.Repositories.ColdRestore
 {
@@ -60,7 +61,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to get cold restore request for RequestId {RequestId}", requestId);
+                _logger.LogError(ex, "Failed to get cold restore request for RequestId {RequestId}", LogValue.Clean(requestId));
                 throw new InvalidOperationException($"Failed to get cold restore request for RequestId {requestId}", ex);
             }
         }
@@ -79,7 +80,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to get cold restore request for RequestId {RequestId}", requestId);
+                _logger.LogError(ex, "Failed to get cold restore request for RequestId {RequestId}", LogValue.Clean(requestId));
                 throw new InvalidOperationException($"Failed to get cold restore request status for RequestId {requestId}", ex);
             }
         }

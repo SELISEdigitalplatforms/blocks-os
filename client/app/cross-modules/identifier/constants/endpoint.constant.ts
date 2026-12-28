@@ -29,6 +29,8 @@ export const PROJECT_ACCESS_ENDPOINTS = {
   FEATURES: `/api${PROJECT_ACCESS_SUBPATH}/Features`,
   /** Saves a person's project page and environment grants. Owner only. */
   SAVE: `/api${PROJECT_ACCESS_SUBPATH}/Save`,
+  /** The project's access history (SPEC38). Owner only. */
+  HISTORY: `/api${PROJECT_ACCESS_SUBPATH}/History`,
 } as const;
 
 // ─── Project endpoints ────────────────────────────────────────────────────────
@@ -78,9 +80,11 @@ export const DOMAIN_ENDPOINTS = {
 const MIGRATION_SUBPATH = "/Migration";
 
 export const MIGRATION_ENDPOINTS = {
+  REVIEW: `${API_BASES.OS}${MIGRATION_SUBPATH}/Review`,
   MIGRATE: `${API_BASES.OS}${MIGRATION_SUBPATH}/Migrate`,
   VERIFY: `${API_BASES.OS}${MIGRATION_SUBPATH}/Verify`,
   GET_STATUS: `${API_BASES.OS}${MIGRATION_SUBPATH}/GetMigrationStatus`,
+  GET_MIGRATIONS: `${API_BASES.OS}${MIGRATION_SUBPATH}/GetMigrations`,
 } as const;
 
 // ─── Subscription endpoints ───────────────────────────────────────────────────

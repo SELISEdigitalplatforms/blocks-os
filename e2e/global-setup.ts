@@ -3,6 +3,16 @@ import path from "path";
 import { assertE2eHostResolvable } from "./support/navigation";
 import { acquireRunLock } from "./support/run-lock";
 
+/** The file's text, or null when it does not exist. */
+function readIfExists(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 /**
  * Point the locally-served Blocks OS at itself (:5000), not the remote dev host.
  *
@@ -29,7 +39,8 @@ export default async function globalSetup() {
   await assertE2eHostResolvable();
 
   const indexHtml = path.resolve(__dirname, "../server/src/Hosts/Api/wwwroot/index.html");
-  if (!fs.existsSync(indexHtml)) {
+  const original = readIfExists(indexHtml);
+  if (original === null) {
     const isLocalTarget = /localhost|127\.0\.0\.1|:5000/.test(baseURL);
     if (isLocalTarget) {
       console.warn(
@@ -40,7 +51,6 @@ export default async function globalSetup() {
     return;
   }
 
-  const original = fs.readFileSync(indexHtml, "utf8");
   const patched = original.replace(/(BLOCKS_OS_BASE_URL:\s*")([^"]*)(")/g, `$1${baseURL}$3`);
 
   if (patched === original) {

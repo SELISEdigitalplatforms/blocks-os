@@ -14,6 +14,8 @@ import { getUserDisplayName, getUserInitials } from "@blocks-idp/iam/utils/user-
 import { Users as UsersIcon } from "lucide-react";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/lib/feature-access/feature-access-context";
+import { canOpenUserDetails, openableRowProps } from "@/lib/feature-access/page-operations";
 import {
   USER_ACCOUNT_STATE_META,
   resolveUserAccountState,
@@ -72,6 +74,8 @@ export const UsersTable = ({
   const scoped = useScopedPath();
   const { sortQueryParams, setSortQueryParams } = useUsersSortQueryParams();
   const { isSelf, canManage } = useUserManageability();
+  // A row opens the user only for a member who may open user details (SPEC38 §6.5, C15).
+  const opensUser = canOpenUserDetails(useCan());
 
   const handleRowClick = (itemId: string) => {
     // Navigating mid-selection would throw away what the operator has ticked, so
@@ -172,15 +176,12 @@ export const UsersTable = ({
           return (
             <div
               key={user.itemId}
-              role="button"
-              tabIndex={0}
-              onClick={() => handleRowClick(user.itemId)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") handleRowClick(user.itemId);
-              }}
+              {...openableRowProps(opensUser, () => handleRowClick(user.itemId))}
               className={cn(
                 "group flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors md:grid md:items-center md:gap-4",
-                selectionMode ? "cursor-default" : "cursor-pointer hover:border-primary/30",
+                selectionMode || !opensUser
+                  ? "cursor-default"
+                  : "cursor-pointer hover:border-primary/30",
                 selectionMode ? GRID_COLUMNS_SELECTING : GRID_COLUMNS,
               )}
             >

@@ -24,9 +24,13 @@ public static class DataTransferCodes
     /// <summary>Apply: an item here that a chosen update row matched changed since the preview.</summary>
     public const string ChangedAfterPreview = "CHANGED_AFTER_PREVIEW";
 
+    /// <summary>A job belongs to a signed-in user; the token has none (client credentials).</summary>
+    public const string UserRequired = "USER_REQUIRED";
+
     // Transfer job reason codes (#283), besides any code a handler throws.
     public const string QueueFailed = "QUEUE_FAILED";
     public const string HandlerMissing = "HANDLER_MISSING";
+    public const string MigrationNeedsFullAccess = "MIGRATION_NEEDS_FULL_ACCESS";
     public const string StorageFailed = "STORAGE_FAILED";
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -55,6 +59,8 @@ public static class DataTransferCodes
 
     // Warning codes.
     public const string SecretMissing = "SECRET_MISSING";
+    /// <summary>A new item needs a secret, and the migration does not copy secrets (or the source has none).</summary>
+    public const string SecretRequired = "SECRET_REQUIRED";
     public const string SecretDuplicate = "SECRET_DUPLICATE";
     public const string SecretCheckUnavailable = "SECRET_CHECK_UNAVAILABLE";
     public const string ValueMasked = "VALUE_MASKED";

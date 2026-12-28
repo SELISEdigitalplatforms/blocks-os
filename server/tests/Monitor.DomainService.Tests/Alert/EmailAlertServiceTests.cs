@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -181,6 +182,31 @@ namespace Monitor.DomainService.Tests.Alert
             var result = await Sut(repo).HandleEmailAlertAsync(Monitor("a@test.com"), incident);
 
             result.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(SmtpClient.Default, true)]
+        [InlineData(SmtpClient.Default, false)]
+        [InlineData(SmtpClient.MsMailKit, true)]
+        [InlineData(SmtpClient.MsMailKit, false)]
+        public async Task HandleEmailAlertAsync_LogsRecipientsByPositionAndNeverByAddress(SmtpClient client, bool delivered)
+        {
+            using var smtp = new FakeSmtpServer();
+            var repo = Repo(
+                templates: new List<EmailTemplate> { new() { Name = "AlertIncident", MailConfigurationId = "cfg1", TemplateSubject = "S", TemplateBody = "B" } },
+                configs: new List<MailServerConfiguration>
+                {
+                    new() { ItemId = "cfg1", Host = smtp.Host, Port = delivered ? smtp.Port : 1, EnableSSL = false, SenderAddress = "from@test.com", SenderName = "Blocks", SenderUserName = "u", AccountPassword = "p", SmtpClient = client }
+                });
+            var logger = new Mock<ILogger<EmailAlertService>>();
+            var sut = new EmailAlertService(logger.Object, repo, AlertMailTestDoubles.PasswordResolver());
+
+            var result = await sut.HandleEmailAlertAsync(Monitor("a@test.com"), OpenIncident);
+
+            result.Should().Be(delivered);
+            var lines = logger.Invocations.Where(i => i.Method.Name == "Log").Select(i => i.Arguments[2].ToString()!).ToList();
+            lines.Should().Contain(l => l.Contains("recipient 1") && l.Contains("Api"));
+            lines.Should().NotContain(l => l.Contains("a@test.com"));
         }
 
         // ---------- Alert-mail password from Blocks Secrets (blocks-monitor#253) ----------

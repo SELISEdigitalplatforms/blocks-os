@@ -15,6 +15,7 @@ using Scheduler.DomainService.Dtos.Requests;
 using Scheduler.DomainService.Services;
 using Workflow.DomainService.Actions;
 using Blocks.Genesis.Entities.Logic;
+using Scheduler.DomainService.Utils;
 
 namespace Workflow.DomainService.Services
 {
@@ -291,7 +292,7 @@ namespace Workflow.DomainService.Services
         public async Task<BaseMutationResponse> CreateAsync(string tenantId, WorkflowCreateRequestDto dto)
 
         {
-            _logger.LogInformation("Creating workflow for TenantId: {TenantId}, Name: {Name}", tenantId, dto.Name);
+            _logger.LogInformation("Creating workflow for TenantId: {TenantId}, Name: {Name}", tenantId, LogValue.Clean(dto.Name));
             List<NodeEntity> nodes;
             try
             {
@@ -352,7 +353,7 @@ namespace Workflow.DomainService.Services
 
         public async Task<BaseMutationResponse> DuplicateAsync(string tenantId, WorkflowDuplicateRequestDto dto)
         {
-            _logger.LogInformation("Duplicating workflow TenantId: {TenantId}, WorkflowId: {WorkflowId}, Name: {Name}", tenantId, dto.WorkflowId, dto.Name);
+            _logger.LogInformation("Duplicating workflow TenantId: {TenantId}, WorkflowId: {WorkflowId}, Name: {Name}", tenantId, LogValue.Clean(dto.WorkflowId), LogValue.Clean(dto.Name));
             try
             {
                 var existingWorkflow = await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId);
@@ -411,7 +412,7 @@ namespace Workflow.DomainService.Services
         public async Task<WorkflowGetsResponseDto> GetAllAsync(string tenantId, WorkflowGetsRequestDto dto)
         {
             _logger.LogInformation("Fetching workflows. TenantId: {TenantId}, Page: {PageNumber}, PageSize: {PageSize}, Search: {Search}, IsPublished: {IsPublished}",
-                tenantId, dto.PageNumber, dto.PageSize, dto.Search, dto.IsPublished);
+                tenantId, dto.PageNumber, dto.PageSize, LogValue.Clean(dto.Search), dto.IsPublished);
 
             var workflows = await _workflowRepository.GetAllWorkflowsAsync(tenantId, dto.PageSize, dto.PageNumber, dto.Search, dto.IsPublished, dto.HasErrorTrigger, dto.ExcludeItemId);
             var totalCount = await _workflowRepository.GetWorkflowsCountAsync(tenantId, dto.Search, dto.IsPublished, dto.HasErrorTrigger, dto.ExcludeItemId);
@@ -431,7 +432,7 @@ namespace Workflow.DomainService.Services
                 IsDirty = w.IsDirty
             }).ToList();
 
-            _logger.LogInformation("Completed fetching workflows. TenantId: {TenantId}, Page: {Page}, PageSize: {PageSize}, Search: {Search}, IsPublished: {IsPublished}", tenantId, dto.PageNumber, dto.PageSize, dto.Search, dto.IsPublished);
+            _logger.LogInformation("Completed fetching workflows. TenantId: {TenantId}, Page: {Page}, PageSize: {PageSize}, Search: {Search}, IsPublished: {IsPublished}", tenantId, dto.PageNumber, dto.PageSize, LogValue.Clean(dto.Search), dto.IsPublished);
 
             return new WorkflowGetsResponseDto
             {
@@ -442,7 +443,7 @@ namespace Workflow.DomainService.Services
 
         public async Task<WorkflowGetResponseDto> GetAsync(string tenantId, WorkflowGetRequestDto dto)
         {
-            _logger.LogInformation("Fetching workflow for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, dto.WorkflowId);
+            _logger.LogInformation("Fetching workflow for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, LogValue.Clean(dto.WorkflowId));
             WorkflowEntity workflow;
             try
             {
@@ -471,7 +472,7 @@ namespace Workflow.DomainService.Services
 
             if (workflow == null)
             {
-                _logger.LogError("Workflow with Id {WorkflowId} not found.", dto.WorkflowId);
+                _logger.LogError("Workflow with Id {WorkflowId} not found.", LogValue.Clean(dto.WorkflowId));
                 return new WorkflowGetResponseDto
                 {
                     IsSuccess = false,
@@ -479,18 +480,18 @@ namespace Workflow.DomainService.Services
                     data = null
                 };
             }
-            _logger.LogInformation("Successfully fetched workflow with Id: {WorkflowId}", dto.WorkflowId);
+            _logger.LogInformation("Successfully fetched workflow with Id: {WorkflowId}", LogValue.Clean(dto.WorkflowId));
             WorkflowProcessor.Sanitize(workflow);
 
             WorkflowVersionEntity publishedVersion = null;
             if (workflow.IsPublished && !string.IsNullOrEmpty(workflow.PublishedVersionId))
             {
-                _logger.LogInformation("Fetching published version for workflow with Id: {WorkflowId}, PublishedVersionId: {PublishedVersionId}", dto.WorkflowId, workflow.PublishedVersionId);
+                _logger.LogInformation("Fetching published version for workflow with Id: {WorkflowId}, PublishedVersionId: {PublishedVersionId}", LogValue.Clean(dto.WorkflowId), workflow.PublishedVersionId);
                 publishedVersion = await _workflowVersionRepository.GetWorkflowVersionForViewAsync(tenantId, workflow.PublishedVersionId);
             }
             else
             {
-                _logger.LogInformation("No published version found for workflow with Id: {WorkflowId}", dto.WorkflowId);
+                _logger.LogInformation("No published version found for workflow with Id: {WorkflowId}", LogValue.Clean(dto.WorkflowId));
             }
 
 
@@ -545,7 +546,7 @@ namespace Workflow.DomainService.Services
         public async Task<BaseMutationResponse> UpdateAsync(string tenantId, WorkflowUpdateRequestDto dto)
         {
             // Never the DTO itself: node parameters carry secrets (e.g. a client-credential ClientSecret).
-            _logger.LogInformation("Updating workflow {WorkflowId} with {NodeCount} node(s)", dto.ItemId, dto.Nodes?.Count ?? 0);
+            _logger.LogInformation("Updating workflow {WorkflowId} with {NodeCount} node(s)", LogValue.Clean(dto.ItemId), dto.Nodes?.Count ?? 0);
 
             var (workflow, errorResponse) = await TryGetWorkflowAsync(tenantId, dto.ItemId, "updating workflow");
             if (errorResponse != null)
@@ -553,7 +554,7 @@ namespace Workflow.DomainService.Services
 
             if (workflow == null)
             {
-                _logger.LogError("Workflow with Id {WorkflowId} not found for update.", dto.ItemId);
+                _logger.LogError("Workflow with Id {WorkflowId} not found for update.", LogValue.Clean(dto.ItemId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -630,13 +631,13 @@ namespace Workflow.DomainService.Services
 
         public async Task<BaseMutationResponse> DeleteAsync(string tenantId, WorkflowDeleteRequestDto dto)
         {
-            _logger.LogInformation("Deleting workflow TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, dto.Id);
+            _logger.LogInformation("Deleting workflow TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, LogValue.Clean(dto.Id));
             try
             {
                 var existingWorkflow = await _workflowRepository.GetWorkflowAsync(tenantId, dto.Id);
                 if (existingWorkflow == null)
                 {
-                    _logger.LogError("Workflow not found {WorkflowId}", dto.Id);
+                    _logger.LogError("Workflow not found {WorkflowId}", LogValue.Clean(dto.Id));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -648,12 +649,12 @@ namespace Workflow.DomainService.Services
                 var scheduleError = await DeletePublishedSchedulesAsync(existingWorkflow);
                 if (scheduleError != null)
                 {
-                    _logger.LogWarning("Failed to delete schedules for workflow {WorkflowId} during delete; orphaned schedules may exist.", dto.Id);
+                    _logger.LogWarning("Failed to delete schedules for workflow {WorkflowId} during delete; orphaned schedules may exist.", LogValue.Clean(dto.Id));
                 }
 
                 await _workflowRepository.DeleteWorkflowAsync(tenantId, dto.Id);
                 await _workflowVersionRepository.DeleteWorkflowVersionsByWorkflowIdAsync(tenantId, dto.Id);
-                _logger.LogInformation("Deleted workflow successfully, WorkflowId: {WorkflowId}", dto.Id);
+                _logger.LogInformation("Deleted workflow successfully, WorkflowId: {WorkflowId}", LogValue.Clean(dto.Id));
                 return new BaseMutationResponse
                 {
                     IsSuccess = true,
@@ -677,7 +678,7 @@ namespace Workflow.DomainService.Services
 
         public async Task<BaseMutationResponse> PublishNewVersionAsync(string tenantId, WorkflowPublishNewVersionRequestDto dto)
         {
-            _logger.LogInformation("Start Publish New Version for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, dto.WorkflowId);
+            _logger.LogInformation("Start Publish New Version for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, LogValue.Clean(dto.WorkflowId));
             var workflow = await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId);
             if (workflow == null)
             {
@@ -733,18 +734,18 @@ namespace Workflow.DomainService.Services
             {
                 // Schedules for some nodes may already exist without meta references;
                 // reconciliation is out of scope — log and fail the publish.
-                _logger.LogWarning("Publish failed after schedule creation for WorkflowId: {WorkflowId}; orphaned schedules may exist.", dto.WorkflowId);
+                _logger.LogWarning("Publish failed after schedule creation for WorkflowId: {WorkflowId}; orphaned schedules may exist.", LogValue.Clean(dto.WorkflowId));
                 return scheduleError;
             }
 
             try
             {
                 await _workflowVersionRepository.CreateWorkflowVersionAsync(version);
-                _logger.LogInformation("Successfully created workflow version with Id: {VersionId} for WorkflowId: {WorkflowId}", version.ItemId, dto.WorkflowId);
+                _logger.LogInformation("Successfully created workflow version with Id: {VersionId} for WorkflowId: {WorkflowId}", version.ItemId, LogValue.Clean(dto.WorkflowId));
             }
             catch (Exception ex)
             {
-                _logger.LogError("Error creating workflow version for WorkflowId: {WorkflowId}: {Message}", dto.WorkflowId, ex.Message);
+                _logger.LogError("Error creating workflow version for WorkflowId: {WorkflowId}: {Message}", LogValue.Clean(dto.WorkflowId), ex.Message);
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -790,7 +791,7 @@ namespace Workflow.DomainService.Services
 
         public async Task<BaseMutationResponse> PublishVersionAsync(string tenantId, WorkflowPublishVersionRequestDto dto)
         {
-            _logger.LogInformation("Start Publishing a version for TenantId: {TenantId}, WorkflowId: {WorkflowId}, VersionId: {VersionId}", tenantId, dto.WorkflowId, dto.VersionId);
+            _logger.LogInformation("Start Publishing a version for TenantId: {TenantId}, WorkflowId: {WorkflowId}, VersionId: {VersionId}", tenantId, LogValue.Clean(dto.WorkflowId), LogValue.Clean(dto.VersionId));
             var workflow = await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId);
             if (workflow == null)
             {
@@ -855,7 +856,7 @@ namespace Workflow.DomainService.Services
             var (scheduledNodes, scheduleError) = await CreateSchedulesForNodesAsync(tenantId, workflow, triggerNodeSnapshots);
             if (scheduleError != null)
             {
-                _logger.LogWarning("Publish failed after schedule creation for WorkflowId: {WorkflowId}; orphaned schedules may exist.", dto.WorkflowId);
+                _logger.LogWarning("Publish failed after schedule creation for WorkflowId: {WorkflowId}; orphaned schedules may exist.", LogValue.Clean(dto.WorkflowId));
                 return scheduleError;
             }
 
@@ -927,11 +928,11 @@ namespace Workflow.DomainService.Services
         {
             try
             {
-                _logger.LogInformation("Unpublishing workflow WorkflowId: {WorkflowId}, TenantId: {TenantId}", dto.WorkflowId, tenantId);
+                _logger.LogInformation("Unpublishing workflow WorkflowId: {WorkflowId}, TenantId: {TenantId}", LogValue.Clean(dto.WorkflowId), tenantId);
                 var workflow = await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId);
                 if (workflow == null)
                 {
-                    _logger.LogWarning("Workflow with Id {WorkflowId} not found for unpublishing.", dto.WorkflowId);
+                    _logger.LogWarning("Workflow with Id {WorkflowId} not found for unpublishing.", LogValue.Clean(dto.WorkflowId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,

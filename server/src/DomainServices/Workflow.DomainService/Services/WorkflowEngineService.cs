@@ -10,6 +10,7 @@ using MongoDB.Bson.Serialization;
 using System.Diagnostics.CodeAnalysis;
 using Workflow.DomainService.Logging;
 using Blocks.Genesis.Entities.Logic;
+using Scheduler.DomainService.Utils;
 
 namespace Workflow.DomainService.Services
 {
@@ -161,7 +162,7 @@ namespace Workflow.DomainService.Services
             {
                 _logger.LogError(
                     "AddExcuationNodeEvent is missing TenantId and BlocksContext has none. WorkflowExecutionId={WorkflowExecutionId} NodeId={NodeId}",
-                    dto.WorkflowExecutionId, dto.NodeId);
+                    LogValue.Clean(dto.WorkflowExecutionId), LogValue.Clean(dto.NodeId));
                 throw new InvalidOperationException("TenantId is required to execute a workflow node.");
             }
         }

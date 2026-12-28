@@ -1,12 +1,16 @@
 using System.Text.Json.Nodes;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Areas;
+using Blocks.DataTransfer.Migration;
 using Blocks.Extension.DependencyInjection;
 using Blocks.Genesis;
+using Blocks.Secrets;
+using Configuration.DomainService.Shared.Secrets;
 using Configuration.DomainService.Storage.Repositories;
 using Configuration.DomainService.Storage.RequestModel;
 using Configuration.DomainService.Storage.Services;
 using Configuration.DomainService.Storage.Validators;
+using DomainService.Configuration;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -200,15 +204,67 @@ public sealed class StorageConfigTransferItems(IStorageConfigurationService stor
             : null;
 
     /// <summary>Text as the file has it; null when blank.</summary>
-    private static string? Text(JsonObject item, string field) =>
+    internal static string? Text(JsonObject item, string field) =>
         item[field] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
+}
+
+/// <summary>
+/// Reads each exported configuration's credentials in the source for "Copy secrets", as the caller: only the ones its
+/// provider needs to be created. An old configuration not migrated yet holds them itself. A new configuration needs
+/// them when its provider has any (the service refuses it otherwise).
+/// </summary>
+public sealed class StorageConfigSecretReader(IStorageConfigurationRepository repository, ISecretService secrets) : ITransferSecretReader
+{
+    private static readonly Dictionary<string, StorageSecretField> _fields = new(StringComparer.Ordinal)
+    {
+        [StorageConfigTransferArea.ConnectionString] = StorageSecretFields.ConnectionString,
+        [StorageConfigTransferArea.SecretKey] = StorageSecretFields.SecretKey,
+        [StorageConfigTransferArea.AccessKey] = StorageSecretFields.AccessKey,
+        [StorageConfigTransferArea.Password] = StorageSecretFields.Password,
+    };
+
+    public string Area => StorageConfigTransferArea.Name;
+
+    public async Task<IReadOnlyList<IReadOnlyDictionary<string, string>>> ReadAsync(IReadOnlyList<JsonObject> items, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var result = new List<IReadOnlyDictionary<string, string>>(items.Count);
+        foreach (var item in items)
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            var name = StorageConfigTransferItems.Text(item, "name")?.Trim();
+            var stored = name is null ? null : await repository.GetByNameAsync(name).ConfigureAwait(false);
+            if (stored is not null)
+            {
+                foreach (var path in StorageConfigTransferItems.SecretsOf(stored.Settings.StorageStrategy))
+                {
+                    var field = _fields[path];
+                    var value = stored.LegacySecrets is { } legacy
+                        ? field.GetValue(legacy)
+                        : await TransferSecretValue.ReadAsync(secrets, field.GetSecretId(stored.Settings), ct).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(value)) values[path] = value;
+                }
+            }
+
+            result.Add(values);
+        }
+
+        return result;
+    }
+
+    public bool NeedsSecretToCreate(JsonObject item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return StorageConfigTransferItems.SecretsOf(StorageConfigTransferItems.Text(item, "storageStrategy")).Count > 0;
+    }
 }
 
 public static class StorageConfigTransferServiceCollectionExtensions
 {
     /// <summary>
-    /// The storage configuration transfer area (Api and the os worker part). The storage configuration service and what
-    /// it needs are added only when not there yet: the Api has them from <c>AddConfigurationServices</c>.
+    /// The storage configuration transfer area and its secret reader (Api and the os worker part). The storage
+    /// configuration service and what it needs are added only when not there yet: the Api has them from
+    /// <c>AddConfigurationServices</c>.
     /// </summary>
     public static IServiceCollection AddStorageConfigTransfer(this IServiceCollection services)
     {
@@ -217,6 +273,7 @@ public static class StorageConfigTransferServiceCollectionExtensions
         services.TryAddSingleton<IStorageConfigurationRepository, StorageConfigurationRepository>();
         services.TryAddSingleton<IValidator<SaveStorageConfigurationRequest>, StorageConfigurationValidator>();
         services.TryAddSingleton<IStorageConfigurationService, StorageConfigurationService>();
+        services.AddTransferSecretReader<StorageConfigSecretReader>();
         return services.AddNameKeyTransfer<StorageConfigTransferArea, StorageConfigTransferItems>();
     }
 }

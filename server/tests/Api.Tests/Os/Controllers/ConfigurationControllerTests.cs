@@ -22,9 +22,11 @@ using DomainService.Configuration;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Blocks.Genesis.Entities.Data;
 using Blocks.Genesis.Entities.Os;
+using Blocks.TestSupport;
 
 namespace Api.Tests.Os.Controllers
 {
@@ -604,6 +606,32 @@ namespace Api.Tests.Os.Controllers
             var response = await Controller().Gets(new GetNotificationConfigurationsRequest());
 
             response.Should().BeSameAs(expected);
+        }
+
+        [Theory]
+        [InlineData(MemberAccessMode.Audit, true)]
+        [InlineData(MemberAccessMode.Enforce, false)]
+        public async Task Gets_554_ALimitedMemberGetsTheWholeAnswerOnlyWhileTheCheckIsAudit(MemberAccessMode mode, bool whole)
+        {
+            var expected = new GetNotificationConfigurationsResponse
+            {
+                IsSuccess = true,
+                TotalCount = 1,
+                Configurations = [new NotificationConfiguration { ItemId = "n1", Name = "order-shipped", NotifyMethod = "order" }],
+            };
+            _service.Setup(s => s.GetNotificationConfigurationsAsync(It.IsAny<GetNotificationConfigurationsRequest>()))
+                    .ReturnsAsync(expected);
+            using var services = new ServiceCollection().AddSingleton(new MemberAccessSettings(mode, MemberAccessSettings.EnvironmentSource)).BuildServiceProvider();
+            var controller = Controller();
+            controller.ControllerContext.HttpContext = new DefaultHttpContext { RequestServices = services }
+                .WithMemberAccess(MemberAccessTestSupport.Member("secrets::view"));
+
+            var response = await controller.Gets(new GetNotificationConfigurationsRequest());
+
+            response.TotalCount.Should().Be(1);
+            var row = response.Configurations.Should().ContainSingle().Subject;
+            row.NotifyMethod.Should().Be("order");
+            row.Name.Should().Be(whole ? "order-shipped" : null);
         }
 
         [Fact]

@@ -14,6 +14,8 @@ namespace Monitor.DomainService.Health.Services
 {
     public class HealthConfigurationService
     {
+        private const int MinIntervalInSeconds = 30;
+
         private readonly ILogger<HealthConfigurationService> _logger;
         private readonly HealthConfigurationRepoService _healthConfigurationRepoService;
         private readonly HealthCheckService _healthCheckService;
@@ -68,11 +70,15 @@ namespace Monitor.DomainService.Health.Services
                     monitorSourceTypeEnum = parsedEnum;
                 }
 
+                var name = request.Name ?? string.Empty;
+                var refused = RefuseInvalid(name, request.IntervalInSeconds, request.GracePeriodInSeconds);
+                if (refused is not null) return refused;
+
                 var healthConfiguration = new MonitorConfiguration
                 {
                     ItemId = guid,
                     TenantId = request.ProjectKey,
-                    Name = request.Name,
+                    Name = name,
                     RepoName = request.RepoName,
                     RepoId = request.RepoId,
                     Url = url,
@@ -108,7 +114,7 @@ namespace Monitor.DomainService.Health.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error saving HealthConfiguration {Name}", request.Name);
+                _logger.LogError(ex, "Error saving HealthConfiguration {Name}", LogValue.Clean(request.Name));
                 return new BaseApiResponse
                 {
                     IsSuccess = false,
@@ -124,7 +130,7 @@ namespace Monitor.DomainService.Health.Services
                 var existing = await _healthConfigurationRepoService.GetConfigurationAsync(request.ItemId);
                 if (existing == null)
                 {
-                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -136,14 +142,14 @@ namespace Monitor.DomainService.Health.Services
                 // Same rule as the monitor update: a Blocks-managed heartbeat is never changed, whoever asks.
                 if (ManagedMonitors.IsManagedByBlocks(existing.EffectiveMonitorSourceType))
                 {
-                    _logger.LogWarning("HealthConfiguration {ItemId} is managed by Blocks; update refused.", request.ItemId);
+                    _logger.LogWarning("HealthConfiguration {ItemId} is managed by Blocks; update refused.", LogValue.Clean(request.ItemId));
                     return ManagedMonitors.Refused();
                 }
 
                 // Reject cross-tenant mutation: a caller may only update a heartbeat owned by their own tenant.
                 if (IsCrossTenantAccess(existing))
                 {
-                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -151,6 +157,14 @@ namespace Monitor.DomainService.Health.Services
                         Message = $"HealthConfiguration not found: {request.ItemId}"
                     };
                 }
+
+                // An omitted name is null and omitted numbers are 0: those keep the stored value. A value sent back
+                // unchanged is not checked, so a heartbeat saved before these rules can still be paused and edited.
+                var refused = RefuseInvalid(
+                    request.Name == existing.Name ? null : request.Name,
+                    request.IntervalInSeconds == 0 || request.IntervalInSeconds == existing.IntervalInSeconds ? null : request.IntervalInSeconds,
+                    request.GracePeriodInSeconds == existing.GracePeriodInSeconds ? null : request.GracePeriodInSeconds);
+                if (refused is not null) return refused;
 
                 // Update only allowed fields
                 existing.Name = request.Name ?? existing.Name;
@@ -181,13 +195,34 @@ namespace Monitor.DomainService.Health.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error updating HealthConfiguration {ItemId}", request.ItemId);
+                _logger.LogError(ex, "Error updating HealthConfiguration {ItemId}", LogValue.Clean(request.ItemId));
                 return new BaseApiResponse
                 {
                     IsSuccess = false,
                     Message = $"Error updating configuration: {ex.Message}"
                 };
             }
+        }
+
+        /// <summary>The answer for values a heartbeat cannot have, one message per field, or null. A null value is not checked.</summary>
+        private static BaseApiResponse? RefuseInvalid(string? name, int? intervalInSeconds, int? gracePeriodInSeconds)
+        {
+            var errors = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (name is not null && string.IsNullOrWhiteSpace(name))
+                errors[nameof(SaveHealthConfigurationRequest.Name)] = "Heartbeat name is required.";
+            if (intervalInSeconds < MinIntervalInSeconds)
+                errors[nameof(SaveHealthConfigurationRequest.IntervalInSeconds)] = $"IntervalInSeconds must be at least {MinIntervalInSeconds}.";
+            if (gracePeriodInSeconds < 0)
+                errors[nameof(SaveHealthConfigurationRequest.GracePeriodInSeconds)] = "GracePeriodInSeconds must be 0 or more.";
+            if (errors.Count == 0) return null;
+
+            return new BaseApiResponse
+            {
+                IsSuccess = false,
+                StatusCode = HttpStatusCode.BadRequest,
+                Message = string.Join(" ", errors.Values),
+                Errors = errors,
+            };
         }
 
         /// <summary>
@@ -202,7 +237,7 @@ namespace Monitor.DomainService.Health.Services
                 var existing = await _healthConfigurationRepoService.GetConfigurationAsync(itemId);
                 if (existing == null)
                 {
-                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", itemId);
+                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", LogValue.Clean(itemId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -213,14 +248,14 @@ namespace Monitor.DomainService.Health.Services
 
                 if (ManagedMonitors.IsManagedByBlocks(existing.EffectiveMonitorSourceType))
                 {
-                    _logger.LogWarning("HealthConfiguration {ItemId} is managed by Blocks; delete refused.", itemId);
+                    _logger.LogWarning("HealthConfiguration {ItemId} is managed by Blocks; delete refused.", LogValue.Clean(itemId));
                     return ManagedMonitors.Refused();
                 }
 
                 // Reject cross-tenant deletes: a caller may only delete a heartbeat owned by their own tenant.
                 if (IsCrossTenantAccess(existing))
                 {
-                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", itemId);
+                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} not found.", LogValue.Clean(itemId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -232,7 +267,7 @@ namespace Monitor.DomainService.Health.Services
                 var deleted = await _healthConfigurationRepoService.DeleteConfigurationAsync(itemId);
                 if (!deleted)
                 {
-                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} does not exist. Cannot delete.", itemId);
+                    _logger.LogWarning("HealthConfiguration with ItemId {ItemId} does not exist. Cannot delete.", LogValue.Clean(itemId));
                 }
 
                 // Proactively drop the heartbeat from the in-memory scheduler queue rather than waiting for the DB poll.
@@ -246,7 +281,7 @@ namespace Monitor.DomainService.Health.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error deleting HealthConfiguration {ItemId}", itemId);
+                _logger.LogError(ex, "Error deleting HealthConfiguration {ItemId}", LogValue.Clean(itemId));
                 return new BaseApiResponse
                 {
                     IsSuccess = false,

@@ -14,22 +14,22 @@ public static class LogMasking
     /// Keeps the start of the address before the @ and the whole domain:
     /// "johne.doe@gmail.com" becomes "joh*******@gmail.com".
     /// </summary>
-    public static string MaskEmail(string? email)
+    public static string MaskAddress(string? address)
     {
-        if (string.IsNullOrWhiteSpace(email))
+        if (string.IsNullOrWhiteSpace(address))
         {
             return string.Empty;
         }
 
-        email = email.Trim();
-        var at = email.LastIndexOf('@');
-        if (at <= 0 || at == email.Length - 1)
+        address = address.Trim();
+        var at = address.LastIndexOf('@');
+        if (at <= 0 || at == address.Length - 1)
         {
             // Not an address; mask it as plain text rather than risk writing it in full.
-            return MaskText(email);
+            return MaskText(address);
         }
 
-        return MaskText(email[..at]) + email[at..];
+        return MaskText(address[..at]) + address[at..];
     }
 
     /// <summary>

@@ -67,7 +67,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             {
                 await _notifications.SendAsync(new BuiltInNotification
                 {
-                    ConfigurationName = BuiltInNotificationNames.EmailTemplateDeleteFinished,
+                    ConfigurationName = BuiltInNotificationNames.MailTemplateDeleteFinished,
                     Event = succeeded ? "finished" : "finished-with-errors",
                     Title = "Template deleted from organizations",
                     Description = $"{command.Name} · {command.Language}: {result.Deleted} deleted, {result.NotFound} had no copy, {result.Skipped} skipped, {result.Failed} failed.",

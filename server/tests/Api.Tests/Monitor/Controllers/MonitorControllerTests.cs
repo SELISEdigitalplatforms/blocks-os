@@ -678,7 +678,7 @@ namespace Api.Tests.Monitor.Controllers
             // Genesis.OS 4.7.0 -> 4.7.1 in #378 for the mail attempt fields of MailBoxEntity and MailStatus.Failed;
             // 4.7.1 -> 4.7.2 for the root tenant guard middleware, Audit by default; 4.7.2 -> 4.7.3 so the guard
             // fails closed when the tenant lookup finds no tenant; 4.7.3 -> 4.7.5 for the member access check;
-            // 4.7.5 -> 4.7.6 for the callable user rate limit, UserRateLimit).
+            // 4.7.5 -> 4.7.6 to stay on the version of blocks-iam).
             props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.8\"");
             props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.6\"");
         }

@@ -168,7 +168,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | Key | Where | Note |
 |---|---|---|
 | `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
-| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
+| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache; `MaxBulkItems` (default 1000) also limits a GraphQL `insertMany` |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
 | `DataGateway:RateLimits:Enabled` | secret document or appsettings (optional) | default `true`; `false` stops limiting the data gateway only (one warning in the startup log). See "Data gateway rate limit" above |
 | `DataGateway:RateLimits:AnonymousPerMinute` | secret document or appsettings (optional) | default 6000: requests per minute all anonymous callers of one project may make together; 0 is no anonymous limit; a negative value stops the start |

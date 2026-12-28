@@ -6,5 +6,7 @@
   "ForceInvitation": true,
   "KeyExpiresAtUtc": "2026-12-01T00:00:00Z",
   "Success": false,
-  "FailureReason": "mailbox full"
+  "FailureReason": "mailbox full",
+  "Email": "invitee@example.test",
+  "RequestedByUserId": "user-1"
 }

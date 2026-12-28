@@ -84,7 +84,7 @@ namespace DomainService.Configuration
                     return true;
                 }).ConfigureAwait(false);
                 _logger.LogInformation("[storage-config] secret-reused tenant={TenantId} name={Name} field={Field} secret={SecretId}",
-                    owner.TenantId, owner.Name, field.Name, reusable);
+                    owner.TenantId, owner.Name?.ReplaceLineEndings(string.Empty), field.Name, reusable);
                 return reusable;
             }
 
@@ -199,7 +199,7 @@ namespace DomainService.Configuration
             {
                 _logger.LogWarning( // NOSONAR S6667 — type only: the message of a store error is not logged
                     "[storage-config] secret-retire-failed tenant={TenantId} name={Name} field={Field} secret={SecretId} error={ErrorType} (left active, delete it by hand)",
-                    tenantId, name, fieldName, secretId, ex.GetType().Name);
+                    tenantId, name?.ReplaceLineEndings(string.Empty), fieldName, secretId, ex.GetType().Name);
             }
         }
     }
