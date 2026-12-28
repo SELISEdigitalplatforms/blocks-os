@@ -61,6 +61,8 @@ vi.mock("../secret-action-dialog/secret-action-dialog", () => ({
 }));
 
 import { SecretRow } from "./secret-row";
+import { accessFromGrants, type FeatureAccess } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
 
 const renderRow = (secret = makeSecret()) =>
   render(
@@ -271,6 +273,66 @@ describe("SecretRow", () => {
       await user.click(within(menu).getByText("Audit"));
 
       expect(screen.getByTestId("audit-modal")).toBeTruthy();
+    });
+  });
+
+  describe("controls follow the member's access (SPEC37 H13, example 6)", () => {
+    const member = (grants: string[]): FeatureAccess => ({
+      status: "ready",
+      isOwner: false,
+      ownerName: null,
+      environment: "prod",
+      retry: () => undefined,
+      ...accessFromGrants(grants, false),
+    });
+    const renderAs = (grants: string[], secret = makeSecret()) =>
+      render(
+        <FeatureAccessContext.Provider value={member(grants)}>
+          <Table>
+            <TableBody>
+              <SecretRow secret={secret} />
+            </TableBody>
+          </Table>
+        </FeatureAccessContext.Provider>,
+      );
+
+    it("view and rotate: Rotate only, no Reveal, Edit, Lock or Archive", async () => {
+      const user = userEvent.setup();
+      renderAs(["secrets::view", "secrets::rotate"]);
+      expect(screen.queryByRole("button", { name: "Reveal value" })).toBeNull();
+      const menu = await openMenu(user);
+      expect(within(menu).getByRole("menuitem", { name: "Rotate" })).toBeTruthy();
+      expect(within(menu).queryByRole("menuitem", { name: "Edit" })).toBeNull();
+      expect(within(menu).queryByRole("menuitem", { name: "Lock" })).toBeNull();
+      expect(within(menu).queryByRole("menuitem", { name: "Archive" })).toBeNull();
+      expect(within(menu).queryByRole("menuitem", { name: "Audit" })).toBeNull();
+    });
+
+    it("each operation brings its own control", async () => {
+      const user = userEvent.setup();
+      renderAs([
+        "secrets::view",
+        "secrets::edit",
+        "secrets::lock",
+        "secrets::delete",
+        "secrets::audit",
+      ]);
+      const menu = await openMenu(user);
+      for (const name of ["Edit", "Lock", "Archive", "Audit"]) {
+        expect(within(menu).getByRole("menuitem", { name })).toBeTruthy();
+      }
+      expect(within(menu).queryByRole("menuitem", { name: "Rotate" })).toBeNull();
+    });
+
+    it("view only: no row menu at all", () => {
+      renderAs(["secrets::view"]);
+      expect(screen.queryByRole("button", { name: "Actions for payment-gateway-key" })).toBeNull();
+    });
+
+    it("an archived secret: Restore and Purge need the archive operation", () => {
+      renderAs(["secrets::view", "secrets::audit"], makeSecret({ status: SECRET_STATUS.Deleted }));
+      expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Purge" })).toBeNull();
     });
   });
 });

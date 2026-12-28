@@ -157,7 +157,7 @@ export async function verifySftpPasswordMaskedFlow(page: Page) {
 
 export async function fillAndSaveSftpFlow(page: Page): Promise<boolean> {
   await page.getByPlaceholder("Enter remote base path").fill("/data");
-  await page.getByPlaceholder("Enter host").fill("sftp.example.com");
+  await page.getByPlaceholder("Enter host").fill("example.com");
   await page.getByPlaceholder("Enter port").fill("22");
   await page.getByPlaceholder("Enter username").fill("flow-user");
   await page.getByPlaceholder("Enter password").fill("flow-password");
@@ -177,7 +177,7 @@ export async function verifyS3CompatibleRequiredFieldsFlow(page: Page, s3Compati
 export async function fillAndSaveS3CompatibleFlow(page: Page): Promise<boolean> {
   await page.getByPlaceholder("Enter access key").fill("S3C_TEST_KEY");
   await page.getByPlaceholder("Enter secret key").fill("s3-compatible-secret");
-  await page.getByPlaceholder("Enter host URL").fill("https://s3.example.com");
+  await page.getByPlaceholder("Enter host URL").fill("https://example.com");
   return await saveDialogAndConfirmClosedFlow(page, "AWS S3 Compatible");
 }
 

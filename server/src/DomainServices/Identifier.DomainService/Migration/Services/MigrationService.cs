@@ -4,6 +4,7 @@ using Identifier.DomainService.Migration.Services;
 using Identifier.DomainService.Shared;
 using FluentValidation;
 using Identifier.DomainService.Shared.Dtos;
+using Identifier.DomainService.Shared.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
@@ -20,6 +21,7 @@ namespace Identifier.DomainService.Migration
         private const string InvalidTwoFactorIdError = "invalid_two_factor_id";
         private const string RootTenantIdConfigKey = "RootTenantId";
         private const string MigrationFailedText = "Migration failed";
+        private const string NeedsFullAccessError = "migration_needs_full_access";
 
         private readonly ICacheClient _cacheClient;
         private readonly IMessageClient _messageClient;
@@ -32,6 +34,8 @@ namespace Identifier.DomainService.Migration
         private readonly ICryptoService _cryptoService;
         private readonly IHttpService _httpService;
         private readonly ILogger<MigrationService> _logger;
+        private readonly IMemberAccess? _memberAccess;
+        private readonly MemberAccessMode _memberAccessMode;
 
         [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
         public MigrationService(
@@ -45,8 +49,12 @@ namespace Identifier.DomainService.Migration
             ICryptoService cryptoService,
             IHttpService httpService,
             ILogger<MigrationService> logger,
-            IBlocksDataAccess dataAccess)
+            IBlocksDataAccess dataAccess,
+            IMemberAccess? memberAccess = null,
+            MemberAccessSettings? memberAccessSettings = null)
         {
+            _memberAccess = memberAccess;
+            _memberAccessMode = memberAccessSettings?.Mode ?? MemberAccessMode.Off;
             _dataAccess = dataAccess;
             _cacheClient = cacheClient;
             _messageClient = messageClient;
@@ -70,10 +78,16 @@ namespace Identifier.DomainService.Migration
                 {
                     var validationErrors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
                     _logger.LogWarning("Migration request validation failed. ProjectKey: {ProjectKey}, Errors: {@ValidationErrors}",
-                        request?.ProjectKey, validationErrors);
+                        LogValue.Clean(request?.ProjectKey), validationErrors);
                     return new MigrationOtpGenerationResponse { IsSuccess = false, Errors = validationErrors };
                 }
-                _logger.LogDebug("Migration request validation succeeded for ProjectKey: {ProjectKey}", request.ProjectKey);
+                _logger.LogDebug("Migration request validation succeeded for ProjectKey: {ProjectKey}", LogValue.Clean(request.ProjectKey));
+
+                // Before a code is created: no code is sent to someone who could not finish the migration.
+                if (!await HasFullAccessInBothAsync(request, nameof(Migrate)))
+                {
+                    return new MigrationOtpGenerationResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { ErrorMessageKey, NeedsFullAccessError } } };
+                }
 
                 var bc = BlocksContext.GetContext();
 
@@ -82,7 +96,7 @@ namespace Identifier.DomainService.Migration
                 if (userDetails == null || string.IsNullOrEmpty(userDetails.Email))
                 {
                     _logger.LogWarning("User details not found or missing email during migration. ProjectKey: {ProjectKey}, UserId: {UserId}",
-                        request.ProjectKey, bc.UserId);
+                        LogValue.Clean(request.ProjectKey), bc.UserId);
                     return new MigrationOtpGenerationResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { ErrorMessageKey, "user_details_not_found" } } };
                 }
 
@@ -100,18 +114,18 @@ namespace Identifier.DomainService.Migration
                 });
 
                 await _cacheClient.AddStringValueAsync(verificationId, serializedData, 600);
-                _logger.LogInformation("Migration OTP cached successfully. VerificationId: {VerificationId}, Email: {Email}, ExpirySeconds: {ExpirySeconds}",
-                    verificationId, userDetails.Email, 600);
+                _logger.LogInformation("Migration OTP cached successfully. VerificationId: {VerificationId}, ExpirySeconds: {ExpirySeconds}",
+                    verificationId, 600);
 
-                var result = await SendMfaCodeAsync(userDetails.Email, code, "en-US");
+                var result = await SendMfaCodeAsync(userDetails.Email, code, "en-US", verificationId);
                 if (!result)
                 {
-                    _logger.LogError("Failed to send MFA OTP email. VerificationId: {VerificationId}, Email: {Email}", verificationId, userDetails.Email);
+                    _logger.LogError("Failed to send MFA OTP email. VerificationId: {VerificationId}", verificationId);
                 }
                 else
                 {
-                    _logger.LogInformation("Migration OTP email sent successfully. VerificationId: {VerificationId}, Email: {Email}",
-                        verificationId, userDetails.Email);
+                    _logger.LogInformation("Migration OTP email sent successfully. VerificationId: {VerificationId}",
+                        verificationId);
                 }
 
                 return new MigrationOtpGenerationResponse { VerificationId = verificationId, IsSuccess = result };
@@ -119,7 +133,7 @@ namespace Identifier.DomainService.Migration
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Unexpected error occurred during migration OTP generation. ProjectKey: {ProjectKey}, TargetedProjectKey: {TargetedProjectKey}",
-                    request?.ProjectKey, request?.TargetedProjectKey);
+                    LogValue.Clean(request?.ProjectKey), LogValue.Clean(request?.TargetedProjectKey));
                 throw;
             }
         }
@@ -132,9 +146,10 @@ namespace Identifier.DomainService.Migration
             return number.ToString();
         }
 
-        private async Task<bool> SendMfaCodeAsync(string email, string code, string language)
+        // The logs name the mail by its verification id, never by the recipient's address.
+        private async Task<bool> SendMfaCodeAsync(string email, string code, string language, string verificationId)
         {
-            _logger.LogDebug("Preparing MFA email. Email: {Email}, Purpose: MfaViaEmail, Language: {Language}", email, language ?? "en-US");
+            _logger.LogDebug("Preparing MFA email. VerificationId: {VerificationId}, Purpose: MfaViaEmail, Language: {Language}", verificationId, language ?? "en-US");
 
             var sendMailCommand = new SendMail
             {
@@ -155,7 +170,7 @@ namespace Identifier.DomainService.Migration
                 _dbContextProvider, _dataAccess, sendMailCommand.Purpose, sendMailCommand.Language, sendMailCommand.To, sendPhoneNumberAsEmail: false, sendMailCommand.BodyDataContext);
             if (failedCheck != null)
             {
-                _logger.LogError("MailDriver failed to send MFA email. Email: {Email}, Purpose: {Purpose}, FailedCheck: {FailedCheck}", email, sendMailCommand.Purpose, failedCheck);
+                _logger.LogError("MailDriver failed to send MFA email. VerificationId: {VerificationId}, Purpose: {Purpose}, FailedCheck: {FailedCheck}", verificationId, sendMailCommand.Purpose, failedCheck);
                 return false;
             }
 
@@ -170,11 +185,11 @@ namespace Identifier.DomainService.Migration
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to queue MFA email. Email: {Email}, Purpose: {Purpose}", email, sendMailCommand.Purpose);
+                _logger.LogError(ex, "Failed to queue MFA email. VerificationId: {VerificationId}, Purpose: {Purpose}", verificationId, sendMailCommand.Purpose);
                 return false;
             }
 
-            _logger.LogDebug("MFA email dispatched via MailDriver successfully. Email: {Email}", email);
+            _logger.LogDebug("MFA email dispatched via MailDriver successfully. VerificationId: {VerificationId}", verificationId);
 
             return true;
         }
@@ -208,6 +223,12 @@ namespace Identifier.DomainService.Migration
                 return new MigrationOtpVerificationResponse { Errors = new Dictionary<string, string> { { ErrorMessageKey, InvalidTwoFactorIdError } }, IsSuccess = false, IsValid = false };
             }
 
+            // Asked again, fresh: the access may have changed while the code was on its way.
+            if (!await HasFullAccessInBothAsync(data.Request, nameof(VerifyAsync)))
+            {
+                return new MigrationOtpVerificationResponse { Errors = new Dictionary<string, string> { { ErrorMessageKey, NeedsFullAccessError } }, IsSuccess = false, IsValid = false };
+            }
+
             if (data.Code == request.VerificationCode)
             {
                 await _cacheClient.RemoveKeyAsync(request.VerificationId);
@@ -217,6 +238,54 @@ namespace Identifier.DomainService.Migration
             }
 
             return new MigrationOtpVerificationResponse { Errors = new Dictionary<string, string> { { ErrorMessageKey, "invalid_two_factor_code" } }, IsSuccess = false, IsValid = false };
+        }
+
+        /// <summary>
+        /// A migration reads everything in one environment and writes everything in the other, so the caller needs full
+        /// access (owner, or <c>*</c>) in both, read fresh. Follows the member access check mode: <c>Off</c> checks
+        /// nothing, <c>Audit</c> logs one warning and lets the call through, <c>Enforce</c> refuses (also when the
+        /// access cannot be read).
+        /// </summary>
+        private async Task<bool> HasFullAccessInBothAsync(MigrationRequest? request, string step)
+        {
+            if (_memberAccessMode == MemberAccessMode.Off || _memberAccess is null)
+            {
+                return true;
+            }
+
+            var userId = BlocksContext.GetContext()?.UserId ?? string.Empty;
+            var environments = new[] { request?.ProjectKey, request?.TargetedProjectKey }
+                .Select(tenantId => tenantId ?? string.Empty)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var lacking = new List<string>();
+            try
+            {
+                foreach (var tenantId in environments)
+                {
+                    var access = await _memberAccess.GetAsync(tenantId, userId, fresh: true);
+                    if (!access.IsFull)
+                    {
+                        lacking.Add(tenantId);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Migration {Step}: the member access of user {UserId} could not be read", step, userId);
+                return _memberAccessMode != MemberAccessMode.Enforce;
+            }
+
+            if (lacking.Count == 0)
+            {
+                return true;
+            }
+
+            var enforce = _memberAccessMode == MemberAccessMode.Enforce;
+            _logger.LogWarning("Migration {Step} {Outcome}: user {UserId} lacks full access in {Environments}",
+                step, enforce ? "refused" : "audited", userId, string.Join(", ", lacking));
+            return !enforce;
         }
 
         private async Task HandleServiceMigrations(MigrationRequest request)
@@ -522,24 +591,9 @@ namespace Identifier.DomainService.Migration
         {
             var incompleteServices = new List<MigrationServiceNames>();
 
-            // Map each service property to its corresponding enum and check if it uses GenericMigrationQueue
-            var serviceMapping = new Dictionary<MigrationServiceNames, ServiceMigrationStatus?>
+            foreach (var serviceName in Enum.GetValues<MigrationServiceNames>())
             {
-                { MigrationServiceNames.Authentication, tracker.Authentication },
-                { MigrationServiceNames.IAM, tracker.IAM },
-                { MigrationServiceNames.MFA, tracker.MFA },
-                { MigrationServiceNames.CAPTCHA, tracker.CAPTCHA },
-                { MigrationServiceNames.Email, tracker.Email },
-                { MigrationServiceNames.DataGateway, tracker.DataGateway },
-                { MigrationServiceNames.Notifications, tracker.Notifications },
-                { MigrationServiceNames.Storage, tracker.Storage },
-                { MigrationServiceNames.Language, tracker.LanguageService }
-            };
-
-            foreach (var kvp in serviceMapping)
-            {
-                var serviceName = kvp.Key;
-                var serviceStatus = kvp.Value;
+                var serviceStatus = GetServiceStatus(tracker, serviceName);
 
                 // Check if service is tracked and not completed
                 if (serviceStatus != null && !serviceStatus.IsCompleted)
@@ -555,6 +609,21 @@ namespace Identifier.DomainService.Migration
 
             return incompleteServices;
         }
+
+        private static ServiceMigrationStatus? GetServiceStatus(MigrationTracker tracker, MigrationServiceNames serviceName) =>
+            serviceName switch
+            {
+                MigrationServiceNames.Authentication => tracker.Authentication,
+                MigrationServiceNames.IAM => tracker.IAM,
+                MigrationServiceNames.MFA => tracker.MFA,
+                MigrationServiceNames.CAPTCHA => tracker.CAPTCHA,
+                MigrationServiceNames.Email => tracker.Email,
+                MigrationServiceNames.DataGateway => tracker.DataGateway,
+                MigrationServiceNames.Notifications => tracker.Notifications,
+                MigrationServiceNames.Storage => tracker.Storage,
+                MigrationServiceNames.Language => tracker.LanguageService,
+                _ => null
+            };
 
         private static List<string> GetRequiredCollectionsForService(MigrationServiceNames serviceName)
         {

@@ -45,6 +45,7 @@ vi.mock("@seliseblocks/genesis-os/store", () => ({
 }));
 
 import AlertRecipientsPage from "@/modules/monitor/pages/alert-recipients";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 /** The spec's E1 result: ali on api, ops on api and web, worker without anyone. */
 const E1: IAlertRecipientsData = {
@@ -361,5 +362,25 @@ describe("AlertRecipientsPage", () => {
     setData({ ...E1, recipients });
     renderPage();
     expect(screen.getAllByRole("row")).toHaveLength(201);
+  });
+});
+
+describe("AlertRecipientsPage access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    setData(E1);
+  });
+
+  it("view only: the recipients show without Add, Edit or Remove", () => {
+    render(
+      <WithGrants grants={["monitor::view"]}>
+        <MemoryRouter>
+          <AlertRecipientsPage />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Alert recipients" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add recipient" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });

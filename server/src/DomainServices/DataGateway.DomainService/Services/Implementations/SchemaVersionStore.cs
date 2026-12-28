@@ -1,3 +1,4 @@
+using DataGateway.DomainService.Helpers;
 using System.Globalization;
 using System.Text.Json;
 using Blocks.Genesis;
@@ -64,7 +65,7 @@ public class SchemaVersionStore : ISchemaVersionStore
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not read the cached schema version for tenant {TenantId}; reading MongoDB", tenantId);
+            _logger.LogWarning(ex, "Could not read the cached schema version for tenant {TenantId}; reading MongoDB", LogMasking.OneLine(tenantId));
         }
 
         return await GetAsync(tenantId, cancellationToken);
@@ -135,7 +136,7 @@ public class SchemaVersionStore : ISchemaVersionStore
         catch (Exception ex)
         {
             // Pods that miss the message still find the new version on their next check.
-            _logger.LogWarning(ex, "Could not announce schema version {Version} for tenant {TenantId}", version, tenantId);
+            _logger.LogWarning(ex, "Could not announce schema version {Version} for tenant {TenantId}", version, LogMasking.OneLine(tenantId));
         }
     }
 
@@ -151,7 +152,7 @@ public class SchemaVersionStore : ISchemaVersionStore
         catch (Exception ex)
         {
             // The copy expires on its own; until then pods may notice the new version a little later.
-            _logger.LogWarning(ex, "Could not cache schema version {Version} for tenant {TenantId}", version, tenantId);
+            _logger.LogWarning(ex, "Could not cache schema version {Version} for tenant {TenantId}", version, LogMasking.OneLine(tenantId));
         }
     }
 
@@ -189,7 +190,7 @@ public class SchemaVersionStore : ISchemaVersionStore
             state = await _repository.FindOneAndUpdateAsync(CollectionName, StateFilter, update, isUpsert: true, tenantId);
         }
 
-        _logger.LogInformation("Schema version state of tenant {TenantId} seeded from {Legacy}", tenantId, LegacyCollectionName);
+        _logger.LogInformation("Schema version state of tenant {TenantId} seeded from {Legacy}", LogMasking.OneLine(tenantId), LegacyCollectionName);
         return state;
     }
 

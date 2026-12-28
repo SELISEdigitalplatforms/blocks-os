@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Scheduler.DomainService.Dtos;
 using Scheduler.DomainService.Dtos.Responses;
 using Blocks.Genesis.Entities.Logic;
+using Scheduler.DomainService.Utils;
 
 namespace Scheduler.DomainService.Repositories
 {
@@ -235,11 +236,11 @@ namespace Scheduler.DomainService.Repositories
                 var result = await schedulesCollection.DeleteOneAsync(filter);
                 if (result.DeletedCount > 0)
                 {
-                    _logger.LogInformation($"Schedule {itemId} is deleted.");
+                    _logger.LogInformation($"Schedule {LogValue.Clean(itemId)} is deleted.");
                     return true;
                 }
 
-                _logger.LogInformation($"Schedule {itemId} was not found in database for deletion.");
+                _logger.LogInformation($"Schedule {LogValue.Clean(itemId)} was not found in database for deletion.");
                 return false;
             }
             catch (Exception ex)

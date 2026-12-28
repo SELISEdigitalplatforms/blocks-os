@@ -60,6 +60,10 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         public const int MaxLinkTextLength = 24;
         public const int MaxTitleLength = 100;
         public const int MaxContentLength = 5000;
+        public const int MinReopenAfterHours = 1;
+
+        /// <summary>30 days.</summary>
+        public const int MaxReopenAfterHours = 720;
 
         /// <summary>Live banners one app gets at once, top of the list first.</summary>
         public const int MaxActivePerApp = 3;
@@ -83,6 +87,12 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         public PlatformBannerType Type { get; set; }
 
         public bool IsClosable { get; set; }
+
+        /// <summary>
+        /// Hours after a user closes it that the banner shows again in that browser. Null: it stays closed until the
+        /// version changes. Always null when it is not closable.
+        /// </summary>
+        public int? ReopenAfterHours { get; set; }
 
         /// <summary>Every app, including apps added later; <see cref="Apps"/> is then empty.</summary>
         public bool AllApps { get; set; }
@@ -154,6 +164,10 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         public string? Type { get; set; }
 
         public bool IsClosable { get; set; }
+
+        /// <summary>1 to 720, or null to keep a closed banner closed. Ignored when the banner is not closable.</summary>
+        public int? ReopenAfterHours { get; set; }
+
         public bool AllApps { get; set; }
         public List<string>? Apps { get; set; }
 
@@ -197,6 +211,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         public string Message { get; set; } = string.Empty;
         public string Type { get; set; } = string.Empty;
         public bool IsClosable { get; set; }
+        public int? ReopenAfterHours { get; set; }
         public bool AllApps { get; set; }
         public IReadOnlyList<string> Apps { get; init; } = [];
         public DateTime? StartsAt { get; set; }
@@ -224,6 +239,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         public string Message { get; set; } = string.Empty;
         public string Type { get; set; } = string.Empty;
         public bool IsClosable { get; set; }
+        public int? ReopenAfterHours { get; set; }
         public bool AllApps { get; set; }
         public IReadOnlyList<string> Apps { get; init; } = [];
         public DateTime? StartsAt { get; set; }
@@ -259,6 +275,9 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
         public string Type { get; set; } = string.Empty;
         public string Message { get; set; } = string.Empty;
         public bool IsClosable { get; set; }
+
+        /// <summary>Hours until a closed banner shows again in that browser; null: not until its version changes.</summary>
+        public int? ReopenAfterHours { get; set; }
 
         /// <summary>Null when the banner has no details window.</summary>
         public PlatformBannerDetailsItem? Details { get; set; }

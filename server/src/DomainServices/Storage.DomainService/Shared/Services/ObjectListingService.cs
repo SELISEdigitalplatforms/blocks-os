@@ -16,7 +16,8 @@ namespace Storage.DomainService.Services
     /// (filter building, keyset predicates, tenant scoping). Each page is assembled by reading
     /// a bounded slice of both kinds and merging on the shared sort key; access filtering happens
     /// after the read, which means a page can come back short, so the loop keeps pulling until it
-    /// has a full page or the stream runs out.
+    /// has a full page, the stream runs out or the page's reads are used up. In the last case the
+    /// short (or empty) page still says there is more and carries a cursor.
     /// </remarks>
     public class ObjectListingService : IObjectListingService
     {
@@ -77,7 +78,7 @@ namespace Storage.DomainService.Services
                 TotalChildCount = await CountChildrenAsync(parentId, effectiveType, search, cancellationToken),
             };
 
-            var position = ObjectCursor.Decode(cursor);
+            var position = await RestorePositionAsync(ObjectCursor.Decode(cursor), cancellationToken);
             var visible = new List<VisibleChildItem>();
             var exhausted = false;
 
@@ -111,18 +112,34 @@ namespace Storage.DomainService.Services
                 }
             }
 
-            page.HasMore = visible.Count > limit;
-            if (page.HasMore) visible.RemoveAt(visible.Count - 1);
-
-            page.Items = visible;
-
-            if (page.HasMore && visible.Count > 0)
+            if (visible.Count > limit)
             {
+                visible.RemoveAt(visible.Count - 1);
                 var last = visible[^1];
                 page.NextCursor = new ObjectCursor { Type = last.Type, Name = last.Name, ItemId = last.ItemId }.Encode();
             }
+            else if (!exhausted)
+            {
+                // The next page starts after the last row read. The caller may not be allowed to see that row,
+                // so its name stays out of the cursor; RestorePositionAsync looks it up again.
+                page.NextCursor = new ObjectCursor { Type = position!.Type, ItemId = position.ItemId }.Encode();
+            }
+
+            page.HasMore = page.NextCursor is not null;
+            page.Items = visible;
 
             return page;
+        }
+
+        /// <summary>Puts back the name of the row a cursor without a name points at.</summary>
+        private async Task<ObjectCursor?> RestorePositionAsync(ObjectCursor? cursor, CancellationToken cancellationToken)
+        {
+            if (cursor is null || cursor.Name.Length > 0) return cursor;
+
+            var name = cursor.Type == StructureType.Directory
+                ? (await _directoryRepository.FindByIdAsync(cursor.ItemId, includeArchived: true, cancellationToken))?.Name
+                : (await _fileRepository.GetFileByItemIdAsync(cursor.ItemId))?.Name;
+            return new ObjectCursor { Type = cursor.Type, Name = name ?? string.Empty, ItemId = cursor.ItemId };
         }
 
         private async Task<bool> CanViewAsync(FileDirectory parent, CancellationToken cancellationToken)

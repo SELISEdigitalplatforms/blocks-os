@@ -13,6 +13,7 @@ import { EllipsisVertical } from "lucide-react";
 import { Link } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { SSoProviderStatusToggle } from "../sso-provider-status-toggle";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { useMemo, useState } from "react";
 import { useTheme } from "@seliseblocks/genesis-os/hooks";
 import { useT } from "@seliseblocks/genesis-os";
@@ -39,6 +40,8 @@ export const SSOProviderCardSkelton = () => {
 export const SSOProviderCard = ({ configuration }: SSOProviderCardProps) => {
   const { t } = useT("os.idp.auth");
   const scoped = useScopedPath();
+  // Configure and enable/disable change the provider (SPEC37 H13).
+  const canManage = useCan()("identity-providers", "manage");
   const [open, setOpen] = useState<boolean>(false);
   const { theme } = useTheme();
   const imageSrc = useMemo(() => {
@@ -76,7 +79,7 @@ export const SSOProviderCard = ({ configuration }: SSOProviderCardProps) => {
                 </p>
               </div>
             </div>
-            {configuration.isAvailable && (
+            {configuration.isAvailable && canManage && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="aspect-square w-10 rounded-full p-0">

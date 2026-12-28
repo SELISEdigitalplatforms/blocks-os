@@ -57,7 +57,7 @@ describe("describeSecretError", () => {
       new FakeHttpError(502, { vault_unavailable: "kv-prod-01.vault.azure.net refused" }),
     );
     expect(info.message).toMatch(/secret store is currently unavailable/i);
-    expect(info.message).not.toMatch(/vault\.azure\.net/);
+    expect(info.message).not.toContain("vault.azure.net");
   });
 
   it("falls back to the server message when no reason or status copy applies", () => {

@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Link } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os";
 import { type TFunction, useT } from "@seliseblocks/genesis-os/i18n";
@@ -47,6 +48,8 @@ const GlossaryMobileList = ({
   onDelete,
 }: Readonly<GlossaryMobileListProps>) => {
   const { t } = useT("localization.glossary");
+  // Edit and delete need `glossary::manage` (SPEC37 H13).
+  const canManage = useCan()("glossary", "manage");
   const scoped = useScopedPath();
 
   if (isLoading) {
@@ -79,35 +82,42 @@ const GlossaryMobileList = ({
                   >
                     {glossary.name}
                   </Link>
-                  <DropdownMenu modal={false}>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        className="relative z-10 h-8 w-8 shrink-0 p-0"
-                        aria-label={t("GLOSSARY_TABLE.ACTIONS_FOR_ARIA", { name: glossary.name })}
-                      >
-                        <EllipsisVertical width={20} height={20} />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem className="cursor-pointer" onClick={() => onEdit(glossary)}>
-                        <Pencil className="mr-2 h-4 w-4" />
-                        <span>{t("common:EDIT")}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="cursor-pointer text-error"
-                        onClick={() => onDelete(glossary)}
-                      >
-                        <Trash className="mr-2 h-4 w-4" />
-                        <span>{t("common:DELETE")}</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {canManage && (
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          className="relative z-10 h-8 w-8 shrink-0 p-0"
+                          aria-label={t("GLOSSARY_TABLE.ACTIONS_FOR_ARIA", { name: glossary.name })}
+                        >
+                          <EllipsisVertical width={20} height={20} />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          className="cursor-pointer"
+                          onClick={() => onEdit(glossary)}
+                        >
+                          <Pencil className="mr-2 h-4 w-4" />
+                          <span>{t("common:EDIT")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="cursor-pointer text-error"
+                          onClick={() => onDelete(glossary)}
+                        >
+                          <Trash className="mr-2 h-4 w-4" />
+                          <span>{t("common:DELETE")}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {!isUnsupported && <GlossaryRuleBadge rule={meta.rule} />}
                   <GlossaryStatusBadge status={getGlossaryStatus(glossary)} />
-                  <span className="text-xs text-medium-emphasis">{getGlossaryScopeText(t, glossary)}</span>
+                  <span className="text-xs text-medium-emphasis">
+                    {getGlossaryScopeText(t, glossary)}
+                  </span>
                 </div>
                 {!isUnsupported && (
                   <div className="relative z-10 w-fit">

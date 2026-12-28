@@ -29,7 +29,15 @@ import {
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { EllipsisVertical, ArrowRightLeft, Mail, RefreshCw, User, UserMinus } from "lucide-react";
+import {
+  EllipsisVertical,
+  ArrowRightLeft,
+  History,
+  Mail,
+  RefreshCw,
+  User,
+  UserMinus,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
@@ -40,8 +48,11 @@ import { useProjectStore, useT, tStatic } from "@seliseblocks/genesis-os";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import { environmentOptions } from "@/constants/environment-options";
 import { Badge } from "@/components/ui-kits/badge/badge";
+import { cn } from "@/lib/utils";
 import { PeopleStatusBadge } from "@/components/people/status-badge";
 import { getUserDisplayName } from "@blocks-idp/iam/utils/user-display-name";
+import { useProjectFeatures } from "@/hooks/use-project-access";
+import { summaryOf, type Summary } from "./project-access/grant-model";
 
 const KEY_COMMON_CANCEL = "common:CANCEL";
 
@@ -54,6 +65,13 @@ type PeopleTableProps = {
   /** Transferring ownership is never delegable, so it stays owner-only. */
   isOwner?: boolean;
 };
+
+/** The owner's summary of one environment chip: the creator holds everything. */
+const envSummary = (
+  isCreator: boolean | undefined,
+  grants: Parameters<typeof summaryOf>[0],
+  features: Parameters<typeof summaryOf>[1],
+): Summary => (isCreator ? { kind: "full" } : summaryOf(grants, features));
 
 export const PeopleTable = ({
   people,
@@ -78,6 +96,21 @@ export const PeopleTable = ({
   const { mutateAsync: transferOwnership, isPending: isTransferring } = useTransferOwnership();
   const groupId = useProjectStore().selectedTenantGroup || "";
   const viewerUserId = useAuthStore((state) => state.user?.sub);
+  // The owner sees how much access each person has in each environment (SPEC37 H11).
+  const { data: featureList } = useProjectFeatures(groupId, isViewerOwner);
+  const features = featureList?.features;
+  const summaryText = (summary: Summary) => {
+    switch (summary.kind) {
+      case "full":
+        return t("PEOPLE_TABLE.SUMMARY_FULL");
+      case "view":
+        return t("PEOPLE_TABLE.SUMMARY_VIEW_ONLY");
+      case "menus":
+        return t("PEOPLE_TABLE.SUMMARY_MENUS", { count: summary.count });
+      default:
+        return t("PEOPLE_TABLE.SUMMARY_NOT_SET");
+    }
+  };
 
   const openRemoveAccessDialog = (rowData: PeopleGroupedByEnvironments) => {
     setIsRemoveAccessDialogOpen(true);
@@ -92,6 +125,12 @@ export const PeopleTable = ({
   const openResendActivationDialog = (rowData: PeopleGroupedByEnvironments) => {
     setIsResendActivationDialogOpen(true);
     setSelectedPeopleData(rowData);
+  };
+
+  // One person's history: the tab with only their entries (SPEC38 §4 One person, H8).
+  const openAccessHistory = (userId: string) => {
+    const search = new URLSearchParams({ tab: "history", person: userId });
+    void navigate({ search: `?${search.toString()}` });
   };
 
   const openTransferOwnershipDialog = (rowData: PeopleGroupedByEnvironments) => {
@@ -221,7 +260,7 @@ export const PeopleTable = ({
                 info.row.original.peopleDetails.isActive === false) &&
                 !info.row.original.sharedEnviroments.some((env) => env.isCreator) && (
                   <PeopleStatusBadge
-                    status="Inactive"
+                    status={t("PEOPLE_TABLE.INACTIVE")}
                     className="w-fit bg-blocks-error-100 px-2 py-0.5 text-[10px] text-xs font-normal text-blocks-error-800"
                   />
                 )}
@@ -296,9 +335,26 @@ export const PeopleTable = ({
                     const envLabel =
                       environmentOptions.find((opt) => opt.value === env.enviroment)?.label ||
                       env.enviroment;
+                    // Only for the owner, and only while there is a feature list to read it with.
+                    const summary =
+                      isViewerOwner && features && features.length > 0
+                        ? envSummary(env.isCreator, env.featureGrants, features)
+                        : null;
                     return (
-                      <Badge key={env.itemId} variant="secondary" className="text-xs">
+                      <Badge
+                        key={env.itemId}
+                        variant="secondary"
+                        className={cn(
+                          "gap-1 text-xs",
+                          summary?.kind === "unset" && "bg-warning-100 text-warning-800",
+                        )}
+                      >
                         {envLabel}
+                        {summary && (
+                          <span className="font-normal text-medium-emphasis">
+                            {summaryText(summary)}
+                          </span>
+                        )}
                       </Badge>
                     );
                   })}
@@ -323,22 +379,25 @@ export const PeopleTable = ({
                 const isRowUserOwner = row.original.sharedEnviroments.some((env) => env.isCreator);
                 if (isRowUserOwner) return null;
 
-                // A deactivated user has no actions: access cannot change and mail would bounce.
-                if (row.original.peopleDetails.isActive === false) return null;
+                // A deactivated user has no actions: access cannot change and mail would bounce. The
+                // owner can still read their access history (SPEC38 §4).
+                const isDeactivated = row.original.peopleDetails.isActive === false;
+                if (isDeactivated && !isViewerOwner) return null;
 
                 const hasPending = row.original.sharedEnviroments.some(
                   (env) => !env.isInvitationConfirmed,
                 );
                 const isOwner = row.original.sharedEnviroments.some((env) => env.isCreator);
-                const showResendInvite = hasPending && !isOwner && canInvite;
+                const showResendInvite = !isDeactivated && hasPending && !isOwner && canInvite;
                 const showResendActivation =
+                  !isDeactivated &&
                   canInvite &&
                   row.original.peopleDetails.allowResendActivation &&
                   row.original.sharedEnviroments.some((env) => env.isInvitationConfirmed);
 
                 // The owner row is already skipped above; never offer a person removing themselves.
                 const showRemoveAccess =
-                  canRemove && row.original.peopleDetails.userId !== viewerUserId;
+                  !isDeactivated && canRemove && row.original.peopleDetails.userId !== viewerUserId;
 
                 if (
                   !showResendInvite &&
@@ -390,7 +449,18 @@ export const PeopleTable = ({
                           <span>{t("PEOPLE_TABLE.REMOVE_ACCESS")}</span>
                         </DropdownMenuItem>
                       )}
-                      {!showResendInvite && isViewerOwner && (
+                      {isViewerOwner && (
+                        <DropdownMenuItem
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openAccessHistory(row.original.peopleDetails.userId);
+                          }}
+                        >
+                          <History className="mr-2 h-4 w-4" />
+                          <span>{t("ACCESS_HISTORY.ROW_MENU")}</span>
+                        </DropdownMenuItem>
+                      )}
+                      {!isDeactivated && !showResendInvite && isViewerOwner && (
                         <DropdownMenuItem
                           onClick={(e) => {
                             e.stopPropagation();
@@ -409,7 +479,9 @@ export const PeopleTable = ({
           ]
         : []),
     ],
-    [canInvite, canRemove, isViewerOwner, viewerUserId, t],
+    // summaryText only reads `t`, which is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canInvite, canRemove, isViewerOwner, viewerUserId, t, features],
   );
 
   const table = useReactTable({

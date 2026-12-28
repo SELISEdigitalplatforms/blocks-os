@@ -20,6 +20,19 @@ export const PEOPLE_ENDPOINTS = {
   SAVE_ACCESS_POLICY: `/api${PEOPLE_SUBPATH}/SaveAccessPolicy`,
 } as const;
 
+// ─── Project access endpoints (the owner's screen, SPEC36) ───────────────────
+
+const PROJECT_ACCESS_SUBPATH = "/ProjectAccess";
+
+export const PROJECT_ACCESS_ENDPOINTS = {
+  /** Everything that can be granted in the project's environments. Owner only. */
+  FEATURES: `/api${PROJECT_ACCESS_SUBPATH}/Features`,
+  /** Saves a person's project page and environment grants. Owner only. */
+  SAVE: `/api${PROJECT_ACCESS_SUBPATH}/Save`,
+  /** The project's access history (SPEC38). Owner only. */
+  HISTORY: `/api${PROJECT_ACCESS_SUBPATH}/History`,
+} as const;
+
 // ─── Project endpoints ────────────────────────────────────────────────────────
 
 const PROJECT_SUBPATH = "/Project";

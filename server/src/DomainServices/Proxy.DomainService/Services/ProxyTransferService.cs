@@ -59,7 +59,7 @@ namespace Proxy.DomainService.Services
             var proxy = await _proxyRepository.GetAsync(tenantId, itemId ?? string.Empty);
             if (proxy == null)
             {
-                _logger.LogInformation("Proxy export: {ItemId} not found for tenant {TenantId}.", itemId, tenantId);
+                _logger.LogInformation("Proxy export: {ItemId} not found for tenant {TenantId}.", LogSafe.Value(itemId), tenantId);
                 return ProxyTransferResponse<ProxyExportFile>.Fail(
                     404, ProxyErrorCodes.NotFound, $"Proxy '{itemId}' was not found.");
             }

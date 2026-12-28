@@ -96,7 +96,10 @@ import type {
   ILanguageConfig,
 } from "@/modules/localization/models/language";
 import { toast } from "@/hooks/use-toast";
-import { FilterControls, type SortValue } from "@/modules/localization/components/shared/filter-toolbar";
+import {
+  FilterControls,
+  type SortValue,
+} from "@/modules/localization/components/shared/filter-toolbar";
 import { InlineKeyDetails } from "./components/inline-key-details";
 import { DuplicateKeysChips } from "./components/duplicate-keys-chips";
 import { BulkEditKeysDialog } from "./components/bulk-edit-keys-dialog";
@@ -111,6 +114,7 @@ import {
   useLanguageImportProgress,
   type LanguageImportProgress,
 } from "./hooks/use-language-import-progress";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import {
   areAllRowsSelected,
   BULK_KEY_SET_CHANGED,
@@ -369,7 +373,10 @@ const getBulkEditDisabledReason = (
 };
 
 /** A bulk action that may be disabled; the reason shows on hover and keyboard focus. */
-function BulkActionReason({ reason, children }: Readonly<{ reason?: string; children: ReactNode }>) {
+function BulkActionReason({
+  reason,
+  children,
+}: Readonly<{ reason?: string; children: ReactNode }>) {
   const reasonId = useId();
   if (!reason) return children;
   return (
@@ -434,6 +441,10 @@ function BulkSelectionBar({
   onBulkDelete,
 }: Readonly<BulkSelectionBarProps>) {
   const { t } = useT(LOCALIZATION_LANGUAGE_TABLE_MODULE);
+  // Bulk edit and translate need `language::edit`, bulk delete `language::delete` (SPEC37 H13).
+  const can = useCan();
+  const canEdit = can("language", "edit");
+  const canDelete = can("language", "delete");
   if (selectedCount <= 0) return null;
   const totalForLabel = isAllView ? allViewTotalCount : undefined;
   const selectionLabel = isAllMatchingSelected
@@ -459,7 +470,9 @@ function BulkSelectionBar({
         >
           <X className="h-4 w-4" />
         </Button>
-        <span className="text-sm font-medium" aria-live="polite">{selectionLabel}</span>
+        <span className="text-sm font-medium" aria-live="polite">
+          {selectionLabel}
+        </span>
         {canEscalateToAllMatching && !isAllMatchingOverLimit && (
           <Button
             type="button"
@@ -492,41 +505,47 @@ function BulkSelectionBar({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <BulkActionReason reason={bulkEditDisabledReason}>
-          <Button
-            size="sm"
-            variant="default"
-            disabled={!!bulkEditDisabledReason || isBulkActionPending}
-            onClick={onBulkEdit}
-          >
-            <PencilLine className="h-4 w-4 lg:mr-1" />
-            <span className="sr-only lg:not-sr-only">{t("LANGUAGE_TABLE.BULK_EDIT")}</span>
-          </Button>
-        </BulkActionReason>
-        <BulkActionReason reason={bulkActionLimitReason}>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!!bulkActionLimitReason || isBulkActionPending}
-            onClick={onBulkTranslate}
-            className="border-primary text-primary hover:bg-primary hover:text-primary-foreground"
-          >
-            <Languages className="lg:mr-1 h-4 w-4" />
-            <span className="sr-only lg:not-sr-only">{t(LANGUAGE_TABLE_TRANSLATE)}</span>
-          </Button>
-        </BulkActionReason>
-        <BulkActionReason reason={bulkActionLimitReason}>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!!bulkActionLimitReason || isBulkActionPending}
-            onClick={onBulkDelete}
-            className="border-error text-error hover:bg-error hover:text-primary-foreground"
-          >
-            <Trash className="lg:mr-1 h-4 w-4" />
-            <span className="sr-only lg:not-sr-only">{t(COMMON_DELETE)}</span>
-          </Button>
-        </BulkActionReason>
+        {canEdit && (
+          <>
+            <BulkActionReason reason={bulkEditDisabledReason}>
+              <Button
+                size="sm"
+                variant="default"
+                disabled={!!bulkEditDisabledReason || isBulkActionPending}
+                onClick={onBulkEdit}
+              >
+                <PencilLine className="h-4 w-4 lg:mr-1" />
+                <span className="sr-only lg:not-sr-only">{t("LANGUAGE_TABLE.BULK_EDIT")}</span>
+              </Button>
+            </BulkActionReason>
+            <BulkActionReason reason={bulkActionLimitReason}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!bulkActionLimitReason || isBulkActionPending}
+                onClick={onBulkTranslate}
+                className="border-primary text-primary hover:bg-primary hover:text-primary-foreground"
+              >
+                <Languages className="lg:mr-1 h-4 w-4" />
+                <span className="sr-only lg:not-sr-only">{t(LANGUAGE_TABLE_TRANSLATE)}</span>
+              </Button>
+            </BulkActionReason>
+          </>
+        )}
+        {canDelete && (
+          <BulkActionReason reason={bulkActionLimitReason}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!!bulkActionLimitReason || isBulkActionPending}
+              onClick={onBulkDelete}
+              className="border-error text-error hover:bg-error hover:text-primary-foreground"
+            >
+              <Trash className="lg:mr-1 h-4 w-4" />
+              <span className="sr-only lg:not-sr-only">{t(COMMON_DELETE)}</span>
+            </Button>
+          </BulkActionReason>
+        )}
       </div>
     </div>
   );
@@ -670,7 +689,9 @@ function LanguageTableRows({
   if (rows.length > 0) {
     return (
       <TableBody>
-        {rows.map((row) => <Fragment key={row.id}>{renderKeyRow(row)}</Fragment>)}
+        {rows.map((row) => (
+          <Fragment key={row.id}>{renderKeyRow(row)}</Fragment>
+        ))}
       </TableBody>
     );
   }
@@ -698,6 +719,10 @@ export function LanguageTable() {
   "use no memo";
 
   const { t } = useT(LOCALIZATION_LANGUAGE_TABLE_MODULE);
+  // SPEC37 H13: import/export need `language::transfer`; publish, new key and translate `language::edit`.
+  const can = useCan();
+  const canEdit = can("language", "edit");
+  const canTransfer = can("language", "transfer");
   const {
     selectedLanguages,
     setSelectedLanguages,
@@ -1250,7 +1275,8 @@ export function LanguageTable() {
       });
     }
     if (targetError?.code === BULK_TOO_MANY_KEYS) return overLimitText;
-    if (targetError?.code === KEY_LIST_QUERY_TIMEOUT) return t("LANGUAGE_TABLE.ALL_MATCHING_TIMEOUT");
+    if (targetError?.code === KEY_LIST_QUERY_TIMEOUT)
+      return t("LANGUAGE_TABLE.ALL_MATCHING_TIMEOUT");
     return fallback(error);
   };
 
@@ -1509,46 +1535,48 @@ export function LanguageTable() {
             </TabsList>
             {tabId === "keys" ? (
               <div className="grid w-full grid-cols-3 gap-2 sm:ml-auto sm:flex sm:w-auto sm:items-center">
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      onClick={(e) => e.stopPropagation()}
-                      variant="outline"
-                      className="h-10 w-full p-0 sm:w-10"
-                    >
-                      <EllipsisVertical width={20} height={20} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        handleImportClick();
-                      }}
-                    >
-                      <FolderInput className="mr-2 h-4 w-4" />
-                      <span>{t("LANGUAGE_TABLE.IMPORT_KEYS")}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        handleExportClick();
-                      }}
-                    >
-                      <FolderOutput className="mr-2 h-4 w-4" />
-                      <span>{t("LANGUAGE_TABLE.EXPORT_KEYS")}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="cursor-pointer"
-                      onSelect={() => navigate(scoped("services/language/export-history"))}
-                    >
-                      <History className="mr-2 h-4 w-4" />
-                      <span>{t("LANGUAGE_TABLE.EXPORT_HISTORY")}</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {canTransfer && (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        onClick={(e) => e.stopPropagation()}
+                        variant="outline"
+                        className="h-10 w-full p-0 sm:w-10"
+                      >
+                        <EllipsisVertical width={20} height={20} />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={(e) => {
+                          e.preventDefault();
+                          handleImportClick();
+                        }}
+                      >
+                        <FolderInput className="mr-2 h-4 w-4" />
+                        <span>{t("LANGUAGE_TABLE.IMPORT_KEYS")}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={(e) => {
+                          e.preventDefault();
+                          handleExportClick();
+                        }}
+                      >
+                        <FolderOutput className="mr-2 h-4 w-4" />
+                        <span>{t("LANGUAGE_TABLE.EXPORT_KEYS")}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={() => navigate(scoped("services/language/export-history"))}
+                      >
+                        <History className="mr-2 h-4 w-4" />
+                        <span>{t("LANGUAGE_TABLE.EXPORT_HISTORY")}</span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
                 <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
                   {isImportDialogOpen && (
                     <ImportKeysDialog
@@ -1571,21 +1599,25 @@ export function LanguageTable() {
                     />
                   )}
                 </Dialog>
-                <PublishChangesButton
-                  status={publishStatus.status}
-                  isSlow={publishStatus.isSlow}
-                  disabled={areLanguageKeyActionsDisabled}
-                  onClick={onPublishChangesClick}
-                />
-                <Button
-                  size="default"
-                  variant="default"
-                  className="w-full bg-primary text-primary-foreground shadow-none sm:w-auto"
-                  onClick={() => navigate(scoped("services/language/translations/new-key"))}
-                >
-                  <Plus className="h-5 w-5 lg:mr-2" />
-                  <span className="sr-only lg:not-sr-only">{t("LANGUAGE_TABLE.NEW_KEY")}</span>
-                </Button>
+                {canEdit && (
+                  <PublishChangesButton
+                    status={publishStatus.status}
+                    isSlow={publishStatus.isSlow}
+                    disabled={areLanguageKeyActionsDisabled}
+                    onClick={onPublishChangesClick}
+                  />
+                )}
+                {canEdit && (
+                  <Button
+                    size="default"
+                    variant="default"
+                    className="w-full bg-primary text-primary-foreground shadow-none sm:w-auto"
+                    onClick={() => navigate(scoped("services/language/translations/new-key"))}
+                  >
+                    <Plus className="h-5 w-5 lg:mr-2" />
+                    <span className="sr-only lg:not-sr-only">{t("LANGUAGE_TABLE.NEW_KEY")}</span>
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="ml-auto flex items-center gap-2"></div>
@@ -1626,17 +1658,19 @@ export function LanguageTable() {
                   <DuplicateKeysChips />
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button
-                    size="default"
-                    variant="default"
-                    onClick={handleAutoTranslateClick}
-                    disabled={areLanguageKeyActionsDisabled}
-                  >
-                    <Wand className="h-5 w-5 lg:mr-2" />
-                    <span className="sr-only lg:not-sr-only">
-                      {t("LANGUAGE_TABLE.AUTO_TRANSLATE_ALL")}
-                    </span>
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      size="default"
+                      variant="default"
+                      onClick={handleAutoTranslateClick}
+                      disabled={areLanguageKeyActionsDisabled}
+                    >
+                      <Wand className="h-5 w-5 lg:mr-2" />
+                      <span className="sr-only lg:not-sr-only">
+                        {t("LANGUAGE_TABLE.AUTO_TRANSLATE_ALL")}
+                      </span>
+                    </Button>
+                  )}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="outline">

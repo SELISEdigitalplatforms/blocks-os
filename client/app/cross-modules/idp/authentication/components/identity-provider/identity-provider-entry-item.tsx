@@ -25,6 +25,7 @@ import { getSocialLoginRedirectUri, hasRedirectUri } from "./identity-provider-f
 import { getBlocksIamBaseUrl } from "@blocks-idp/settings/utils/auth-config-form";
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { format } from "date-fns";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 interface ProviderEntryItemProps {
   item: IdentityProvider;
@@ -110,6 +111,8 @@ const isLoginRedirectUriMissing = (item: IdentityProvider, loginRedirectUri: str
 
 export function ProviderEntryItem({ item, defaultExpanded = false }: ProviderEntryItemProps) {
   const { t } = useT("os.idp.identity-provider");
+  // Edit, status and delete all change the provider (SPEC37 H13).
+  const canManage = useCan()("identity-providers", "manage");
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showStatusDialog, setShowStatusDialog] = useState(false);
@@ -293,65 +296,67 @@ export function ProviderEntryItem({ item, defaultExpanded = false }: ProviderEnt
         <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">
           {createdAt}
         </span>
-        <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 w-6 p-0"
-                aria-label={t("IDENTITY_PROVIDER_ENTRY_ITEM.EDIT_PROVIDER")}
-                onClick={() => setShowEditModal(true)}
-              >
-                <Pencil className="h-3 w-3" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t("common:EDIT")}</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={cn(
-                  "h-6 w-6 p-0",
-                  isActive
-                    ? "text-emerald-600 hover:text-destructive"
-                    : "text-muted-foreground hover:text-emerald-600",
-                )}
-                aria-label={
-                  isActive
-                    ? t("IDENTITY_PROVIDER_ENTRY_ITEM.DISABLE_PROVIDER")
-                    : t("IDENTITY_PROVIDER_ENTRY_ITEM.ENABLE_PROVIDER")
-                }
-                onClick={() => setShowStatusDialog(true)}
-                disabled={isUpdating}
-              >
-                {isActive ? <Power className="h-3 w-3" /> : <PowerOff className="h-3 w-3" />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {isActive
-                ? t("IDENTITY_PROVIDER_ENTRY_ITEM.DISABLE")
-                : t("IDENTITY_PROVIDER_ENTRY_ITEM.ENABLE")}
-            </TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
-                aria-label={t("IDENTITY_PROVIDER_ENTRY_ITEM.DELETE_PROVIDER")}
-                onClick={() => setShowDeleteDialog(true)}
-                disabled={isDeleting}
-              >
-                <Trash2 className="h-3 w-3" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t("common:DELETE")}</TooltipContent>
-          </Tooltip>
-        </div>
+        {canManage && (
+          <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 w-6 p-0"
+                  aria-label={t("IDENTITY_PROVIDER_ENTRY_ITEM.EDIT_PROVIDER")}
+                  onClick={() => setShowEditModal(true)}
+                >
+                  <Pencil className="h-3 w-3" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("common:EDIT")}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "h-6 w-6 p-0",
+                    isActive
+                      ? "text-emerald-600 hover:text-destructive"
+                      : "text-muted-foreground hover:text-emerald-600",
+                  )}
+                  aria-label={
+                    isActive
+                      ? t("IDENTITY_PROVIDER_ENTRY_ITEM.DISABLE_PROVIDER")
+                      : t("IDENTITY_PROVIDER_ENTRY_ITEM.ENABLE_PROVIDER")
+                  }
+                  onClick={() => setShowStatusDialog(true)}
+                  disabled={isUpdating}
+                >
+                  {isActive ? <Power className="h-3 w-3" /> : <PowerOff className="h-3 w-3" />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {isActive
+                  ? t("IDENTITY_PROVIDER_ENTRY_ITEM.DISABLE")
+                  : t("IDENTITY_PROVIDER_ENTRY_ITEM.ENABLE")}
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                  aria-label={t("IDENTITY_PROVIDER_ENTRY_ITEM.DELETE_PROVIDER")}
+                  onClick={() => setShowDeleteDialog(true)}
+                  disabled={isDeleting}
+                >
+                  <Trash2 className="h-3 w-3" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("common:DELETE")}</TooltipContent>
+            </Tooltip>
+          </div>
+        )}
       </div>
 
       {expanded && (

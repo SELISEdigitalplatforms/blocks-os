@@ -63,7 +63,7 @@ public class SchemaConfigurationController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Schema publish request failed for tenant {TenantId}", tenantId);
+            _logger.LogError(ex, "Schema publish request failed for tenant {TenantId}", LogMasking.OneLine(tenantId));
             return StatusCode(StatusCodes.Status500InternalServerError, new { message = ex.Message });
         }
     }
@@ -88,7 +88,7 @@ public class SchemaConfigurationController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Reading the schema version history failed for tenant {TenantId}", tenantId);
+            _logger.LogError(ex, "Reading the schema version history failed for tenant {TenantId}", LogMasking.OneLine(tenantId));
             return StatusCode(StatusCodes.Status500InternalServerError, new { message = ex.Message });
         }
     }
@@ -126,7 +126,7 @@ public class SchemaConfigurationController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Schema rollback request failed for tenant {TenantId} (to version {Version})", tenantId, request.Version);
+            _logger.LogError(ex, "Schema rollback request failed for tenant {TenantId} (to version {Version})", LogMasking.OneLine(tenantId), request.Version);
             return StatusCode(StatusCodes.Status500InternalServerError, new { message = ex.Message });
         }
     }

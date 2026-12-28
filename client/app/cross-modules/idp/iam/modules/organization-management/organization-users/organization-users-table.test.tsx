@@ -35,6 +35,7 @@ vi.mock("@/components/filter-toolbar", () => ({
 }));
 
 import { OrganizationUsersTable } from "./organization-users-table";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const user = (over: Record<string, unknown> = {}) =>
   ({
@@ -171,5 +172,65 @@ describe("OrganizationUsersTable", () => {
     await waitFor(() => expect(screen.getByText("Revoke access")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByText("Revoke access")).toBeNull());
+  });
+});
+
+describe("OrganizationUsersTable access (SPEC37 Appendix B)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <MemoryRouter>
+          <OrganizationUsersTable
+            users={[user()]}
+            isLoading={false}
+            organizationId="org-1"
+            projectKey="p1"
+          />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+
+  it("without users::revoke there is no Revoke", () => {
+    renderAs(["organizations::view", "users::view"]);
+    expect(screen.queryAllByLabelText("Revoke from organization")).toHaveLength(0);
+  });
+
+  it("users::revoke brings Revoke", () => {
+    renderAs(["organizations::view", "users::revoke"]);
+    expect(screen.getAllByLabelText("Revoke from organization").length).toBeGreaterThan(0);
+  });
+});
+
+describe("OrganizationUsersTable, opening a user (SPEC38 §6.5, H14, C15)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <MemoryRouter>
+          <OrganizationUsersTable
+            users={[user({ itemId: "u9" })]}
+            isLoading={false}
+            organizationId="org-1"
+            projectKey="p1"
+          />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+
+  it("users::view alone: the row has no link, no pointer and no focus stop", () => {
+    renderAs(["organizations::view", "users::view"]);
+    expect(screen.queryByRole("button", { name: /Ada/ })).toBeNull();
+    const row = screen.getAllByText("Ada Lovelace")[0].closest(".group") as HTMLElement;
+    expect(row.getAttribute("tabindex")).toBeNull();
+    expect(row.className).toContain("cursor-default");
+    fireEvent.click(row);
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it("users::details opens the user from the row", () => {
+    renderAs(["organizations::view", "users::view", "users::details"]);
+    const row = screen.getAllByText("Ada Lovelace")[0].closest(".group") as HTMLElement;
+    expect(row.getAttribute("tabindex")).toBe("0");
+    fireEvent.click(row);
+    expect(h.navigate).toHaveBeenCalledWith("/base/iam/user-detail/u9");
   });
 });

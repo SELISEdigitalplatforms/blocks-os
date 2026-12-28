@@ -158,6 +158,73 @@ namespace Shared.Tests.Lmt.Integration
             logs.Single().Message.Should().Be("match");
         }
 
+        [Theory]
+        [InlineData("Information", "Information,INFO")]
+        [InlineData("Warning", "Warning,WARNING")]
+        [InlineData("Error", "Error,ERROR")]
+        [InlineData("ERROR", "Error,ERROR")]
+        [InlineData("Fatal", "Fatal,CRITICAL")]
+        [InlineData("Custom", "Custom")]
+        public async Task GetLogs_LevelFilter_MatchesDotNetAndPythonNames(string level, string expected)
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var svc = "svc-" + tenant;
+            var now = DateTime.UtcNow;
+            string[] stored = ["Information", "INFO", "Warning", "WARNING", "Error", "ERROR", "Fatal", "CRITICAL", "Custom"];
+            await SeedAsync(svc, [.. stored.Select(name => Log(tenant, now.AddMinutes(-1), "m", level: name))]);
+
+            using var context = new IntegrationContext(tenant);
+            var (byDate, _) = await NewRepository().GetLogs(new LogsByDateRequest
+            {
+                ServiceName = svc,
+                PageSize = 20,
+                Filter = new LogsByLastDateRequestFilter { Level = level }
+            });
+            var (paged, _) = await NewRepository().GetLogs(new GetLogsRequest
+            {
+                ServiceName = svc,
+                PageSize = 20,
+                Filter = new GetLogsRequestFilter { Level = level }
+            });
+
+            byDate.Select(l => l.Level).Should().BeEquivalentTo(expected.Split(','));
+            paged.Select(l => l.Level).Should().BeEquivalentTo(expected.Split(','));
+        }
+
+        [Fact]
+        public async Task GetLogs_LogsByDateRequest_PagesThroughLogsOfOneMillisecond_WithoutLossOrRepeats()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var first = "svc-a-" + tenant;
+            var second = "svc-b-" + tenant;
+            var moment = new DateTime(2026, 12, 23, 8, 0, 0, 123, DateTimeKind.Utc);
+            // More logs in one millisecond than a page holds, spread over two services.
+            await SeedAsync(first, [.. Enumerable.Range(0, 7).Select(i => Log(tenant, moment, $"a{i}")),
+                Log(tenant, moment.AddMilliseconds(1), "a-newer"), Log(tenant, moment.AddMilliseconds(-1), "a-older")]);
+            await SeedAsync(second, [.. Enumerable.Range(0, 5).Select(i => Log(tenant, moment, $"b{i}"))]);
+
+            using var context = new IntegrationContext(tenant);
+            var filter = new LogsByLastDateRequestFilter { EndDate = moment.AddMinutes(1) };
+            var read = new System.Collections.Generic.List<string>();
+            while (read.Count < 50)
+            {
+                var (logs, _) = await NewRepository().GetLogs(new LogsByDateRequest
+                {
+                    ServiceNames = [first, second],
+                    PageSize = 3,
+                    Filter = filter
+                });
+                var page = logs.ToList();
+                if (page.Count == 0) break;
+                read.AddRange(page.Select(l => l.Message));
+                filter = new LogsByLastDateRequestFilter { EndDate = page[^1].Timestamp, BeforeId = page[^1].Id };
+            }
+
+            read.Should().HaveCount(14).And.OnlyHaveUniqueItems();
+            read[0].Should().Be("a-newer");
+            read[^1].Should().Be("a-older");
+        }
+
         [Fact]
         public async Task GetLogs_LogsByDateRequest_FiltersAndTakesPageSize()
         {

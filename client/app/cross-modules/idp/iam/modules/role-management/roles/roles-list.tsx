@@ -17,6 +17,7 @@ import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { UpdateRole } from "../update-role/update-role";
 import { useRolesSortQueryParams } from "./roles-filter-toolbar";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type RolesTableProps = {
   roles: IRole[];
@@ -41,6 +42,8 @@ const RoleRowActions = ({ row, onEdit }: { row: IRole; onEdit: (role: IRole) => 
   const { mutateAsync, isPending } = useDeleteRole();
   const { roleEditBlock } = useGrantScope();
   const blockedReason = roleEditBlock(row);
+  // Edit and archive change the role (SPEC37 H13).
+  const canManage = useCan()("roles", "manage");
   // An archived role is no longer exported, so it leaves the selection.
   const archive = async (input: { id: string; confirmRevokeFromUsers?: boolean }) => {
     const result = await mutateAsync(input);
@@ -48,6 +51,7 @@ const RoleRowActions = ({ row, onEdit }: { row: IRole; onEdit: (role: IRole) => 
     if (ids.has(input.id)) setIds(new Set([...ids].filter((id) => id !== input.id)));
     return result;
   };
+  if (!canManage) return null;
   return (
     <div
       className="flex justify-end"

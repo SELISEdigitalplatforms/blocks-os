@@ -16,6 +16,7 @@ import {
 } from "@blocks-idp/authentication/utils/login-policy.util";
 import { ConfigErrorState } from "@blocks-idp/settings/components/config-error-state";
 import { SETTINGS_FORM_LAYOUT } from "@blocks-idp/settings/constants/settings-form-layout";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type PolicyKey = keyof ITenantLoginPolicy;
 
@@ -87,6 +88,7 @@ const ToggleGroup = ({ title, rows, policy, onChange }: Readonly<ToggleGroupProp
 
 const SignInMethodsForm = ({ saved }: Readonly<{ saved: ITenantLoginPolicy }>) => {
   const { t } = useT("os.idp.settings");
+  const canManage = useCan()("iam-settings", "manage");
   const [policy, setPolicy] = useState<ITenantLoginPolicy>(saved);
   const { mutateAsync, isPending } = useSaveTenantLoginPolicy();
   const locked = locksEveryone(policy);
@@ -140,11 +142,13 @@ const SignInMethodsForm = ({ saved }: Readonly<{ saved: ITenantLoginPolicy }>) =
           {getLoginPolicyLockedMessage()}
         </p>
       )}
-      <div className="flex justify-end">
-        <Button size="sm" type="button" disabled={locked || isPending} onClick={handleSave}>
-          {t("common:SAVE")}
-        </Button>
-      </div>
+      {canManage && (
+        <div className="flex justify-end">
+          <Button size="sm" type="button" disabled={locked || isPending} onClick={handleSave}>
+            {t("common:SAVE")}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 };

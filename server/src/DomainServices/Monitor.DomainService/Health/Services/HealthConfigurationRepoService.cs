@@ -1,4 +1,5 @@
-﻿using Blocks.Genesis;
+﻿using Monitor.DomainService.Shared.Utilities;
+using Blocks.Genesis;
 using Blocks.Genesis.DataAccess.Rules;
 using Monitor.DomainService.Shared.DataAccess;
 using Blocks.Genesis.Entities.Monitor;
@@ -72,7 +73,7 @@ namespace Monitor.DomainService.Health.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return null;
             }
         }
@@ -114,7 +115,7 @@ namespace Monitor.DomainService.Health.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return false;
             }
         }

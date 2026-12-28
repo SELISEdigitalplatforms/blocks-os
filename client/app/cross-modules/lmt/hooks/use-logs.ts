@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IAPIResponse } from "@/models/api-response";
 import { useProjectStore } from "@seliseblocks/genesis-os";
-import type { ILog } from "../models/log.model";
+import type { IGetLogsByDatePayload, ILog } from "../models/log.model";
 import { lmtService } from "../services/lmt.service";
 
 type UseLogsParams = {
@@ -49,6 +49,19 @@ const buildInitialFetchKey = ({
 const inFlightInitialFetches = new Map<string, Promise<IAPIResponse<ILog[]>>>();
 const EMPTY_SERVICE_NAMES: string[] = [];
 
+/** Where a page starts: the log at the edge of the list, or only a time when there is none. */
+type LogCursor = Pick<ILog, "timestamp" | "id">;
+
+/**
+ * The live endpoint returns logs strictly after a time, so logs of the last row's own millisecond
+ * would be skipped. Asking from one millisecond earlier includes them; the list drops the rows it
+ * already shows by id, which is why a row without one keeps its exact time.
+ */
+const liveCursorOf = ({ timestamp, id }: LogCursor) => {
+  const time = Date.parse(timestamp);
+  return id && Number.isFinite(time) ? new Date(time - 1).toISOString() : timestamp;
+};
+
 export const useLogs = ({
   serviceName,
   serviceNames = EMPTY_SERVICE_NAMES,
@@ -61,6 +74,8 @@ export const useLogs = ({
   const tenantId = useProjectStore().selectedProject?.tenantId || "";
   const [initialLogs, setInitialLogs] = useState<ILog[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasError, setHasError] = useState<boolean>(false);
+  const [attempt, setAttempt] = useState<number>(0);
   const [hasTopMore, setHasTopMore] = useState<boolean>(true);
   const [page, setPage] = useState<number>(0);
   const fetchKeyRef = useRef("");
@@ -69,7 +84,7 @@ export const useLogs = ({
     [serviceName, serviceNames],
   );
 
-  const generateFetchLogsPayload = useCallback(() => {
+  const generateFetchLogsPayload = useCallback((): IGetLogsByDatePayload => {
     return {
       pageSize,
       serviceName,
@@ -87,6 +102,7 @@ export const useLogs = ({
     let cancelled = false;
 
     const fetchInitialLogs = async () => {
+      setHasError(false);
       if (!effectiveServiceNames.length) {
         setInitialLogs([]);
         setIsLoading(false);
@@ -139,7 +155,7 @@ export const useLogs = ({
 
         if (res.totalCount && res.totalCount <= pageSize) setHasTopMore(false);
       } catch (_error) {
-        if (!cancelled && fetchKeyRef.current === fetchKey) setInitialLogs([]);
+        if (!cancelled && fetchKeyRef.current === fetchKey) setHasError(true);
       } finally {
         if (!cancelled && fetchKeyRef.current === fetchKey) setIsLoading(false);
       }
@@ -151,6 +167,7 @@ export const useLogs = ({
       cancelled = true;
     };
   }, [
+    attempt,
     endDate,
     effectiveServiceNames,
     generateFetchLogsPayload,
@@ -162,32 +179,34 @@ export const useLogs = ({
     tenantId,
   ]);
 
+  const retry = useCallback(() => setAttempt((current) => current + 1), []);
+
+  // A failure is left to reject: an empty page means "nothing older", which would end the scroll.
   const fetchOldLogs = useCallback(
-    async (lastDate: string) => {
-      try {
-        const payload = generateFetchLogsPayload();
-        payload.filter.endDate = lastDate;
-        const res = await lmtService.log.getLogsByDate(payload);
-        if (res.totalCount && res.totalCount <= page * pageSize) setHasTopMore(false);
-        setPage((currentPage) => currentPage + 1);
-        if (!res.data.length) return [];
-        return res.data.reverse();
-      } catch (_error) {
-        return [];
-      }
+    async (oldest: LogCursor) => {
+      const payload = generateFetchLogsPayload();
+      payload.filter = {
+        ...payload.filter,
+        endDate: oldest.timestamp,
+        ...(oldest.id && { beforeId: oldest.id }),
+      };
+      const res = await lmtService.log.getLogsByDate(payload);
+      if (res.totalCount && res.totalCount <= page * pageSize) setHasTopMore(false);
+      setPage((currentPage) => currentPage + 1);
+      return res.data.reverse();
     },
     [generateFetchLogsPayload, page, pageSize],
   );
 
   const fetchNewLogs = useCallback(
-    async (lastDate: string) => {
+    async (newest: LogCursor) => {
       try {
         if (!effectiveServiceNames.length || !tenantId || isLoading) return [];
         const response = await lmtService.log.getLiveLog({
           serviceName,
           serviceNames: effectiveServiceNames,
           projectKey: tenantId,
-          lastDate,
+          lastDate: liveCursorOf(newest),
         });
         return response?.data.reverse() || [];
       } catch (_error) {
@@ -197,5 +216,5 @@ export const useLogs = ({
     [effectiveServiceNames, isLoading, serviceName, tenantId],
   );
 
-  return { initialLogs, isLoading, hasTopMore, fetchOldLogs, fetchNewLogs };
+  return { initialLogs, isLoading, hasError, retry, hasTopMore, fetchOldLogs, fetchNewLogs };
 };

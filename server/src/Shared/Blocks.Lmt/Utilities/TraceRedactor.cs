@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Blocks.Lmt.Utilities
 {
@@ -32,8 +33,27 @@ namespace Blocks.Lmt.Utilities
             "passwd",
             "pwd",
             "credential",
-            "bearer"
+            "bearer",
+            // Set by our own gateway, not by the caller: cluster service, pod and address details.
+            "xenvoy",
+            "xoriginalfor",
+            "xazure"
         };
+
+        // The same gateway headers inside the serialised "http.headers" attribute, name kept.
+        private static readonly Regex _gatewayHeaderRegex = new(
+            @"(""(?:x-envoy-[^""\\]*|x-original-for|x-azure-[^""\\]*)""\s*:\s*"")(?:[^""\\]|\\.)*("")",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled,
+            LogRedactor.MatchTimeout);
+
+        // Genesis serialises the query string to JSON here, so a sign-in code is "code":"..." and not code=...
+        // Only in this attribute: elsewhere "code" is usually an error or status code.
+        private const string _queryAttribute = "http.query";
+
+        private static readonly Regex _queryCredentialRegex = new(
+            @"(""(?:code|token|code_verifier|device_code|client_assertion|id_token_hint)""\s*:\s*"")(?:[^""\\]|\\.)*("")",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled,
+            LogRedactor.MatchTimeout);
 
         // The attribute the Genesis Redis client puts the full cache key in: "Key" from the .NET services, "key" from
         // the Python ones. It runs on every authenticated request in every service, and several keys end in a
@@ -73,8 +93,21 @@ namespace Blocks.Lmt.Utilities
                 }
 
                 if (attributes[key] is string value && !string.IsNullOrEmpty(value))
-                    attributes[key] = LogRedactor.Redact(value);
+                    attributes[key] = RedactValue(key, value);
             }
+        }
+
+        private static string RedactValue(string key, string value)
+        {
+            var masked = LogRedactor.ApplyFailClosed(value, text =>
+            {
+                text = _gatewayHeaderRegex.Replace(text, $"$1{LogRedactor.Placeholder}$2");
+                return string.Equals(key, _queryAttribute, StringComparison.OrdinalIgnoreCase)
+                    ? _queryCredentialRegex.Replace(text, $"$1{LogRedactor.Placeholder}$2")
+                    : text;
+            });
+
+            return LogRedactor.Redact(masked);
         }
 
         /// <summary>

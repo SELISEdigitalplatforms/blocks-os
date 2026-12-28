@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DmsPermissionFlags } from "@/modules/data/storage/models/dms.model";
-import { canAddToDirectory, hasAnyAction, itemActions, permissionsOf } from "@/modules/data/storage/utils/permission-actions";
+import {
+  ALL_STORAGE_OPERATIONS,
+  canAddToDirectory,
+  hasAnyAction,
+  itemActions,
+  permissionsOf,
+  storageMenuAccess,
+} from "@/modules/data/storage/utils/permission-actions";
 
 const flags = (over: Partial<DmsPermissionFlags> = {}): DmsPermissionFlags => ({
   canView: false,
@@ -120,5 +127,61 @@ describe("hasAnyAction", () => {
 
   it("is true as soon as one is allowed", () => {
     expect(hasAnyAction(itemActions({ permissions: flags({ canView: true }) }))).toBe(true);
+  });
+});
+
+describe("itemActions with the member's Storage operations (SPEC37 H13)", () => {
+  const full = {
+    permissions: {
+      canView: true,
+      canDownload: true,
+      canEdit: true,
+      canDelete: true,
+      canManage: true,
+    },
+  };
+
+  it("view only: preview, download and versions stay; nothing that changes the item", () => {
+    const actions = itemActions(
+      full as never,
+      storageMenuAccess((feature, op) => op === "view"),
+    );
+    expect(actions).toMatchObject({
+      canPreview: true,
+      canDownload: true,
+      canViewVersions: true,
+      canRename: false,
+      canMove: false,
+      canCopy: false,
+      canDelete: false,
+      canManageAccess: false,
+    });
+    expect(
+      canAddToDirectory(
+        undefined,
+        storageMenuAccess(() => false),
+      ),
+    ).toBe(false);
+  });
+
+  it("each operation brings its own actions", () => {
+    const only = (held: string) => storageMenuAccess((_feature, op) => op === held);
+    expect(itemActions(full as never, only("edit"))).toMatchObject({
+      canRename: true,
+      canDelete: false,
+      canManageAccess: false,
+    });
+    expect(itemActions(full as never, only("delete"))).toMatchObject({
+      canRename: false,
+      canDelete: true,
+    });
+    expect(itemActions(full as never, only("share"))).toMatchObject({
+      canManageAccess: true,
+      canMove: false,
+    });
+  });
+
+  it("the item's own flags still decide when the member holds every operation", () => {
+    expect(itemActions({ permissions: null }, ALL_STORAGE_OPERATIONS).canRename).toBe(false);
   });
 });

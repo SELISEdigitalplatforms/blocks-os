@@ -13,7 +13,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const int MaxFiles = 2000;
         public const int MaxFileBytes = 2 * 1024 * 1024;
         public static readonly string FileTooLargeMessage = $"A file is at most {MaxFileBytes / (1024 * 1024)} MiB.";
-        public const long MaxTotalBytes = 10L * 1024 * 1024;
+        public const long MaxTotalBytes = 20L * 1024 * 1024;
         public const int MaxPathLength = 200;
         public const string PackageJson = "package.json";
         public const string InitFile = "init.ts";
@@ -131,7 +131,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             ArgumentNullException.ThrowIfNull(files);
             if (files.Count > MaxFiles) throw FunctionAppException.BadRequest($"A workspace holds at most {MaxFiles} files.");
-            if (files.Sum(f => (long)f.Size) > MaxTotalBytes) throw FunctionAppException.BadRequest("A workspace holds at most 10 MiB.");
+            if (files.Sum(f => (long)f.Size) > MaxTotalBytes) throw FunctionAppException.BadRequest("A workspace holds at most 20 MiB.");
             var duplicate = DuplicateId(files.Select(f => f.Path));
             if (duplicate is not null) throw FunctionAppException.BadRequest(duplicate);
         }

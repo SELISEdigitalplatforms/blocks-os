@@ -125,6 +125,56 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
                 email: "admin@blocks.com", permissions: [], userName: "admin@blocks.com", phoneNumber: "0000000000",
                 displayName: "Test Admin", oauthToken: string.Empty, originalTenantId: RootTenantId, impersonated: true));
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(720)]
+        [InlineData(null)]
+        public async Task The_reopen_hours_are_stored_and_can_be_changed(int? hours)
+        {
+            using var _ = new PlatformAdminTestContext(RootTenantId);
+            var service = NewService();
+            var create = Valid();
+            create.ReopenAfterHours = 24;
+            var created = (await service.SaveAsync(create)).Banner!;
+            created.ReopenAfterHours.Should().Be(24);
+
+            var update = Valid();
+            update.Id = created.Id;
+            update.Version = 1;
+            update.ReopenAfterHours = hours;
+            (await service.SaveAsync(update)).Banner!.ReopenAfterHours.Should().Be(hours);
+
+            (await StoredAsync(created.Id)).ReopenAfterHours.Should().Be(hours);
+            (await service.ListAsync()).Banners.Single().ReopenAfterHours.Should().Be(hours);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        [InlineData(721)]
+        public async Task Reopen_hours_out_of_range_are_refused(int hours)
+        {
+            using var _ = new PlatformAdminTestContext(RootTenantId);
+            var request = Valid();
+            request.ReopenAfterHours = hours;
+
+            var response = await NewService().SaveAsync(request);
+
+            response.Outcome.Should().Be(PlatformBannerOutcome.Invalid);
+            response.Errors.Should().ContainSingle().Which.Key.Should().Be("ReopenAfterHours");
+        }
+
+        [Fact]
+        public async Task A_banner_that_is_not_closable_stores_no_reopen_hours()
+        {
+            using var _ = new PlatformAdminTestContext(RootTenantId);
+            var request = Valid();
+            request.IsClosable = false;
+            request.ReopenAfterHours = 24;
+
+            (await NewService().SaveAsync(request)).Banner!.ReopenAfterHours.Should().BeNull();
+        }
+
         [Fact]
         public async Task A_save_with_a_stale_version_is_a_conflict_and_changes_nothing()
         {
@@ -525,7 +575,7 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
             using var doc = JsonDocument.Parse(JsonSerializer.Serialize(get, WebJson));
             var banner = doc.RootElement.GetProperty("banner");
             banner.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-                "id", "name", "message", "type", "isClosable", "allApps", "apps", "startsAt", "endsAt", "isEnabled", "details",
+                "id", "name", "message", "type", "isClosable", "reopenAfterHours", "allApps", "apps", "startsAt", "endsAt", "isEnabled", "details",
                 "order", "version", "status", "createdDate", "lastUpdatedDate");
         }
     }

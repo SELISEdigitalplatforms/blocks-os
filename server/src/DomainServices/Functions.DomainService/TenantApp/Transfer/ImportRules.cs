@@ -14,7 +14,7 @@ namespace Functions.DomainService.TenantApp.Transfer
             if (files.Count == 0) throw FunctionAppException.BadRequest("The import has no files.");
             if (files.Count > WorkspacePathRules.MaxFiles) throw FunctionAppException.BadRequest($"A workspace holds at most {WorkspacePathRules.MaxFiles} files.");
             if (files.Values.Sum(c => (long)WorkspacePathRules.SizeOf(c)) > WorkspacePathRules.MaxTotalBytes)
-                throw new FunctionAppException(413, FunctionAppCodes.TooLarge, "The import is larger than a workspace can hold (10 MiB).");
+                throw new FunctionAppException(413, FunctionAppCodes.TooLarge, "The import is larger than a workspace can hold (20 MiB).");
             foreach (var (path, content) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
             {
                 var problem = WorkspaceBatchService.OpProblem(new WorkspaceChangeOp(WorkspaceBatchService.PutOp, path, content));

@@ -8,7 +8,12 @@ namespace Configuration.DomainService.Mail.RequestModel
     {
         public string ConfigurationName { get; set; }
         public string ConfigurationId { get; set; }
-        public string Host { get; set; }
+        /// <summary>
+        /// Nullable because a project's copy of the platform record holds no host, and the sender name edit
+        /// sends the stored value back. Every other record still needs one: <c>MailConfigurationValidator</c>
+        /// decides that, not model binding (see <see cref="SenderUserName"/>).
+        /// </summary>
+        public string? Host { get; set; }
         public int Port { get; set; }
         public bool EnableSSL { get; set; }
         public string? SenderName { get; set; }

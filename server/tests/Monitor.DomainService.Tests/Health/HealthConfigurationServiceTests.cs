@@ -171,6 +171,92 @@ namespace Monitor.DomainService.Tests.Health
             saved.ExternalServiceId.Should().Be("ext-1");
         }
 
+        [Theory]
+        [InlineData(null, 60, 60, "Name")]
+        [InlineData("", 60, 60, "Name")]
+        [InlineData("  ", 60, 60, "Name")]
+        [InlineData("hb", 0, 60, "IntervalInSeconds")]
+        [InlineData("hb", 29, 60, "IntervalInSeconds")]
+        [InlineData("hb", -30, 60, "IntervalInSeconds")]
+        [InlineData("hb", 60, -1, "GracePeriodInSeconds")]
+        public async Task SaveConfigurationAsync_550_AnInvalidValueIsRefusedByItsField(string name, int interval, int grace, string field)
+        {
+            var result = await Build().SaveConfigurationAsync(new SaveHealthConfigurationRequest
+            {
+                ProjectKey = "p", Name = name, IntervalInSeconds = interval, GracePeriodInSeconds = grace,
+            });
+
+            result.IsSuccess.Should().BeFalse();
+            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            result.Errors.Should().ContainSingle().Which.Key.Should().Be(field);
+            result.Message.Should().Be(result.Errors[field]);
+            result.Data.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task SaveConfigurationAsync_550_TheShortestIntervalWithoutGraceIsAccepted()
+        {
+            var result = await Build().SaveConfigurationAsync(new SaveHealthConfigurationRequest
+            {
+                ProjectKey = "p", Name = "hb", IntervalInSeconds = 30, GracePeriodInSeconds = 0,
+            });
+
+            result.IsSuccess.Should().BeTrue();
+            result.Data.Should().BeOfType<MonitorConfiguration>().Which.GracePeriodInSeconds.Should().Be(0);
+        }
+
+        [Theory]
+        [InlineData("", 60, 60, "Name")]
+        [InlineData("  ", 0, 0, "Name")]
+        [InlineData("hb", 29, 0, "IntervalInSeconds")]
+        [InlineData(null, -1, 0, "IntervalInSeconds")]
+        [InlineData(null, 0, -1, "GracePeriodInSeconds")]
+        public async Task UpdateConfigurationAsync_550_AnInvalidValueIsRefusedAndNothingChanges(string name, int interval, int grace, string field)
+        {
+            var existing = new MonitorConfiguration { ItemId = "m1", Name = "old", IntervalInSeconds = 300, GracePeriodInSeconds = 60, IsActive = true };
+
+            var result = await Build(configs: new List<MonitorConfiguration> { existing }).UpdateConfigurationAsync(new UpdateHealthConfigurationRequest
+            {
+                ItemId = "m1", Name = name, IntervalInSeconds = interval, GracePeriodInSeconds = grace,
+            });
+
+            result.IsSuccess.Should().BeFalse();
+            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            result.Errors.Should().ContainSingle().Which.Key.Should().Be(field);
+            (existing.Name, existing.IntervalInSeconds, existing.GracePeriodInSeconds, existing.IsActive).Should().Be(("old", 300, 60, true));
+        }
+
+        [Fact]
+        public async Task UpdateConfigurationAsync_550_OmittedFieldsKeepTheStoredValues()
+        {
+            var existing = new MonitorConfiguration { ItemId = "m1", Name = "old", IntervalInSeconds = 300, GracePeriodInSeconds = 60, IsActive = true };
+
+            var result = await Build(configs: new List<MonitorConfiguration> { existing })
+                .UpdateConfigurationAsync(new UpdateHealthConfigurationRequest { ItemId = "m1", IsActive = false });
+
+            result.IsSuccess.Should().BeTrue();
+            var updated = result.Data.Should().BeOfType<MonitorConfiguration>().Subject;
+            (updated.Name, updated.IntervalInSeconds, updated.GracePeriodInSeconds, updated.IsActive).Should().Be(("old", 300, 60, false));
+        }
+
+        [Fact]
+        public async Task UpdateConfigurationAsync_550_AHeartbeatSavedBeforeTheRulesCanBePausedAndEdited()
+        {
+            var existing = new MonitorConfiguration { ItemId = "m1", Name = "", IntervalInSeconds = 5, GracePeriodInSeconds = -1, IsActive = true };
+            var service = Build(configs: new List<MonitorConfiguration> { existing });
+
+            // The pause dialog sends the stored name back; the edit form sends every stored value back.
+            var paused = await service.UpdateConfigurationAsync(new UpdateHealthConfigurationRequest { ItemId = "m1", Name = "", IsActive = false });
+            var edited = await service.UpdateConfigurationAsync(new UpdateHealthConfigurationRequest
+            {
+                ItemId = "m1", Name = "named", IntervalInSeconds = 5, GracePeriodInSeconds = -1, IsActive = true,
+            });
+
+            paused.IsSuccess.Should().BeTrue();
+            edited.IsSuccess.Should().BeTrue();
+            edited.Data.Should().BeOfType<MonitorConfiguration>().Which.Name.Should().Be("named");
+        }
+
         [Fact]
         public async Task UpdateConfigurationAsync_WhenNotFound_ReturnsNotFound()
         {
@@ -230,7 +316,7 @@ namespace Monitor.DomainService.Tests.Health
                 .ThrowsAsync(new MongoDB.Driver.MongoException("boom"));
 
             var result = await BuildWithConfigCollection(coll).SaveConfigurationAsync(
-                new SaveHealthConfigurationRequest { ProjectKey = "p", Name = "n" });
+                new SaveHealthConfigurationRequest { ProjectKey = "p", Name = "n", IntervalInSeconds = 30 });
 
             result.IsSuccess.Should().BeFalse();
             result.Message.Should().Contain("Error saving configuration");
@@ -420,7 +506,7 @@ namespace Monitor.DomainService.Tests.Health
         {
             _alertRecipientStore.Setup(s => s.GetEmailsForNewMonitorAsync(It.IsAny<string?>())).ReturnsAsync(new List<string> { "ops@x.com" });
 
-            var result = await Build().SaveConfigurationAsync(new SaveHealthConfigurationRequest { ProjectKey = "p", Name = "hb", MonitorSourceType = "BlocksServices" });
+            var result = await Build().SaveConfigurationAsync(new SaveHealthConfigurationRequest { ProjectKey = "p", Name = "hb", IntervalInSeconds = 30, MonitorSourceType = "BlocksServices" });
 
             result.Data.Should().BeOfType<MonitorConfiguration>().Which.Emails.Should().BeEmpty();
             _alertRecipientStore.Verify(s => s.GetEmailsForNewMonitorAsync(It.IsAny<string?>()), Times.Never);

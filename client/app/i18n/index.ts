@@ -2,58 +2,58 @@
  * i18n modules. English lives here (`<module>.en.json`); other languages come from the
  * localization service.
  *
- * - `os.actions` (25 keys): cross-modules/actions
- * - `os.ai` (115 keys): cross-modules/ai
+ * - `os.actions` (28 keys): cross-modules/actions
+ * - `os.ai` (135 keys): cross-modules/ai
  * - `os.ai-credits` (46 keys): cross-modules/ai-credits
  * - `os.api-settings` (24 keys): pages/api-settings
- * - `os.communication.mail` (330 keys): cross-modules/communication/mail
- * - `os.communication.notification` (372 keys): cross-modules/communication/notification
+ * - `os.communication.mail` (578 keys): cross-modules/communication/mail
+ * - `os.communication.notification` (373 keys): cross-modules/communication/notification
  * - `os.connect` (64 keys): pages/connect
  * - `os.create-project` (63 keys): pages/create-project, components/create-project, components/project-card, components/repository-selection-modal
  * - `os.dashboard` (262 keys): pages/dashboard
- * - `os.data-gateway` (40 keys): cross-modules/data-gateway
- * - `os.data-transfer` (29 keys): components/data-transfer (the shared transfer jobs: toasts)
+ * - `os.data-gateway` (45 keys): cross-modules/data-gateway
+ * - `os.data-transfer` (80 keys): components/data-transfer (the shared transfer jobs: toasts)
  * - `os.devops` (2 keys): cross-modules/devops
  * - `os.environments` (95 keys): pages/environments, components/environment-card, components/environment-migration
  * - `os.identifier` (70 keys): cross-modules/identifier
  * - `os.idp.api-settings` (21 keys): idp/api-settings
- * - `os.idp.auth` (295 keys): idp/authentication (rest)
+ * - `os.idp.auth` (306 keys): idp/authentication (rest)
  * - `os.idp.captcha` (43 keys): idp/captcha
  * - `os.idp.client-credentials` (87 keys): idp/authentication/components/(create-)client-credentials
- * - `os.idp.create-oidc` (84 keys): idp/authentication/components/create-oidc
+ * - `os.idp.create-oidc` (110 keys): idp/authentication/components/create-oidc
  * - `os.idp.data-access` (12 keys): idp/data-access (root)
  * - `os.idp.explorer` (65 keys): idp/data-access/explorer
- * - `os.idp.gateway` (335 keys): idp/data-access/gateway
+ * - `os.idp.gateway` (350 keys): idp/data-access/gateway
  * - `os.idp.iam` (52 keys): idp/iam (hooks, models, services, utils, constants, pages)
  * - `os.idp.iam-ui` (87 keys): idp/iam/components
- * - `os.idp.identity-provider` (98 keys): idp/authentication/components/identity-provider
+ * - `os.idp.identity-provider` (115 keys): idp/authentication/components/identity-provider
  * - `os.idp.mfa` (21 keys): idp/mfa
- * - `os.idp.oidc` (217 keys): idp/authentication/components/oidc
+ * - `os.idp.oidc` (239 keys): idp/authentication/components/oidc
  * - `os.idp.organizations` (91 keys): idp/iam/modules/organization-management
  * - `os.idp.permissions` (70 keys): idp/iam/modules/permission-management
- * - `os.idp.roles` (102 keys): idp/iam/modules/role-management
+ * - `os.idp.roles` (106 keys): idp/iam/modules/role-management
  * - `os.idp.rules` (192 keys): idp/data-access/rules
  * - `os.idp.security` (53 keys): idp/iam/security
- * - `os.idp.settings` (208 keys): idp/settings
+ * - `os.idp.settings` (211 keys): idp/settings
  * - `os.idp.signup-links` (136 keys): idp/iam/modules/signup-link-management
- * - `os.idp.users` (326 keys): cross-modules/idp/iam/modules/user-management
- * - `os.import-review` (61 keys): components/import-review (shared by the import dialogs and the transfer features)
+ * - `os.idp.users` (330 keys): cross-modules/idp/iam/modules/user-management
+ * - `os.import-review` (91 keys): components/import-review (shared by the import dialogs and the transfer features)
  * - `os.integration` (61 keys): cross-modules/integration
  * - `os.integration-page` (8 keys): pages/integration
  * - `os.invitation` (16 keys): pages/invitation
- * - `os.lmt` (403 keys): cross-modules/lmt, pages/lmt
- * - `os.people` (111 keys): pages/people, components/people
- * - `os.platform-admin` (192 keys): pages/platform-admin
+ * - `os.lmt` (388 keys): cross-modules/lmt, pages/lmt
+ * - `os.people` (370 keys): pages/people, components/people
+ * - `os.platform-admin` (196 keys): pages/platform-admin
  * - `os.repositories` (26 keys): pages/repositories
  * - `os.secret-management` (8 keys): pages/secret-management
  * - `os.secrets` (203 keys): cross-modules/secrets
- * - `os.settings` (24 keys): pages/settings
- * - `os.shared` (237 keys): components (except those listed under feature modules), hooks, layouts, lib, routes, constants (navigation, breadcrumb, environment options, lmt/secret/auth nav)
- * - `os.storage` (84 keys): cross-modules/storage
+ * - `os.settings` (22 keys): pages/settings
+ * - `os.shared` (245 keys): components (except those listed under feature modules), hooks, layouts, lib, routes, constants (navigation, breadcrumb, environment options, lmt/secret/auth nav)
+ * - `os.storage` (85 keys): cross-modules/storage
  * - `os.subscription-usage` (41 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
- * - `os.webhooks` (104 keys): cross-modules/webhooks
- * Total: 5477 keys.
+ * - `os.webhooks` (122 keys): cross-modules/webhooks
+ * Total: 6502 keys.
  */
 import { registerTranslations } from "@seliseblocks/genesis-os";
 import osActions from "./os.actions.en.json";

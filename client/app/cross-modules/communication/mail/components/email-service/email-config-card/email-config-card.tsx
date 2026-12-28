@@ -38,6 +38,7 @@ import {
   DEFAULT_ORGANIZATION_ID,
   organizationOf,
 } from "@blocks-communication/mail/constants/organization";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /**
  * Whether a configuration may be the project default: outbound, of the Default organization, and
@@ -321,6 +322,34 @@ function CardChips({
   );
 }
 
+/**
+ * Which menu actions a card offers. The default record is editable only in its sender name, which
+ * an inbound record does not have; it is never deletable. Every change needs `email::manage`,
+ * delete `email::delete` (SPEC37 H13).
+ */
+const cardActions = (
+  config: IEmailConfig,
+  can: (feature: string, operation?: string) => boolean,
+  offered: {
+    assign: boolean;
+    projectDefault: boolean;
+    defaultForOrganizations: boolean;
+    sharedFor: boolean;
+  },
+) => {
+  const canManage = can("email", "manage");
+  const sharedEligible = canManage && isSharedDefaultEligible(config);
+  return {
+    canEdit: canManage && (!config.isDefault || !config.isInbound),
+    canDelete: can("email", "delete") && !config.isDefault,
+    canAssign: canManage && offered.assign && !config.isInbound,
+    canToggleProjectDefault:
+      canManage && offered.projectDefault && isProjectDefaultEligible(config),
+    canDefaultForOrganizations: sharedEligible && offered.defaultForOrganizations,
+    canToggleSharedDefault: sharedEligible && offered.sharedFor,
+  };
+};
+
 /** One configuration: header with chips and the ⋮ menu, details when expanded. */
 export function EmailConfigCard({
   config,
@@ -338,6 +367,7 @@ export function EmailConfigCard({
   children,
 }: Readonly<EmailConfigCardProps>) {
   const { t } = useT("os.communication.mail");
+  const can = useCan();
   const isMediumScreen = useMediaQuery(`(max-width: 1180px)`);
   const isMobileScreen = useMediaQuery(`(max-width: 768px)`);
   const gridClassName = cn(
@@ -345,15 +375,20 @@ export function EmailConfigCard({
     isMediumScreen && "gap-12",
     isMobileScreen && "grid-cols-1 gap-6",
   );
-  // The default record is editable only in its sender name, which an inbound record does not
-  // have; it is never deletable.
-  const canEdit = !config.isDefault || !config.isInbound;
-  const canDelete = !config.isDefault;
-  const canAssign = !!onAssign && !config.isInbound;
-  const canToggleProjectDefault = !!onToggleProjectDefault && isProjectDefaultEligible(config);
+  const {
+    canEdit,
+    canDelete,
+    canAssign,
+    canToggleProjectDefault,
+    canDefaultForOrganizations,
+    canToggleSharedDefault,
+  } = cardActions(config, can, {
+    assign: !!onAssign,
+    projectDefault: !!onToggleProjectDefault,
+    defaultForOrganizations: !!onDefaultForOrganizations,
+    sharedFor: !!sharedFor,
+  });
   const defaultForIds = config.defaultForOrganizationIds ?? [];
-  const canDefaultForOrganizations = !!onDefaultForOrganizations && isSharedDefaultEligible(config);
-  const canToggleSharedDefault = !!sharedFor && isSharedDefaultEligible(config);
   const { isSharedDefaultOf, inUseInstead } = sharedStanding(config, sharedFor);
 
   return (

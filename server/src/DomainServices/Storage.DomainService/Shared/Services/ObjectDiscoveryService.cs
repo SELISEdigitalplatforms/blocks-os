@@ -23,14 +23,21 @@ namespace Storage.DomainService.Services
     /// literally rather than running as a pattern. Full-text search is Phase 2.
     ///
     /// Both reads filter through the access resolver, so a match the caller may not view
-    /// never reaches them. Pages are assembled after filtering, which means a page can
-    /// come back shorter than the limit while more results remain; callers follow
-    /// <c>NextCursor</c> rather than assuming a full page means more.
+    /// never reaches them. Pages are assembled after filtering, so reading goes on until the
+    /// page is full or nothing is left, up to a fixed number of reads. After the last allowed
+    /// read a page can come back shorter than the limit, or empty, while more results remain;
+    /// callers follow <c>NextCursor</c> rather than assuming a full page means more. Whenever
+    /// <c>HasMore</c> is set there is a cursor.
     /// </remarks>
     public class ObjectDiscoveryService : IObjectDiscoveryService
     {
         private const string RestoreAuditAction = "Restore";
         private const string DeleteAuditAction = "Delete";
+        private const string ObjectItemCollection = "ObjectItems";
+        private const int MaxLimit = 200;
+
+        // Bounds the work done for a page whose rows are mostly filtered out, as in ObjectListingService.
+        private const int MaxRoundsPerPage = 20;
 
         private readonly IDbContextProvider _dbContextProvider;
         private readonly IObjectAccessResolver _resolver;
@@ -117,7 +124,7 @@ namespace Storage.DomainService.Services
                 throw new InvalidOperationException("ObjectItem repository is required for object discovery.");
             }
 
-            limit = Math.Clamp(limit, 1, 200);
+            limit = Math.Clamp(limit, 1, MaxLimit);
             if (!string.IsNullOrWhiteSpace(parentDirectoryId))
             {
                 var parent = await Directories.Find(Builders<FileDirectory>.Filter.Eq(d => d.ItemId, parentDirectoryId)
@@ -126,47 +133,92 @@ namespace Storage.DomainService.Services
                     return new VisibleChildrenPage();
             }
 
-            var rows = await _objectItems.FindPageAsync(new ObjectItemQuery
-            {
-                ParentDirectoryId = parentDirectoryId,
-                FilterByParent = filterByParent,
-                DirectoryId = directoryId,
-                Type = type,
-                Search = search,
-                IsArchived = archived,
-                Cursor = ObjectCursor.Decode(cursor),
-                Take = limit + 1,
-                OrganizationId = organizationId
-            }, cancellationToken);
-
-            var descriptors = rows.ToDictionary(i => i.ObjectReferenceId, Describe, StringComparer.Ordinal);
-            var sharedIds = sharedOnly
-                ? await GetMatchingShareResourceIdsAsync(descriptors.Values, cancellationToken)
-                : null;
+            var position = await RestorePositionAsync(ObjectCursor.Decode(cursor), cancellationToken);
             var visible = new List<VisibleChildItem>();
-            foreach (var row in rows)
-            {
-                var descriptor = descriptors[row.ObjectReferenceId];
-                if (sharedOnly && (string.Equals(row.CreatedBy, UserId, StringComparison.Ordinal)
-                    || !HasMatchingShare(descriptor, sharedIds!))) continue;
+            var exhausted = false;
 
-                var flags = await _resolver.ResolveFlagsAsync(descriptor, cancellationToken);
+            for (var round = 0; round < MaxRoundsPerPage && visible.Count <= limit && !exhausted; round++)
+            {
+                // One extra row tells whether anything follows this page without a second query. When the
+                // first read did not fill the page, most rows are filtered out, so the next ones read more.
+                var take = (round == 0 ? limit : MaxLimit) + 1;
+                var rows = await _objectItems.FindPageAsync(new ObjectItemQuery
+                {
+                    ParentDirectoryId = parentDirectoryId,
+                    FilterByParent = filterByParent,
+                    DirectoryId = directoryId,
+                    Type = type,
+                    Search = search,
+                    IsArchived = archived,
+                    Cursor = position,
+                    Take = take,
+                    OrganizationId = organizationId
+                }, cancellationToken);
+
+                exhausted = rows.Count < take;
+                if (rows.Count == 0) break;
+                position = new ObjectCursor { Type = rows[^1].Type, Name = rows[^1].Name, ItemId = rows[^1].ObjectReferenceId };
+
+                await AddVisibleAsync(visible, rows, limit, sharedOnly, cancellationToken);
+            }
+
+            string? nextCursor = null;
+            if (visible.Count > limit)
+            {
+                visible.RemoveAt(visible.Count - 1);
+                var last = visible[^1];
+                nextCursor = new ObjectCursor { Type = last.Type, Name = last.Name, ItemId = last.ItemId }.Encode();
+            }
+            else if (!exhausted)
+            {
+                // The next page starts after the last row read. The caller may not be allowed to see that row,
+                // so its name stays out of the cursor; RestorePositionAsync looks it up again.
+                nextCursor = new ObjectCursor { Type = position!.Type, ItemId = position.ItemId }.Encode();
+            }
+
+            return new VisibleChildrenPage
+            {
+                Items = visible,
+                HasMore = nextCursor is not null,
+                NextCursor = nextCursor,
+                TotalChildCount = visible.Count,
+            };
+        }
+
+        /// <summary>Adds the rows the caller may view, up to one more than the page holds.</summary>
+        private async Task AddVisibleAsync(
+            List<VisibleChildItem> visible, List<ObjectItem> rows, int limit, bool sharedOnly, CancellationToken cancellationToken)
+        {
+            var descriptors = rows.ToDictionary(i => i.ObjectReferenceId, Describe, StringComparer.Ordinal);
+            var candidates = descriptors.Values.ToList();
+            if (sharedOnly)
+            {
+                var sharedIds = await GetMatchingShareResourceIdsAsync(candidates, cancellationToken);
+                candidates = candidates
+                    .Where(d => !string.Equals(d.CreatedBy, UserId, StringComparison.Ordinal) && HasMatchingShare(d, sharedIds))
+                    .ToList();
+            }
+
+            var permitted = await _resolver.FilterPermittedAsync(candidates, ObjectPermission.View, cancellationToken);
+            var permittedIds = permitted.Select(d => d.ResourceId).ToHashSet(StringComparer.Ordinal);
+            foreach (var row in rows.Where(r => permittedIds.Contains(r.ObjectReferenceId)))
+            {
+                var flags = await _resolver.ResolveFlagsAsync(descriptors[row.ObjectReferenceId], cancellationToken);
                 if (!flags.CanView) continue;
                 visible.Add(ToVisibleItem(row, flags));
                 if (visible.Count > limit) break;
             }
+        }
 
-            var hasMore = visible.Count > limit || rows.Count > limit;
-            if (visible.Count > limit) visible.RemoveAt(visible.Count - 1);
-            var last = visible.LastOrDefault();
-            return new VisibleChildrenPage
-            {
-                Items = visible,
-                HasMore = hasMore,
-                NextCursor = hasMore && last is not null
-                    ? new ObjectCursor { Type = last.Type, Name = last.Name, ItemId = last.ItemId }.Encode() : null,
-                TotalChildCount = visible.Count,
-            };
+        /// <summary>Puts back the name of the row a cursor without a name points at.</summary>
+        private async Task<ObjectCursor?> RestorePositionAsync(ObjectCursor? cursor, CancellationToken cancellationToken)
+        {
+            if (cursor is null || cursor.Name.Length > 0) return cursor;
+
+            var row = await _dbContextProvider.GetCollection<ObjectItem>(ObjectItemCollection)
+                .Find(Builders<ObjectItem>.Filter.Eq(i => i.ObjectReferenceId, cursor.ItemId))
+                .FirstOrDefaultAsync(cancellationToken);
+            return row is null ? cursor : new ObjectCursor { Type = cursor.Type, Name = row.Name, ItemId = cursor.ItemId };
         }
 
         private static ObjectResourceDescriptor Describe(ObjectItem item) => new()

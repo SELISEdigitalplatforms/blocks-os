@@ -370,6 +370,20 @@ namespace Shared.Tests.Lmt.Services
                 && msg.Payload.BodyDataContext.ContainsKey("status"))), Times.Once);
         }
 
+        [Theory]
+        [InlineData("restore-done")]
+        [InlineData("")]
+        public async Task RestoreMail_LogsTheRequestIdAndNeverTheAddress(string templateName)
+        {
+            GivenCompletedRequestWithEmail(templateName);
+
+            await Service().UpdateFileRequestStatus("req-1");
+
+            var lines = _logger.Invocations.Select(i => i.Arguments[2].ToString()!).ToList();
+            lines.Should().Contain(line => line.Contains("email notification", StringComparison.OrdinalIgnoreCase) && line.Contains("req-1"));
+            lines.Should().NotContain(line => line.Contains("example.com"));
+        }
+
         [Fact]
         public void RestoreMail_PayloadTypeIsNamedSendMail()
         {

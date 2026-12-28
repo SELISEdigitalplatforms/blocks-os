@@ -171,6 +171,7 @@ namespace Identifier.DomainService.PlatformAdmin.Banners
             Type = banner.Type.ToString(),
             Message = banner.Message,
             IsClosable = banner.IsClosable,
+            ReopenAfterHours = banner.ReopenAfterHours,
             Details = PlatformBannerService.ToDetailsItem(banner.Details),
         };
 

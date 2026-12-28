@@ -2,7 +2,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
 
 // blocks-kit's theme store reads matchMedia at import time, which jsdom does not provide.
 vi.stubGlobal("matchMedia", (query: string) => ({
@@ -100,6 +103,7 @@ vi.mock("@/components/filter-toolbar", () => ({
 }));
 
 import { PermissionsList } from "./permissions-list";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import {
   clearIamTransferSelection,
   IamTransferActions,
@@ -444,5 +448,24 @@ describe("PermissionsList export selection", () => {
     expect(
       screen.getByRole("checkbox", { name: "Select Manage Billing" }).getAttribute("aria-checked"),
     ).toBe("false");
+  });
+});
+
+describe("PermissionsList access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <PermissionsList permissions={[customPermission]} isLoading={false} />
+      </WithGrants>,
+    );
+
+  it("without permissions::manage there is no Edit or Archive", () => {
+    renderAs(["permissions::view"]);
+    expect(screen.queryByRole("button", { name: /^Edit permission/ })).toBeNull();
+  });
+
+  it("permissions::manage brings Edit", () => {
+    renderAs(["permissions::view", "permissions::manage"]);
+    expect(screen.getByRole("button", { name: /^Edit permission/ })).toBeTruthy();
   });
 });

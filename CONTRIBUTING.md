@@ -26,6 +26,7 @@ Never commit secrets: `.env` files, keys, certificates, connection strings, loca
 - Say what changed, why, and how you tested it.
 - Add or update tests for the behaviour you change.
 - Update the README or `docs/` when setup, configuration or behaviour changes.
+- A new API endpoint also needs an entry in the service's member access list document (`project-feature-guards:blocks-os-net-react` in the root key-value store): without one, a member with limited access in an environment is refused and the startup log names the missing entry.
 
 ## Reporting bugs and security issues
 

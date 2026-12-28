@@ -64,12 +64,16 @@ describe("data module routes in the real router", () => {
     ["/app/p1/storage", "storage"],
     ["/app/p1/storage/search", "storage-search"],
     ["/app/p1/storage/trash", "storage-trash"],
-  ])("%s renders the %s page, not the catch-all", async (url, page) => {
-    await renderAt(url);
+  ])(
+    "%s renders the %s page, not the catch-all",
+    async (url, page) => {
+      await renderAt(url);
 
-    expect(await screen.findByTestId("page")).toHaveTextContent(page);
-    expect(screen.queryByTestId("catch-all")).toBeNull();
-  }, 60_000);
+      expect(await screen.findByTestId("page")).toHaveTextContent(page);
+      expect(screen.queryByTestId("catch-all")).toBeNull();
+    },
+    60_000,
+  );
 
   it("follows a data-gateway section link and a storage folder link", async () => {
     const { user } = await renderAt("/app/p1/data-gateway");
@@ -104,9 +108,14 @@ describe("data module routes in the real router", () => {
   it("keeps the dashboard index and the data routes apart", async () => {
     // The environment route still has its own index; the data routes add no index of their own.
     const { router } = await import("@/router");
-    const environment = find(router.routes as Route[], ":itemId")!;
-    expect(environment.children!.filter((c) => c.index)).toHaveLength(1);
-    expect(environment.children!.map((c) => c.path)).toEqual(
+    const itemId = find(router.routes as Route[], ":itemId")!;
+    // SPEC37: the environment's pages sit under one pathless layout, the feature guard.
+    const [guard] = itemId.children!;
+    expect(itemId.children).toHaveLength(1);
+    expect(guard.path).toBeUndefined();
+    const pages = guard.children!;
+    expect(pages.filter((c) => c.index)).toHaveLength(1);
+    expect(pages.map((c) => c.path)).toEqual(
       expect.arrayContaining(["data-gateway", "data-gateway/security", "storage", "storage/trash"]),
     );
   }, 60_000);

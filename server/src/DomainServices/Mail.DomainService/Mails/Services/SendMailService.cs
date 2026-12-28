@@ -164,8 +164,8 @@ namespace Mail.DomainService.Mails
                 _logger.LogError(
                     "MAIL FAILED (incomplete): itemId={ItemId} purpose={Purpose} language={Language} is missing its {Missing}. The purpose and language pair did not resolve when the mail was mapped.",
                     mailToBeSent.ItemId,
-                    mailToBeSent.Name,
-                    mailToBeSent.Language,
+                    MailLog.SingleLine(mailToBeSent.Name),
+                    MailLog.SingleLine(mailToBeSent.Language),
                     mailToBeSent.MailServerConfiguration is null ? nameof(mailToBeSent.MailServerConfiguration) : nameof(mailToBeSent.EmailTemplate));
                 await PublishStatusAsync(mailToBeSent, 0, MappingIncompleteError, MailFailureCode.MappingIncomplete);
                 return MailSendResult.Failed(MailFailureCode.MappingIncomplete);
@@ -219,7 +219,7 @@ namespace Mail.DomainService.Mails
                         configuration.ItemId,
                         resolved.FailureClass,
                         resolved.ExceptionType ?? MailLog.None);
-                    return await FailAsync(mailToBeSent, mailBody.Attachments.Count, MailSendResult.Failed(PasswordFailureCode(resolved.FailureClass)));
+                    return await FailAsync(mailToBeSent, mailBody.Attachments.Count, MailSendResult.Failed(VaultReadFailureCode(resolved.FailureClass)));
                 }
 
                 // In memory only, for this one send; put back below so the plaintext does not
@@ -275,9 +275,9 @@ namespace Mail.DomainService.Mails
                     ex,
                     "MAIL FAILED (attachments): itemId={ItemId} correlationId={CorrelationId} purpose={Purpose} reason={Reason}",
                     mailToBeSent.ItemId,
-                    mailToBeSent.CorrelationId,
-                    mailToBeSent.Name,
-                    AttachmentFailureReason(ex));
+                    MailLog.SingleLine(mailToBeSent.CorrelationId),
+                    MailLog.SingleLine(mailToBeSent.Name),
+                    MailLog.SingleLine(AttachmentFailureReason(ex)));
                 return false;
             }
         }
@@ -287,7 +287,7 @@ namespace Mail.DomainService.Mails
             exception is MailAttachmentException ? exception.Message : exception.GetType().Name;
 
         /// <summary>The code of a password that could not be read, by its failure class.</summary>
-        private static string PasswordFailureCode(string? failureClass) =>
+        private static string VaultReadFailureCode(string? failureClass) =>
             failureClass == MailPasswordResult.VaultUnavailable ? MailFailureCode.VaultUnavailable : MailFailureCode.CredentialFailed;
 
         /// <summary>

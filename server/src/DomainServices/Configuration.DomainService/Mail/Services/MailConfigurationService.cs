@@ -885,7 +885,7 @@ namespace Configuration.DomainService.Mail.Services
             };
 
             entity.LastUpdatedDate = DateTime.UtcNow;
-            entity.Host = configuration.Host;
+            entity.Host = configuration.Host ?? string.Empty;
             entity.Port = configuration.Port;
             entity.Name = configuration.ConfigurationName;
             entity.SenderName = configuration.SenderName;

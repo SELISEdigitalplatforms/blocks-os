@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Shared.Enums;
 using Blocks.Genesis.Entities.Logic;
+using Scheduler.DomainService.Utils;
 
 
 
@@ -133,7 +134,7 @@ namespace Workflow.DomainService.Services
             var workflow = await _workflowRepository.GetWorkflowAsync(tenantId, workflowId);
             if (workflow == null)
             {
-                _logger.LogError("Workflow not found: {WorkflowId}, {TenantId}", workflowId, tenantId);
+                _logger.LogError("Workflow not found: {WorkflowId}, {TenantId}", LogValue.Clean(workflowId), LogValue.Clean(tenantId));
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
@@ -142,7 +143,7 @@ namespace Workflow.DomainService.Services
             }
             if (!workflow.IsPublished)
             {
-                _logger.LogError("Workflow is not published: {WorkflowId}, {TenantId}", workflowId, tenantId);
+                _logger.LogError("Workflow is not published: {WorkflowId}, {TenantId}", LogValue.Clean(workflowId), LogValue.Clean(tenantId));
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
@@ -185,7 +186,7 @@ namespace Workflow.DomainService.Services
             var workflow = await _workflowRepository.GetWorkflowAsync(tenantId, workflowId);
             if (workflow == null)
             {
-                _logger.LogError("Workflow not found: {WorkflowId}, {TenantId}", workflowId, tenantId);
+                _logger.LogError("Workflow not found: {WorkflowId}, {TenantId}", LogValue.Clean(workflowId), LogValue.Clean(tenantId));
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
@@ -194,7 +195,7 @@ namespace Workflow.DomainService.Services
             }
             if (workflow.TestMeta == null || !workflow.TestMeta.IsListening || workflow.TestMeta.ListenerTriggerNodes == null || !workflow.TestMeta.ListenerTriggerNodes.Any(n => n.Id == triggerId))
             {
-                _logger.LogError("Workflow is not active for testing: {WorkflowId}, {TenantId}", workflowId, tenantId);
+                _logger.LogError("Workflow is not active for testing: {WorkflowId}, {TenantId}", LogValue.Clean(workflowId), LogValue.Clean(tenantId));
                 return new WorkflowWebhookResponseDto
                 {
                     ExecutionId = null,
@@ -214,7 +215,7 @@ namespace Workflow.DomainService.Services
                     || !string.Equals(triggerNode.Type, LogicConstants.WebhookTriggerNodeType, StringComparison.Ordinal)
                     || !string.Equals(triggerNode.Category, LogicConstants.TriggerCategory, StringComparison.Ordinal))
                 {
-                    _logger.LogError("Webhook trigger node {TriggerId} not found in workflow {WorkflowId}", triggerId, workflow.ItemId);
+                    _logger.LogError("Webhook trigger node {TriggerId} not found in workflow {WorkflowId}", LogValue.Clean(triggerId), workflow.ItemId);
                     return new WorkflowWebhookResponseDto
                     {
                         ExecutionId = null,
@@ -230,7 +231,7 @@ namespace Workflow.DomainService.Services
                 // Fail closed: a trigger saved without an auth setting is refused, never run anonymously.
                 if (authType is null)
                 {
-                    _logger.LogWarning("Webhook trigger {TriggerId} in workflow {WorkflowId} has no authType; refusing the call.", triggerId, workflow.ItemId);
+                    _logger.LogWarning("Webhook trigger {TriggerId} in workflow {WorkflowId} has no authType; refusing the call.", LogValue.Clean(triggerId), workflow.ItemId);
                     throw new UnauthorizedAccessException();
                 }
 

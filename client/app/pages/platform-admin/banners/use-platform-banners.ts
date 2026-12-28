@@ -68,6 +68,7 @@ export const useTogglePlatformBanner = () => {
         message: banner.message,
         type: banner.type,
         isClosable: banner.isClosable,
+        reopenAfterHours: banner.reopenAfterHours ?? null,
         allApps: banner.allApps,
         apps: banner.apps,
         startsAt: banner.startsAt ?? null,

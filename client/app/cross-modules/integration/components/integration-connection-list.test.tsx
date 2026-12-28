@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { IIntegrationConnection } from "@/cross-modules/integration/models/integration.model";
 import { formatFullDate } from "@/lib/utils";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const connection = (overrides: Partial<IIntegrationConnection> = {}): IIntegrationConnection => ({
   itemId: "conn-1",
@@ -26,8 +27,13 @@ type Props = {
   onRegenerate?: (connection: IIntegrationConnection) => void;
 };
 
-const mountList = async ({ connections, onDisconnect = vi.fn(), onRegenerate = vi.fn() }: Props = {}) => {
-  const { IntegrationConnectionList } = await import("@/cross-modules/integration/components/integration-connection-list");
+const mountList = async ({
+  connections,
+  onDisconnect = vi.fn(),
+  onRegenerate = vi.fn(),
+}: Props = {}) => {
+  const { IntegrationConnectionList } =
+    await import("@/cross-modules/integration/components/integration-connection-list");
   return render(
     <IntegrationConnectionList
       connections={connections ?? [connection()]}
@@ -50,7 +56,7 @@ describe("IntegrationConnectionList", () => {
     expect(screen.getByText("active")).toBeTruthy();
     expect(screen.getByText("Client ID")).toBeTruthy();
     expect(screen.getByText("client-1")).toBeTruthy();
-    expect(screen.getByText(/site\.example\.com/)).toBeTruthy();
+    expect(screen.getByText("site.example.com", { exact: false })).toBeTruthy();
     const row = screen.getByTestId("integration-connection-row");
     expect(within(row).getByText(formatFullDate(new Date("2026-09-30T10:00:00Z")))).toBeTruthy();
     expect(within(row).getByText("u1")).toBeTruthy();
@@ -110,6 +116,39 @@ describe("IntegrationConnectionList", () => {
     expect(await screen.findByText("Regenerate the secret?")).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Regenerate" }).at(-1)!);
-    await waitFor(() => expect(onRegenerate).toHaveBeenCalledWith(expect.objectContaining({ itemId: "conn-1" })));
+    await waitFor(() =>
+      expect(onRegenerate).toHaveBeenCalledWith(expect.objectContaining({ itemId: "conn-1" })),
+    );
+  });
+});
+
+describe("IntegrationConnectionList access (SPEC37 H13)", () => {
+  const mountAs = async (grants: string[]) => {
+    const { IntegrationConnectionList } =
+      await import("@/cross-modules/integration/components/integration-connection-list");
+    return render(
+      <WithGrants grants={grants}>
+        <IntegrationConnectionList
+          connections={[connection()]}
+          onDisconnect={vi.fn()}
+          onRegenerate={vi.fn()}
+          disconnecting={false}
+          regenerating={false}
+          selectedIds={new Set()}
+          onSelectedIdsChange={vi.fn()}
+        />
+      </WithGrants>,
+    );
+  };
+
+  it("view only: no Regenerate or Disconnect", async () => {
+    await mountAs(["integrations::view"]);
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  });
+
+  it("manage brings them", async () => {
+    await mountAs(["integrations::view", "integrations::manage"]);
+    expect(screen.getByRole("button", { name: "Regenerate" })).toBeTruthy();
   });
 });

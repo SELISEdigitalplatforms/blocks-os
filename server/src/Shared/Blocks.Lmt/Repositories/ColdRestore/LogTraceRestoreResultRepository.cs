@@ -341,7 +341,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
 
             if (!string.IsNullOrWhiteSpace(request.Filter?.Level))
             {
-                filter &= Builders<RestoreLogResultRecord>.Filter.Eq(x => x.Level, request.Filter.Level);
+                filter &= Builders<RestoreLogResultRecord>.Filter.In(x => x.Level, LogLevelNames.Matching(request.Filter.Level));
             }
 
             if (request.Filter?.StartDate != null)
@@ -370,6 +370,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
             var mapped = rowsTask.Result
                 .Select(x => new LogProjection
                 {
+                    Id = x.Id.ToString(),
                     Timestamp = x.Timestamp,
                     Level = x.Level,
                     Message = x.Message,
@@ -555,7 +556,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
 
             if (!string.IsNullOrWhiteSpace(request.Level))
             {
-                filter &= Builders<RestoreLogResultRecord>.Filter.Eq(x => x.Level, request.Level);
+                filter &= Builders<RestoreLogResultRecord>.Filter.In(x => x.Level, LogLevelNames.Matching(request.Level));
             }
 
             var sort = Builders<RestoreLogResultRecord>.Sort.Descending(x => x.Timestamp);
@@ -573,6 +574,7 @@ namespace Blocks.Lmt.Repositories.ColdRestore
             var mapped = rowsTask.Result
                 .Select(x => new LogProjection
                 {
+                    Id = x.Id.ToString(),
                     Timestamp = x.Timestamp,
                     Level = x.Level,
                     Message = x.Message,

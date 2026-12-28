@@ -43,6 +43,7 @@ import { DeleteScheduleDialog } from "@/modules/logic/scheduler/components/delet
 import { ScheduleExecutionsTab } from "@/modules/logic/scheduler/components/schedule-executions-tab/schedule-executions-tab";
 import { ScheduleTimingFields } from "@/modules/logic/scheduler/components/schedule-timing-fields";
 import { UTC } from "@/modules/logic/scheduler/utils/timezone";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /** Exports this one schedule as a background job (story #258 S4). */
 const ExportScheduleButton = ({
@@ -71,6 +72,8 @@ const ExportScheduleButton = ({
 
 export const ScheduleDetails = () => {
   const { t } = useT("logic.scheduler");
+  // Status, export, edit and delete need `schedules::manage` (SPEC37 H13).
+  const canManage = useCan()("schedules", "manage");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { pathname } = useLocation();
@@ -196,34 +199,38 @@ export const ScheduleDetails = () => {
               <Switch
                 size="md"
                 checked={schedule.isActive}
-                disabled={isUpdating || isInternal}
+                disabled={isUpdating || isInternal || !canManage}
                 onCheckedChange={handleToggleActive}
               />
             </div>
 
-            <ExportScheduleButton itemId={schedule.itemId} disabled={isInternal} />
+            {canManage && (
+              <>
+                <ExportScheduleButton itemId={schedule.itemId} disabled={isInternal} />
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              disabled={isInternal}
-              onClick={() => navigate(scoped(`schedule/${schedule.itemId}/edit`))}
-            >
-              <Pen className="h-3.5 w-3.5" />
-              {t("common:EDIT")}
-            </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={isInternal}
+                  onClick={() => navigate(scoped(`schedule/${schedule.itemId}/edit`))}
+                >
+                  <Pen className="h-3.5 w-3.5" />
+                  {t("common:EDIT")}
+                </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              disabled={isInternal}
-              onClick={() => setIsDeleteDialogOpen(true)}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("common:DELETE")}
-            </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  disabled={isInternal}
+                  onClick={() => setIsDeleteDialogOpen(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t("common:DELETE")}
+                </Button>
+              </>
+            )}
           </div>
         </div>
 

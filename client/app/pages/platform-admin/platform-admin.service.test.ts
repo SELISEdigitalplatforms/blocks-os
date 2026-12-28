@@ -84,6 +84,7 @@ describe("banners", () => {
       message: "We are down on Saturday",
       type: "Warning" as const,
       isClosable: true,
+      reopenAfterHours: 24,
       allApps: true,
       apps: [],
       startsAt: null,

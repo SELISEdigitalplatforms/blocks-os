@@ -10,7 +10,11 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
 }));
 
 import { MoreMenu } from "@/modules/logic/function-app/components/functions-header/more-menu";
-import { registerCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
+import {
+  registerCommand,
+  WORKBENCH_COMMANDS,
+} from "@/modules/logic/function-app/components/workbench/extensions";
 
 const show = () =>
   renderWithProviders(
@@ -35,7 +39,10 @@ describe("MoreMenu", () => {
     show();
     await open();
 
-    expect(await screen.findByRole("menuitem", { name: /Playground/ })).toHaveAttribute("href", "/p/functions/-/playground");
+    expect(await screen.findByRole("menuitem", { name: /Playground/ })).toHaveAttribute(
+      "href",
+      "/p/functions/-/playground",
+    );
     expect(screen.getByText("Call a function with a real request")).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /History/ })).toBeInTheDocument();
     expect(screen.getByText("Test and versions")).toBeInTheDocument();
@@ -58,7 +65,10 @@ describe("MoreMenu", () => {
   it("MoveCode_ShowsImportAndExport_WhenFeaturesRegisterThem_AndEachRunsItsCommand", async () => {
     const importRun = vi.fn();
     const exportRun = vi.fn();
-    removers.push(registerCommand(WORKBENCH_COMMANDS.IMPORT, importRun), registerCommand(WORKBENCH_COMMANDS.EXPORT, exportRun));
+    removers.push(
+      registerCommand(WORKBENCH_COMMANDS.IMPORT, importRun),
+      registerCommand(WORKBENCH_COMMANDS.EXPORT, exportRun),
+    );
     show();
     const user = await open();
 
@@ -107,5 +117,28 @@ describe("MoreMenu", () => {
     fireEvent.pointerDown(document.body);
 
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+});
+
+describe("MoreMenu access (SPEC37 H13)", () => {
+  const removers: Array<() => void> = [];
+  afterEach(() => {
+    removers.splice(0).forEach((remove) => remove());
+  });
+
+  it("view only: no Import or Export even when features offer them", async () => {
+    removers.push(registerCommand(WORKBENCH_COMMANDS.IMPORT, vi.fn()));
+    removers.push(registerCommand(WORKBENCH_COMMANDS.EXPORT, vi.fn()));
+    renderWithProviders(
+      <WithGrants grants={["functions::view"]}>
+        <MemoryRouter>
+          <MoreMenu />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+    await open();
+    expect(await screen.findByRole("menuitem", { name: /History/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Import/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Export/ })).not.toBeInTheDocument();
   });
 });

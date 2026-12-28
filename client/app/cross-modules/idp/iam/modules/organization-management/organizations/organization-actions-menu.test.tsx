@@ -21,6 +21,7 @@ vi.mock("../toggle-organization-status", () => ({
 }));
 
 import { OrganizationActions } from "./organization-actions-menu";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const org = (isDisabled = false) => ({ itemId: "o1", name: "Acme", isDisabled }) as IOrganization;
 
@@ -49,5 +50,25 @@ describe("OrganizationActions", () => {
     openMenu();
     fireEvent.click(await screen.findByText("Rename"));
     expect((await screen.findByTestId("update-org")).textContent).toContain("true");
+  });
+});
+
+describe("OrganizationActions access (SPEC37 H13)", () => {
+  it("renders nothing without organizations::manage", () => {
+    render(
+      <WithGrants grants={["organizations::view"]}>
+        <OrganizationActions organization={org(false)} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("organizations::manage brings the menu", () => {
+    render(
+      <WithGrants grants={["organizations::view", "organizations::manage"]}>
+        <OrganizationActions organization={org(false)} />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button")).toBeTruthy();
   });
 });

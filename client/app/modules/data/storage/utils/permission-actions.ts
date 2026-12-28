@@ -1,5 +1,26 @@
 import { DmsPermissionFlags, NO_PERMISSIONS } from "@/modules/data/storage/models/dms.model";
 
+/**
+ * The member's Storage operations in the open environment (SPEC37 H13): an item's own flags and
+ * these must both allow an action. Outside an environment every operation is held.
+ */
+export interface StorageMenuAccess {
+  edit: boolean;
+  delete: boolean;
+  share: boolean;
+}
+
+export const ALL_STORAGE_OPERATIONS: StorageMenuAccess = { edit: true, delete: true, share: true };
+
+/** Reads the member's Storage operations from `can`. */
+export const storageMenuAccess = (
+  can: (feature: string, operation?: string) => boolean,
+): StorageMenuAccess => ({
+  edit: can("storage", "edit"),
+  delete: can("storage", "delete"),
+  share: can("storage", "share"),
+});
+
 /** Which actions the current user may take on one item. */
 export interface ItemActions {
   canPreview: boolean;
@@ -19,7 +40,9 @@ export interface ItemActions {
  * permitted. Defaulting the other way would render actions the server then
  * refuses, and would imply an access level the caller does not have.
  */
-export function permissionsOf(item: { permissions?: DmsPermissionFlags | null }): DmsPermissionFlags {
+export function permissionsOf(item: {
+  permissions?: DmsPermissionFlags | null;
+}): DmsPermissionFlags {
   return item?.permissions ?? NO_PERMISSIONS;
 }
 
@@ -33,17 +56,20 @@ export function permissionsOf(item: { permissions?: DmsPermissionFlags | null })
  * rather than `canView`: seeing that older versions exist is close enough to
  * having them.
  */
-export function itemActions(item: { permissions?: DmsPermissionFlags | null }): ItemActions {
+export function itemActions(
+  item: { permissions?: DmsPermissionFlags | null },
+  menu: StorageMenuAccess = ALL_STORAGE_OPERATIONS,
+): ItemActions {
   const p = permissionsOf(item);
 
   return {
     canPreview: p.canView,
     canDownload: p.canDownload,
-    canRename: p.canEdit,
-    canMove: p.canEdit,
-    canCopy: p.canView,
-    canDelete: p.canDelete,
-    canManageAccess: p.canManage,
+    canRename: p.canEdit && menu.edit,
+    canMove: p.canEdit && menu.edit,
+    canCopy: p.canView && menu.edit,
+    canDelete: p.canDelete && menu.delete,
+    canManageAccess: p.canManage && menu.share,
     canViewVersions: p.canDownload,
   };
 }
@@ -56,7 +82,13 @@ export function itemActions(item: { permissions?: DmsPermissionFlags | null }): 
  * by a separate permission the client cannot see; the button is offered and the
  * server is left to refuse, rather than hiding a capability the user may hold.
  */
-export function canAddToDirectory(parent?: { permissions?: DmsPermissionFlags | null } | null): boolean {
+export function canAddToDirectory(
+  parent?: { permissions?: DmsPermissionFlags | null } | null,
+  menu: StorageMenuAccess = ALL_STORAGE_OPERATIONS,
+): boolean {
+  if (!menu.edit) {
+    return false;
+  }
   if (!parent) {
     return true;
   }

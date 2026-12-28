@@ -14,6 +14,7 @@ import {
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
+import { useTemplateAccess } from "@blocks-communication/mail/hooks/use-template-access";
 import { useT } from "@seliseblocks/genesis-os";
 import { useUserStore } from "@seliseblocks/genesis-os/store";
 import { useGetEmailSecretConfigs } from "@blocks-communication/mail/hooks/use-email-config";
@@ -155,6 +156,8 @@ export function EmailCommunicationDetails({
   onBack?: () => void;
 }>) {
   const { t } = useT("os.communication.mail");
+  // SPEC37 Appendix B: changing or deleting a template.
+  const { canSave, canDelete, canSendToAny } = useTemplateAccess();
   const { id } = params;
   const { isLoading, isFetching, data } = useGetEmailTemplate(id);
   const { userDetails } = useUserStore();
@@ -232,20 +235,22 @@ export function EmailCommunicationDetails({
         </div>
         <div className="flex shrink-0 justify-end gap-2 sm:self-end">
           {/* Only a Default organization template can be copied to organizations (SPEC33 H8, C1, C13). */}
-          {isMultiOrgEnabled && organizationId === DEFAULT_ORGANIZATION_ID ? (
+          {canSave && isMultiOrgEnabled && organizationId === DEFAULT_ORGANIZATION_ID ? (
             <CopyToOrganizationsAction template={emailDetails} languageName={languageName} />
           ) : null}
-          <Button
-            size="default"
-            variant="outline"
-            className="gap-2 shadow-none hover:bg-white"
-            onClick={sendTestEmailModalOpen}
-          >
-            <Send className="h-5 w-5" />
-            <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-              {t("EMAIL_COMMUNICATION_DETAILS.SEND_TEST_EMAIL")}
-            </span>
-          </Button>
+          {canSendToAny && (
+            <Button
+              size="default"
+              variant="outline"
+              className="gap-2 shadow-none hover:bg-white"
+              onClick={sendTestEmailModalOpen}
+            >
+              <Send className="h-5 w-5" />
+              <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
+                {t("EMAIL_COMMUNICATION_DETAILS.SEND_TEST_EMAIL")}
+              </span>
+            </Button>
+          )}
           <Dialog open={isSendTestEmailModalOpen} onOpenChange={setIsSendTestEmailModalOpen}>
             {isSendTestEmailModalOpen ? (
               <SendTestEmailDialog
@@ -259,38 +264,42 @@ export function EmailCommunicationDetails({
               />
             ) : null}
           </Dialog>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="icon"
-                variant="outline"
-                className="shadow-none"
-                aria-label={t("EMAIL_COMMUNICATION_DETAILS.MORE_ACTIONS", {
-                  name: emailDetails.name ?? "",
-                })}
-              >
-                <EllipsisVertical className="h-5 w-5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                className="cursor-pointer"
-                onClick={() => setIsCloneDialogOpen(true)}
-              >
-                <Copy className="mr-2 h-4 w-4" />
-                <span>{t("EMAIL_TEMPLATE_LIST.CLONE_TEMPLATE")}</span>
-              </DropdownMenuItem>
-              {emailDetails.generatedBy !== "Tenant" && (
-                <DropdownMenuItem
-                  className="cursor-pointer text-error"
-                  onClick={() => setIsDeleteDialogOpen(true)}
+          {(canSave || (canDelete && emailDetails.generatedBy !== "Tenant")) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="shadow-none"
+                  aria-label={t("EMAIL_COMMUNICATION_DETAILS.MORE_ACTIONS", {
+                    name: emailDetails.name ?? "",
+                  })}
                 >
-                  <Trash className="mr-2 h-4 w-4" />
-                  <span>{t("common:DELETE")}</span>
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  <EllipsisVertical className="h-5 w-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {canSave && (
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onClick={() => setIsCloneDialogOpen(true)}
+                  >
+                    <Copy className="mr-2 h-4 w-4" />
+                    <span>{t("EMAIL_TEMPLATE_LIST.CLONE_TEMPLATE")}</span>
+                  </DropdownMenuItem>
+                )}
+                {canDelete && emailDetails.generatedBy !== "Tenant" && (
+                  <DropdownMenuItem
+                    className="cursor-pointer text-error"
+                    onClick={() => setIsDeleteDialogOpen(true)}
+                  >
+                    <Trash className="mr-2 h-4 w-4" />
+                    <span>{t("common:DELETE")}</span>
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Dialog open={isCloneDialogOpen} onOpenChange={setIsCloneDialogOpen}>
             {isCloneDialogOpen ? (
               <CloneTemplateDialog
@@ -357,28 +366,30 @@ export function EmailCommunicationDetails({
             <h2 className="text-lg font-semibold tracking-tight text-high-emphasis">
               {t("common:DETAILS")}
             </h2>
-            <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  size="default"
-                  variant="outline"
-                  className="shrink-0 gap-2 shadow-none"
-                  onClick={() => setIsEditDialogOpen(true)}
-                >
-                  <Pencil className="h-5 w-5" />
-                  <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-                    {t("common:EDIT")}
-                  </span>
-                </Button>
-              </DialogTrigger>
-              <EditCommunication
-                dialogTitle={t("EMAIL_COMMUNICATION_DETAILS.EDIT_TEMPLATE")}
-                templateData={editData}
-                onClose={() => {
-                  setIsEditDialogOpen(false);
-                }}
-              />
-            </Dialog>
+            {canSave && (
+              <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button
+                    size="default"
+                    variant="outline"
+                    className="shrink-0 gap-2 shadow-none"
+                    onClick={() => setIsEditDialogOpen(true)}
+                  >
+                    <Pencil className="h-5 w-5" />
+                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
+                      {t("common:EDIT")}
+                    </span>
+                  </Button>
+                </DialogTrigger>
+                <EditCommunication
+                  dialogTitle={t("EMAIL_COMMUNICATION_DETAILS.EDIT_TEMPLATE")}
+                  templateData={editData}
+                  onClose={() => {
+                    setIsEditDialogOpen(false);
+                  }}
+                />
+              </Dialog>
+            )}
           </header>
           <TemplateDetailsFields
             template={emailDetails}

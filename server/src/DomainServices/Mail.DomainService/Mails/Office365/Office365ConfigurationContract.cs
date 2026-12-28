@@ -59,7 +59,7 @@ namespace Mail.DomainService.Mails.Office365
             return configuration.AuthenticationType switch
             {
                 MailAuthenticationType.OAuthClientCredentials => ValidateOAuth(configuration),
-                MailAuthenticationType.Password => ValidatePassword(configuration),
+                MailAuthenticationType.Password => ValidateBasicAuth(configuration),
                 _ => "authentication type is not supported"
             };
         }
@@ -166,7 +166,7 @@ namespace Mail.DomainService.Mails.Office365
             return null;
         }
 
-        private static string? ValidatePassword(MailServerConfiguration configuration)
+        private static string? ValidateBasicAuth(MailServerConfiguration configuration)
         {
             if (string.IsNullOrWhiteSpace(configuration.SenderUserName))
             {

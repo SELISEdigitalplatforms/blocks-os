@@ -145,6 +145,7 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
             var details = new PlatformBannerDetails { LinkText = "Learn more", Title = "What changes", Content = "**Today**", AutoOpen = false };
             var withDetails = Stored("with", 0, details: details);
             withDetails.Version = 3;
+            withDetails.ReopenAfterHours = 24;
             withDetails.Type = PlatformBannerType.Warning;
             await Banners.InsertManyAsync([withDetails, Stored("without", 1, endsAt: At(2027, 1, 1))]);
 
@@ -155,11 +156,13 @@ namespace Identifier.DomainService.Tests.PlatformAdmin
             banners.Should().HaveCount(2);
             foreach (var banner in banners)
             {
-                banner.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("id", "version", "type", "message", "isClosable", "details");
+                banner.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("id", "version", "type", "message", "isClosable", "reopenAfterHours", "details");
             }
 
             banners[0].GetProperty("type").GetString().Should().Be("Warning");
             banners[0].GetProperty("version").GetInt32().Should().Be(3);
+            banners[0].GetProperty("reopenAfterHours").GetInt32().Should().Be(24);
+            banners[1].GetProperty("reopenAfterHours").ValueKind.Should().Be(JsonValueKind.Null);
             banners[0].GetProperty("details").EnumerateObject().Select(p => p.Name)
                 .Should().BeEquivalentTo("linkText", "title", "content", "autoOpen");
             banners[0].GetProperty("details").GetProperty("content").GetString().Should().Be("**Today**");

@@ -27,11 +27,9 @@ namespace Blocks.TestSupport
 
         private static IHttpClientFactory Build(HttpMessageHandler handler)
         {
-            // string.Empty, not "default": the service calls CreateClient() with no name, which
-            // resolves Options.DefaultName -- an empty string. Registering the literal name
-            // "default" leaves that call falling back to an unconfigured client.
+            // Every client, named or not: a name the stub does not know would fall back to a real one.
             var services = new ServiceCollection();
-            services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => handler);
+            services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => handler));
             return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
         }
 

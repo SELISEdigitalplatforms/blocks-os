@@ -18,6 +18,8 @@
 	  <ProjectReference Include="..\..\Drivers\Storage.Driver\Storage.Driver.csproj" />
 	  <!-- Storage.Driver keeps Storage.DomainService privately, so the project is referenced directly for its types. -->
 	  <ProjectReference Include="..\Storage.DomainService\Storage.DomainService.csproj" />
+	  <!-- WebhookAddressPolicy: which addresses a configured link may point to. -->
+	  <ProjectReference Include="..\Configuration.DomainService\Configuration.DomainService.csproj" />
    <PackageReference Include="MimeKit" />
    <PackageReference Include="MailKit" />
    <PackageReference Include="System.Security.Cryptography.Pkcs" />

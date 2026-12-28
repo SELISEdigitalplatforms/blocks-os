@@ -90,7 +90,7 @@ namespace Proxy.DomainService.Services
             if (!await ProxyExistsOrHasRowsAsync(tenantId, proxyId))
             {
                 _logger.LogInformation(
-                    "GetExecutions for tenant {TenantId}: proxy {ProxyId} is unknown and has no rows; 404.", tenantId, proxyId);
+                    "GetExecutions for tenant {TenantId}: proxy {ProxyId} is unknown and has no rows; 404.", tenantId, LogSafe.Value(proxyId));
                 return NotFoundList(proxyId);
             }
 
@@ -116,7 +116,7 @@ namespace Proxy.DomainService.Services
 
             _logger.LogInformation(
                 "GetExecutions for tenant {TenantId} proxy {ProxyId}: returned {Returned} of {TotalCount} (statusClass {StatusClass}, afterId {AfterId}).",
-                tenantId, proxyId, rows.Count, totalCount, statusClass, request.AfterId ?? "(none)");
+                tenantId, LogSafe.Value(proxyId), rows.Count, totalCount, statusClass, LogSafe.Value(request.AfterId ?? "(none)"));
 
             return new ProxyGetExecutionsResponseDto
             {
@@ -162,7 +162,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogInformation(
                     "GetExecution for tenant {TenantId}: no row for itemId {ItemId} + proxyId {ProxyId}; data:null.",
-                    tenantId, itemId, proxyId);
+                    tenantId, LogSafe.Value(itemId), LogSafe.Value(proxyId));
                 return new ProxyGetExecutionResponseDto { Data = null };
             }
 
@@ -170,7 +170,7 @@ namespace Proxy.DomainService.Services
             // read back (the entity no longer maps it).
             _logger.LogInformation(
                 "GetExecution for tenant {TenantId}: returned itemId {ItemId} (status {StatusCode}).",
-                tenantId, itemId, row.StatusCode);
+                tenantId, LogSafe.Value(itemId), row.StatusCode);
 
             return new ProxyGetExecutionResponseDto
             {
@@ -237,7 +237,7 @@ namespace Proxy.DomainService.Services
             if (proxy is null && !await _executionRepository.AnyForProxyAsync(tenantId, proxyId))
             {
                 _logger.LogInformation(
-                    "GetOverview for tenant {TenantId}: proxy {ProxyId} is unknown and has no rows; 404.", tenantId, proxyId);
+                    "GetOverview for tenant {TenantId}: proxy {ProxyId} is unknown and has no rows; 404.", tenantId, LogSafe.Value(proxyId));
                 return new ProxyGetOverviewResponseDto
                 {
                     Data = null,
@@ -283,7 +283,7 @@ namespace Proxy.DomainService.Services
 
             _logger.LogInformation(
                 "GetOverview for tenant {TenantId} proxy {ProxyId}: calls24h {Calls}, avgLatencyMs {Avg}, errorRatePct {ErrorRate}.",
-                tenantId, proxyId, dto.Calls24h, dto.AvgLatencyMs, dto.ErrorRatePct);
+                tenantId, LogSafe.Value(proxyId), dto.Calls24h, dto.AvgLatencyMs, dto.ErrorRatePct);
 
             return new ProxyGetOverviewResponseDto { Data = dto };
         }
@@ -348,7 +348,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogInformation(
                     "GetExecutions for tenant {TenantId} proxy {ProxyId}: afterId {AfterId} is unknown or out of window; ignoring it.",
-                    tenantId, proxyId, afterId);
+                    tenantId, LogSafe.Value(proxyId), LogSafe.Value(afterId));
                 return null;
             }
 

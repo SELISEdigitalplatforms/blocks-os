@@ -66,7 +66,7 @@ describe("LMTQueryAgentChatItem", () => {
     });
     expect(container.querySelector("script")).toBeNull();
     const hrefs = Array.from(container.querySelectorAll("a")).map((a) => a.getAttribute("href"));
-    expect(hrefs.some((href) => href?.startsWith("javascript:"))).toBe(false);
+    expect(hrefs.some((href) => /^\s*(javascript|data|vbscript):/i.test(href ?? ""))).toBe(false);
     const ok = screen.getByRole("link", { name: "ok" });
     expect(ok.getAttribute("target")).toBe("_blank");
     expect(ok.getAttribute("rel")).toBe("noreferrer");

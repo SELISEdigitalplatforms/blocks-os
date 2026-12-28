@@ -36,6 +36,7 @@ vi.mock("../oidc-client-page/oidc-client-edit-link", () => ({
 }));
 
 import { OIDCCard } from "./oidc-card";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import type { IOidcClientLoginPolicy } from "@blocks-idp/authentication/models/login-policy.model";
 
 const makeItem = (overrides = {}) => ({
@@ -281,5 +282,29 @@ describe("OIDCCard", () => {
       await waitFor(() => expect(h.saveOidc).toHaveBeenCalledTimes(1));
       expect(h.saveOidc.mock.calls[0][0]).not.toHaveProperty("loginPolicy");
     });
+  });
+});
+
+describe("OIDCCard access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <table>
+          <tbody>
+            <OIDCCard oidc={makeItem() as never} />
+          </tbody>
+        </table>
+      </WithGrants>,
+    );
+
+  it("a member with view only gets no row action", () => {
+    renderAs(["oidc::view"]);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Disable/ })).toBeNull();
+  });
+
+  it("manage brings the row actions", () => {
+    renderAs(["oidc::view", "oidc::manage"]);
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 });

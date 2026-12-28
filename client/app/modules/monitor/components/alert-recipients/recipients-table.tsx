@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui-kits/badge/badge";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Button } from "@/components/ui-kits/button/button";
 import {
   Table,
@@ -79,6 +80,7 @@ const RecipientRow = ({
   onRemove,
 }: RecipientRowProps) => {
   const { t } = useT(MONITOR_ALERT_RECIPIENTS_MODULE);
+  const canManage = useCan()("monitor", "manage");
   const names = recipient.monitorIds
     .map((id) => monitorsById.get(id)?.name)
     .filter((name): name is string => !!name)
@@ -121,30 +123,32 @@ const RecipientRow = ({
         </div>
       </TableCell>
       <TableCell className="py-3">
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={t("RECIPIENTS_TABLE.EDIT_ARIA", { email: recipient.email })}
-            onClick={() => onEdit(recipient)}
-          >
-            {t("common:EDIT")}
-          </Button>
-          {/* blocks-error-800 meets AA in both themes (about 9.7:1 light, 11.3:1 dark); --destructive does not. */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="text-blocks-error-800 hover:text-blocks-error-800"
-            aria-label={t("RECIPIENTS_TABLE.REMOVE_ARIA", { email: recipient.email })}
-            disabled={isRemoving}
-            onClick={() => onRemove(recipient)}
-          >
-            {isRemoving && <Loader2 aria-hidden="true" className="mr-1 h-4 w-4 animate-spin" />}
-            {t("common:REMOVE")}
-          </Button>
-        </div>
+        {canManage && (
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={t("RECIPIENTS_TABLE.EDIT_ARIA", { email: recipient.email })}
+              onClick={() => onEdit(recipient)}
+            >
+              {t("common:EDIT")}
+            </Button>
+            {/* blocks-error-800 meets AA in both themes (about 9.7:1 light, 11.3:1 dark); --destructive does not. */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-blocks-error-800 hover:text-blocks-error-800"
+              aria-label={t("RECIPIENTS_TABLE.REMOVE_ARIA", { email: recipient.email })}
+              disabled={isRemoving}
+              onClick={() => onRemove(recipient)}
+            >
+              {isRemoving && <Loader2 aria-hidden="true" className="mr-1 h-4 w-4 animate-spin" />}
+              {t("common:REMOVE")}
+            </Button>
+          </div>
+        )}
       </TableCell>
     </TableRow>
   );

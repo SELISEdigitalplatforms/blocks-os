@@ -42,6 +42,7 @@ import { cn, formatDate, parseDateString } from "@/lib/utils";
 import { ISchedule, ScheduleKind } from "@/modules/logic/scheduler/types/schedule.service.type";
 import { DeleteScheduleDialog } from "@/modules/logic/scheduler/components/delete-schedule";
 import { useScheduleExport } from "@/modules/logic/scheduler/hooks/use-schedule-transfer";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const LOGIC_SCHEDULER_MODULE = "logic.scheduler";
 
@@ -79,6 +80,7 @@ type ScheduleListProps = {
 
 const ScheduleEmptyState = ({ onCreateSchedule }: { onCreateSchedule: () => void }) => {
   const { t } = useT(LOGIC_SCHEDULER_MODULE);
+  const canManage = useCan()("schedules", "manage");
   return (
     <div className="flex min-h-[320px] flex-col items-center justify-center px-6 py-12 text-center">
       <div className="flex h-14 w-14 items-center justify-center rounded-md bg-primary/10 text-primary">
@@ -90,9 +92,11 @@ const ScheduleEmptyState = ({ onCreateSchedule }: { onCreateSchedule: () => void
       <p className="mt-2 max-w-md text-sm text-muted-foreground">
         {t("SCHEDULE_LIST.SET_UP_RECURRING_RUNS")}
       </p>
-      <Button className="mt-6" size="sm" onClick={onCreateSchedule}>
-        {t("SCHEDULE_LIST.CREATE_SCHEDULE")}
-      </Button>
+      {canManage && (
+        <Button className="mt-6" size="sm" onClick={onCreateSchedule}>
+          {t("SCHEDULE_LIST.CREATE_SCHEDULE")}
+        </Button>
+      )}
     </div>
   );
 };
@@ -129,6 +133,8 @@ export const ScheduleList = ({
   onSelectedIdsChange,
 }: ScheduleListProps) => {
   const { t } = useT(LOGIC_SCHEDULER_MODULE);
+  // Edit, export and delete need `schedules::manage`; Open stays (SPEC37 H13).
+  const canManage = useCan()("schedules", "manage");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const [modal, setModal] = useState<ModalState>({ type: null, schedule: null });
@@ -267,28 +273,32 @@ export const ScheduleList = ({
                   <ArrowRightFromLine className="mr-2 h-4 w-4" />
                   <span>{t("SCHEDULE_LIST.OPEN")}</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  onClick={() => navigate(scoped(`schedule/${info.row.original.itemId}/edit`))}
-                >
-                  <Pen className="mr-2 h-4 w-4" />
-                  <span>{t("common:EDIT")}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  disabled={isExporting}
-                  onClick={() => void startExport({ itemIds: [info.row.original.itemId] })}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  <span>{t("SCHEDULE_TRANSFER.EXPORT")}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer text-error"
-                  onClick={() => setModal({ type: "delete", schedule: info.row.original })}
-                >
-                  <Trash className="mr-2 h-4 w-4" />
-                  <span>{t("common:DELETE")}</span>
-                </DropdownMenuItem>
+                {canManage && (
+                  <>
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onClick={() => navigate(scoped(`schedule/${info.row.original.itemId}/edit`))}
+                    >
+                      <Pen className="mr-2 h-4 w-4" />
+                      <span>{t("common:EDIT")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      disabled={isExporting}
+                      onClick={() => void startExport({ itemIds: [info.row.original.itemId] })}
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      <span>{t("SCHEDULE_TRANSFER.EXPORT")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer text-error"
+                      onClick={() => setModal({ type: "delete", schedule: info.row.original })}
+                    >
+                      <Trash className="mr-2 h-4 w-4" />
+                      <span>{t("common:DELETE")}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

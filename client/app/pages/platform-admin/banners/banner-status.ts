@@ -1,5 +1,5 @@
 import { formatUiDate } from "@/lib/ui-locale";
-import type { PlatformBannerType } from "@/components/platform-banner/platform-banner.types";
+import type { PlatformBannerType } from "@seliseblocks/genesis-os/components";
 import type { PlatformBannerStatus } from "@/pages/platform-admin/platform-admin.service";
 
 export const BANNER_STATUSES: PlatformBannerStatus[] = ["Live", "Scheduled", "Ended", "Off"];
@@ -24,6 +24,17 @@ export const httpStatusOf = (error: unknown): number | null => {
   return typeof status === "number" ? status : null;
 };
 
+/** The ui-kit `Banner` colours of each type, for the list's badge. The banner itself comes from genesis-os. */
+export const PLATFORM_BANNER_VARIANTS: Record<
+  PlatformBannerType,
+  "info" | "warning" | "destructive" | "success"
+> = {
+  Info: "info",
+  Warning: "warning",
+  Critical: "destructive",
+  Success: "success",
+};
+
 /** Limits, the same as the server's (§6.2). Lengths are UTF-16 lengths, as on the server. */
 export const BANNER_LIMITS = {
   name: 80,
@@ -31,6 +42,8 @@ export const BANNER_LIMITS = {
   linkText: 24,
   title: 100,
   content: 5000,
+  /** Hours until a closed banner shows again (30 days). */
+  reopenAfterHours: 720,
   /** Live banners each app shows at once. */
   shownPerApp: 3,
 } as const;

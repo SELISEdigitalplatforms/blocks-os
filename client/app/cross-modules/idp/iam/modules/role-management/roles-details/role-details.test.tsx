@@ -57,7 +57,10 @@ const grantBlock = vi.hoisted(() => ({ reason: undefined as string | undefined }
 vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => ({
   useGrantScope: () => ({ roleEditBlock: () => grantBlock.reason }),
 }));
-vi.mock("@/components/ui-kits/tooltip/tooltip", () => import("@/test-utils/__mocks__/tooltip.mock"));
+vi.mock(
+  "@/components/ui-kits/tooltip/tooltip",
+  () => import("@/test-utils/__mocks__/tooltip.mock"),
+);
 vi.mock("@blocks-idp/iam/hooks/use-roles", () => ({
   useSetRoles: () => ({ isPending: h.isPending, mutateAsync: h.mutateAsync }),
 }));
@@ -77,6 +80,7 @@ vi.mock("@blocks-idp/iam/hooks/use-role-permission-change-impact", () => ({
 }));
 
 import { RoleDetailsContainer } from "./role-details";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const baseStore = (overrides: Partial<StoreShape> = {}): StoreShape => ({
   role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "org-1" },
@@ -138,7 +142,9 @@ describe("RoleDetailsContainer", () => {
     h.store = baseStore();
     render(<RoleDetailsContainer />);
     expect(screen.getByRole("button", { name: EDIT_PERMISSIONS })).toHaveProperty("disabled", true);
-    expect(screen.getAllByText("Comes from default. Only the system user can change it.").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("Comes from default. Only the system user can change it.").length,
+    ).toBeGreaterThan(0);
     grantBlock.reason = undefined;
   });
 
@@ -198,7 +204,10 @@ describe("RoleDetailsContainer", () => {
     // stays the single click it has always been.
     it("saves straight through for a single-organization tenant", async () => {
       h.isMultiOrgEnabled = false;
-      h.store = baseStore({ isEditMode: true, role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" } });
+      h.store = baseStore({
+        isEditMode: true,
+        role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" },
+      });
       h.mutateAsync = vi.fn().mockResolvedValue({});
 
       render(<RoleDetailsContainer />);
@@ -227,7 +236,10 @@ describe("RoleDetailsContainer", () => {
 
     it("confirms before saving from the default organization, with propagation pre-selected", async () => {
       h.isMultiOrgEnabled = true;
-      h.store = baseStore({ isEditMode: true, role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" } });
+      h.store = baseStore({
+        isEditMode: true,
+        role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" },
+      });
       h.mutateAsync = vi.fn().mockResolvedValue({});
 
       render(<RoleDetailsContainer />);
@@ -250,7 +262,10 @@ describe("RoleDetailsContainer", () => {
 
     it("omits the flag when propagation is unticked in the dialog", async () => {
       h.isMultiOrgEnabled = true;
-      h.store = baseStore({ isEditMode: true, role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" } });
+      h.store = baseStore({
+        isEditMode: true,
+        role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" },
+      });
       h.mutateAsync = vi.fn().mockResolvedValue({});
 
       render(<RoleDetailsContainer />);
@@ -268,7 +283,10 @@ describe("RoleDetailsContainer", () => {
       // canPropagate false stands in for the degraded dialog: saving stays possible, changing every
       // organization on the strength of numbers that failed to load does not.
       h.impact = { ...h.impact, canPropagate: false };
-      h.store = baseStore({ isEditMode: true, role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" } });
+      h.store = baseStore({
+        isEditMode: true,
+        role: { itemId: "role-1", name: "Admin", slug: "admin", organizationId: "default" },
+      });
       h.mutateAsync = vi.fn().mockResolvedValue({});
 
       render(<RoleDetailsContainer />);
@@ -280,5 +298,18 @@ describe("RoleDetailsContainer", () => {
       await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
       expect(h.mutateAsync.mock.calls[0][0]).not.toHaveProperty("propagateToAllOrganizations");
     });
+  });
+});
+
+describe("RoleDetailsContainer access (SPEC37 H13)", () => {
+  it("without roles::manage the permissions show without Edit Permissions", () => {
+    h.store = baseStore();
+    render(
+      <WithGrants grants={["roles::view"]}>
+        <RoleDetailsContainer />
+      </WithGrants>,
+    );
+    expect(screen.getByTestId("panel")).toBeTruthy();
+    expect(screen.queryByText(EDIT_PERMISSIONS)).toBeNull();
   });
 });

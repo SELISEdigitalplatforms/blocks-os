@@ -6,6 +6,7 @@ import {
   type RowActions,
   type RowWriteState,
 } from "@/modules/data/data-gateway/components/schema-data/record-row-menu";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const ROW = { ItemId: "a1", name: "Alice" };
 
@@ -110,5 +111,32 @@ describe("RecordRowMenu", () => {
     await waitFor(() => expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveFocus());
     await user.keyboard("{Enter}");
     expect(actions.onEdit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("RecordRowMenu access (SPEC37 Appendix B)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <RecordRowMenu
+          row={ROW}
+          index={0}
+          actions={{
+            getState: () => ({ edit: true, delete: true }),
+            onEdit: vi.fn(),
+            onDelete: vi.fn(),
+          }}
+        />
+      </WithGrants>,
+    );
+
+  it("read-records only: no row menu", () => {
+    renderAs(["data-gateway::view", "data-gateway::read-records"]);
+    expect(screen.queryByRole("button", { name: "Actions for row 1" })).toBeNull();
+  });
+
+  it("change-records brings it", () => {
+    renderAs(["data-gateway::read-records", "data-gateway::change-records"]);
+    expect(screen.getByRole("button", { name: "Actions for row 1" })).toBeInTheDocument();
   });
 });
