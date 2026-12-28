@@ -70,6 +70,8 @@ public class SftpStoragePathTests
     [InlineData("p/")]
     [InlineData("..")]
     [InlineData("p/../other")]
+    [InlineData("p/i/..")]
+    [InlineData("p/i/1/a.txt")]
     [InlineData("")]
     public async Task A_delete_that_does_not_name_one_file_is_refused_without_connecting(string path)
     {
@@ -80,6 +82,7 @@ public class SftpStoragePathTests
 
     [Theory]
     [InlineData("p/i")]
+    [InlineData("p/i/1")]
     [InlineData("i")]
     [InlineData("/i")]
     public async Task A_delete_of_one_file_is_still_accepted(string path)
