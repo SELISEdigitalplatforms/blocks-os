@@ -7,10 +7,10 @@ export const useRevokeUserSessions = (userId: string) => {
   return useMutation({
     mutationFn: (reason: string) => securityService.revokeUserSessions(userId, reason),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["security-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["security-sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["session-details"] });
-      queryClient.invalidateQueries({ queryKey: ["security-activities"] });
+      void queryClient.invalidateQueries({ queryKey: ["security-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["security-sessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["session-details"] });
+      void queryClient.invalidateQueries({ queryKey: ["security-activities"] });
     },
   });
 };
