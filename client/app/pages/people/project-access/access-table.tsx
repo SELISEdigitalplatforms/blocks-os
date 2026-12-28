@@ -57,10 +57,7 @@ export const AccessTable = ({
       <table className="w-full border-collapse text-sm">
         <thead className="bg-surface">
           <tr>
-            <th
-              scope="col"
-              className="sticky left-0 z-10 bg-surface px-4 py-3 text-left font-medium"
-            >
+            <th scope="col" className="sticky left-0 z-10 bg-card px-4 py-3 text-left font-medium">
               {t("PROJECT_ACCESS.ACTION")}
             </th>
             {columns.map((column) => (
@@ -83,7 +80,7 @@ export const AccessTable = ({
         </thead>
         <tbody>
           <tr className="border-t">
-            <th scope="row" className="sticky left-0 z-10 bg-white px-4 py-3 text-left font-normal">
+            <th scope="row" className="sticky left-0 z-10 bg-card px-4 py-3 text-left font-normal">
               {t("PROJECT_ACCESS.ALL_ACTIONS")}
             </th>
             {columns.map((column) => {
@@ -115,7 +112,7 @@ export const AccessTable = ({
               <tr key={op.id} className="border-t">
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 bg-white px-4 py-3 text-left align-top font-normal"
+                  className="sticky left-0 z-10 bg-card px-4 py-3 text-left align-top font-normal"
                 >
                   <span className="block">{label}</span>
                   {warning && (
