@@ -18,7 +18,16 @@
         /// </summary>
         public bool? Success { get; set; }
 
-        /// <summary>Why IAM rejected the invitation, when <see cref="Success"/> is <c>false</c> (e.g. a signup-policy violation).</summary>
+        /// <summary>
+        /// Why IAM rejected the invitation, when <see cref="Success"/> is <c>false</c>: <c>too_many_permissions</c>,
+        /// <c>email_not_allowed</c> or <c>signup_policy_not_met</c>.
+        /// </summary>
         public string? FailureReason { get; set; }
+
+        /// <summary>The invited address. Null from an IAM that predates this field.</summary>
+        public string? Email { get; set; }
+
+        /// <summary>The user who sent the invitation (<see cref="CreateUserByEmailEvent.RequestedByUserId"/>), handed back.</summary>
+        public string? RequestedByUserId { get; set; }
     }
 }

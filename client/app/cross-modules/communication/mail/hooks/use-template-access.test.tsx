@@ -15,22 +15,42 @@ const accessFor = (grants: string[]) =>
 
 describe("useTemplateAccess (SPEC37 Appendix B)", () => {
   it("view only: neither save nor delete", () => {
-    expect(accessFor(["email-management::view"])).toEqual({ canSave: false, canDelete: false });
+    expect(accessFor(["email-management::view"])).toEqual({
+      canSave: false,
+      canDelete: false,
+      canReadMailbox: false,
+      canSendToAny: false,
+    });
   });
 
   it.each([["email-management::manage"], ["email::manage"], ["iam-settings::manage"]])(
     "%s may save a template",
     (grant) => {
-      expect(accessFor([grant])).toEqual({ canSave: true, canDelete: false });
+      expect(accessFor([grant])).toEqual({
+        canSave: true,
+        canDelete: false,
+        canReadMailbox: false,
+        canSendToAny: false,
+      });
     },
   );
 
   it("email-management::delete may delete one", () => {
-    expect(accessFor(["email-management::delete"])).toEqual({ canSave: false, canDelete: true });
+    expect(accessFor(["email-management::delete"])).toEqual({
+      canSave: false,
+      canDelete: true,
+      canReadMailbox: false,
+      canSendToAny: false,
+    });
   });
 
   it("email::delete alone offers no Delete: the server's list asks for email-management::delete", () => {
-    expect(accessFor(["email::delete"])).toEqual({ canSave: false, canDelete: false });
+    expect(accessFor(["email::delete"])).toEqual({
+      canSave: false,
+      canDelete: false,
+      canReadMailbox: false,
+      canSendToAny: false,
+    });
   });
 
   it("the owner may save and delete", () => {
@@ -41,13 +61,35 @@ describe("useTemplateAccess (SPEC37 Appendix B)", () => {
           <FeatureAccessContext.Provider value={owner}>{children}</FeatureAccessContext.Provider>
         ),
       }).result.current,
-    ).toEqual({ canSave: true, canDelete: true });
+    ).toEqual({
+      canSave: true,
+      canDelete: true,
+      canReadMailbox: true,
+      canSendToAny: true,
+    });
   });
 
   it("outside an environment everything is offered", () => {
     expect(renderHook(() => useTemplateAccess()).result.current).toEqual({
       canSave: true,
       canDelete: true,
+      canReadMailbox: true,
+      canSendToAny: true,
+    });
+  });
+
+  it("email-management::mailbox reads the mailbox and send-any sends to any address (SPEC38 H13)", () => {
+    expect(accessFor(["email-management::view", "email-management::mailbox"])).toEqual({
+      canSave: false,
+      canDelete: false,
+      canReadMailbox: true,
+      canSendToAny: false,
+    });
+    expect(accessFor(["email-management::view", "email-management::send-any"])).toEqual({
+      canSave: false,
+      canDelete: false,
+      canReadMailbox: false,
+      canSendToAny: true,
     });
   });
 });

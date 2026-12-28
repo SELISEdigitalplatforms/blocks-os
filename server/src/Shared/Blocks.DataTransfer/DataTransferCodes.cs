@@ -24,6 +24,9 @@ public static class DataTransferCodes
     /// <summary>Apply: an item here that a chosen update row matched changed since the preview.</summary>
     public const string ChangedAfterPreview = "CHANGED_AFTER_PREVIEW";
 
+    /// <summary>A job belongs to a signed-in user; the token has none (client credentials).</summary>
+    public const string UserRequired = "USER_REQUIRED";
+
     // Transfer job reason codes (#283), besides any code a handler throws.
     public const string QueueFailed = "QUEUE_FAILED";
     public const string HandlerMissing = "HANDLER_MISSING";

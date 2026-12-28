@@ -36,6 +36,8 @@ import {
   CreateClientModalFormValues,
 } from "./utils";
 import { isErrorWithErrors } from "@/lib/error";
+import { SILENT_ACCESS_DENIED } from "@/lib/feature-access/access-denied";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { ClientCredentialRolesSection } from "./client-credential-roles-section";
 import { ClientCredentialPermissionsSection } from "./client-credential-permissions-section";
 import { useGetOrganizationConfig } from "@blocks-idp/iam/hooks/use-organization";
@@ -98,9 +100,16 @@ export const CreateClientCredential = ({
     projectKey: tenantId,
   });
 
-  const { data: organizationConfig, isLoading: isConfigLoading } =
-    useGetOrganizationConfig(tenantId);
+  // The page mounts this form for every visitor, so only a member who can save it asks. Client
+  // Credentials access alone may not include the organization settings: the form then says so.
+  const canManage = useCan()("client-credentials", "manage");
+  const {
+    data: organizationConfig,
+    isLoading: isConfigLoading,
+    isError: isConfigError,
+  } = useGetOrganizationConfig(tenantId, { enabled: canManage, meta: SILENT_ACCESS_DENIED });
   const isMultiOrgEnabled = organizationConfig?.isMultiOrgEnabled ?? false;
+  const isOrganizationUnknown = isConfigError && !organizationConfig && !isEdit;
 
   // The organization is fixed when the credential is created: it becomes the organization_id
   // claim on every token the client_credentials grant later mints, and the token endpoint
@@ -316,6 +325,11 @@ export const CreateClientCredential = ({
                       </FormItem>
                     )}
                   />
+                )}
+                {isOrganizationUnknown && (
+                  <p className="text-xs text-muted-foreground" role="note">
+                    {t("CREATE_CLIENT_CREDENTIAL.ORGANIZATION_UNKNOWN")}
+                  </p>
                 )}
                 <FormField
                   control={form.control}

@@ -56,7 +56,7 @@ describe("IntegrationConnectionList", () => {
     expect(screen.getByText("active")).toBeTruthy();
     expect(screen.getByText("Client ID")).toBeTruthy();
     expect(screen.getByText("client-1")).toBeTruthy();
-    expect(screen.getByText(/site\.example\.com/)).toBeTruthy();
+    expect(screen.getByText("site.example.com", { exact: false })).toBeTruthy();
     const row = screen.getByTestId("integration-connection-row");
     expect(within(row).getByText(formatFullDate(new Date("2026-09-30T10:00:00Z")))).toBeTruthy();
     expect(within(row).getByText("u1")).toBeTruthy();

@@ -168,6 +168,27 @@ namespace Identifier.DomainService.Tests.Services
             result.VerificationId.Should().NotBeNullOrWhiteSpace();
         }
 
+        [Theory]
+        [InlineData("sent")]
+        [InlineData("template missing")]
+        [InlineData("queue down")]
+        public async Task Migrate_LogsTheVerificationIdAndNeverTheAddress(string outcome)
+        {
+            UserWithEmail();
+            _mailDb.TemplateExists = outcome != "template missing";
+            if (outcome == "queue down")
+            {
+                _messageClient.Setup(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<SendMail>>()))
+                    .ThrowsAsync(new InvalidOperationException("queue down"));
+            }
+
+            var result = await CreateService().Migrate(Request());
+
+            var lines = _logger.Invocations.Where(i => i.Method.Name == "Log").Select(i => i.Arguments[2].ToString()!).ToList();
+            lines.Should().Contain(l => l.Contains(result.VerificationId!));
+            lines.Should().NotContain(l => l.Contains("owner@example.com"));
+        }
+
         [Fact]
         public async Task Migrate_TemplateMissing_ReturnsUnsuccessfulAndQueuesNothing()
         {

@@ -32,7 +32,7 @@ describe("SecretDetail", () => {
     // SecretResult carries no vault name, URI or version — that is deliberate, not an omission.
     render(<SecretDetail secret={makeSecret()} />);
     expect(screen.queryByText(/key vault/i)).toBeNull();
-    expect(screen.queryByText(/vault\.azure\.net/i)).toBeNull();
+    expect(screen.queryByText("vault.azure.net", { exact: false })).toBeNull();
     expect(screen.queryByText(/managed by/i)).toBeNull();
     expect(screen.queryByText(/resource reference/i)).toBeNull();
     expect(screen.queryByText(/version/i)).toBeNull();

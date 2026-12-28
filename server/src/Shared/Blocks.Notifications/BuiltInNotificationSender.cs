@@ -21,8 +21,8 @@ public static class BuiltInNotificationNames
     public const string ProjectOwnershipTransferred = "os-project-ownership-transferred";
     public const string ProjectAccessChanged = "os-project-access-changed";
     public const string CustomDomainStatus = "os-custom-domain-status";
-    public const string EmailTemplateCopyFinished = "os-email-template-copy-finished";
-    public const string EmailTemplateDeleteFinished = "os-email-template-delete-finished";
+    public const string MailTemplateCopyFinished = "os-email-template-copy-finished";
+    public const string MailTemplateDeleteFinished = "os-email-template-delete-finished";
 
     public const string WorkflowRunFailed = "logic-workflow-run-failed";
     public const string ScheduledTriggerDropped = "logic-scheduled-trigger-dropped";
@@ -40,7 +40,8 @@ public static class BuiltInNotificationNames
 
 /// <summary>
 /// One built-in notification (os form). The payload carries ids and short text only, never values, passwords,
-/// tokens, certificate content, error messages or other people's emails.
+/// tokens, certificate content, error messages or other people's emails. One exception: a refused invitation names the
+/// invited address to the person who typed it, or to the project's owners.
 /// </summary>
 public sealed class BuiltInNotification
 {

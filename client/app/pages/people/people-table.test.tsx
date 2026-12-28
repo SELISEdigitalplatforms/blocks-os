@@ -9,6 +9,7 @@ const ADA_NAME = "Ada Lovelace";
 const RESEND_INVITATION = "Resend Invitation";
 const RESEND_ACTIVATION = "Resend Activation";
 const TRANSFER_OWNERSHIP = "Transfer Ownership";
+const ACCESS_HISTORY = "Access history";
 
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: false,
@@ -285,9 +286,52 @@ describe("PeopleTable", () => {
         isLoading: false,
         canInvite: true,
         canRemove: true,
+        isOwner: false,
+      });
+      expect(screen.getByText("Inactive")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+    });
+
+    // SPEC38 §4: the owner can still read a deactivated person's history, and nothing else.
+    it("offers the owner only Access history", async () => {
+      const user = userEvent.setup();
+      renderTable({
+        people: [makePerson({ isActive: false })],
+        isLoading: false,
+        canInvite: true,
+        canRemove: true,
         isOwner: true,
       });
       expect(screen.getByText("Inactive")).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Open menu" }));
+      expect(await screen.findByText(ACCESS_HISTORY)).toBeTruthy();
+      expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+    });
+  });
+
+  describe("access history (SPEC38 H8, C1)", () => {
+    it("opens the history tab with only this person's entries", async () => {
+      const user = userEvent.setup();
+      renderTable({ people: [makePerson()], isLoading: false, isOwner: true });
+      await user.click(screen.getByRole("button", { name: "Open menu" }));
+      await user.click(await screen.findByText(ACCESS_HISTORY));
+      expect(h.navigate).toHaveBeenCalledWith({ search: "?tab=history&person=u-1" });
+    });
+
+    it("is not offered to a member who is not the owner", async () => {
+      const user = userEvent.setup();
+      renderTable({ people: [makePerson()], isLoading: false, canRemove: true, isOwner: false });
+      await user.click(screen.getByRole("button", { name: "Open menu" }));
+      await screen.findByText(REMOVE_LABEL);
+      expect(screen.queryByText(ACCESS_HISTORY)).toBeNull();
+    });
+
+    it("is not offered on the project owner's row", () => {
+      renderTable({
+        people: [makePerson({}, [makeEnv({ isCreator: true })])],
+        isLoading: false,
+        isOwner: true,
+      });
       expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
     });
   });

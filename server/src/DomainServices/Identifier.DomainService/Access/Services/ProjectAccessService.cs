@@ -1,4 +1,5 @@
 using Blocks.Genesis;
+using Identifier.DomainService.Access.History;
 using Identifier.DomainService.Entities;
 using Identifier.DomainService.People;
 using Identifier.DomainService.Projects;
@@ -19,6 +20,7 @@ namespace Identifier.DomainService.Access.Services
         private readonly IBuiltInNotificationSender? _notificationSender;
         private readonly ITenants? _tenants;
         private readonly MemberAccessSettings? _memberAccessSettings;
+        private readonly IProjectAccessHistory? _accessHistory;
         private readonly ILogger _logger;
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "DI constructor: each parameter is an injected dependency.")]
@@ -29,8 +31,10 @@ namespace Identifier.DomainService.Access.Services
                                     IBuiltInNotificationSender? notificationSender = null,
                                     ITenants? tenants = null,
                                     MemberAccessSettings? memberAccessSettings = null,
-                                    ILogger<ProjectAccessService>? logger = null)
+                                    ILogger<ProjectAccessService>? logger = null,
+                                    IProjectAccessHistory? accessHistory = null)
         {
+            _accessHistory = accessHistory;
             _projectRepository = projectRepository;
             _peopleRepository = peopleRepository;
             _store = store;
@@ -243,6 +247,7 @@ namespace Identifier.DomainService.Access.Services
             // the membership rows are per-environment, so a single-row write would leave the
             // rows disagreeing with each other.
             await _peopleRepository.UpdateAccessPoliciesAsync([.. rows.Select(row => row.ItemId)], submitted);
+            await RecordAccessChangeAsync(request.ProjectGroupId, request.UserId, rows, submitted, []);
 
             await NotifyAccessChangedAsync(request.ProjectGroupId, request.UserId, cancellationToken);
 

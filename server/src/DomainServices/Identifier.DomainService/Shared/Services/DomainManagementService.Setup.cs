@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Blocks.Genesis;
 using Microsoft.Extensions.Logging;
+using Identifier.DomainService.Shared.Utilities;
 
 namespace Identifier.DomainService.Shared
 {
@@ -50,7 +51,7 @@ namespace Identifier.DomainService.Shared
 
             if (!IsValidHostname(domain))
             {
-                _logger.LogWarning("Rejected invalid domain {Domain} for guided setup", request?.CookieDomain);
+                _logger.LogWarning("Rejected invalid domain {Domain} for guided setup", LogValue.Clean(request?.CookieDomain));
                 return SetupError("invalid_domain", $"{request?.CookieDomain} is not a valid domain name.");
             }
 

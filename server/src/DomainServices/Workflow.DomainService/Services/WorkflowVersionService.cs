@@ -5,6 +5,7 @@ using Workflow.DomainService.Repositories;
 using Workflow.DomainService.Entities;
 using Blocks.Genesis.Entities.Logic;
 using Workflow.DomainService.Utils;
+using Scheduler.DomainService.Utils;
 
 namespace Workflow.DomainService.Services
 {
@@ -27,12 +28,12 @@ namespace Workflow.DomainService.Services
 
         public async Task<BaseMutationResponse> CreateVersionAsync(string tenantId, WorkflowVersionCreateRequestDto dto)
         {
-            _logger.LogInformation("Creating workflow version for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, dto.WorkflowId);
+            _logger.LogInformation("Creating workflow version for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, LogValue.Clean(dto.WorkflowId));
             var workflow = await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId);
 
             if (workflow == null)
             {
-                _logger.LogWarning("Workflow with Id {WorkflowId} not found for creating version.", dto.WorkflowId);
+                _logger.LogWarning("Workflow with Id {WorkflowId} not found for creating version.", LogValue.Clean(dto.WorkflowId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -57,7 +58,7 @@ namespace Workflow.DomainService.Services
             try
             {
                 await _workflowVersionRepository.CreateWorkflowVersionAsync(version);
-                _logger.LogInformation("Successfully created workflow version with Id: {SnapshotId} for WorkflowId: {WorkflowId}", version.ItemId, dto.WorkflowId);
+                _logger.LogInformation("Successfully created workflow version with Id: {SnapshotId} for WorkflowId: {WorkflowId}", version.ItemId, LogValue.Clean(dto.WorkflowId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = true,
@@ -67,7 +68,7 @@ namespace Workflow.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError("Error creating workflow version for WorkflowId: {WorkflowId}: {Message}", dto.WorkflowId, ex.Message);
+                _logger.LogError("Error creating workflow version for WorkflowId: {WorkflowId}: {Message}", LogValue.Clean(dto.WorkflowId), ex.Message);
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -79,12 +80,12 @@ namespace Workflow.DomainService.Services
 
         public async Task<BaseMutationResponse> UpdateVersionAsync(string tenantId, WorkflowVersionUpdateRequestDto dto)
         {
-            _logger.LogInformation("Updating workflow version for TenantId: {TenantId}, VersionId: {VersionId}", tenantId, dto.VersionId);
+            _logger.LogInformation("Updating workflow version for TenantId: {TenantId}, VersionId: {VersionId}", tenantId, LogValue.Clean(dto.VersionId));
             var version = await _workflowVersionRepository.GetWorkflowVersionAsync(tenantId, dto.VersionId);
 
             if (version == null)
             {
-                _logger.LogWarning("Workflow version with Id {VersionId} not found for update.", dto.VersionId);
+                _logger.LogWarning("Workflow version with Id {VersionId} not found for update.", LogValue.Clean(dto.VersionId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -103,7 +104,7 @@ namespace Workflow.DomainService.Services
             try
             {
                 await _workflowVersionRepository.UpdateWorkflowVersionAsync(tenantId, dto.VersionId, version);
-                _logger.LogInformation("Successfully updated workflow version with Id: {VersionId}", dto.VersionId);
+                _logger.LogInformation("Successfully updated workflow version with Id: {VersionId}", LogValue.Clean(dto.VersionId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = true,
@@ -113,7 +114,7 @@ namespace Workflow.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error updating workflow version for TenantId: {TenantId}, VersionId: {VersionId}", tenantId, dto.VersionId);
+                _logger.LogError(ex, "Error updating workflow version for TenantId: {TenantId}, VersionId: {VersionId}", tenantId, LogValue.Clean(dto.VersionId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -130,7 +131,7 @@ namespace Workflow.DomainService.Services
                 var workflow = await _workflowRepository.GetWorkflowAsync(tenantId, dto.WorkflowId);
                 if (workflow == null)
                 {
-                    _logger.LogWarning("Workflow with Id {WorkflowId} not found for fetching versions.", dto.WorkflowId);
+                    _logger.LogWarning("Workflow with Id {WorkflowId} not found for fetching versions.", LogValue.Clean(dto.WorkflowId));
                     return new WorkflowGetVersionsResponseDto
                     {
                         Data = null,
@@ -138,9 +139,9 @@ namespace Workflow.DomainService.Services
                         Errors = new Dictionary<string, string> { { "Message", "Workflow not found" } }
                     };
                 }
-                _logger.LogInformation("Fetching workflow versions for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, dto.WorkflowId);
+                _logger.LogInformation("Fetching workflow versions for TenantId: {TenantId}, WorkflowId: {WorkflowId}", tenantId, LogValue.Clean(dto.WorkflowId));
                 var versions = await _workflowVersionRepository.GetWorkflowVersionsAsync(tenantId, dto.WorkflowId);
-                _logger.LogInformation("Successfully fetched {Count} workflow versions for TenantId: {TenantId}, WorkflowId: {WorkflowId}", versions.Count, tenantId, dto.WorkflowId);
+                _logger.LogInformation("Successfully fetched {Count} workflow versions for TenantId: {TenantId}, WorkflowId: {WorkflowId}", versions.Count, tenantId, LogValue.Clean(dto.WorkflowId));
 
                 var versionSummaries = versions.Select(v => new WorkflowGetVersionSummary
                 {
@@ -165,7 +166,7 @@ namespace Workflow.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError("Error fetching workflow versions for TenantId: {tenantId}, WorkflowId: {WorkflowId}: {Message}", tenantId, dto.WorkflowId, ex.Message);
+                _logger.LogError("Error fetching workflow versions for TenantId: {tenantId}, WorkflowId: {WorkflowId}: {Message}", tenantId, LogValue.Clean(dto.WorkflowId), ex.Message);
                 return new WorkflowGetVersionsResponseDto
                 {
                     Data = null,

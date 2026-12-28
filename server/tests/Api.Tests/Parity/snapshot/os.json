@@ -610,6 +610,13 @@
   },
   {
     "area": "os",
+    "method": "GET",
+    "template": "api/ProjectAccess/History",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ProjectAccessController.cs (ProjectAccessController, #575)"
+  },
+  {
+    "area": "os",
     "method": "POST",
     "template": "api/ProjectAccess/Save",
     "anonymous": false,

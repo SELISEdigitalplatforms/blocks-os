@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Contracts;
 using Blocks.Genesis;
+using Microsoft.AspNetCore.Http;
 
 namespace Blocks.DataTransfer.Jobs;
 
@@ -68,7 +69,7 @@ public sealed class DataTransferJobService(IDataTransferJobStore store, IMessage
         var context = BlocksContext.GetContext();
         if (context is not { IsAuthenticated: true } || string.IsNullOrEmpty(context.UserId) || string.IsNullOrEmpty(context.TenantId))
         {
-            throw new InvalidOperationException("A transfer job needs a signed-in user.");
+            throw new DataTransferException(DataTransferCodes.UserRequired, StatusCodes.Status403Forbidden);
         }
 
 

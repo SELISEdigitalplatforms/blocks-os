@@ -276,7 +276,7 @@ namespace Configuration.DomainService.Captcha.Services
                 _logger.LogError(
                     exception,
                     "Captcha configuration repair failed and its new secret could not be retired. Reconcile configuration {ConfigurationId}.",
-                    configurationId);
+                    LogSafe.Value(configurationId));
             }
         }
 

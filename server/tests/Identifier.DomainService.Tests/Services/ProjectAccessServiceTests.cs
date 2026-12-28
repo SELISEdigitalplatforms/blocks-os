@@ -19,7 +19,7 @@ namespace Identifier.DomainService.Tests.Services
     /// <c>People/GetMyAccess</c>. Project <c>g1</c> has <c>t-dev</c>, <c>t-stg</c> and <c>t-prod</c>; Mira (<c>owner</c>)
     /// owns it; Tomas (<c>u1</c>) is in <c>t-dev</c> and <c>t-prod</c>.
     /// </summary>
-    public class ProjectAccessServiceTests
+    public partial class ProjectAccessServiceTests
     {
         private const string Group = "g1";
         private const string Owner = "owner";

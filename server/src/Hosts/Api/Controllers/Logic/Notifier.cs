@@ -115,7 +115,7 @@ namespace Api.Controllers.Logic
         private void LogReceived(NotifyRequest notifyRequest) =>
             _logger.LogInformation(
                 "Received notification request: configuration {ConfigurationName}, {UserCount} user id(s), {RoleCount} role(s), {FilterCount} filter(s)",
-                notifyRequest?.ConfigurationName, notifyRequest?.UserIds?.Count ?? 0, notifyRequest?.Roles?.Count ?? 0,
+                notifyRequest?.ConfigurationName?.ReplaceLineEndings(string.Empty), notifyRequest?.UserIds?.Count ?? 0, notifyRequest?.Roles?.Count ?? 0,
                 notifyRequest?.SubscriptionFilters?.Count ?? 0);
 
         private void LogHandled(BaseResponse response) =>
