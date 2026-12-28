@@ -145,6 +145,15 @@ describe("PeopleAccessTab, the owner's screen (SPEC37 §4)", () => {
     expect(screen.getByText("Tomas sees no menus yet. Choose what they can do.")).toBeTruthy();
   });
 
+  it("uses theme colours only, so the dark theme has no white cells or bars", () => {
+    const { container } = render(<PeopleAccessTab {...props()} />);
+    const white = () => container.querySelectorAll('[class~="bg-white"]');
+    expect(white()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^All console menus/ }));
+    expect(screen.getByRole("heading", { name: "All console menus" })).toBeInTheDocument();
+    expect(white()).toHaveLength(0);
+  });
+
   it("ticking Rotate ticks View secrets, and Save sends only the changed environment (examples 1 and 2, H2, H4, C4)", async () => {
     render(<PeopleAccessTab {...props()} />);
     openMenu("Secret");

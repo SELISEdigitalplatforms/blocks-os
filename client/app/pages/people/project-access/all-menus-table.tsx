@@ -64,10 +64,7 @@ export const AllMenusTable = ({
       <table className="w-full border-collapse text-sm">
         <thead className="bg-surface">
           <tr>
-            <th
-              scope="col"
-              className="sticky left-0 z-10 bg-surface px-4 py-3 text-left font-medium"
-            >
+            <th scope="col" className="sticky left-0 z-10 bg-card px-4 py-3 text-left font-medium">
               {t("PROJECT_ACCESS.MENUS")}
             </th>
             {columns.map((column) => (
@@ -93,7 +90,7 @@ export const AllMenusTable = ({
               <tr key={row.key} className="border-t">
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 bg-white px-4 py-2 text-left align-middle font-normal"
+                  className="sticky left-0 z-10 bg-card px-4 py-2 text-left align-middle font-normal"
                 >
                   <span className="block">{row.title}</span>
                   <span className="block text-xs text-medium-emphasis">{row.detail}</span>
