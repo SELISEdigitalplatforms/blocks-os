@@ -2,6 +2,7 @@
 using Blocks.Lmt.Repositories.Logs;
 using Blocks.Lmt.Utilities;
 using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -84,6 +85,15 @@ namespace Blocks.Lmt.Services.Logs
                 return new GetLogsResponse
                 {
                     Errors = new Dictionary<string, string> { { "Error", "ServiceName is missing" } }
+                };
+            }
+
+            // Refused rather than ignored: without its cursor the page would silently skip logs.
+            if (!string.IsNullOrWhiteSpace(request.Filter?.BeforeId) && !ObjectId.TryParse(request.Filter.BeforeId, out _))
+            {
+                return new GetLogsResponse
+                {
+                    Errors = new Dictionary<string, string> { { "Error", "BeforeId is invalid" } }
                 };
             }
 
