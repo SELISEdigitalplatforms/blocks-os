@@ -242,7 +242,8 @@ namespace DomainService.Storage.Services
             {
                 $"projectkey={Uri.EscapeDataString(request.ProjectKey ?? string.Empty)}",
                 $"x-blocks-key={Uri.EscapeDataString(request.ProjectKey ?? string.Empty)}",
-                $"configuratioName={Uri.EscapeDataString(request.ConfigurationName ?? string.Empty)}",
+                // Read back as DownloadFileRequest.ConfigurationName: it selects the configuration whose key signed the link.
+                $"{nameof(DownloadFileRequest.ConfigurationName)}={Uri.EscapeDataString(request.ConfigurationName ?? string.Empty)}",
                 $"signature={Uri.EscapeDataString(signature)}"
             };
 
