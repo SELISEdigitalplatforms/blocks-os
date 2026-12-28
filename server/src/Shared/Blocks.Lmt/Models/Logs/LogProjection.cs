@@ -1,4 +1,5 @@
-﻿using MongoDB.Bson.Serialization.Attributes;
+﻿using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -8,6 +9,11 @@ namespace Blocks.Lmt.Models.Logs
     [BsonIgnoreExtraElements]
     public class LogProjection
     {
+        /// <summary>Tells apart logs that share a millisecond; the client pages from it and keys rows on it.</summary>
+        [BsonId]
+        [BsonRepresentation(BsonType.ObjectId)]
+        public string Id { get; set; } = string.Empty;
+
         public DateTime? Timestamp { get; set; }
         public string Level { get; set; }
         public string Message { get; set; }

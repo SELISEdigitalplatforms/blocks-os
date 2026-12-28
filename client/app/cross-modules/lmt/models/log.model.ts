@@ -16,6 +16,8 @@
 // }
 
 export interface ILog {
+  /** Tells apart logs written in the same millisecond. */
+  id?: string;
   timestamp: string;
   level: string;
   message: string;
@@ -70,6 +72,8 @@ export interface IGetLogsByDatePayload {
   filter?: {
     startDate?: string;
     endDate?: string;
+    /** Id of the oldest log already read; endDate then carries that log's timestamp. */
+    beforeId?: string;
     level?: string;
     traceId?: string;
     spanId?: string;
