@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type Request } from "@playwright/test";
-import { navigateToPeopleFlow } from "./people";
+import { navigateToPeopleFlow, openRowMenuItemFlow } from "./people";
 
 /**
  * Page object of the owner's "Access history" tab, the confirmation box of the access page and
@@ -8,6 +8,8 @@ import { navigateToPeopleFlow } from "./people";
 
 const HISTORY_PATH = /\/api\/(os\/)?ProjectAccess\/History/i;
 const SAVE_PATH = /\/ProjectAccess\/Save/i;
+/** The tab's search box sends its search this long after the last key (`debounceMs`). */
+const SEARCH_DELAY_MS = 2_000;
 
 export async function openAccessHistoryTabFlow(page: Page) {
   const tab = page.getByRole("tab", { name: "Access history" });
@@ -22,30 +24,17 @@ export async function openAccessHistoryTabFlow(page: Page) {
 export const newestEntryOf = (page: Page, text: string): Locator =>
   page.getByRole("table").getByRole("row").filter({ hasText: text }).first();
 
-/** The owner's access summary on an environment chip of a People row (SPEC37 H11). */
-const ROW_ACCESS_SUMMARY = /^(\d+ menus?|Full|View only|Not set)$/;
-
 /**
  * Opens the history of one person from their row menu on the People list (H8).
  *
- * The People table rebuilds its columns when the feature list arrives (a second request, after
- * People/Gets), and the rebuilt action cell is a new component: an open row menu is removed from
- * the page. Post-merge run r3 opened the menu on the freshly loaded filtered list before that
- * answer; Playwright saw the "Access history" item go "not stable", then "detached from the DOM",
- * and the click waited until the test timeout. So wait for the row's access summary (it is shown
- * only once the feature list is there), and open the menu again if a later re-render closed it.
+ * Post-merge run r3 opened the menu on the freshly loaded filtered list before the feature list
+ * arrived; the rebuilt action cell removed the open menu and the click waited until the test
+ * timeout. `openRowMenuItemFlow` waits for the row's access summary and reopens the menu.
  */
 export async function openPersonHistoryFromRowMenuFlow(page: Page, email: string) {
   await page.getByRole("tab", { name: "People" }).click();
   const row = page.getByRole("row").filter({ hasText: email });
-  await expect(row.getByText(ROW_ACCESS_SUMMARY).first()).toBeVisible({ timeout: 30_000 });
-  const item = page.getByRole("menuitem", { name: "Access history" });
-  await expect(async () => {
-    if (!(await item.isVisible())) {
-      await row.getByRole("button", { name: "Open menu" }).click();
-    }
-    await expect(item).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 30_000 });
+  const item = await openRowMenuItemFlow(page, row, "Access history");
   const answered = page.waitForResponse((response) => HISTORY_PATH.test(response.url()));
   await item.click();
   expect((await answered).status()).toBe(200);
@@ -60,25 +49,72 @@ export async function showEveryoneFlow(page: Page) {
   await answered;
 }
 
-/** Picks one value of a filter of the tab (Environment or Change). */
-export async function pickFilterFlow(page: Page, filter: string, value: string) {
-  // The trigger's name starts with the filter's label (a count may follow).
-  await page.getByRole("button", { name: filter }).first().click();
+/**
+ * Picks one value of a filter of the tab (Environment or Change) and waits for the History answer
+ * that uses it (`answeredWith` checks its address).
+ *
+ * The trigger is found by its exact name: post-merge run r4 clicked the header's "Change theme"
+ * button with a prefix match. So call this while the filter has nothing picked yet (a picked value
+ * adds a count to the name). The table keeps the previous rows until the answer arrives
+ * (`keepPreviousData`), so a check of the rows must wait for that answer first.
+ */
+export async function pickFilterFlow(
+  page: Page,
+  filter: "Environment" | "Change",
+  value: string,
+  answeredWith: (url: URL) => boolean,
+) {
+  await page.getByRole("button", { name: filter, exact: true }).click();
+  const answered = page.waitForResponse(
+    (response) => HISTORY_PATH.test(response.url()) && answeredWith(new URL(response.url())),
+  );
   await page.getByRole("option", { name: value, exact: true }).click();
+  expect((await answered).status()).toBe(200);
   await page.keyboard.press("Escape");
 }
 
+/**
+ * Searches the tab: picks the field first, then types. The other order depends on timing: the box
+ * sends its search 2 s after the last key, and a field picked within those 2 s is set back by the
+ * delayed call (story #586). A text of 3 characters or more waits for the History answer that
+ * searches it in that field; a shorter one sends no search.
+ */
 export async function searchHistoryFlow(page: Page, field: "Name" | "Email", text: string) {
+  await page
+    .getByRole("combobox")
+    .filter({ hasText: /Name|Email/ })
+    .first()
+    .click();
+  await page.getByRole("option", { name: field, exact: true }).click();
   const search = page.getByPlaceholder("Minimum 3 characters…").first();
-  await search.fill(text);
-  if (field === "Email") {
-    await page
-      .getByRole("combobox")
-      .filter({ hasText: /Name|Email/ })
-      .first()
-      .click();
-    await page.getByRole("option", { name: "Email" }).click();
+  if (text.trim().length < 3) {
+    // Nothing may be searched: wait until the delayed call has run, then check that no History
+    // request carried a search. This also lets that call finish before another field is picked.
+    const searched: string[] = [];
+    const onRequest = (request: Request) => {
+      if (HISTORY_PATH.test(request.url()) && new URL(request.url()).searchParams.has("search")) {
+        searched.push(request.url());
+      }
+    };
+    page.on("request", onRequest);
+    try {
+      await search.fill(text);
+      await page.waitForTimeout(SEARCH_DELAY_MS + 500);
+    } finally {
+      page.off("request", onRequest);
+    }
+    expect(searched, "no History request searches a text shorter than 3 characters").toHaveLength(
+      0,
+    );
+    return;
   }
+  const answered = page.waitForResponse((response) => {
+    if (!HISTORY_PATH.test(response.url())) return false;
+    const params = new URL(response.url()).searchParams;
+    return params.get("search") === text && params.get("searchField") === field.toLowerCase();
+  });
+  await search.fill(text);
+  expect((await answered).status()).toBe(200);
 }
 
 export async function resetHistoryFiltersFlow(page: Page) {
