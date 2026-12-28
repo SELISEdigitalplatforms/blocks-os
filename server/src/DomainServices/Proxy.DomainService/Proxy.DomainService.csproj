@@ -23,6 +23,8 @@
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <!-- On-the-fly {{$VAR.name}} resolution reads the tenant's Blocks Secrets via the in-process ISecretService. -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <!-- The proxies step of an environment migration (Transfer/ProxyMigrationStep). -->
+    <ProjectReference Include="..\..\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
