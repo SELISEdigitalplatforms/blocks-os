@@ -17,5 +17,8 @@ namespace Identifier.DomainService.Migration
     public class MigrationOtpVerificationResponse : BaseResponse
     {
         public bool IsValid { get; set; }
+
+        /// <summary>The started migration, when it was chosen by feature (<see cref="MigrationRequest.Areas"/>).</summary>
+        public string? MigrationId { get; set; }
     }
 }

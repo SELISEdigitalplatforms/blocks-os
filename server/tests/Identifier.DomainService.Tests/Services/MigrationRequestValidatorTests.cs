@@ -1,3 +1,4 @@
+using Blocks.DataTransfer.Migration;
 using Identifier.DomainService.Dtos;
 using Identifier.DomainService.Entities;
 using Identifier.DomainService.Migration;
@@ -26,7 +27,7 @@ namespace Identifier.DomainService.Tests.Services
             TenantGroupId = tenantGroup,
             ProjectKey = projectKey,
             TargetedProjectKey = targetKey,
-            Services = new List<ServiceDetails>()
+            Areas = [new TransferMigrationChoice { Area = "webhooks" }]
         };
 
         private void SetupProjects(params string[] tenantIds)
@@ -51,6 +52,23 @@ namespace Identifier.DomainService.Tests.Services
             result.IsValid.Should().BeTrue();
         }
 
+        [Fact]
+        public async Task SameSourceAndTarget_Fails()
+        {
+            SetupProjects("pk-1");
+            var result = await _validator.TestValidateAsync(Request(targetKey: "pk-1"));
+            result.ShouldHaveValidationErrorFor(x => x.TargetedProjectKey);
+        }
+
+        [Fact]
+        public async Task NoFeatureChosen_Fails()
+        {
+            SetupProjects("pk-1", "pk-2");
+            var request = Request();
+            request.Areas = [];
+            var result = await _validator.TestValidateAsync(request);
+            result.Errors.Should().Contain(e => e.PropertyName == "Areas");
+        }
         [Fact]
         public async Task EmptyTenantGroupId_Fails()
         {

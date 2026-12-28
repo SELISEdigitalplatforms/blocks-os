@@ -23,6 +23,9 @@ public interface IDataTransferJobService
     Task<DataTransferJobStarted> StartExportAsync(StartExportJob request, CancellationToken ct);
 
     Task<DataTransferJobStarted> StartImportAsync(StartImportJob request, CancellationToken ct);
+
+    /// <summary>Queues step <c>Index</c> of a migration on its own queue, in the current (target) context.</summary>
+    Task<DataTransferJobStarted> StartMigrationStepAsync(Migration.TransferMigrationPlan plan, CancellationToken ct);
 }
 
 public sealed class DataTransferJobService(IDataTransferJobStore store, IMessageClient messageClient, TransferAreaRegistry areas, TimeProvider time)
@@ -48,6 +51,16 @@ public sealed class DataTransferJobService(IDataTransferJobStore store, IMessage
         job.ContentHash = request.ContentHash;
         job.ImportChoicesJson = JsonSerializer.Serialize(request.Rows ?? [], DataTransferJson.Options);
         return StartAsync(job, area.JobQueue, ct);
+    }
+
+    public Task<DataTransferJobStarted> StartMigrationStepAsync(Migration.TransferMigrationPlan plan, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var step = plan.Steps[plan.Index];
+        // The queue comes from the plan: the next step's area may be served by another worker part.
+        var job = NewJob(step.Area, TransferKinds.Migrate);
+        job.ParametersJson = JsonSerializer.Serialize(plan, DataTransferJson.Options);
+        return StartAsync(job, step.Queue, ct);
     }
 
     private DataTransferJob NewJob(string area, string kind)

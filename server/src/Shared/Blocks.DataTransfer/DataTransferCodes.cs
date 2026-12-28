@@ -27,6 +27,7 @@ public static class DataTransferCodes
     // Transfer job reason codes (#283), besides any code a handler throws.
     public const string QueueFailed = "QUEUE_FAILED";
     public const string HandlerMissing = "HANDLER_MISSING";
+    public const string MigrationNeedsFullAccess = "MIGRATION_NEEDS_FULL_ACCESS";
     public const string StorageFailed = "STORAGE_FAILED";
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -55,6 +56,8 @@ public static class DataTransferCodes
 
     // Warning codes.
     public const string SecretMissing = "SECRET_MISSING";
+    /// <summary>A new item needs a secret, and the migration does not copy secrets (or the source has none).</summary>
+    public const string SecretRequired = "SECRET_REQUIRED";
     public const string SecretDuplicate = "SECRET_DUPLICATE";
     public const string SecretCheckUnavailable = "SECRET_CHECK_UNAVAILABLE";
     public const string ValueMasked = "VALUE_MASKED";
