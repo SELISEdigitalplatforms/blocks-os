@@ -676,6 +676,32 @@ public class ObjectDiscoveryServiceTests : IDisposable
             request.FileId == "file-1" && request.Permanent)), Times.Once);
     }
 
+    [Theory]
+    [InlineData("SftpStorage", TrashOperationStatus.StorageDeleteFailed)]
+    [InlineData("Configuration", TrashOperationStatus.NotFound)]
+    public async Task Emptying_a_file_reports_when_the_storage_server_did_not_delete_it(string field, TrashOperationStatus expected)
+    {
+        await SeedFile("file-1", "report.pdf", archived: true);
+        _fileManagement
+            .Setup(f => f.DeleteFileAsync(It.IsAny<DeleteFileRequest>()))
+            .ReturnsAsync(new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { [field] = "failed" } });
+
+        (await _discovery.DeleteFromTrashAsync("file-1")).Status.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Emptying_a_directory_reports_when_the_storage_server_did_not_delete_a_file()
+    {
+        await SeedDirectory("dir-1", "Reports", archived: true);
+        await SeedFile("file-1", "report.pdf", archived: true, ancestorIds: new List<string> { "dir-1" });
+        _fileManagement
+            .Setup(f => f.DeleteFileForDirectoryCascadeAsync(It.IsAny<DeleteFileRequest>()))
+            .ReturnsAsync(new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["SftpStorage"] = "failed" } });
+
+        (await _discovery.DeleteFromTrashAsync("dir-1")).Status.Should().Be(TrashOperationStatus.StorageDeleteFailed);
+        (await Directories.CountDocumentsAsync(d => d.ItemId == "dir-1")).Should().Be(1);
+    }
+
     [Fact]
     public async Task Emptying_an_object_the_caller_cannot_delete_is_refused()
     {
