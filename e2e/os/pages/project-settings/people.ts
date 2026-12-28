@@ -298,22 +298,6 @@ export async function removeEnvironmentAccessFlow(page: Page) {
   ).toBeVisible({ timeout: 15000 });
 }
 
-export async function grantEnvironmentAccessFlow(page: Page): Promise<boolean> {
-  const grantButton = page.getByRole("button", { name: /Grant access to/ }).first();
-  if (!(await grantButton.isVisible({ timeout: 10000 }))) {
-    return false;
-  }
-  await grantButton.click();
-  await expect(page.getByText("Grant Access")).toBeVisible({ timeout: 10000 });
-  await page.getByRole("button", { name: "Grant", exact: true }).click();
-  await expect(
-    page
-      .getByRole("region", { name: /Notifications/i })
-      .getByText(/Access granted to/, { exact: true }),
-  ).toBeVisible({ timeout: 15000 });
-  return true;
-}
-
 export async function verifyMobileEnvironmentAccessLayoutFlow(page: Page) {
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
