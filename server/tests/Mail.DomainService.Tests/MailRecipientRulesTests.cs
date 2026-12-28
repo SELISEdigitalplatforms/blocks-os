@@ -23,8 +23,8 @@ namespace Mail.DomainService.Tests
         {
             BlocksContext.SetContext(BlocksContext.Create("t1", [], "caller-user", true, "/api/mail", "org", DateTime.UtcNow.AddMinutes(5),
                 "Caller@Test.com", [], "caller", "", "Caller", "token", "t1"));
-            _repo.Setup(r => r.GetEmailAdressOfUsers(It.IsAny<IEnumerable<string>>())).ReturnsAsync([]);
-            _repo.Setup(r => r.GetPhoneEmailAddressesOfUsers(It.IsAny<IEnumerable<string>>())).ReturnsAsync([]);
+            _repo.Setup(r => r.GetRecipientsOfUsers(It.IsAny<IEnumerable<string>>())).ReturnsAsync([]);
+            _repo.Setup(r => r.GetPhoneRecipientsOfUsers(It.IsAny<IEnumerable<string>>())).ReturnsAsync([]);
             _repo.Setup(r => r.GetUserEmailAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((string?)null);
             // The selection contract returns a choice object, never null (SPEC10); no template is found here.
             _repo.Setup(r => r.GetEmailTemplateForOrganizationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
@@ -141,13 +141,13 @@ namespace Mail.DomainService.Tests
             await Service().ProcessMailToAnyAsync(new SendMailToAny { Purpose = "p", To = ["customer@shop.com"] });
 
             _mapped!.To.Should().Equal("customer@shop.com");
-            _repo.Verify(r => r.GetEmailAdressOfUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+            _repo.Verify(r => r.GetRecipientsOfUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
         }
 
         [Fact]
         public async Task Send_PhoneAsEmail_KeepsOnlyAddressesOfUsersPhones()
         {
-            _repo.Setup(r => r.GetPhoneEmailAddressesOfUsers(It.Is<IEnumerable<string>>(a => a.Contains("008801711000000@sms.gw"))))
+            _repo.Setup(r => r.GetPhoneRecipientsOfUsers(It.Is<IEnumerable<string>>(a => a.Contains("008801711000000@sms.gw"))))
                 .ReturnsAsync(["008801711000000@sms.gw"]);
 
             await Service().ProcessMailAsync(new SendMail
@@ -160,13 +160,13 @@ namespace Mail.DomainService.Tests
 
             _mapped!.To.Should().Equal("008801711000000@sms.gw");
             _mapped.Cc.Should().BeEmpty();
-            _repo.Verify(r => r.GetEmailAdressOfUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+            _repo.Verify(r => r.GetRecipientsOfUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
         }
 
         [Fact]
         public async Task Send_Normal_StillResolvesUsersByEmail()
         {
-            _repo.Setup(r => r.GetEmailAdressOfUsers(It.Is<IEnumerable<string>>(a => a.Contains("user@app.com")))).ReturnsAsync(["user@app.com"]);
+            _repo.Setup(r => r.GetRecipientsOfUsers(It.Is<IEnumerable<string>>(a => a.Contains("user@app.com")))).ReturnsAsync(["user@app.com"]);
 
             await Service().ProcessMailAsync(new SendMail { Purpose = "p", To = ["user@app.com", "stranger@evil.example"] });
 

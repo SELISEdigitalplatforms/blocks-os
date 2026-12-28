@@ -58,9 +58,9 @@ public class SchemaPublishService : ISchemaPublishService
             // Capture the pending changes first: a change saved while this runs may not be in the
             // drafts read below, so it must stay pending.
             var pendingChangeLogIds = await GetUnadaptedChangeLogIdsAsync(tenantId);
-            var (userId, maskedEmail) = SchemaLog.CurrentUser();
+            var (userId, maskedAddress) = SchemaLog.CurrentUser();
             _logger.LogInformation("Publishing the schema for tenant {TenantId}, requested by user {UserId} ({UserEmail}): {ChangeCount} pending changes",
-                tenantId, userId, maskedEmail, pendingChangeLogIds.Count);
+                LogMasking.OneLine(tenantId), userId, maskedAddress, pendingChangeLogIds.Count);
 
             step = "reading the drafts";
             var source = await _schemaAssembler.ReadDraftSourceAsync(tenantId);
@@ -92,7 +92,7 @@ public class SchemaPublishService : ISchemaPublishService
             await PruneAsync(tenantId, version.Value, cancellationToken);
 
             _logger.LogInformation("Published schema version {Version} for tenant {TenantId}: {SchemaCount} schemas, {ChangeCount} changes, {RawKb} KB stored as {CompressedKb} KB in {ChunkCount} chunks; test build {BuildMs} ms, total {ElapsedMs} ms",
-                version, tenantId, content.SchemaCount, pendingChangeLogIds.Count, ToKb(content.RawSizeBytes),
+                version, LogMasking.OneLine(tenantId), content.SchemaCount, pendingChangeLogIds.Count, ToKb(content.RawSizeBytes),
                 ToKb(content.CompressedBytes.LongLength), manifest.ChunkCount, buildMs, SchemaLog.ElapsedMs(started));
             return new SchemaPublishResult(version.Value, pendingChangeLogIds.Count);
         }
@@ -111,12 +111,12 @@ public class SchemaPublishService : ISchemaPublishService
     public async Task<SchemaRollbackResult> RollbackAsync(string tenantId, long version, CancellationToken cancellationToken = default)
     {
         using var scope = SchemaLog.BeginScope(_logger, SchemaLog.Rollback, tenantId, version);
-        var (userId, maskedEmail) = SchemaLog.CurrentUser();
+        var (userId, maskedAddress) = SchemaLog.CurrentUser();
 
         if (!await _snapshotStore.ExistsAsync(tenantId, version, cancellationToken))
         {
             _logger.LogWarning("Rollback of tenant {TenantId} to schema version {Version}, requested by user {UserId} ({UserEmail}), refused: that version is not kept",
-                tenantId, version, userId, maskedEmail);
+                LogMasking.OneLine(tenantId), version, userId, maskedAddress);
             throw new SchemaVersionNotFoundException(version);
         }
 
@@ -124,7 +124,7 @@ public class SchemaPublishService : ISchemaPublishService
         if (previousVersion == version)
         {
             _logger.LogInformation("Rollback of tenant {TenantId} to schema version {Version}, requested by user {UserId} ({UserEmail}): already live, nothing changed",
-                tenantId, version, userId, maskedEmail);
+                LogMasking.OneLine(tenantId), version, userId, maskedAddress);
             return new SchemaRollbackResult(version, previousVersion);
         }
 
@@ -133,7 +133,7 @@ public class SchemaPublishService : ISchemaPublishService
         await _versionStore.AnnounceAsync(tenantId, version);
 
         _logger.LogInformation("Rolled back the schema for tenant {TenantId} from version {PreviousVersion} to {Version}, requested by user {UserId} ({UserEmail}); {ReopenedCount} changes it does not include are pending again",
-            tenantId, previousVersion, version, userId, maskedEmail, reopenedCount);
+            LogMasking.OneLine(tenantId), previousVersion, version, userId, maskedAddress, reopenedCount);
         return new SchemaRollbackResult(version, previousVersion);
     }
 
@@ -170,7 +170,7 @@ public class SchemaPublishService : ISchemaPublishService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Rolled back tenant {TenantId} to schema version {Version}, but could not mark the changes it does not include as pending; the pending count is stale until the next publish",
-                tenantId, version);
+                LogMasking.OneLine(tenantId), version);
             return 0;
         }
     }
@@ -223,7 +223,7 @@ public class SchemaPublishService : ISchemaPublishService
         await PruneAsync(tenantId, currentVersion, cancellationToken);
 
         _logger.LogInformation("Created first published schema version {Version} for tenant {TenantId} from its drafts: {SchemaCount} schemas, {CompressedKb} KB; live version is {LiveVersion}",
-            version, tenantId, content.SchemaCount, ToKb(content.CompressedBytes.LongLength), currentVersion);
+            version, LogMasking.OneLine(tenantId), content.SchemaCount, ToKb(content.CompressedBytes.LongLength), currentVersion);
         return (version, source);
     }
 
@@ -252,13 +252,13 @@ public class SchemaPublishService : ISchemaPublishService
             if (deleted > 0)
             {
                 _logger.LogInformation("Deleted {Count} old published schema versions for tenant {TenantId}; the newest {Kept} and the live version {Version} are kept",
-                    deleted, tenantId, KeptVersions, liveVersion);
+                    deleted, LogMasking.OneLine(tenantId), KeptVersions, liveVersion);
             }
         }
         catch (Exception ex)
         {
             // Old versions are retried at the next publish; the publish itself has succeeded.
-            _logger.LogWarning(ex, "Could not delete old published schema versions for tenant {TenantId}; retried at the next publish", tenantId);
+            _logger.LogWarning(ex, "Could not delete old published schema versions for tenant {TenantId}; retried at the next publish", LogMasking.OneLine(tenantId));
         }
 
         try
@@ -284,7 +284,7 @@ public class SchemaPublishService : ISchemaPublishService
         {
             // Not a fault of the service: the admin is shown the reason. Logged so support can see it too.
             _logger.LogWarning(ex, "Schema for tenant {TenantId} does not build ({SchemaCount} schemas, checked in {BuildMs} ms); nothing was published",
-                tenantId, source.SchemaDefinitions.Count, SchemaLog.ElapsedMs(started));
+                LogMasking.OneLine(tenantId), source.SchemaDefinitions.Count, SchemaLog.ElapsedMs(started));
             throw new SchemaPublishException($"The schema could not be published because it does not build: {ex.Message}", ex);
         }
     }
@@ -294,17 +294,17 @@ public class SchemaPublishService : ISchemaPublishService
         if (version is null)
         {
             _logger.LogError(ex, "Publishing the schema for tenant {TenantId} failed while {Step}; nothing was published",
-                tenantId, step);
+                LogMasking.OneLine(tenantId), step);
         }
         else if (!isLive)
         {
             _logger.LogError(ex, "Publishing the schema for tenant {TenantId} failed while {Step}; version {Version} was not made live and the live version is unchanged",
-                tenantId, step, version);
+                LogMasking.OneLine(tenantId), step, version);
         }
         else
         {
             _logger.LogError(ex, "Publishing the schema for tenant {TenantId} failed while {Step}; version {Version} is live, but its changes still show as unpublished until the next publish",
-                tenantId, step, version);
+                LogMasking.OneLine(tenantId), step, version);
         }
     }
 

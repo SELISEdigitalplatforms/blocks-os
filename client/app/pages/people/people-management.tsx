@@ -7,6 +7,17 @@ import { useGetPeople } from "@/hooks/use-people";
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { usePeopleFilterQueryParams } from "./people-filter-toolbar";
 import { useMemo } from "react";
+import { parseAsString, useQueryState } from "nuqs";
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  underlineTabTriggerClass,
+  underlineTabsListClass,
+} from "@/components/ui-kits/tabs/tabs";
+import { AccessHistoryTab } from "./access-history/access-history-tab";
+
+const HISTORY_TAB = "history";
 
 export const PeopleManagementLoading = () => (
   <main className="flex flex-col p-6">
@@ -36,6 +47,12 @@ export const PeopleManagement = () => {
   const { queryParams, setQueryParams } = usePeopleFilterQueryParams();
   const projectGroupId = useProjectStore().selectedTenantGroup ?? undefined;
   const { can, isOwner } = useProjectPermissions(projectGroupId);
+  // The tab is in the address (`?tab=history`); only the owner has it, others always see the list (C1).
+  const [tab, setTab] = useQueryState(
+    "tab",
+    parseAsString.withDefault("").withOptions({ history: "push" }),
+  );
+  const showHistory = isOwner && tab === HISTORY_TAB && Boolean(projectGroupId);
   const { isLoading, isFetching, data } = useGetPeople({
     page: queryParams.page,
     pageSize: queryParams.pageSize,
@@ -94,18 +111,38 @@ export const PeopleManagement = () => {
           <InvitePeople existingEmails={existingEmails} canInvite={can("people", "invite")} />
         </div>
       </div>
+      {isOwner && (
+        <Tabs
+          className="mt-4"
+          value={showHistory ? HISTORY_TAB : "people"}
+          onValueChange={(value) => void setTab(value === HISTORY_TAB ? HISTORY_TAB : null)}
+        >
+          <TabsList className={underlineTabsListClass}>
+            <TabsTrigger value="people" className={underlineTabTriggerClass}>
+              {t("PEOPLE_MANAGEMENT.PEOPLE")}
+            </TabsTrigger>
+            <TabsTrigger value={HISTORY_TAB} className={underlineTabTriggerClass}>
+              {t("ACCESS_HISTORY.TAB")}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
       <div className="mb-5 mt-4 flex w-full flex-col">
-        <PeopleList
-          data={data}
-          canInvite={can("people", "invite")}
-          canRemove={can("people", "remove")}
-          isOwner={isOwner}
-          isPeopleLoading={isLoading || isFetching}
-          page={queryParams.page}
-          pageSize={queryParams.pageSize}
-          onPageChange={onPageChangeHandler}
-          onPageSizeChange={onPageSizeChangeHandler}
-        />
+        {showHistory && projectGroupId ? (
+          <AccessHistoryTab projectGroupId={projectGroupId} />
+        ) : (
+          <PeopleList
+            data={data}
+            canInvite={can("people", "invite")}
+            canRemove={can("people", "remove")}
+            isOwner={isOwner}
+            isPeopleLoading={isLoading || isFetching}
+            page={queryParams.page}
+            pageSize={queryParams.pageSize}
+            onPageChange={onPageChangeHandler}
+            onPageSizeChange={onPageSizeChangeHandler}
+          />
+        )}
       </div>
     </main>
   );

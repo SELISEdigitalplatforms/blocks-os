@@ -1,3 +1,5 @@
+using Functions.DomainService.TenantApp.Transfer;
+using Proxy.DomainService.Transfer;
 using Blocks.DataAccess;
 using Blocks.DataTransfer;
 using Blocks.DataTransfer.Jobs;
@@ -114,6 +116,7 @@ public sealed class LogicWorkerPart : IWorkerPart
         // notification sender (it publishes through Genesis, so AddBlocksNotifications below is needed too).
         services.AddBlocksDataAccessOnce();
         services.AddProxyServices();
+        services.AddProxyMigrationStep();
         services.AddSingleton(_ => new NodeQueueLanes());
         services.AddSingleton<IConsumer<AddExcuationNodeEvent>, AddExcuationNodeConsumer>();
         services.AddSingleton<IConsumer<WorkflowImportEvent>, WorkflowImportConsumer>();
@@ -134,6 +137,7 @@ public sealed class LogicWorkerPart : IWorkerPart
         // IScheduleService only (WorkflowService needs it). Hangfire and the schedule registry run in Scheduler.Worker.
         services.AddSchedulerServices();
         services.AddFunctionsServices(areaConfiguration);
+        services.AddFunctionMigration();
         services.AddSingleton<INodeExecutor, ActionFunctionNode>();
         services.AddStorageDomainServices();
         services.RegisterBlocksStorageServices();

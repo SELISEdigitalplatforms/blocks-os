@@ -85,7 +85,7 @@ describe("SettingsPage", () => {
 
   it("shows each environment's domain as a link", () => {
     render(<SettingsPage />);
-    const link = screen.getByRole("link", { name: /acme\.example\.com/ });
+    const link = screen.getByRole("link", { name: "acme.example.com" });
     expect(link.getAttribute("href")).toBe("https://acme.example.com");
   });
 

@@ -26,6 +26,7 @@ namespace Blocks.Lmt.Repositories.Logs
         private const string TraceIdField = "TraceId";
         private const string SpanIdField = "SpanId";
         private const string LevelField = "Level";
+        private const string IdField = "_id";
         private const string ServiceNameField = "ServiceName";
 
         public LogRepository(IBlocksSecret blocksSecret, IDbContextProvider dbContextProvider, ILogger<LogRepository> logger, IConfiguration configuration)
@@ -55,7 +56,9 @@ namespace Blocks.Lmt.Repositories.Logs
             int skip = 0)
         {
             var collection = _database.GetCollection<BsonDocument>(serviceName);
-            var sort = Builders<BsonDocument>.Sort.Descending(Constants.Timestamp);
+            // Many logs share a millisecond, so _id breaks the tie and keeps the order the same
+            // from one page to the next.
+            var sort = Builders<BsonDocument>.Sort.Descending(Constants.Timestamp).Descending(IdField);
             var projection = Builders<BsonDocument>.Projection.As<LogProjection>();
 
             var countTask = collection.CountDocumentsAsync(filter);
@@ -89,6 +92,7 @@ namespace Blocks.Lmt.Repositories.Logs
             var liveLogs = logs
                 .SelectMany(result => result.Logs)
                 .OrderByDescending(log => log.Timestamp)
+                .ThenByDescending(log => log.Id, StringComparer.Ordinal)
                 .ToList();
 
             // Stack traces are withheld from the live tail on purpose. This query runs with no
@@ -123,7 +127,7 @@ namespace Blocks.Lmt.Repositories.Logs
                 filter &= Builders<BsonDocument>.Filter.Eq("SpanId", query.Filter.SpanId);
 
             if (!string.IsNullOrWhiteSpace(query.Filter?.Level))
-                filter &= Builders<BsonDocument>.Filter.Eq("Level", query.Filter.Level);
+                filter &= Builders<BsonDocument>.Filter.In(LevelField, LogLevelNames.Matching(query.Filter.Level));
 
             // See the note in GetLogs(LiveLogRequest): unmarked (Kind.Unspecified) dates must be
             // read as UTC, otherwise Mongo's serializer shifts them by the server's offset.
@@ -144,6 +148,7 @@ namespace Blocks.Lmt.Repositories.Logs
             var logs = results
                 .SelectMany(result => result.Logs)
                 .OrderByDescending(log => log.Timestamp)
+                .ThenByDescending(log => log.Id, StringComparer.Ordinal)
                 .Skip(pageSize * page)
                 .Take(pageSize);
 
@@ -170,7 +175,7 @@ namespace Blocks.Lmt.Repositories.Logs
                 filter &= Builders<BsonDocument>.Filter.Eq("SpanId", request.Filter.SpanId);
 
             if (!string.IsNullOrWhiteSpace(request.Filter?.Level))
-                filter &= Builders<BsonDocument>.Filter.Eq("Level", request.Filter.Level);
+                filter &= Builders<BsonDocument>.Filter.In(LevelField, LogLevelNames.Matching(request.Filter.Level));
 
             // See the note in GetLogs(LiveLogRequest): unmarked (Kind.Unspecified) dates must be
             // read as UTC, otherwise Mongo's serializer shifts them by the server's offset.
@@ -178,7 +183,7 @@ namespace Blocks.Lmt.Repositories.Logs
                 filter &= Builders<BsonDocument>.Filter.Gte(Constants.Timestamp, LogTimeRange.AsUtc(request.Filter.StartDate));
 
             if (request.Filter?.EndDate != null)
-                filter &= Builders<BsonDocument>.Filter.Lt(Constants.Timestamp, LogTimeRange.AsUtc(request.Filter.EndDate));
+                filter &= BuildOlderThanFilter(LogTimeRange.AsUtc(request.Filter.EndDate.Value), request.Filter.BeforeId);
 
             var serviceNames = GetServiceNames(request.ServiceName, request.ServiceNames);
             var pageSize = Math.Max(request.PageSize, 1);
@@ -189,9 +194,25 @@ namespace Blocks.Lmt.Repositories.Logs
             var logs = results
                 .SelectMany(result => result.Logs)
                 .OrderByDescending(log => log.Timestamp)
+                .ThenByDescending(log => log.Id, StringComparer.Ordinal)
                 .Take(pageSize);
 
             return (logs.AsQueryable(), results.Sum(result => result.Count));
+        }
+
+        /// <summary>
+        /// Logs before <paramref name="endDate"/>. With <paramref name="beforeId"/>, the id of the oldest
+        /// log already read, it also takes the logs of that same millisecond that sort after it, which the
+        /// time alone would skip.
+        /// </summary>
+        private static FilterDefinition<BsonDocument> BuildOlderThanFilter(DateTime endDate, string? beforeId)
+        {
+            var filter = Builders<BsonDocument>.Filter;
+            if (!ObjectId.TryParse(beforeId, out var id))
+                return filter.Lt(Constants.Timestamp, endDate);
+
+            return filter.Lte(Constants.Timestamp, endDate)
+                & (filter.Lt(Constants.Timestamp, endDate) | filter.Lt(IdField, id));
         }
 
         // ── Archive/backup methods ───────────────────────────────────────────────

@@ -5,6 +5,7 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui-kits/popover/popover";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { isErrorWithErrors } from "@/lib/error";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { format, isThisYear, isToday } from "date-fns";
@@ -49,7 +50,8 @@ const describeVersion = (version: ISchemaVersionSummary) => {
  *
  * It also shows which published version the gateway serves, and opens the
  * version history, where an earlier version can be made live again. History is fetched only when
- * opened; failed reads leave publishing available.
+ * opened; failed reads leave publishing available. A member without `data-gateway::edit` sees the
+ * same status and history, without Publish and Roll back.
  */
 const publishStateOf = (isPublishing: boolean, hasFailed: boolean, pendingCount: number): PublishState => {
   if (isPublishing) return "publishing";
@@ -59,6 +61,7 @@ const publishStateOf = (isPublishing: boolean, hasFailed: boolean, pendingCount:
 
 export const PublishControl = () => {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
+  const canEdit = useCan()("data-gateway", "edit");
   const projectKey = useProjectStore().selectedProject?.tenantId || "";
   const { data: unadaptedChangeLogs } = useGetUnadaptedChangeLogs({ projectKey });
   const { mutateAsync: reloadSchemas, isPending: isPublishing } = useSchemasReload();
@@ -94,20 +97,34 @@ export const PublishControl = () => {
   // Nothing waiting: publishing is still allowed (it re-adapts the gateway), so
   // the control stays clickable but drops to the quietest styling in the bar.
   if (state === "clean") {
+    const published = (
+      <>
+        <Check className="h-3.5 w-3.5" />
+        <span className="hidden lg:inline">
+          {t("PUBLISH_CONTROL.PUBLISHED")}{liveVersion !== null && ` · v${liveVersion}`}
+        </span>
+      </>
+    );
     return (
       <div className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-lg border border-border/50">
-        <button
-          type="button"
-          onClick={publish}
-          aria-label={t("PUBLISH_CONTROL.PUBLISH")}
-          title={t("PUBLISH_CONTROL.EVERYTHING_IS_PUBLISHED_PUBLISHING")}
-          className="flex items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <Check className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">
-            {t("PUBLISH_CONTROL.PUBLISHED")}{liveVersion !== null && ` · v${liveVersion}`}
-          </span>
-        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={publish}
+            aria-label={t("PUBLISH_CONTROL.PUBLISH")}
+            title={t("PUBLISH_CONTROL.EVERYTHING_IS_PUBLISHED_PUBLISHING")}
+            className="flex items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {published}
+          </button>
+        ) : (
+          <div
+            title={t("PUBLISH_CONTROL.PUBLISHED")}
+            className="flex items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground"
+          >
+            {published}
+          </div>
+        )}
         <VersionHistory history={history} onOpenChange={setHistoryRequested} isError={historyError} className="border-l border-border/50" />
       </div>
     );
@@ -153,18 +170,20 @@ export const PublishControl = () => {
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={publish}
-          disabled={isPublishing}
-          className={cn(
-            "flex items-center gap-1.5 px-3 text-xs font-semibold transition-opacity disabled:opacity-70",
-            failed ? "bg-blocks-error-800 text-blocks-error-100" : "bg-warning-800 text-warning-50",
-          )}
-        >
-          <RotateCcw className={cn("h-3.5 w-3.5", isPublishing && "animate-spin")} />
-          {failed ? t("common:RETRY") : t("PUBLISH_CONTROL.PUBLISH")}
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={publish}
+            disabled={isPublishing}
+            className={cn(
+              "flex items-center gap-1.5 px-3 text-xs font-semibold transition-opacity disabled:opacity-70",
+              failed ? "bg-blocks-error-800 text-blocks-error-100" : "bg-warning-800 text-warning-50",
+            )}
+          >
+            <RotateCcw className={cn("h-3.5 w-3.5", isPublishing && "animate-spin")} />
+            {failed ? t("common:RETRY") : t("PUBLISH_CONTROL.PUBLISH")}
+          </button>
+        )}
       </div>
 
       <VersionHistory history={history} onOpenChange={setHistoryRequested} isError={historyError} className="h-8 rounded-lg border border-border/50" />
@@ -182,10 +201,11 @@ interface VersionHistoryProps {
 /**
  * The kept published versions, newest first, with the live one marked. Any
  * other version can be made live again after a confirmation that says what
- * changes and what does not.
+ * changes and what does not; that needs `data-gateway::edit`.
  */
 const VersionHistory = ({ history, className, onOpenChange, isError }: VersionHistoryProps) => {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
+  const canEdit = useCan()("data-gateway", "edit");
   const { mutateAsync: rollback, isPending: isRollingBack } = useSchemaRollback();
   const [isOpen, setIsOpen] = useState(false);
   const [rollbackTarget, setRollbackTarget] = useState<number | null>(null);
@@ -245,11 +265,12 @@ const VersionHistory = ({ history, className, onOpenChange, isError }: VersionHi
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {describeVersion(version)}
                   </span>
-                  {version.isCurrent ? (
+                  {version.isCurrent && (
                     <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-900/20 dark:text-green-400">
                       {t("PUBLISH_CONTROL.LIVE")}
                     </span>
-                  ) : (
+                  )}
+                  {!version.isCurrent && canEdit && (
                     <button
                       type="button"
                       onClick={() => setRollbackTarget(version.version)}

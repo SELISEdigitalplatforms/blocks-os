@@ -144,3 +144,51 @@ describe("EnvironmentFeatureGuard (SPEC37 H12–H16, C9, C10, C14)", () => {
     expect(screen.getByText("page content")).toBeTruthy();
   });
 });
+
+describe("EnvironmentFeatureGuard, pages of one mail and one user (SPEC38 §4, C15, C16)", () => {
+  it("the page of one mail needs email-management::mailbox (C16, E18)", () => {
+    const page = renderAt(
+      "/app/env-1/email-management/usage/x",
+      member(["email-management::view"]),
+    );
+    expect(page).not.toHaveBeenCalled();
+    expect(screen.getByText("You don't have access to Mailbox")).toBeTruthy();
+  });
+
+  it("with the mailbox the page of one mail opens (H13)", () => {
+    renderAt(
+      "/app/env-1/email-management/usage/x",
+      member(["email-management::view", "email-management::mailbox"]),
+    );
+    expect(screen.getByText("page content")).toBeTruthy();
+  });
+
+  it("the templates stay open with view only", () => {
+    renderAt("/app/env-1/email-management", member(["email-management::view"]));
+    expect(screen.getByText("page content")).toBeTruthy();
+  });
+
+  it("users::view alone does not open a user's page and sends nothing for that user (C15, E17)", () => {
+    const page = renderAt("/app/env-1/iam/user-detail/x", member(["users::view"]));
+    expect(page).not.toHaveBeenCalled();
+    expect(screen.getByText("You don't have access to User details")).toBeTruthy();
+  });
+
+  it.each(["details", "edit", "roles", "status", "reset", "revoke"])(
+    "users::%s opens a user's page (H14)",
+    (operation) => {
+      renderAt("/app/env-1/iam/user-detail/x", member(["users::view", `users::${operation}`]));
+      expect(screen.getByText("page content")).toBeTruthy();
+    },
+  );
+
+  it("an owner and Full open both pages as today (H15)", () => {
+    renderAt("/app/env-1/iam/user-detail/x", OPEN_ACCESS);
+    expect(screen.getByText("page content")).toBeTruthy();
+  });
+
+  it("Full in the environment opens the page of one mail", () => {
+    renderAt("/app/env-1/email-management/usage/x", member(["*"]));
+    expect(screen.getByText("page content")).toBeTruthy();
+  });
+});

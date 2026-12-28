@@ -223,7 +223,8 @@ namespace Notification.DomainService.Tests.Notifications
         {
             var act = () => _sut.GetNotificationsAsync(new GetNotificationsRequest());
 
-            await act.Should().ThrowAsync<InvalidOperationException>();
+            // 403 with a code (#551), not a server error.
+            (await act.Should().ThrowAsync<BlocksForbiddenException>()).Which.Code.Should().Be("USER_REQUIRED");
             _repo.Verify(r => r.GetNotificationsAsync(It.IsAny<GetNotificationsRequest>(), It.IsAny<InboxViewer>()), Times.Never);
         }
 

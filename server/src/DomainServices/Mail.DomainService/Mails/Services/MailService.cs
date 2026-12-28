@@ -87,9 +87,9 @@ namespace Mail.DomainService.Mails
 
             // Phone-as-email still reaches users only: each address must carry a user's phone number.
             // Before, this flag skipped the user check, so Send could mail any address.
-            var to = await _mailRepository.GetPhoneEmailAddressesOfUsers(request.To ?? []);
-            var cc = await _mailRepository.GetPhoneEmailAddressesOfUsers(request.Cc ?? []);
-            var bcc = await _mailRepository.GetPhoneEmailAddressesOfUsers(request.Bcc ?? []);
+            var to = await _mailRepository.GetPhoneRecipientsOfUsers(request.To ?? []);
+            var cc = await _mailRepository.GetPhoneRecipientsOfUsers(request.Cc ?? []);
+            var bcc = await _mailRepository.GetPhoneRecipientsOfUsers(request.Bcc ?? []);
             WarnIfRecipientsDropped("To", request.To, to);
             WarnIfRecipientsDropped("Cc", request.Cc, cc);
             WarnIfRecipientsDropped("Bcc", request.Bcc, bcc);
@@ -179,10 +179,10 @@ namespace Mail.DomainService.Mails
                 _logger.LogError(
                     "MAIL REJECTED (validation): itemId={ItemId} purpose={Purpose} language={Language} correlationId={CorrelationId} reasons={Reasons}",
                     mailToBeSent.ItemId,
-                    mailToBeSent.Name,
-                    mailToBeSent.Language,
-                    mailToBeSent.CorrelationId,
-                    string.Join(" | ", validationResult.Errors.Select(e => $"{e.PropertyName}: {e.ErrorMessage}")));
+                    MailLog.SingleLine(mailToBeSent.Name),
+                    MailLog.SingleLine(mailToBeSent.Language),
+                    MailLog.SingleLine(mailToBeSent.CorrelationId),
+                    MailLog.SingleLine(string.Join(" | ", validationResult.Errors.Select(e => $"{e.PropertyName}: {e.ErrorMessage}"))));
 
                 if (reportRejection && !mailToBeSent.IsTestMail)
                 {
@@ -233,9 +233,9 @@ namespace Mail.DomainService.Mails
 
             if (onlyUser)
             {
-                toUsers = await _mailRepository.GetEmailAdressOfUsers(request.To);
-                ccUsers = await _mailRepository.GetEmailAdressOfUsers(request.Cc);
-                bccUsers = await _mailRepository.GetEmailAdressOfUsers(request.Bcc);
+                toUsers = await _mailRepository.GetRecipientsOfUsers(request.To);
+                ccUsers = await _mailRepository.GetRecipientsOfUsers(request.Cc);
+                bccUsers = await _mailRepository.GetRecipientsOfUsers(request.Bcc);
 
                 // This lookup drops anything that is not a registered user and reports nothing, so
                 // a mail can reach fewer people than asked for and look entirely successful.
@@ -424,10 +424,10 @@ namespace Mail.DomainService.Mails
             _logger.LogInformation(
                 "MAIL PERSISTED: itemId={ItemId} purpose={Purpose} to={To} attachments={AttachmentCount} correlationId={CorrelationId}",
                 mailToBeSent.ItemId,
-                mailToBeSent.Name,
-                MailLog.Recipients(mailToBeSent.To),
+                MailLog.SingleLine(mailToBeSent.Name),
+                MailLog.SingleLine(MailLog.Recipients(mailToBeSent.To)),
                 MailLog.Count(mailToBeSent.Attachments),
-                mailToBeSent.CorrelationId);
+                MailLog.SingleLine(mailToBeSent.CorrelationId));
 
             return await _sendMailService.ProcessSendMailAsync(mailToBeSent);
         }

@@ -154,7 +154,7 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 | Key | Where | Note |
 |---|---|---|
 | `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
-| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
+| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache; `MaxBulkItems` (default 1000) also limits a GraphQL `insertMany` |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
 | `DataGateway:SchemaImport:PreviewDuplicateCheckBudgetSeconds` | Api appsettings (optional) | the overall time, in seconds, of one import review's unique-index duplicate checks; missing or not positive means 20 |
 | `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | the worker (data part) and the Api |

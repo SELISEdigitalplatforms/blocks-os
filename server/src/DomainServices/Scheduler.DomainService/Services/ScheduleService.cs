@@ -231,7 +231,7 @@ namespace Scheduler.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to delete schedule {ItemId} in the repository.", request.ItemId);
+                _logger.LogError(ex, "Failed to delete schedule {ItemId} in the repository.", LogValue.Clean(request.ItemId));
                 return CreateErrorResponse("delete_failed", "Failed to delete schedule");
             }
 
@@ -241,7 +241,7 @@ namespace Scheduler.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to enqueue schedule {ItemId} for unregistration.", request.ItemId);
+                _logger.LogError(ex, "Failed to enqueue schedule {ItemId} for unregistration.", LogValue.Clean(request.ItemId));
                 return CreateErrorResponse("enqueue_failed", "Failed to unregister schedule");
             }
 
@@ -368,7 +368,7 @@ namespace Scheduler.DomainService.Services
             var tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
             if (string.IsNullOrEmpty(tenantId))
             {
-                _logger.LogWarning("Schedule {ItemId} delete event enqueued with an empty TenantId; recurring-job id will not match reseed ids.", itemId);
+                _logger.LogWarning("Schedule {ItemId} delete event enqueued with an empty TenantId; recurring-job id will not match reseed ids.", LogValue.Clean(itemId));
             }
 
             return _messageClient.SendToConsumerAsync(new ConsumerMessage<ScheduleJobDeletedEvent>

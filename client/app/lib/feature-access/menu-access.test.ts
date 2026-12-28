@@ -51,10 +51,27 @@ describe("menusForAccess", () => {
     expect(list[list.length - 1].startsWith("|")).toBe(false);
   });
 
+  it("drops a group whose only entries left are disabled ones (#553)", () => {
+    const visible = menusForAccess(navigationMenus, holds([]));
+    const groups = visible.filter((menu) => menu.type === "menu" && menu.children?.length);
+    expect(ids(visible)).not.toContain("service-identity__secret-management");
+    groups.forEach((group) => expect(leafMenus([group])).not.toHaveLength(0));
+  });
+
+  it("drops a separator with only disabled entries after it (#553)", () => {
+    const visible = menusForAccess(navigationMenus, holds([]));
+    visible.forEach((menu, index) => {
+      if (menu.type !== "separator") return;
+      const rest = visible.slice(index + 1);
+      const end = rest.findIndex((item) => item.type === "separator");
+      expect(leafMenus(end === -1 ? rest : rest.slice(0, end)), menu.id).not.toHaveLength(0);
+    });
+  });
+
   it("an owner keeps everything", () => {
-    expect(leafMenus(menusForAccess(navigationMenus, () => true))).toHaveLength(
-      leafMenus(navigationMenus).length,
-    );
+    const visible = menusForAccess(navigationMenus, () => true);
+    expect(ids(visible)).toEqual(ids(navigationMenus));
+    expect(leafMenus(visible)).toHaveLength(leafMenus(navigationMenus).length);
   });
 });
 

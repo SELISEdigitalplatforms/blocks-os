@@ -25,7 +25,7 @@ export const MarkPill = ({ mark, unit = "actions", label, className }: MarkPillP
     case "full":
       text = t("PROJECT_ACCESS.MARK_FULL");
       spoken = t("PROJECT_ACCESS.MARK_FULL_SPOKEN");
-      tone = "bg-blocks-primary-700 text-white";
+      tone = "bg-blocks-primary-700 text-background";
       break;
     case "view":
       text = t("PROJECT_ACCESS.MARK_VIEW");

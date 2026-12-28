@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IProjectFeature } from "@blocks-identifier/models/project-access.model";
@@ -101,6 +101,15 @@ const menuRow = (name: string) => {
 const openMenu = (name: string) => fireEvent.click(menuRow(name));
 const cell = (action: string, environment: string) =>
   screen.getByRole("checkbox", { name: `${action} in ${environment}` });
+const clickSave = () =>
+  act(async () => fireEvent.click(screen.getByRole("button", { name: "Save changes" })));
+/** "Save changes" in the confirmation box (SPEC38 §4). */
+const confirmInBox = () =>
+  act(async () =>
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Save changes" }),
+    ),
+  );
 
 describe("PeopleAccessTab, the owner's screen (SPEC37 §4)", () => {
   beforeEach(() => {
@@ -134,6 +143,15 @@ describe("PeopleAccessTab, the owner's screen (SPEC37 §4)", () => {
     // Short names with the full name as tooltip.
     expect(screen.getAllByTitle("Production").length).toBeGreaterThan(0);
     expect(screen.getByText("Tomas sees no menus yet. Choose what they can do.")).toBeTruthy();
+  });
+
+  it("uses theme colours only, so the dark theme has no white cells or bars", () => {
+    const { container } = render(<PeopleAccessTab {...props()} />);
+    const white = () => container.querySelectorAll('[class~="bg-white"]');
+    expect(white()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^All console menus/ }));
+    expect(screen.getByRole("heading", { name: "All console menus" })).toBeInTheDocument();
+    expect(white()).toHaveLength(0);
   });
 
   it("ticking Rotate ticks View secrets, and Save sends only the changed environment (examples 1 and 2, H2, H4, C4)", async () => {
@@ -199,6 +217,8 @@ describe("PeopleAccessTab, the owner's screen (SPEC37 §4)", () => {
     expect(screen.getByText("Now: Full access, also to menus added later")).toBeTruthy();
     expect(screen.getByText("Includes reading secret values")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save changes" })));
+    // SPEC38 H10: a whole environment asks first.
+    await confirmInBox();
     expect(h.save.mock.calls[0][0].environments).toEqual({ "t-dev": ["*"] });
   });
 
@@ -490,8 +510,193 @@ describe("PeopleAccessTab, the owner's screen (SPEC37 §4)", () => {
     );
     fireEvent.click(cell("Reveal value", "Production"));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save changes" })));
+    // SPEC38 H10: Reveal value has a warning, so the box asks first.
+    await confirmInBox();
     expect(h.save.mock.calls[1][0].environments).toEqual({
       "t-prod": ["secrets::view", "secrets::reveal", "secrets::rotate"],
     });
   });
+});
+
+describe("PeopleAccessTab, confirmation before sensitive access (SPEC38 §4, §6.4)", () => {
+  beforeEach(() => {
+    h.features = {
+      data: { features: FEATURES, isSuccess: true },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+    h.save = vi.fn().mockResolvedValue({ isSuccess: true });
+    h.isSaving = false;
+  });
+
+  it("lists each newly given action with its warning, and saves only after confirming (H10, E1)", async () => {
+    render(<PeopleAccessTab {...props()} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Reveal value", "Production"));
+    await clickSave();
+    expect(h.save).not.toHaveBeenCalled();
+    const box = screen.getByRole("dialog");
+    expect(within(box).getByText("Give Tomas sensitive access?")).toBeTruthy();
+    expect(
+      within(box).getByText("Check these before you save. Tomas can use them within 30 seconds."),
+    ).toBeTruthy();
+    expect(within(box).getByText("Secret in Production")).toBeTruthy();
+    expect(within(box).getByText("Reveal value")).toBeTruthy();
+    expect(within(box).getByText("Shows the secret in plain text")).toBeTruthy();
+    await confirmInBox();
+    expect(h.save).toHaveBeenCalledTimes(1);
+    expect(h.save.mock.calls[0][0].environments).toEqual({
+      "t-prod": ["secrets::view", "secrets::reveal"],
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("an action without a warning saves at once (H11, E2)", async () => {
+    render(<PeopleAccessTab {...props()} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Rotate", "Production"));
+    await clickSave();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("removing a sensitive action never asks (E3)", async () => {
+    render(
+      <PeopleAccessTab
+        {...props({
+          sharedEnvironments: [
+            env("t-dev", []),
+            env("t-prod", ["secrets::view", "secrets::reveal"]),
+          ],
+        })}
+      />,
+    );
+    openMenu("Secret");
+    fireEvent.click(cell("Reveal value", "Production"));
+    await clickSave();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("an environment that was Full gives nothing new (E5)", async () => {
+    render(
+      <PeopleAccessTab
+        {...props({ sharedEnvironments: [env("t-dev", []), env("t-prod", ["*"])] })}
+      />,
+    );
+    openMenu("Secret");
+    fireEvent.click(cell("Rotate", "Production"));
+    await clickSave();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("project menus never open the box", async () => {
+    render(<PeopleAccessTab {...props()} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Environments/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Start migration in Whole project" }));
+    await clickSave();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("Full shows the Full block only, and a view ticked by the rule counts with its warning", async () => {
+    const user = userEvent.setup();
+    render(<PeopleAccessTab {...props()} />);
+    await user.click(screen.getByRole("combobox", { name: "All console menus in Development" }));
+    await user.click(screen.getByRole("option", { name: "Full" }));
+    openMenu("Brand new menu");
+    fireEvent.click(cell("Frobnicate", "Production"));
+    await clickSave();
+    const box = screen.getByRole("dialog");
+    expect(within(box).getByText("Development, the whole environment")).toBeTruthy();
+    expect(within(box).getByText("Full access, also to menus added later")).toBeTruthy();
+    expect(
+      within(box).getByText(
+        "Includes every sensitive action, such as reading secret values, the mailbox and logs",
+      ),
+    ).toBeTruthy();
+    expect(within(box).getByText("Brand new menu in Production")).toBeTruthy();
+    expect(within(box).getByText("Server warning")).toBeTruthy();
+    expect(within(box).queryByText("Secret in Development")).toBeNull();
+  });
+
+  it("says when the actions apply for a person who has not accepted yet", async () => {
+    render(<PeopleAccessTab {...props({ isPending: true })} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Reveal value", "Production"));
+    await clickSave();
+    expect(
+      screen.getByText(
+        "Check these before you save. Tomas can use them as soon as they accept the invitation.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("Cancel keeps every edit and sends no request (C13)", async () => {
+    render(<PeopleAccessTab {...props()} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Reveal value", "Production"));
+    await clickSave();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(
+      (cell("Reveal value", "Production") as HTMLButtonElement).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(screen.getByText("1 change not saved")).toBeTruthy();
+  });
+
+  it("a failed save closes the box, shows the reason and keeps the edits (C13)", async () => {
+    h.save = vi.fn().mockResolvedValue({ isSuccess: false, errors: { unknown_operation: "x" } });
+    render(<PeopleAccessTab {...props()} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Reveal value", "Production"));
+    await clickSave();
+    await confirmInBox();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByText("The list of actions has changed. Reload the page and try again."),
+    ).toBeTruthy();
+    expect(screen.getByText("1 change not saved")).toBeTruthy();
+  });
+
+  it("two clicks on Save changes in the box send one request (C14)", async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    h.save = vi.fn().mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    render(<PeopleAccessTab {...props()} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Reveal value", "Production"));
+    await clickSave();
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Save changes",
+    });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await act(async () => resolve({ isSuccess: true }));
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Cancel", "Escape"])(
+    "focus goes back to Save changes when the box closes with %s (§4 Accessibility)",
+    async (how) => {
+      render(<PeopleAccessTab {...props()} />);
+      openMenu("Secret");
+      fireEvent.click(cell("Reveal value", "Production"));
+      await clickSave();
+      const box = screen.getByRole("dialog");
+      if (how === "Cancel") fireEvent.click(within(box).getByRole("button", { name: "Cancel" }));
+      else fireEvent.keyDown(box, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save changes" })),
+      );
+    },
+  );
 });

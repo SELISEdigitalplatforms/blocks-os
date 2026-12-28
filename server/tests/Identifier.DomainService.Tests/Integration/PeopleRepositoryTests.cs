@@ -15,7 +15,7 @@ using Blocks.Genesis.Entities.Iam;
 namespace Identifier.DomainService.Tests.Integration
 {
     [Collection(MongoIntegrationCollection.Name)]
-    public class PeopleRepositoryTests
+    public partial class PeopleRepositoryTests
     {
         private readonly MongoIntegrationFixture _fixture;
 

@@ -67,6 +67,49 @@ describe("InfiniteScroll", () => {
     await waitFor(() => expect(props.topFn).toHaveBeenCalledTimes(1));
   });
 
+  it("offers a retry when older data fails, and keeps older data reachable", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const topFn = vi
+      .fn<() => Promise<Item[]>>()
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValueOnce([{ id: 0 }]);
+    render(
+      <InfiniteScroll<Item>
+        {...baseProps()}
+        topFn={topFn}
+        topErrorIndicator={(retry) => <button onClick={retry}>retry</button>}
+        initialData={[{ id: 1 }]}
+      />,
+    );
+    fireEvent.scroll(screen.getByTestId("infinite-scroll-container"));
+
+    fireEvent.click(await screen.findByText("retry"));
+
+    await waitFor(() => expect(screen.getAllByTestId("row")).toHaveLength(2));
+    expect(screen.queryByText("retry")).toBeNull();
+  });
+
+  it("drops polled rows it already shows, and does not announce them as new", async () => {
+    const pollingFn = vi
+      .fn<() => Promise<Item[]>>()
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockResolvedValue([{ id: 1 }, { id: 2 }]);
+    render(
+      <InfiniteScroll<Item>
+        {...baseProps()}
+        pollingInterval={30}
+        pollingFn={pollingFn}
+        getItemKey={(item) => String(item.id)}
+        initialData={[{ id: 1 }]}
+      />,
+    );
+    await waitFor(() => expect(pollingFn).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("bottom")).toBeNull();
+
+    await waitFor(() => expect(pollingFn.mock.calls.length).toBeGreaterThan(3));
+    expect(screen.getAllByTestId("row").map((row) => row.textContent)).toEqual(["1", "2"]);
+  });
+
   it("polls for newer data and surfaces the bottom indicator", async () => {
     const props = { ...baseProps(), pollingInterval: 30 };
     props.pollingFn = vi.fn(async () => [{ id: 99 }]);

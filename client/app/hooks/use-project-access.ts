@@ -1,14 +1,20 @@
 import { projectAccessService } from "@blocks-identifier/services/project-access.service";
 import {
+  IAccessHistoryQuery,
   IMenuGrant,
   ISaveAccessPolicyPayload,
   ISaveProjectAccessPayload,
   VIEW_ACTION,
 } from "@blocks-identifier/models/project-access.model";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 const ACCESS_KEY = ["identifier", "project-access"] as const;
+
+/** Everything about project access: the caller's own access, the feature list, the history. */
+export const PROJECT_ACCESS_KEY = ACCESS_KEY;
+/** The project's access history (SPEC38); refreshed by every People action that writes an entry. */
+export const PROJECT_ACCESS_HISTORY_KEY = [...ACCESS_KEY, "history"] as const;
 
 /**
  * The caller's own grants for a project group.
@@ -103,3 +109,15 @@ export const useSaveProjectAccess = () => {
       ]),
   });
 };
+
+/**
+ * One page of the project's access history (SPEC38). Owner only, and only while the tab is open:
+ * the People page sends no history request before that (§5).
+ */
+export const useProjectAccessHistory = (query: IAccessHistoryQuery, enabled: boolean) =>
+  useQuery({
+    queryKey: [...PROJECT_ACCESS_HISTORY_KEY, query],
+    queryFn: () => projectAccessService.getHistory(query),
+    enabled: enabled && Boolean(query.projectGroupId),
+    placeholderData: keepPreviousData,
+  });

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using DataGateway.DomainService.Helpers;
 
 namespace DataGateway.DomainService.Services.RegexAssistant
 {
@@ -43,7 +44,7 @@ namespace DataGateway.DomainService.Services.RegexAssistant
         {
             try
             {
-                _logger.LogInformation($"GenerateRegexPattern: Starting - Description: {request.Description}");
+                _logger.LogInformation($"GenerateRegexPattern: Starting - Description: {LogMasking.OneLine(request.Description)}");
                 var context = BuildRegexContext(request);
                 _logger.LogInformation($"GenerateRegexPattern: Context built");
 

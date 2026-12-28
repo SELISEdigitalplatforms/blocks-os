@@ -4,6 +4,7 @@ using Blocks.Genesis;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
+using DataGateway.DomainService.Helpers;
 
 namespace DataGateway.DomainService.DataSources;
 
@@ -222,7 +223,7 @@ public sealed class DataSourceClientCache : IDataSourceClientCache, IDisposable
             {
                 // Never the driver's text: its parse message holds the whole connection string.
                 _logger.LogWarning("[dsc] client-build-failed tenant={TenantId} secret={SecretId} error={ErrorType}",
-                    key.TenantId, key.SecretId, ex.GetType().Name);
+                    LogMasking.OneLine(key.TenantId), key.SecretId, ex.GetType().Name);
                 throw new DataSourceUnavailableException(DataSourceUnavailableException.ClientBuildMessage);
             }
 
@@ -243,7 +244,7 @@ public sealed class DataSourceClientCache : IDataSourceClientCache, IDisposable
             if (ex is DataSourceUnavailableException)
                 throw;
             _logger.LogWarning("[dsc] load-failed tenant={TenantId} secret={SecretId} error={ErrorType}",
-                key.TenantId, key.SecretId, ex.GetType().Name);
+                LogMasking.OneLine(key.TenantId), key.SecretId, ex.GetType().Name);
             throw new DataSourceUnavailableException(ex.Message, ex);
         }
     }

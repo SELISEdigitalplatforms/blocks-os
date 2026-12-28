@@ -79,7 +79,7 @@ namespace Mail.DomainService.Services
 
             return filesCollection.Find(filter).AnyAsync();
         }
-        public async Task<List<string>> GetEmailAdressOfUsers(IEnumerable<string> emails)
+        public async Task<List<string>> GetRecipientsOfUsers(IEnumerable<string> emails)
         {
             if (emails == null || !emails.Any())
             {
@@ -96,7 +96,7 @@ namespace Mail.DomainService.Services
 
             return results.Select(doc => doc[EmailField].AsString).Distinct().ToList();
         }
-        public async Task<List<string>> GetPhoneEmailAddressesOfUsers(IEnumerable<string> addresses)
+        public async Task<List<string>> GetPhoneRecipientsOfUsers(IEnumerable<string> addresses)
         {
             var found = new List<string>();
             var collection = GetCollectionByName<BsonDocument>("Users");

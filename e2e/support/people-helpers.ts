@@ -56,6 +56,14 @@ export async function waitForPeopleOwnerReady(
   await expect(invite).toBeVisible({ timeout: 30_000 })
 }
 
+/** Waits up to `timeout` for the locator; `isVisible({ timeout })` does not wait. */
+async function becomesVisible(locator: Locator, timeout: number): Promise<boolean> {
+  return expect(locator)
+    .toBeVisible({ timeout })
+    .then(() => true)
+    .catch(() => false)
+}
+
 /**
  * Inviting a brand-new / inactive email often does not insert its ProjectPeople
  * row synchronously: the backend may return invitation_requested or
@@ -71,7 +79,7 @@ export async function tryWaitForInvitedPersonRow(
   const maxAttempts = 3
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (await personRow.isVisible({ timeout: 8_000 }).catch(() => false)) {
+    if (await becomesVisible(personRow, 8_000)) {
       return true
     }
     if (attempt === maxAttempts - 1) break
@@ -87,7 +95,7 @@ export async function tryWaitForInvitedPersonRow(
     })
   }
 
-  return personRow.isVisible({ timeout: 5_000 }).catch(() => false)
+  return becomesVisible(personRow, 5_000)
 }
 
 /** @deprecated Prefer tryWaitForInvitedPersonRow — invite-send is the pass criterion. */

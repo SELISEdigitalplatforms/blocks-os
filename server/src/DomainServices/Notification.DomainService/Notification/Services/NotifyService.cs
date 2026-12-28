@@ -40,7 +40,7 @@ namespace DomainService.Notification
             }
 
             _publisher.Publish(ToRequest(notifyRequest));
-            _logger.LogInformation("Notify: {ConfigurationName} queued", notifyRequest.ConfigurationName);
+            _logger.LogInformation("Notify: {ConfigurationName} queued", notifyRequest.ConfigurationName?.ReplaceLineEndings(string.Empty));
             return new BaseResponse { IsSuccess = true };
         }
 

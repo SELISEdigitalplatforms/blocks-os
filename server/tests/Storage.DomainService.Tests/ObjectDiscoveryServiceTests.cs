@@ -380,6 +380,98 @@ public class ObjectDiscoveryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Shared_objects_behind_a_page_of_unshared_ones_are_found_546()
+    {
+        for (var i = 0; i < 5; i++) await SeedFile($"file-{i}", $"a-{i}.pdf", createdBy: "someone-else");
+        await SeedFile("shared-1", "y.pdf", createdBy: "someone-else");
+        await SeedFile("shared-2", "z.pdf", createdBy: "someone-else");
+        await GrantViewToTheCallerAsync("shared-1");
+        await GrantViewToTheCallerAsync("shared-2");
+
+        var first = await _discovery.GetSharedAsync(limit: 1);
+
+        first.Items.Select(item => item.ItemId).Should().Equal("shared-1");
+        first.HasMore.Should().BeTrue();
+        first.NextCursor.Should().NotBeNull();
+
+        var second = await _discovery.GetSharedAsync(cursor: first.NextCursor, limit: 1);
+
+        second.Items.Select(item => item.ItemId).Should().Equal("shared-2");
+        second.HasMore.Should().BeFalse();
+        second.NextCursor.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_shared_page_whose_reads_run_out_is_empty_but_can_be_followed_546()
+    {
+        // More unshared rows than one page may read (20 reads, at most 201 rows each).
+        await _db.GetCollection<ObjectItem>("ObjectItems").InsertManyAsync(Enumerable.Range(0, 4100).Select(i => ObjectItem.From(new File
+        {
+            ItemId = $"file-{i:D4}",
+            TenantId = "tenant-1",
+            OrganizationId = "org-1",
+            Name = $"secret-{i:D4}.pdf",
+            Type = StructureType.File,
+            AncestorIds = new List<string>(),
+            InheritsParentAccess = true,
+            CreatedBy = "someone-else",
+            CreatedDate = DateTime.UtcNow,
+        })));
+        await SeedFile("shared", "z.pdf", createdBy: "someone-else");
+        await GrantViewToTheCallerAsync("shared");
+
+        var first = await _discovery.GetSharedAsync(limit: 10);
+
+        first.Items.Should().BeEmpty();
+        first.HasMore.Should().BeTrue();
+        first.NextCursor.Should().NotBeNull();
+        ObjectCursor.Decode(first.NextCursor)!.Name.Should().BeEmpty("the caller may not see the last row read");
+
+        var second = await _discovery.GetSharedAsync(cursor: first.NextCursor, limit: 10);
+
+        second.Items.Select(item => item.ItemId).Should().Equal("shared");
+        second.HasMore.Should().BeFalse();
+        second.NextCursor.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("children")]
+    [InlineData("trash")]
+    public async Task Objects_behind_a_page_of_hidden_ones_are_found_546(string mode)
+    {
+        var archived = mode == "trash";
+        for (var i = 0; i < 5; i++)
+        {
+            await SeedFile($"hidden-{i}", $"doc-a-{i}.pdf", createdBy: "someone-else", archived: archived, objectAccessLevel: ObjectAccessLevel.Creator);
+        }
+        await SeedFile("visible", "doc-z.pdf", archived: archived);
+
+        var page = mode switch
+        {
+            "search" => await _discovery.SearchAsync("doc", limit: 2),
+            "children" => await _discovery.GetObjectAsync(null, limit: 2),
+            _ => await _discovery.GetTrashAsync(limit: 2),
+        };
+
+        page.Items.Select(item => item.ItemId).Should().Equal("visible");
+        page.HasMore.Should().BeFalse();
+        page.NextCursor.Should().BeNull();
+    }
+
+    private Task GrantViewToTheCallerAsync(string resourceId) => _accessRepository.GrantAsync(new ObjectAccessPolicy
+    {
+        ItemId = $"policy-{resourceId}",
+        TenantId = "tenant-1",
+        ResourceId = resourceId,
+        ResourceType = ObjectResourceType.File,
+        PrincipalType = ObjectPrincipalType.User,
+        PrincipalId = "user-1",
+        Permission = ObjectPermission.View,
+        Effect = ObjectEffect.Allow,
+    });
+
+    [Fact]
     public async Task Shared_objects_include_an_everyone_grant()
     {
         // Regression: ObjectDiscoveryService.MatchesSharePrincipal's switch was missing a case for

@@ -140,8 +140,8 @@ export const formatMailDateLong = (value: string | Date): string => {
 export const toPreview = (body: string | null | undefined, maxLength = 140): string => {
   if (!body) return "";
   const text = body
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script\b[^>]*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/\]\((?:https?:|mailto:)[^)]*\)/gi, "]")

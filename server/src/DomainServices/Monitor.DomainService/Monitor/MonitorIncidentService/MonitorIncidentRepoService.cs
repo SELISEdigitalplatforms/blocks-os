@@ -1,3 +1,4 @@
+using Monitor.DomainService.Shared.Utilities;
 using System.Globalization;
 using Blocks.Genesis;
 using Monitor.DomainService.Shared.DataAccess;
@@ -333,7 +334,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching downtime and incident counts for monitor {MonitorId}", monitorId);
+                _logger.LogError(ex, "Error fetching downtime and incident counts for monitor {MonitorId}", LogValue.Clean(monitorId));
                 return rangesInDays.Keys.ToDictionary(k => k, k => (0L, 0L));
             }
         }
@@ -473,7 +474,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching incident list by date range for MonitorId {MonitorId}", monitorId);
+                _logger.LogError(ex, "Error fetching incident list by date range for MonitorId {MonitorId}", LogValue.Clean(monitorId));
                 return new List<IncidentListSummary>();
             }
         }

@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Shared;
+using Localization.DomainService.Shared.Utilities;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.Extensions.Logging;
@@ -193,7 +194,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Module {ModuleId} was deleted, but its glossaries were not updated", moduleId);
+                _logger.LogError(ex, "Module {ModuleId} was deleted, but its glossaries were not updated", LogSafe.Value(moduleId));
             }
         }
 
@@ -379,7 +380,7 @@ namespace Localization.DomainService.Services
             catch (Exception ex)
             {
                 // The suggestion still runs, only without module context; the log carries no description text.
-                _logger.LogWarning(ex, "SuggestTranslation: module {ModuleId} lookup failed, continuing without module context", query.ModuleId);
+                _logger.LogWarning(ex, "SuggestTranslation: module {ModuleId} lookup failed, continuing without module context", LogSafe.Value(query.ModuleId));
             }
         }
 

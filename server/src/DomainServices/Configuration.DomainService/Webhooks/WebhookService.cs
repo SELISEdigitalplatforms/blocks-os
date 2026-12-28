@@ -2,6 +2,7 @@ using Blocks.Genesis;
 using Configuration.DomainService.Actions;
 using Configuration.DomainService.Shared.Services;
 using Microsoft.Extensions.Logging;
+using Configuration.DomainService.Shared.Secrets;
 
 namespace Configuration.DomainService.Webhooks;
 
@@ -158,7 +159,7 @@ public sealed class WebhookService : IWebhookService
             return ServiceOutcome<WebhookView>.BadRequest(WebhookErrorCodes.NameTaken);
         }
 
-        _logger.LogInformation("Webhook {WebhookId} created for host {Host}", entry.Id, WebhookAttemptRunner.HostOf(entry.Url));
+        _logger.LogInformation("Webhook {WebhookId} created for host {Host}", entry.Id, LogSafe.Value(WebhookAttemptRunner.HostOf(entry.Url)));
         return ServiceOutcome<WebhookView>.Ok(WebhookView.From(entry));
     }
 

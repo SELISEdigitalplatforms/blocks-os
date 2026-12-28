@@ -74,3 +74,34 @@ export const environmentName = (environment: string) =>
 /** "Prod" for a column header; the full name goes in the tooltip. */
 export const environmentShortName = (environment: string) =>
   textOr(`PROJECT_ACCESS.ENV_SHORT_${keyPart(environment)}`, environmentName(environment));
+
+/** Project menus: their names, action names and warnings (the server sends ids only). */
+export const PROJECT_MENU_KEYS: Record<string, string> = {
+  environments: "PEOPLE_ACCESS_TAB.ENVIRONMENTS",
+  people: "PEOPLE_ACCESS_TAB.PEOPLE",
+  repositories: "PEOPLE_ACCESS_TAB.REPOSITORIES",
+  settings: "PEOPLE_ACCESS_TAB.PROJECT_SETTINGS",
+};
+
+export const PROJECT_ACTION_KEYS: Record<string, string> = {
+  "environments::view": "PEOPLE_ACCESS_TAB.VIEW_ENVIRONMENTS",
+  "environments::migrate": "PEOPLE_ACCESS_TAB.START_MIGRATION",
+  "people::view": "PEOPLE_ACCESS_TAB.VIEW_MEMBERS",
+  "people::invite": "PEOPLE_ACCESS_TAB.INVITE_PEOPLE",
+  "people::remove": "PEOPLE_ACCESS_TAB.REMOVE_ACCESS",
+  "repositories::view": "PEOPLE_ACCESS_TAB.VIEW_REPOSITORIES",
+  "repositories::add": "PEOPLE_ACCESS_TAB.ADD_REPOSITORY",
+  "repositories::delete": "PEOPLE_ACCESS_TAB.DELETE_REPOSITORY",
+  "settings::view": "PEOPLE_ACCESS_TAB.VIEW_SETTINGS",
+  "settings::rename": "PEOPLE_ACCESS_TAB.RENAME_PROJECT",
+};
+
+export const PROJECT_WARNING_KEYS: Record<string, string> = {
+  "environments::migrate": "PEOPLE_ACCESS_TAB.OVERWRITES_DATA_IN_THE_TARGET",
+  "people::remove": "PEOPLE_ACCESS_TAB.REVOKES_A_PERSON",
+  "repositories::delete": "PEOPLE_ACCESS_TAB.TEARS_DOWN_RUNNING_DEPLOYMENTS",
+};
+
+/** The text of a key in `keys`, or null when the id has none. */
+export const textOf = (keys: Record<string, string>, id: string) =>
+  keys[id] ? tStatic(I18N_MODULE, keys[id]) : null;

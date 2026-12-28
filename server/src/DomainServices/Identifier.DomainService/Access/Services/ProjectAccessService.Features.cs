@@ -121,6 +121,9 @@ namespace Identifier.DomainService.Access.Services
                 .Where(row => project is not null || grants.ContainsKey(row.TenantId))
                 .Select(row => new ProjectPeopleGrantUpdate(row.ItemId, project, grants.GetValueOrDefault(row.TenantId)))]);
 
+            // After the change and before anything that honours the request's cancellation (C5).
+            await RecordAccessChangeAsync(request.ProjectGroupId, request.UserId, rows, project, grants);
+
             if (changed)
             {
                 await NotifyAccessChangedAsync(request.ProjectGroupId, request.UserId, cancellationToken);

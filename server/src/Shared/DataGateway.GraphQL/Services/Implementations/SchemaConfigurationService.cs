@@ -70,7 +70,7 @@ public class SchemaConfigurationService : ISchemaConfigurationService
             // The snapshot built a moment ago, so this is transient; the version is already live
             // and every pod, this one included, keeps retrying.
             _logger.LogWarning("Published version {Version} for tenant {TenantId}, but pod {Pod} had not rebuilt within {Timeout}; it keeps serving its previous version until the rebuild succeeds. Any build error is logged before this line",
-                result.Version, tenantId, SchemaLog.Pod, LocalRebuildTimeout);
+                result.Version, LogMasking.OneLine(tenantId), SchemaLog.Pod, LocalRebuildTimeout);
         }
 
         return result;
@@ -90,7 +90,7 @@ public class SchemaConfigurationService : ISchemaConfigurationService
         if (!rebuilt)
         {
             _logger.LogWarning("Rolled back tenant {TenantId} to version {Version}, but pod {Pod} had not rebuilt within {Timeout}; it keeps serving its previous version until the rebuild succeeds. Any build error is logged before this line",
-                tenantId, result.Version, SchemaLog.Pod, LocalRebuildTimeout);
+                LogMasking.OneLine(tenantId), result.Version, SchemaLog.Pod, LocalRebuildTimeout);
         }
 
         return result;

@@ -191,6 +191,23 @@ namespace Shared.Tests.Lmt.Integration
             rows.Select(r => r.Message).Should().BeEquivalentTo(["mail-row"]);
         }
 
+        [Fact]
+        public async Task GetRestoredLogsAsync_LevelFilter_MatchesDotNetAndPythonNames()
+        {
+            var requestId = Guid.NewGuid().ToString("N");
+            var dotnet = Log(requestId, Aug3, "dotnet", "blocks-iam-api");
+            var python = Log(requestId, Aug3, "python", "selise-ai-api");
+            var other = Log(requestId, Aug3, "other", "selise-ai-api");
+            (dotnet.Level, python.Level, other.Level) = ("Error", "ERROR", "INFO");
+            await SeedLogsAsync(requestId, dotnet, python, other);
+
+            var (rows, _) = await NewRepository().GetRestoredLogsAsync(
+                LogsRequest(requestId, filter: new GetLogsRequestFilter { Level = "Error" }));
+
+            rows.Select(r => r.Message).Should().BeEquivalentTo(["dotnet", "python"]);
+            rows.Should().OnlyContain(r => r.Id.Length == 24);
+        }
+
         /// <summary>
         /// Without this the restored list renders every row with a blank service badge, because the
         /// projection dropped the field the row was filtered on.

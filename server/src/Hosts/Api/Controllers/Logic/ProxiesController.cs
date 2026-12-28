@@ -507,7 +507,7 @@ namespace Api.Controllers.Logic
             var tenantId = await _accessAuthorizer.ResolveTenantIdAsync(Request);
             if (string.IsNullOrEmpty(tenantId))
             {
-                _logger.LogWarning("Proxy gateway: rejected {Method} {Path} — no tenant (x-blocks-key or token).", method, requestPath);
+                _logger.LogWarning("Proxy gateway: rejected {Method} {Path} — no tenant (x-blocks-key or token).", LogSafe.Value(method), LogSafe.Value(requestPath));
                 return GatewayError(ProxyExecutionOutcome.Unauthorized, 401, requestPath);
             }
 
@@ -519,7 +519,7 @@ namespace Api.Controllers.Logic
             var decision = await _accessAuthorizer.AuthorizeWithRolePermissionsAsync(Request, tenantId, policy, aborted); // a permission granted through the caller's roles counts too (#12283)
             if (decision.Status == EndpointAccessStatus.Unauthenticated)
             {
-                _logger.LogWarning("Proxy gateway: rejected unauthenticated {Method} {Path} (tenant {TenantId}).", method, requestPath, tenantId);
+                _logger.LogWarning("Proxy gateway: rejected unauthenticated {Method} {Path} (tenant {TenantId}).", LogSafe.Value(method), LogSafe.Value(requestPath), tenantId);
                 return GatewayError(ProxyExecutionOutcome.Unauthorized, 401, requestPath);
             }
 
