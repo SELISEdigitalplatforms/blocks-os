@@ -599,6 +599,21 @@ namespace Configuration.DomainService.Tests.Validators
             result.IsValid.Should().BeFalse();
         }
 
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public async Task Validate_MissingHost_Fails(string? host)
+        {
+            // Host is nullable on the request for the platform record only; every other record still needs one.
+            var request = ValidOutbound();
+            request.Host = host;
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.IsValid.Should().BeFalse();
+            result.Errors.Should().Contain(e => e.ErrorMessage == "Host is required.");
+        }
+
         [Fact]
         public async Task Validate_OutboundMissingSenderAddress_Fails()
         {
