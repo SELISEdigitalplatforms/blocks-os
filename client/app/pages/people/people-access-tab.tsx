@@ -809,7 +809,7 @@ export const PeopleAccessTab = ({
           {saveError}
         </p>
       )}
-      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t bg-white px-5 py-3">
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t bg-card px-5 py-3">
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span role="status" aria-live="polite" className="text-medium-emphasis">
             {status}
