@@ -45,6 +45,7 @@
   "CREATE_OIDC.TITLE_NEW": "New OIDC Client",
   "CREATE_OIDC.TOAST_CREATED": "OIDC Client created successfully",
   "CREATE_OIDC.TOAST_UPDATED": "OIDC Client updated successfully",
+  "CREATE_OIDC.TOAST_UPDATED_ROTATE_FOR_SECRET": "OIDC Client updated successfully. Use Rotate secret to get the client secret.",
   "CREATE_OIDC.TOKEN_LIFETIMES": "Token lifetimes",
   "CREATE_OIDC_UTILS.DURATION_DAYS_one": "{{count}} day",
   "CREATE_OIDC_UTILS.DURATION_DAYS_other": "{{count}} days",
