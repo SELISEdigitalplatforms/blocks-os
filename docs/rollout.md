@@ -70,7 +70,9 @@ on the command line: that puts the credentials in the shell history and in the p
       `lmt-blocks-os-net-react`) through os's RegisterService flow. Skip when it is not set.
 - [ ] `BLOCKS_VAULT_TYPE` on the Api and both workers is set as it is today.
 - [ ] In-cluster callers inventoried and every k8s-name caller repointed (`docs/in-cluster-callers.md`, section 2 filled).
-- [ ] `UserRateLimitPerSecond` on the Api set to the sum of today's five services' values.
+- [ ] `UserRateLimitPerSecond` on the Api set to the sum of today's five services' values, and checked against the data
+      gateway's traffic: signed-in gateway calls (GraphQL, REST, batch) count against it too. Settings:
+      `docs/devops-handoff.md`, "Data gateway rate limit".
 - [ ] The database user of the secret's `DatabaseConnectionString` may create and write `blocks_logic_scheduler`
       (Hangfire's database, created on the worker's first start with the scheduler part; `docs/devops-handoff.md`, scheduler part).
 - [ ] A dry run of both scripts changes nothing: `seed-root.js` ends with `0 would change, ... 0 refused` (the secret

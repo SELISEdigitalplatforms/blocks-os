@@ -87,7 +87,7 @@ namespace Api.Controllers.Data
         /// <param name="dataImportService">The data import service (from the action, so the constructor stays unchanged).</param>
         /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
         /// <returns>Acknowledged=true and the fileId; 400 INVALID_REQUEST; 401 AUTH_NOT_AUTHENTICATED; 403 IMPORT_NOT_ALLOWED;
-        /// 404 SCHEMA_NOT_LIVE or FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 501 ATOMIC_NOT_SUPPORTED; 500 IMPORT_NOT_QUEUED.</returns>
+        /// 404 SCHEMA_NOT_LIVE or FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 429 RATE_LIMITED; 501 ATOMIC_NOT_SUPPORTED; 500 IMPORT_NOT_QUEUED.</returns>
         [HttpPost("import-data")]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status400BadRequest)]
@@ -95,6 +95,7 @@ namespace Api.Controllers.Data
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status403Forbidden)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status413PayloadTooLarge)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status500InternalServerError)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status501NotImplemented)]
         public async Task<IActionResult> ImportData(

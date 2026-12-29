@@ -1,3 +1,5 @@
+using DataGateway.Rest.Errors;
+
 namespace DataGateway.Rest.Import;
 
 /// <summary>
@@ -11,6 +13,7 @@ public static class DataImportCodes
     public const string NotAuthenticated = "AUTH_NOT_AUTHENTICATED";
     public const string ImportNotAllowed = "IMPORT_NOT_ALLOWED";
     public const string ImportNotQueued = "IMPORT_NOT_QUEUED";
+    public const string RateLimited = GatewayProblemMapper.RateLimitedCode;
 
     // ---- the endpoint and the job ----
     public const string SchemaNotLive = "SCHEMA_NOT_LIVE";

@@ -29,6 +29,7 @@ public class GatewayProblemMapperTests
     [InlineData("AUTH_NOT_AUTHENTICATED", 401)]
     [InlineData("FORBIDDEN", 403)]
     [InlineData("NOT_FOUND", 404)]
+    [InlineData("RATE_LIMITED", 429)]
     [InlineData("VALIDATION_ERROR", 400)]
     public void GatewayException_CodeMapsToStatus(string code, int status)
     {

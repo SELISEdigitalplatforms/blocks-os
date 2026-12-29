@@ -36,6 +36,7 @@ namespace Api.Controllers.Data;
 [ProducesResponseType(typeof(GatewayProblem), StatusCodes.Status405MethodNotAllowed, RestActionResults.ProblemContentType)]
 [ProducesResponseType(typeof(GatewayProblem), StatusCodes.Status413PayloadTooLarge, RestActionResults.ProblemContentType)]
 [ProducesResponseType(typeof(GatewayProblem), StatusCodes.Status415UnsupportedMediaType, RestActionResults.ProblemContentType)]
+[ProducesResponseType(typeof(GatewayProblem), StatusCodes.Status429TooManyRequests, RestActionResults.ProblemContentType)]
 [ProducesResponseType(typeof(GatewayProblem), StatusCodes.Status500InternalServerError, RestActionResults.ProblemContentType)]
 public class DataGatewayController(IGatewayRestService service) : ControllerBase
 {
