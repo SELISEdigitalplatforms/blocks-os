@@ -284,7 +284,7 @@ namespace Identifier.DomainService.Migration
 
             var enforce = _memberAccessMode == MemberAccessMode.Enforce;
             _logger.LogWarning("Migration {Step} {Outcome}: user {UserId} lacks full access in {Environments}",
-                step, enforce ? "refused" : "audited", userId, string.Join(", ", lacking));
+                step, enforce ? "refused" : "audited", userId, LogValue.Clean(string.Join(", ", lacking)));
             return !enforce;
         }
 
