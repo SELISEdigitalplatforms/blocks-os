@@ -300,6 +300,7 @@ namespace Storage.DomainService.Services
                 return directoryDeletion.Status switch
                 {
                     DirectoryOperationStatus.Succeeded => TrashOperationResult.Success(),
+                    DirectoryOperationStatus.StorageDeleteFailed => TrashOperationResult.Failure(TrashOperationStatus.StorageDeleteFailed),
                     DirectoryOperationStatus.NotPermitted => TrashOperationResult.Failure(TrashOperationStatus.NotPermitted),
                     _ => TrashOperationResult.Failure(TrashOperationStatus.NotFound),
                 };
@@ -323,6 +324,11 @@ namespace Storage.DomainService.Services
                 ConfigurationName = file.ConfigurationName,
                 Permanent = true,
             });
+            if (FileManagementService.IsStorageDeleteFailure(deletion))
+            {
+                await AuditAsync(resourceId, ObjectResourceType.File, DeleteAuditAction, false, "storage delete failed", cancellationToken);
+                return TrashOperationResult.Failure(TrashOperationStatus.StorageDeleteFailed);
+            }
             if (!deletion.IsSuccess)
             {
                 return TrashOperationResult.Failure(TrashOperationStatus.NotFound);

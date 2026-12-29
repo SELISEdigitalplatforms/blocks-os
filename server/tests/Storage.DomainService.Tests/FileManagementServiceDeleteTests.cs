@@ -28,6 +28,7 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
     private const string FileId = "F1";
     private const string TenantId = "tenant-1";
 
+    private readonly Mock<Blocks.Genesis.IMessageClient> _messageClient = new();
     private readonly Mock<IFileRepository> _fileRepository = new();
     private readonly Mock<IStorageServiceFactory> _storageServiceFactory = new();
     private readonly Mock<IFileVersionRepository> _versionRepository = new();
@@ -95,7 +96,7 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
         Mock.Of<IValidator<GetPreSignedUrlForUploadRequest>>(),
         Mock.Of<IValidator<LocalStorageUploadRequest>>(),
         Mock.Of<IValidator<UpdateFileRequest>>(),
-        Mock.Of<Blocks.Genesis.IMessageClient>(),
+        _messageClient.Object,
         _accessResolver.Object,
         _accessRepository.Object,
         Mock.Of<IUploadKeyRouter>(),
@@ -549,6 +550,32 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
         _versionRepository.Verify(
             r => r.GetKeysReferencedByOtherFilesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>()), Times.Never);
         ShouldHaveCleanedUp(file);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_sftp_delete_is_reported_as_it_ended_and_announced_only_when_the_file_is_gone(bool deleted)
+    {
+        _storageStrategy = "SftpStorage";
+        var file = GivenFile("local.txt");
+        _storageService.Setup(s => s.DeleteFileAsync(It.IsAny<string>())).ReturnsAsync(deleted);
+
+        var response = await CreateSut().DeleteFileAsync(
+            new DeleteFileRequest { FileId = FileId, Permanent = true, EventQueueName = "deleted-files" });
+
+        response.IsSuccess.Should().Be(deleted);
+        _messageClient.Verify(
+            m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<DeleteFileRequest>>()), deleted ? Times.Once : Times.Never);
+        if (deleted)
+        {
+            ShouldHaveCleanedUp(file);
+        }
+        else
+        {
+            response.Errors.Should().Equal(new Dictionary<string, string> { ["SftpStorage"] = "file_delete_from_sftp_failed" });
+            ShouldNotHaveCleanedUp();
+        }
     }
 
     // C11

@@ -958,6 +958,15 @@ namespace Storage.DomainService.Services
             }
         }
 
+        private const string SftpStorageField = "SftpStorage";
+
+        /// <summary>
+        /// Whether a permanent delete was refused because the SFTP server did not delete the content. The cloud providers
+        /// throw in that case.
+        /// </summary>
+        internal static bool IsStorageDeleteFailure(BaseResponse? response) =>
+            response is { IsSuccess: false } && response.Errors?.ContainsKey(SftpStorageField) == true;
+
         public Task<BaseResponse> DeleteFileAsync(DeleteFileRequest deleteFileRequest)
             => DeleteFileAsync(deleteFileRequest, authorizeFile: true, forcePermanent: false);
 
@@ -1007,12 +1016,12 @@ namespace Storage.DomainService.Services
             var context = BlocksContext.GetContext();
             var tenantId = context?.TenantId ?? string.Empty;
 
-            bool success = await DeleteSingleFileFromStorageAsync(storageService, category, existingFile, tenantId);
-            if (success)
-            {
-                await CleanupDatabaseAsync(existingFile);
-                if (_objectItems is not null) await _objectItems.DeleteAsync(existingFile.ItemId);
-            }
+            // The rows stay, so the delete can be repeated, and no consumer is told that the file is gone.
+            if (!await DeleteSingleFileFromStorageAsync(storageService, category, existingFile, tenantId))
+                return CreateErrorResponse<BaseResponse>(SftpStorageField, "file_delete_from_sftp_failed");
+
+            await CleanupDatabaseAsync(existingFile);
+            if (_objectItems is not null) await _objectItems.DeleteAsync(existingFile.ItemId);
 
             if (!string.IsNullOrWhiteSpace(deleteFileRequest.EventQueueName))
             {

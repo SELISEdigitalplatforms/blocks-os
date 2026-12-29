@@ -332,6 +332,7 @@ namespace Api.Controllers.Data
         {
             TrashOperationStatus.Succeeded => Ok(new { resourceId }),
             TrashOperationStatus.NotPermitted => Forbid(),
+            TrashOperationStatus.StorageDeleteFailed => Conflict(new { message = "The storage server did not delete the content. The item is still in the trash; try again." }),
             _ => NotFound(new { message = $"Resource not found in trash: {resourceId}" }),
         };
     }

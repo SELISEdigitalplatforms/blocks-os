@@ -137,6 +137,7 @@ namespace Api.Controllers.Data
             return result.Status switch
             {
                 DirectoryOperationStatus.Succeeded => Ok(new { directoryId = request.DirectoryId }),
+                DirectoryOperationStatus.StorageDeleteFailed => Conflict(new { message = "The storage server did not delete every file. The directory was kept; try again." }),
                 DirectoryOperationStatus.NotEmpty => Conflict(new { message = "Empty the directory before deleting it permanently." }),
                 DirectoryOperationStatus.IsDefault => BadRequest(new { message = "This is a default directory and cannot be deleted." }),
                 DirectoryOperationStatus.NotPermitted => Forbid(),

@@ -24,6 +24,7 @@ namespace Storage.DomainService.Tests;
 public class DirectoryManagementServiceTests : IDisposable
 {
     private readonly IMongoDatabase _db;
+    private readonly HashSet<string> _filesTheServerKeeps = [];
     private readonly ObjectAccessRepository _accessRepository;
     private readonly FileDirectoryManagementService _directorys;
 
@@ -50,6 +51,8 @@ public class DirectoryManagementServiceTests : IDisposable
             .Setup(f => f.DeleteFileForDirectoryCascadeAsync(It.IsAny<DeleteFileRequest>()))
             .ReturnsAsync((DeleteFileRequest req) =>
             {
+                if (_filesTheServerKeeps.Contains(req.FileId))
+                    return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["SftpStorage"] = "file_delete_from_sftp_failed" } };
                 var file = fileRepo.GetFileByItemIdAsync(req.FileId).GetAwaiter().GetResult();
                 if (file is null) return new BaseResponse { IsSuccess = true };
                 versionRepo.DeleteFileVersionsAsync(file.ItemId).GetAwaiter().GetResult();
@@ -411,6 +414,25 @@ public class DirectoryManagementServiceTests : IDisposable
         result.IsSuccess.Should().BeTrue();
         (await Directories.CountDocumentsAsync(d => d.ItemId == "dir-1")).Should().Be(0);
         (await Files.CountDocumentsAsync(f => f.ItemId == "file-1")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_permanent_delete_keeps_the_directories_when_the_server_does_not_delete_a_file_and_can_be_repeated()
+    {
+        await SeedDirectory("dir-1", archived: true);
+        await SeedDirectory("child", parentId: "dir-1", ancestorIds: new List<string> { "dir-1" });
+        await SeedFile("file-1", "child");
+        _filesTheServerKeeps.Add("file-1");
+
+        var refused = await _directorys.DeleteDirectoryAsync("dir-1", permanent: true);
+
+        refused.Status.Should().Be(DirectoryOperationStatus.StorageDeleteFailed);
+        (await Directories.CountDocumentsAsync(d => d.ItemId == "dir-1" || d.ItemId == "child")).Should().Be(2);
+        (await Files.CountDocumentsAsync(f => f.ItemId == "file-1")).Should().Be(1);
+
+        _filesTheServerKeeps.Clear();
+        (await _directorys.DeleteDirectoryAsync("dir-1", permanent: true)).IsSuccess.Should().BeTrue();
+        (await Directories.CountDocumentsAsync(d => d.ItemId == "dir-1" || d.ItemId == "child")).Should().Be(0);
     }
 
     [Fact]

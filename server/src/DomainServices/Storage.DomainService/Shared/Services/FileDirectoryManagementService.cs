@@ -287,11 +287,19 @@ namespace Storage.DomainService.Services
 
                 foreach (var file in doomedFiles)
                 {
-                    await _fileManagementService.DeleteFileForDirectoryCascadeAsync(new DeleteFileRequest
+                    var deletion = await _fileManagementService.DeleteFileForDirectoryCascadeAsync(new DeleteFileRequest
                     {
                         FileId = file.ItemId,
                         ConfigurationName = file.ConfigurationName,
                     });
+
+                    // Keep the directories: without them the files left over could no longer be found or deleted.
+                    // Repeating the delete continues with those files.
+                    if (FileManagementService.IsStorageDeleteFailure(deletion))
+                    {
+                        await AuditAsync(directoryId, ObjectResourceType.Directory, "Delete", false, "storage delete failed", cancellationToken);
+                        return DirectoryOperationResult.Failure(DirectoryOperationStatus.StorageDeleteFailed);
+                    }
                 }
 
                 foreach (var id in doomedDirectoryIds)
