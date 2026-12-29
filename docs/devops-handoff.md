@@ -810,6 +810,10 @@ data part (`DataImportEventConsumer`, gated kind `DataImport`) imports the JSON 
   `LastUpdatedBy` and the `Create`, `Read`, `Update`, `Delete` access lists are stored as the file gives them; those it
   leaves out are stamped as on any insert. `IsDeleted` and `DeletedDate` are still refused, and so are all of these on
   REST and GraphQL inserts. User ids are not checked to exist. The request log still names who ran the import.
+- **Missing values never block an import.** A field left out, null or empty is accepted even when the schema requires it
+  or a validation rule would refuse it; the record is stored without it (or with its default). Values that are given are
+  still checked. A unique field is the exception MongoDB makes:
+  its unique index allows only one stored record without a value, so a second one is still refused.
 - **(d) Files are kept.** Imported files stay in the project's Storage (Data Gateway folder, Private) until someone deletes
   them by hand; they count against Storage.
 - The worker now hosts the gateway engine, its transactions and the after-write queue (a hosted service) for the data

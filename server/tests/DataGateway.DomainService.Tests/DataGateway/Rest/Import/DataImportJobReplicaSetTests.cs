@@ -99,14 +99,14 @@ public sealed partial class DataImportJobReplicaSetTests(MongoReplicaSetFixture 
     [Fact]
     public async Task Every_record_error_is_collected_not_only_the_first_C13()
     {
-        Bed.Serve("[" + string.Join(",", Enumerable.Range(0, 60).Select(i => $$"""{"Price":{{i}}}""")) + "]");
+        Bed.Serve("[" + string.Join(",", Enumerable.Range(0, 60).Select(i => $$"""{"Name":"n{{i}}","Price":"x"}""")) + "]");
 
         var outcome = await Bed.RunAsync();
 
         outcome.ErrorCode.Should().Be("VALIDATION_FAILED");
         outcome.Errors.Should().HaveCount(60);
         outcome.Errors.Select(e => e.Record).Should().Equal(Enumerable.Range(1, 60).Select(i => (int?)i));
-        outcome.Errors.Should().OnlyContain(e => e.Field == "Name");
+        outcome.Errors.Should().OnlyContain(e => e.Field == "Price");
         Bed.Count().Should().Be(0);
     }
 

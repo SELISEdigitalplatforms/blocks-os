@@ -392,7 +392,7 @@ public sealed partial class MongoGatewayDataEngine
         {
             try
             {
-                ValidateMutationInputOrThrow(inputs[i], schema, OperationLabelCreate, now);
+                ValidateMutationInputOrThrow(inputs[i], schema, OperationLabelCreate, now, allowMissingValues: command.AllowMissingValues);
             }
             catch (GatewayException ex) when (ex.FieldErrors is not null && ex.ItemIndex is null)
             {
@@ -958,11 +958,14 @@ public sealed partial class MongoGatewayDataEngine
         return defaults;
     }
 
-    private void ValidateMutationInputOrThrow(Dictionary<string, object?> input, SchemaDefinitionExtended schema, string operationLabel, DateTime nowUtc, BsonDocument? storedDocument = null)
+    private void ValidateMutationInputOrThrow(Dictionary<string, object?> input, SchemaDefinitionExtended schema, string operationLabel, DateTime nowUtc, BsonDocument? storedDocument = null, bool allowMissingValues = false)
     {
         var markup = CleanMarkup(input, schema, operationLabel);
-        ValidateRequiredFieldsOrThrow(input, schema, operationLabel);
+        if (!allowMissingValues)
+            ValidateRequiredFieldsOrThrow(input, schema, operationLabel);
         var r = input.Validate(schema, storedDocument is null ? null : WriteRules.ToRecord(storedDocument), nowUtc);
+        if (allowMissingValues)
+            r = WithoutMissingValueErrors(r, input);
         MarkupGuard.AddErrors(markup, r);
         if (!r.IsValid) { _logger.LogWarning("Validation failed for {Op} on schema {SchemaName}: {Errors}", operationLabel, schema.SchemaName, r.ErrorMessage); GatewayValidationError.Throw(r); }
     }

@@ -257,7 +257,7 @@ test.describe.serial("feature: Data Gateway JSON import API (#362, ticket #385)"
   test("step 3: 60 invalid records report 60 errors and list the first 50 (C13)", async () => {
     const fileId = await upload(
       "step3",
-      Array.from({ length: 60 }, (_, i) => ({ Price: i + 1 })),
+      Array.from({ length: 60 }, (_, i) => ({ Name: `I${i}_${ts}`, Price: "x" })),
     );
     const payload = await importAndWait(fileId, "step 3");
     expect(payload.IsSuccess).toBe(false);
@@ -269,7 +269,7 @@ test.describe.serial("feature: Data Gateway JSON import API (#362, ticket #385)"
     expect(errors.map((error) => error.Record)).toEqual(
       Array.from({ length: 50 }, (_, i) => i + 1),
     );
-    for (const error of errors) expect(error.Field).toBe("Name");
+    for (const error of errors) expect(error.Field).toBe("Price");
     expectErrorShape(payload);
   });
 

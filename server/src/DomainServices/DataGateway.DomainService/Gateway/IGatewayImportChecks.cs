@@ -14,10 +14,10 @@ namespace DataGateway.DomainService.Gateway;
 public interface IGatewayImportChecks
 {
     /// <summary>
-    /// For every record: the organisation rule, the required fields and validation rules (with the schema's default
-    /// values applied first, as the insert does: the records are changed), then across the file the reference rules
-    /// (ItemIds the file supplies count as existing, as in a batch), the unique fields and the supplied ItemIds
-    /// (<see cref="CheckUniquenessAsync"/>).
+    /// For every record: the organisation rule and the validation rules of the values it has, with the schema's default
+    /// values applied first, as the insert does (the records are changed). A field without a value is never an error,
+    /// required or not. Then across the file the reference rules (ItemIds the file supplies count as existing, as in a
+    /// batch), the unique fields and the supplied ItemIds (<see cref="CheckUniquenessAsync"/>).
     /// </summary>
     Task<IReadOnlyList<GatewayRecordError>> ValidateInsertsAsync(EntityModel entity, IReadOnlyList<Dictionary<string, object?>?> records);
 

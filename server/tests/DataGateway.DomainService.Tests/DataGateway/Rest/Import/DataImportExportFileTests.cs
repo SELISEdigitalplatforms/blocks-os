@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Blocks.Genesis.DataAccess.Rules;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Tests.Infrastructure;
@@ -183,15 +184,56 @@ public sealed class DataImportExportFileTests(MongoReplicaSetFixture fixture) : 
     }
 
     [Fact]
-    public async Task A_required_field_left_out_as_personal_data_says_so()
+    public async Task A_required_field_the_export_left_out_as_personal_data_does_not_block_the_import()
     {
         Bed.Serve(Export("""[{"ItemId":"p-1","Price":1}]""", pii: "\"Name\""));
 
-        var outcome = await Bed.RunAsync();
+        (await Bed.RunAsync()).Should().BeEquivalentTo(DataImportOutcome.Success(1));
 
-        var error = outcome.Errors.Should().ContainSingle().Subject;
-        error.Field.Should().Be("Name");
-        error.Message.Should().EndWith(DataImportCodes.OmittedPiiHint);
+        Bed.Stored().Single().Contains("Name").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("""{"Price":1}""")]
+    [InlineData("""{"Name":null,"Price":1}""")]
+    [InlineData("""{"Name":"","Price":1}""")]
+    [InlineData("{}")]
+    public async Task A_missing_required_value_does_not_block_the_import(string record)
+    {
+        Bed.Serve($"[{record}]");
+
+        (await Bed.RunAsync()).Should().BeEquivalentTo(DataImportOutcome.Success(1));
+
+        Bed.Count().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("""{"Name":"A"}""", true)]
+    [InlineData("""{"Name":"A","Code":null}""", true)]
+    [InlineData("""{"Name":"A","Code":""}""", true)]
+    [InlineData("""{"Name":"A","Code":"ab"}""", false)]
+    [InlineData("""{"Name":"A","Code":"abc"}""", true)]
+    public async Task Rules_check_only_the_values_that_are_given(string record, bool valid)
+    {
+        var code = Field("Code");
+        code.ValidationRule = new DataValidation
+        {
+            FieldName = "Code",
+            Validations =
+            [
+                new ValidationRule { Type = ValidationType.NotEmpty, IsActive = true },
+                new ValidationRule { Type = ValidationType.MinLength, Value = 3, IsActive = true },
+            ],
+        };
+        var bed = new DataImportJobBed(_fixture.CreateDatabase(), extraFields: [code]);
+        bed.Serve($"[{record}]");
+
+        var outcome = await bed.RunAsync();
+
+        outcome.IsSuccess.Should().Be(valid);
+        outcome.Errors.Count(e => e.Field == "Code").Should().Be(valid ? 0 : 1);
+        outcome.Errors.Should().HaveCount(valid ? 0 : 1);
+        bed.Count().Should().Be(valid ? 1 : 0);
     }
 
     [Theory]

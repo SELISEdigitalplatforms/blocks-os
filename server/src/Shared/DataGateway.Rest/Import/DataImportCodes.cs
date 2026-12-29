@@ -41,9 +41,6 @@ public static class DataImportCodes
     /// <summary>A message that would contain a value of the record is replaced by this (T5).</summary>
     public const string ValueHiddenMessage = "The value is not valid.";
 
-    /// <summary>Added to a required field's error when the export left that field out as personal data.</summary>
-    public const string OmittedPiiHint = "Exported files leave out personal data; add this field to the file.";
-
     /// <summary>The server's text for each job-level code (logged; the console words them from the code).</summary>
     public static string MessageFor(string code) => code switch
     {

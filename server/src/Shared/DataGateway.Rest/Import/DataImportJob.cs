@@ -38,7 +38,7 @@ public interface IDataImportJob
 /// <item>the system fields a record gives (audit fields and access lists, <see cref="ImportSystemFields"/>), checked and
 /// stored as sent; those it leaves out are stamped as on any insert;</item>
 /// <item>every record read as REST <c>insertMany</c> reads it and checked with the engine's own checks, every error
-/// collected (<c>VALIDATION_FAILED</c>);</item>
+/// collected (<c>VALIDATION_FAILED</c>); a field without a value is never an error, required or not;</item>
 /// <item>one transaction around the engine's <c>InsertManyAsync</c>; its after-write work runs only after the commit.</item>
 /// </list>
 /// Logs carry ids, counts, the outcome code and the duration, never a value of the file.
@@ -146,23 +146,14 @@ public sealed partial class DataImportJob(
         var outcome = await ValidateAndWriteAsync(entity, items, operationName, cancellationToken);
         return outcome.IsSuccess
             ? outcome with { SkippedCount = skipped }
-            : outcome with { Errors = outcome.Errors.Select(error => ForExport(error, positions, file.PiiFieldsOmitted)).ToList() };
+            : outcome with { Errors = outcome.Errors.Select(error => InFile(error, positions)).ToList() };
     }
 
-    /// <summary>An error with its record's number in the file, and why the field is missing when the export left it out.</summary>
-    private static DataImportError ForExport(DataImportError error, IReadOnlyList<int> positions, IReadOnlySet<string> piiFieldsOmitted)
-    {
-        if (error.Record is { } record && record >= 1 && record <= positions.Count)
-            error = error with { Record = positions[record - 1] + 1 };
-        return error is { ValidationType: RequiredType, Field: { } field } && piiFieldsOmitted.Contains(ListIndex().Replace(field, string.Empty))
-            ? error with { Message = $"{error.Message} {DataImportCodes.OmittedPiiHint}" }
+    /// <summary>An error with its record's number in the file.</summary>
+    private static DataImportError InFile(DataImportError error, IReadOnlyList<int> positions) =>
+        error.Record is { } record && record >= 1 && record <= positions.Count
+            ? error with { Record = positions[record - 1] + 1 }
             : error;
-    }
-
-    private const string RequiredType = "Required";
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"\[\d+\]", System.Text.RegularExpressions.RegexOptions.CultureInvariant, 1000)]
-    private static partial System.Text.RegularExpressions.Regex ListIndex();
 
     private async Task<DataImportOutcome> ValidateAndWriteAsync(EntityModel entity, IReadOnlyList<JsonElement> items, string operationName, CancellationToken cancellationToken)
     {
@@ -185,7 +176,7 @@ public sealed partial class DataImportJob(
                 // Each attempt reads the records again: an aborted attempt may have changed the ones it wrote.
                 var fresh = ReadRecords(bodies, entity).Records.Select(r => r!).ToList();
                 var response = await engine.InsertManyAsync(entity,
-                    new InsertManyCommand(operationName, new Lazy<List<Dictionary<string, object?>>>(() => fresh), systemValues));
+                    new InsertManyCommand(operationName, new Lazy<List<Dictionary<string, object?>>>(() => fresh), systemValues, AllowMissingValues: true));
                 return response.TotalImpactedData;
             }, cancellationToken);
             return DataImportOutcome.Success((int)inserted);

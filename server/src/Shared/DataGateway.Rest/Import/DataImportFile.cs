@@ -18,12 +18,11 @@ internal sealed class DataImportFile : IDisposable
 
     private readonly JsonDocument _document;
 
-    private DataImportFile(JsonDocument document, JsonElement records, bool isExport, IReadOnlySet<string> piiFieldsOmitted)
+    private DataImportFile(JsonDocument document, JsonElement records, bool isExport)
     {
         _document = document;
         Items = [.. records.EnumerateArray()];
         IsExport = isExport;
-        PiiFieldsOmitted = piiFieldsOmitted;
     }
 
     /// <summary>The records in file order, 1 to <see cref="DataImportJob.MaxRecords"/>; an item may still be no object.</summary>
@@ -31,9 +30,6 @@ internal sealed class DataImportFile : IDisposable
 
     /// <summary>Whether the schema data export wrote the file.</summary>
     public bool IsExport { get; }
-
-    /// <summary>The paths of the PII fields the export left out; empty for a plain array.</summary>
-    public IReadOnlySet<string> PiiFieldsOmitted { get; }
 
     /// <summary>
     /// The file's records for an import into <paramref name="schemaName"/>, or the job-level code of why it has none:
@@ -63,7 +59,7 @@ internal sealed class DataImportFile : IDisposable
         if (error is null && ((isExport && !root.TryGetProperty("records", out records)) || !HasRecords(records)))
             error = DataImportCodes.InvalidFile;
         if (error is null)
-            return (new DataImportFile(document, records, isExport, isExport ? OmittedPii(root) : new HashSet<string>()), null);
+            return (new DataImportFile(document, records, isExport), null);
 
         document.Dispose();
         return (null, error);
@@ -85,11 +81,6 @@ internal sealed class DataImportFile : IDisposable
 
     private static bool IsText(JsonElement root, string name, string expected) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.ValueEquals(expected);
-
-    private static HashSet<string> OmittedPii(JsonElement root) =>
-        root.TryGetProperty("piiFieldsOmitted", out var paths) && paths.ValueKind == JsonValueKind.Array
-            ? paths.EnumerateArray().Where(path => path.ValueKind == JsonValueKind.String).Select(path => path.GetString()!).ToHashSet(StringComparer.Ordinal)
-            : [];
 
     /// <summary>A record's own <c>ItemId</c>; null when it has none that is a non-empty string.</summary>
     public static string? ItemIdOf(JsonElement item) =>
