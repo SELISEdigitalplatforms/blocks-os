@@ -86,6 +86,11 @@ namespace Identifier.DomainService.Shared
                 return new BaseResponse { IsSuccess = true };
             }
 
+            if (await _projectRepository.IsCustomDomainVerifiedByAnotherProjectAsync(domain, tenantId).ConfigureAwait(false))
+            {
+                return DomainInUseError(domain, tenantId);
+            }
+
             var (verifySuccess, verifyMessage) = await VerifyDomainAsync(domain);
 
             if (!verifySuccess)
@@ -115,6 +120,18 @@ namespace Identifier.DomainService.Shared
 
             return new BaseResponse { IsSuccess = true };
         }
+
+        // Several projects may add the same custom domain, but only one may verify it. The proxy cannot
+        // tell them apart: once the first project's vhost and certificate are in place, a run for any
+        // other project would find the host configured and pass.
+        private BaseResponse DomainInUseError(string domain, string tenantId)
+        {
+            LogDomainInUse(LogValue.Clean(domain), tenantId);
+            return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "domain_in_use", $"The domain {domain} is already used by another project" } } };
+        }
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Domain {Domain} is already verified by another project; setup refused for tenant {TenantId}")]
+        private partial void LogDomainInUse(string domain, string tenantId);
 
         // Domains are stored inconsistently ("https://x", "x", trailing slash,
         // mixed case) — normalize before comparing

@@ -105,8 +105,13 @@ namespace Identifier.DomainService.Projects
             return await collection.Find(filter).FirstOrDefaultAsync();
         }
 
-        public async Task<bool> IsDomainUsedByAnotherProjectAsync(string normalizedDomain, string tenantId)
+        public async Task<bool> IsCustomDomainVerifiedByAnotherProjectAsync(string normalizedDomain, string tenantId)
         {
+            if (IdentifierHelper.ResolveDomainType(normalizedDomain) != DomainType.Custom)
+            {
+                return false;
+            }
+
             var collection = _clientDb.GetCollection<Tenant>(IdentifierConstants.TenantCollectionName);
 
             // Domains are stored as "x", "http://x" or "https://x", with or without a trailing
@@ -115,7 +120,13 @@ namespace Identifier.DomainService.Projects
             // GetByDomainAsync no longer routes to it, so its domains are free to reuse.
             // Ne(true) rather than Eq(false): a row without the flag is live, which is how Genesis reads it.
             var pattern = new BsonRegularExpression($"^(https?://)?{Regex.Escape(normalizedDomain)}/?$", "i");
-            var filter = Builders<Tenant>.Filter.ElemMatch(x => x.Applications, Builders<Applications>.Filter.Regex(a => a.Domain, pattern))
+            // The stored type is checked too: a deployment's own hosts can sit outside the platform
+            // domains above. Rows saved before the type existed are Unspecified and still count.
+            var application = Builders<Applications>.Filter;
+            var verifiedCustomDomain = application.Regex(a => a.Domain, pattern)
+                       & application.Eq(a => a.IsDomainVerified, true)
+                       & application.Nin(a => a.DomainType, [DomainType.PlatformDefault, DomainType.PlatformSubdomain]);
+            var filter = Builders<Tenant>.Filter.ElemMatch(x => x.Applications, verifiedCustomDomain)
                        & Builders<Tenant>.Filter.Ne(x => x.TenantId, tenantId)
                        & Builders<Tenant>.Filter.Ne(x => x.IsDisabled, true);
 
