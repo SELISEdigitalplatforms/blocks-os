@@ -61,6 +61,24 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
         return errors;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> FindStoredItemIdsAsync(EntityModel entity, IReadOnlyCollection<string> itemIds)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(itemIds);
+        if (itemIds.Count == 0)
+            return new HashSet<string>();
+        using var _ = GatewayOperationActivity.Measure(GatewayPhase.Validation);
+
+        var ids = new BsonArray(itemIds);
+        foreach (var itemId in itemIds)
+        {
+            if (ObjectId.TryParse(itemId, out var objectId))
+                ids.Add(objectId);
+        }
+        return await StoredIdsAsync(entity.Schema, ids);
+    }
+
     private static List<(int Index, Dictionary<string, object?> Input)> Parsed(IReadOnlyList<Dictionary<string, object?>?> records) =>
         records.Select((input, index) => (index, input)).Where(r => r.input is not null).Select(r => (r.index, r.input!)).ToList();
 
@@ -158,17 +176,22 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
         if (firsts.Count == 0)
             return;
 
-        var ids = new BsonArray(firsts.Select(first => first.Id));
+        var existing = await StoredIdsAsync(schema, new BsonArray(firsts.Select(first => first.Id)));
+        errors.AddRange(firsts
+            .Where(first => existing.Contains(first.Id))
+            .Select(first => new GatewayRecordError(first.Index, ItemIdFieldName, ItemIdExistsMessage, UniqueValidationType)));
+    }
+
+    /// <summary>Those of <paramref name="ids"/> the collection holds as an <c>_id</c>, as text.</summary>
+    private async Task<HashSet<string>> StoredIdsAsync(SchemaDefinitionExtended schema, BsonArray ids)
+    {
         var rows = await _repository.GetItemsAsync(
             schema.CollectionName,
             new BsonDocument(GraphQlConstant.DbEntityIdFieldName, new BsonDocument("$in", ids)),
             sort: null,
             projection: new BsonDocument(GraphQlConstant.DbEntityIdFieldName, 1),
             skip: 0,
-            limit: firsts.Count);
-        var existing = rows.Select(row => row[GraphQlConstant.DbEntityIdFieldName].ToString()).ToHashSet(StringComparer.Ordinal);
-        errors.AddRange(firsts
-            .Where(first => existing.Contains(first.Id))
-            .Select(first => new GatewayRecordError(first.Index, ItemIdFieldName, ItemIdExistsMessage, UniqueValidationType)));
+            limit: ids.Count);
+        return rows.Select(row => row[GraphQlConstant.DbEntityIdFieldName].ToString()!).ToHashSet(StringComparer.Ordinal);
     }
 }

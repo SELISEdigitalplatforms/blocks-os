@@ -378,7 +378,7 @@ test.describe.serial("feature: Data Gateway JSON import console (#362, ticket #3
   test("step 7: [], {}, 1001 records and broken JSON are refused in the browser (C3)", async () => {
     const cases: Array<[string, string, string]> = [
       ["empty.json", "[]", "The file has no records."],
-      ["object.json", "{}", "The file must be a JSON array of records, like the sample."],
+      ["object.json", "{}", "The file must be a JSON array of records, like the sample, or a data export of this schema."],
       [
         "too-many.json",
         JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({ Name: `T${i}` }))),

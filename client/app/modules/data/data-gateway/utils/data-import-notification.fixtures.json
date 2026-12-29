@@ -6,6 +6,7 @@
     "FileId": "f-1",
     "CorrelationId": "c-1",
     "ImportedCount": 2,
+    "SkippedCount": 0,
     "ErrorCode": null,
     "TotalErrorCount": 0,
     "Errors": [],
@@ -18,6 +19,7 @@
     "FileId": "f-1",
     "CorrelationId": "c-1",
     "ImportedCount": 0,
+    "SkippedCount": 0,
     "ErrorCode": "VALIDATION_FAILED",
     "TotalErrorCount": 60,
     "Errors": [
@@ -44,6 +46,7 @@
     "FileId": "f-1",
     "CorrelationId": "c-1",
     "ImportedCount": 0,
+    "SkippedCount": 0,
     "ErrorCode": "ATOMIC_NOT_SUPPORTED",
     "TotalErrorCount": 0,
     "Errors": [],

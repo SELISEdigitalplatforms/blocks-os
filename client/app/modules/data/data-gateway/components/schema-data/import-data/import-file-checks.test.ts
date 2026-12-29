@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkImportFile,
+  checkImportFile as checkFile,
   IMPORT_MAX_FILE_BYTES,
   STORAGE_DEFAULT_MAX_BYTES,
   STORAGE_MAX_BYTES_CEILING,
@@ -15,6 +15,22 @@ const fileOf = (text: string, name = "data.json", size?: number): File => {
 };
 const records = (count: number) =>
   JSON.stringify(Array.from({ length: count }, (_, i) => ({ Name: `N${i}` })));
+
+const checkImportFile = (file: File | null, storageLimit: number | null) =>
+  checkFile(file, storageLimit, "Order");
+const exportOf = (extra: Record<string, unknown> = {}) =>
+  fileOf(
+    JSON.stringify({
+      format: "blocks.data.schema-data-export",
+      formatVersion: 1,
+      schemaName: "Order",
+      exportedAt: "2026-12-10T08:15:00.000Z",
+      count: 1,
+      piiFieldsOmitted: [],
+      records: [{ ItemId: "a1", total: 1, CreatedDate: "2026-12-01T00:00:00.000Z" }],
+      ...extra,
+    }),
+  );
 
 describe("checkImportFile (§6.2)", () => {
   it("accepts a JSON array of 1 to 1000 records, with or without a byte order mark", async () => {
@@ -38,6 +54,25 @@ describe("checkImportFile (§6.2)", () => {
       key,
       values: undefined,
     });
+  });
+
+  it("accepts a data export of the same schema", async () => {
+    expect(await checkImportFile(exportOf(), null)).toEqual({ ok: true });
+  });
+
+  it.each([
+    ["of another schema", { schemaName: "Product" }, "CHECK_EXPORT_SCHEMA"],
+    ["of an unknown version", { formatVersion: 2 }, "CHECK_EXPORT_VERSION"],
+    ["without records", { records: undefined }, "CHECK_NOT_AN_ARRAY"],
+    ["with no records in it", { records: [] }, "CHECK_NO_RECORDS"],
+    [
+      "with more than 1000 records",
+      { records: Array.from({ length: 1001 }, () => ({})) },
+      "CHECK_TOO_MANY_RECORDS",
+    ],
+    ["with another format name", { format: "something-else" }, "CHECK_NOT_AN_ARRAY"],
+  ])("refuses an export %s", async (_, extra, key) => {
+    expect(await checkImportFile(exportOf(extra), null)).toMatchObject({ ok: false, key });
   });
 
   it("refuses more than 1000 records with the count", async () => {

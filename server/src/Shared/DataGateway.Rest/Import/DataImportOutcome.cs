@@ -6,10 +6,13 @@ namespace DataGateway.Rest.Import;
 /// </summary>
 public sealed record DataImportError(int? Record, string? Field, string Message, string? ValidationType);
 
-/// <summary>What one import job ended with. <see cref="Errors"/> holds every record error, in record order.</summary>
-public sealed record DataImportOutcome(bool IsSuccess, int ImportedCount, string? ErrorCode, IReadOnlyList<DataImportError> Errors)
+/// <summary>
+/// What one import job ended with. <see cref="Errors"/> holds every record error, in record order.
+/// <see cref="SkippedCount"/> counts the records of an export file left alone because their ItemId is already stored.
+/// </summary>
+public sealed record DataImportOutcome(bool IsSuccess, int ImportedCount, string? ErrorCode, IReadOnlyList<DataImportError> Errors, int SkippedCount = 0)
 {
-    public static DataImportOutcome Success(int importedCount) => new(true, importedCount, null, []);
+    public static DataImportOutcome Success(int importedCount, int skippedCount = 0) => new(true, importedCount, null, [], skippedCount);
 
     /// <summary>A job-level failure: no record errors (the console words it from the code).</summary>
     public static DataImportOutcome Failed(string code) => new(false, 0, code, []);

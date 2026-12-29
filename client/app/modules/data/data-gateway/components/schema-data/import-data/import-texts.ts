@@ -64,6 +64,8 @@ export function uploadFailureKey(reason: UploadFailure): string {
 
 const JOB_FAILURE_KEYS: Readonly<Record<string, string>> = {
   INVALID_FILE: "FAILURE_INVALID_FILE",
+  EXPORT_SCHEMA_MISMATCH: "FAILURE_EXPORT_SCHEMA",
+  EXPORT_VERSION_NOT_SUPPORTED: "FAILURE_EXPORT_VERSION",
   FILE_NOT_FOUND: "FAILURE_FILE_NOT_FOUND",
   FILE_TOO_LARGE: "FAILURE_FILE_TOO_LARGE",
   SCHEMA_NOT_LIVE: "FAILURE_SCHEMA_NOT_LIVE",
@@ -97,6 +99,25 @@ export function formatRecordError(
   if (error.field !== null) parts.push(error.field);
   parts.push(error.message);
   return parts.join(" · ");
+}
+
+/** The message of a success: how many records were imported, and how many of an export file already existed. */
+export function successMessage(
+  result: DataImportResult,
+  t: Translate,
+  formatNumber: (value: number) => string,
+): string {
+  const { importedCount, skippedCount } = result;
+  let imported: string;
+  if (importedCount === 0 && skippedCount > 0) imported = t(importKey("NO_NEW_RECORDS"));
+  else if (importedCount === 1) imported = t(importKey("ONE_RECORD_IMPORTED"));
+  else imported = t(importKey("RECORDS_IMPORTED"), { count: formatNumber(importedCount) });
+  if (skippedCount === 0) return imported;
+  const skipped =
+    skippedCount === 1
+      ? t(importKey("ONE_RECORD_SKIPPED"))
+      : t(importKey("RECORDS_SKIPPED"), { count: formatNumber(skippedCount) });
+  return `${imported} ${skipped}`;
 }
 
 /** The first message of a failure, for its toast: the first record error, or the job-level code's text. */

@@ -27,6 +27,12 @@ public interface IGatewayImportChecks
     /// soft-deleted records included. One query for the unique fields and one for the ItemIds.
     /// </summary>
     Task<IReadOnlyList<GatewayRecordError>> CheckUniquenessAsync(EntityModel entity, IReadOnlyList<Dictionary<string, object?>?> records);
+
+    /// <summary>
+    /// Those of <paramref name="itemIds"/> that are already stored, soft-deleted records included, whether stored as a
+    /// string or as an ObjectId (the data export writes both as text). One query.
+    /// </summary>
+    Task<IReadOnlySet<string>> FindStoredItemIdsAsync(EntityModel entity, IReadOnlyCollection<string> itemIds);
 }
 
 /// <summary>
