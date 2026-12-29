@@ -544,7 +544,10 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
         response.IsSuccess.Should().BeTrue();
         _storageService.Verify(s => s.DeleteFileAsync($"{TenantId}/{FileId}"), Times.Once);
         _storageService.Verify(s => s.TryDeleteFileAsync(It.IsAny<string>()), Times.Never);
-        _versionRepository.Verify(r => r.GetVersionKeysAsync(It.IsAny<string>()), Times.Never);
+        // One read of the keys, to keep what a copy still uses; an older file without keys needs no shared-key query.
+        _versionRepository.Verify(r => r.GetVersionKeysAsync(FileId), Times.Once);
+        _versionRepository.Verify(
+            r => r.GetKeysReferencedByOtherFilesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>()), Times.Never);
         ShouldHaveCleanedUp(file);
     }
 

@@ -82,6 +82,7 @@ namespace Storage.DomainService.Services
                 .Include(fileVersion => fileVersion.No)
                 .Include(fileVersion => fileVersion.CreatedBy)
                 .Include(fileVersion => fileVersion.ItemId)
+                .Include(fileVersion => fileVersion.StorageKey)
                 .Include(fileVersion => fileVersion.FileVerificationStatus);
             var collection = _dbContextProvider.GetCollection<FileVersion>(string.Format("{0}s", typeof(FileVersion).Name));
             return collection.Find(filter).Project<FileVersion>(projection).ToEnumerable();

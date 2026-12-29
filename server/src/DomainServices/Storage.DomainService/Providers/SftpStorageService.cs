@@ -164,20 +164,29 @@ namespace DomainService.Storage.Services
         }
 
         /// <summary>
-        /// The folder of one file, from <c>{tenantId}/{itemId}</c> or <c>{itemId}</c>, or null for any other shape. The item
+        /// The folder of one file, from <c>{tenantId}/{itemId}</c> or <c>{itemId}</c>, or of one of its versions, from
+        /// <c>{tenantId}/{itemId}/{versionId}</c>; null for any other shape. The item
         /// id is never optional: without it the folder would be the tenant's, and the delete is recursive.
         /// </summary>
         private string? BuildDeleteDirectory(string fileInfo)
         {
             var parts = (fileInfo ?? string.Empty).TrimStart('/').Split('/');
-            return parts.Length is 1 or 2 && parts.All(StorageKeySanitizer.IsPathSegment)
+            return parts.Length is 1 or 2 or 3 && parts.All(StorageKeySanitizer.IsPathSegment)
                 ? $"{_remoteBasePath}/{string.Join('/', parts)}"
                 : null;
+        }
+
+        /// <summary>Removes the file's folder after its last version folder.</summary>
+        private static void DeleteDirectoryIfEmpty(SftpClient client, string directory)
+        {
+            if (client.Exists(directory) && client.ListDirectory(directory).All(entry => entry.Name is "." or ".."))
+                client.DeleteDirectory(directory);
         }
 
         public async Task<bool> DeleteFileAsync(string fileInfo)
         {
             var remoteDirectory = BuildDeleteDirectory(fileInfo);
+            var isVersionFolder = fileInfo?.TrimStart('/').Count(c => c == '/') == 2;
             if (remoteDirectory == null)
             {
                 _logger.LogWarning("SFTP delete skipped: the file path has an unexpected format");
@@ -195,6 +204,9 @@ namespace DomainService.Storage.Services
                     {
                         DeleteDirectoryRecursive(client, remoteDirectory);
                     }
+
+                    if (isVersionFolder)
+                        DeleteDirectoryIfEmpty(client, remoteDirectory[..remoteDirectory.LastIndexOf('/')]);
                 });
 
                 client.Disconnect();

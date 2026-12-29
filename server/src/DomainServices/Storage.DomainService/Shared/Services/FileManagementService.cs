@@ -936,7 +936,9 @@ namespace Storage.DomainService.Services
 
                 if (category == StorageStrategyCategory.Local)
                 {
-                    return await storageService.DownloadFileAsync(source.Name, source.TenantId, source.FileId, source.VersionNo.ToString());
+                    return ResolveLocalPath(source.StorageKey, source.TenantId, source.FileId, source.VersionNo, source.Name) is { } path
+                        ? await storageService.DownloadFileAsync(path.Name, path.TenantId, path.FileId, path.Version)
+                        : null;
                 }
 
                 // Same key choice as GetFileUrlResponse: the version's own StorageKey survives renames.
@@ -1028,16 +1030,70 @@ namespace Storage.DomainService.Services
         {
             if (category == StorageStrategyCategory.Local)
             {
-                string filePath = string.IsNullOrEmpty(file.TenantId)
-                    ? $"{projectKey}/{file.ItemId}"
-                    : $"{file.TenantId}/{file.ItemId}";
-                return await storageService.DeleteFileAsync(filePath);
+                return await DeleteLocalFileAsync(
+                    storageService, file, string.IsNullOrEmpty(file.TenantId) ? projectKey ?? string.Empty : file.TenantId).ConfigureAwait(false);
             }
             else
             {
                 await DeleteCloudBlobsAsync(storageService, file, projectKey ?? string.Empty).ConfigureAwait(false);
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Deletes an SFTP file's stored content, except what a copy still uses. A copy's versions keep the source's
+        /// StorageKey, so its bytes lie in the source's folder:
+        /// <list type="bullet">
+        /// <item>nothing in the file's own folder is shared: the whole folder is deleted;</item>
+        /// <item>something is: only the version folders nobody else uses are deleted;</item>
+        /// <item>content in another file's folder is deleted with its last user.</item>
+        /// </list>
+        /// Returns false on the first failure, so the caller keeps the database rows and the delete can be repeated;
+        /// content that is already gone counts as deleted.
+        /// </summary>
+        private async Task<bool> DeleteLocalFileAsync(IStorageService storageService, File file, string tenantId)
+        {
+            var ownFolder = $"{tenantId}/{file.ItemId}";
+            var versions = await _versionRepository.GetVersionKeysAsync(file.ItemId).ConfigureAwait(false);
+            var folderByKey = LocalVersionFolders(versions, file.ItemId, tenantId);
+
+            var shared = folderByKey.Count == 0
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : new HashSet<string>(
+                    await _versionRepository.GetKeysReferencedByOtherFilesAsync(file.ItemId, folderByKey.Keys.ToList()).ConfigureAwait(false),
+                    StringComparer.Ordinal);
+
+            bool IsOwn(string folder) => folder.StartsWith(ownFolder + "/", StringComparison.Ordinal);
+            var ownFolderIsShared = folderByKey.Any(f => IsOwn(f.Value) && shared.Contains(f.Key));
+
+            var folders = folderByKey
+                .Where(f => !shared.Contains(f.Key) && (ownFolderIsShared || !IsOwn(f.Value)))
+                .Select(f => f.Value)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (!ownFolderIsShared)
+                folders.Add(ownFolder);
+
+            foreach (var folder in folders)
+            {
+                if (!await storageService.DeleteFileAsync(folder).ConfigureAwait(false))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>The version folder of every stored key of the file. A key that is not a valid path of this project is logged and left out.</summary>
+        private Dictionary<string, string> LocalVersionFolders(IEnumerable<FileVersion> versions, string fileId, string tenantId)
+        {
+            var folders = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var version in versions.Where(v => !string.IsNullOrEmpty(v.StorageKey)))
+            {
+                if (ResolveLocalPath(version.StorageKey, tenantId, fileId, version.No, string.Empty) is { } path)
+                    folders.TryAdd(version.StorageKey!, $"{path.TenantId}/{path.FileId}/{path.Version}");
+                else
+                    LogBlobSkipped(tenantId, fileId, version.ItemId, BlobDeleteOutcome.Skipped(0, "unsafe_key"), version.StorageKey!);
+            }
+            return folders;
         }
 
         /// <summary>
@@ -1366,15 +1422,15 @@ namespace Storage.DomainService.Services
                 return CreateErrorResponse<DownloadFileResponse>(accessError.field, accessError.message);
 
             // Validate file version
-            if (!ValidateFileVersions(existingFile, signatureString.FileVersion, out var fileValidationResponse))
+            if (!TrySelectVersion(existingFile, signatureString.FileVersion, out var fileValidationResponse, out var storageKey))
                 return fileValidationResponse;
 
             var storageServiceProvider = GetStorageService(configuration);
-            var fileStream = await storageServiceProvider.DownloadFileAsync(
-                fileValidationResponse.FileName,
-                existingFile.TenantId,
-                fileValidationResponse.FileId,
-                fileValidationResponse.FileVersion.ToString());
+            var path = ResolveLocalPath(
+                storageKey, existingFile.TenantId, existingFile.ItemId, fileValidationResponse.FileVersion, existingFile.Name);
+            var fileStream = path is null
+                ? null
+                : await storageServiceProvider.DownloadFileAsync(path.Name, path.TenantId, path.FileId, path.Version);
 
             if (fileStream == null)
                 return CreateErrorResponse<DownloadFileResponse>("download_from_sftp_server", "file_download_failed_from_sftp_server");
@@ -1477,8 +1533,13 @@ namespace Storage.DomainService.Services
             return true;
         }
 
-        public bool ValidateFileVersions(File file, long? version, out DownloadFileResponse response)
+        public bool ValidateFileVersions(File file, long? version, out DownloadFileResponse response) =>
+            TrySelectVersion(file, version, out response, out _);
+
+        /// <summary>Selects the requested or latest version; <paramref name="storageKey"/> is where its content is stored.</summary>
+        private bool TrySelectVersion(File file, long? version, out DownloadFileResponse response, out string? storageKey)
         {
+            storageKey = null;
             var fileVersions = _versionRepository.GetFileVersions(file.ItemId)?.ToList();
 
             if (fileVersions == null || fileVersions.Count == 0)
@@ -1513,6 +1574,7 @@ namespace Storage.DomainService.Services
                 return false;
             }
 
+            storageKey = selectedVersion.StorageKey;
             response = new DownloadFileResponse
             {
                 FileVersion = finalVersion,
@@ -1766,6 +1828,28 @@ namespace Storage.DomainService.Services
             foreach (var failure in failures)
                 errors.TryAdd(failure.PropertyName, failure.ErrorMessage);
             return errors;
+        }
+
+        /// <summary>The parts of a path on the SFTP server, below the configuration's base path.</summary>
+        private sealed record LocalPath(string TenantId, string FileId, string Version, string Name);
+
+        /// <summary>
+        /// Where a version's content lies on the SFTP server: its own StorageKey, which survives renames, copies and new
+        /// versions with another name. An older row without a key uses the path built from the file's current values.
+        /// Null when the key is not <c>{tenantId}/{fileId}/{version}/{name}</c> of this project.
+        /// </summary>
+        private static LocalPath? ResolveLocalPath(string? storageKey, string? tenantId, string fileId, long version, string name)
+        {
+            var project = tenantId ?? string.Empty;
+            if (string.IsNullOrEmpty(storageKey))
+                return new LocalPath(project, fileId, version.ToString(CultureInfo.InvariantCulture), name);
+
+            var parts = storageKey.Split('/');
+            return parts.Length == 4
+                && string.Equals(parts[0], project, StringComparison.Ordinal)
+                && parts.Skip(1).All(StorageKeySanitizer.IsPathSegment)
+                    ? new LocalPath(parts[0], parts[1], parts[2], parts[3])
+                    : null;
         }
 
         private static string BuildLocalStorageKey(string tenantId, string fileId, long version, string fileName) =>
