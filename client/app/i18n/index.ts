@@ -20,7 +20,7 @@
  * - `os.idp.auth` (306 keys): idp/authentication (rest)
  * - `os.idp.captcha` (43 keys): idp/captcha
  * - `os.idp.client-credentials` (87 keys): idp/authentication/components/(create-)client-credentials
- * - `os.idp.create-oidc` (110 keys): idp/authentication/components/create-oidc
+ * - `os.idp.create-oidc` (111 keys): idp/authentication/components/create-oidc
  * - `os.idp.data-access` (12 keys): idp/data-access (root)
  * - `os.idp.explorer` (65 keys): idp/data-access/explorer
  * - `os.idp.gateway` (350 keys): idp/data-access/gateway

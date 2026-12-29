@@ -27,6 +27,7 @@ import {
 } from "@blocks-idp/authentication/models/auth.oidc.model";
 import type { IOidcClientLoginPolicy } from "@blocks-idp/authentication/models/login-policy.model";
 import { describeClientLoginPolicy } from "@blocks-idp/authentication/utils/login-policy.util";
+import { isPublicOidcClient } from "@blocks-idp/authentication/utils/public-oidc-client.util";
 import { tStatic, useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import { OidcClientEditLink } from "../oidc-client-page/oidc-client-edit-link";
@@ -285,7 +286,7 @@ const OidcRowActions = ({
     <TableCell className="py-3.5 pl-4 text-left" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-center justify-start gap-1">
         <OidcClientEditLink itemId={item.itemId} />
-        {!item.isDeviceFlowClient && (
+        {!isPublicOidcClient(item) && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

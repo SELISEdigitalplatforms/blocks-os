@@ -199,6 +199,28 @@ describe("OIDCCard", () => {
     expect(h.showSuccessToast).toHaveBeenCalled();
   });
 
+  it.each([
+    ["public", { clientType: "public" }],
+    ["public in another case", { clientType: "Public" }],
+    // What `blocks new web` creates: the form shows it as a Web application.
+    ["public with tokens in cookies", { clientType: "public", useTokensCookie: true }],
+    ["device-flow", { isDeviceFlowClient: true }],
+  ])("offers no rotate for a %s client, only the other actions", (_name, stored) => {
+    renderCard(makeItem(stored));
+    expect(screen.queryByRole("button", { name: "Rotate client secret" })).toBeNull();
+    expect(screen.getByRole("button", { name: "edit-oidc" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disable OIDC client" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  it.each([
+    ["confidential", { clientType: "confidential" }],
+    ["untyped", { clientType: null }],
+  ])("offers rotate for a %s client", (_name, stored) => {
+    renderCard(makeItem(stored));
+    expect(screen.getByRole("button", { name: "Rotate client secret" })).toBeTruthy();
+  });
+
   it("shows an error toast when rotation fails", async () => {
     h.rotateSecret.mockResolvedValueOnce({ isSuccess: false, errors: "rotate failed" });
     const user = userEvent.setup();

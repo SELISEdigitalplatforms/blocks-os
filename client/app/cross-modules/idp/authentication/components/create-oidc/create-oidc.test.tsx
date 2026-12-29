@@ -119,6 +119,9 @@ const uriInput = (idx = 0) =>
 const submitButton = (name: "Add" | "Update" = "Add") =>
   screen.getByRole("button", { name }) as HTMLButtonElement;
 const lastPayload = () => h.saveOidc.mock.calls[0][0];
+const SECRET_DIALOG = { name: "Copy your client secret now" };
+const UPDATED = "OIDC Client updated successfully";
+const UPDATED_ROTATE = `${UPDATED}. Use Rotate secret to get the client secret.`;
 
 describe("CreateOIDC", () => {
   beforeEach(() => {
@@ -356,6 +359,8 @@ describe("CreateOIDC", () => {
 
     it("H3 / Example 2: saves a Mobile app client with an app-scheme URI", async () => {
       const user = userEvent.setup();
+      // IAM creates no secret for a public client.
+      h.saveOidc.mockResolvedValue({ isSuccess: true, itemId: "oidc-new", clientSecret: null });
       await openCreate(user);
       await user.type(screen.getByPlaceholderText("Enter client name"), "Klax");
       await user.click(radio("Mobile app"));
@@ -375,6 +380,21 @@ describe("CreateOIDC", () => {
       expect(h.showSuccessToast).toHaveBeenCalledWith({
         description: "OIDC Client created successfully",
       });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "New OIDC Client" })).toBeNull(),
+      );
+      expect(screen.queryByRole("dialog", SECRET_DIALOG)).toBeNull();
+    });
+
+    it("shows the secret of a new Web client once", async () => {
+      const user = userEvent.setup();
+      h.saveOidc.mockResolvedValue({ isSuccess: true, itemId: "oidc-new", clientSecret: "s3cret" });
+      await openCreate(user);
+      await user.type(screen.getByPlaceholderText("Enter client name"), "Portal");
+      await user.type(uriInput(), "https://portal.example.com/cb");
+      await user.click(submitButton());
+      const dialog = await screen.findByRole("dialog", SECRET_DIALOG);
+      expect(within(dialog).getByText("s3cret")).toBeTruthy();
     });
 
     it("H4: Mobile accepts an https redirect URI on a public domain", async () => {
@@ -503,6 +523,21 @@ describe("CreateOIDC", () => {
       expect(lastPayload().useTokensCookie).toBe(true);
       expect(lastPayload().requirePkce).toBe(true);
       expect(lastPayload().registerAsIdentityProvider).toBe(false);
+      expect(h.showSuccessToast).toHaveBeenCalledWith({ description: UPDATED_ROTATE });
+    });
+
+    it.each([
+      ["public", { clientType: "Public", useTokensCookie: true }],
+      ["confidential", { clientType: "confidential" }],
+      ["device-flow", { clientType: "public", isDeviceFlowClient: true }],
+    ])("keeps the plain message when a %s client stays one", async (_label, stored) => {
+      const user = userEvent.setup();
+      mockCredential(stored);
+      await openEdit(user);
+      await user.click(submitButton("Update"));
+      await waitFor(() =>
+        expect(h.showSuccessToast).toHaveBeenCalledWith({ description: UPDATED }),
+      );
     });
 
     it("edit still Mobile sends public, false, PKCE and no identity provider", async () => {

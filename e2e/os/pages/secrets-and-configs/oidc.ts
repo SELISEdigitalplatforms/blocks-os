@@ -139,6 +139,17 @@ export async function closeOneTimeSecretDialogFlow(
   return secret;
 }
 
+/**
+ * A public client has no secret, so its create opens no one-time dialog. The form closes in the
+ * same step that would open it: wait for that first, or the check passes too early.
+ */
+export async function expectNoOneTimeSecretDialogFlow(page: Page) {
+  await expect(page.getByRole("heading", { name: "New OIDC Client" })).toBeHidden({
+    timeout: 15000,
+  });
+  await expect(page.getByRole("dialog", { name: "Copy your client secret now" })).toHaveCount(0);
+}
+
 /** Creates a plain active OIDC client with one redirect URI, for specs that just need one. */
 export async function createBasicOidcClientFlow(
   page: Page,

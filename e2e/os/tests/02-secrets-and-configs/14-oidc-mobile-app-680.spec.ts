@@ -10,11 +10,11 @@ import {
   applicationTypeRadio,
   closeOidcClientPageFlow,
   closeOidcDialogFlow,
-  closeOneTimeSecretDialogFlow,
   countOidcRequests,
   deleteOidcClientFlow,
   expectApplicationTypeFlow,
   expectMobileLockedStateFlow,
+  expectNoOneTimeSecretDialogFlow,
   navigateToOidcFlow,
   nextOidcSave,
   oidcClientRow,
@@ -43,6 +43,10 @@ const createdToast = (page: Page) =>
   page.getByText("OIDC Client created successfully", { exact: true });
 const updatedToast = (page: Page) =>
   page.getByText("OIDC Client updated successfully", { exact: true });
+const updatedRotateToast = (page: Page) =>
+  page.getByText("OIDC Client updated successfully. Use Rotate secret to get the client secret.", {
+    exact: true,
+  });
 const uniqueName = (prefix: string) => `${prefix}-${Date.now()}`;
 
 /** Fills the single redirect entry and waits for the onChange validation to settle. */
@@ -102,8 +106,8 @@ test.describe("OIDC client application type (#680)", () => {
         expect(body.registerAsIdentityProvider).toBe(false);
         expect(body.redirectUris).toEqual([MOBILE_URI]);
         await expect(createdToast(page)).toBeVisible({ timeout: 15_000 });
-        // 2c271042: the secret is shown once after create; the dialog closes only with its button.
-        await closeOneTimeSecretDialogFlow(page, clientName, "created");
+        // blocks-iam#752: a public client has no secret, so there is nothing to show.
+        await expectNoOneTimeSecretDialogFlow(page);
       });
 
       await test.step("H6, H12, H11: reopen → Mobile preselected with the same URI; exactly one GET oidc-clients/{id}", async () => {
@@ -314,7 +318,8 @@ test.describe("OIDC client application type (#680)", () => {
         expect(body.clientType).toBe("confidential");
         expect(body.useTokensCookie).toBe(true);
         expect(body.redirectUris).toEqual([WEB_URI]);
-        await expect(updatedToast(page)).toBeVisible({ timeout: 15_000 });
+        // blocks-iam#752: it is confidential now, and only a rotate shows its secret.
+        await expect(updatedRotateToast(page)).toBeVisible({ timeout: 15_000 });
         // As above: wait out IAM's read-after-write cache before reading the stored client.
         await expect
           .poll(async () => String((await api!.get(id)).clientType).toLowerCase(), {
