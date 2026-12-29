@@ -18,7 +18,9 @@ import {
   useCompleteUpload,
   useGetPreSignedUrlForUpload,
   useUploadFile,
+  useUploadFileToLocalStorage,
 } from "@/modules/data/storage/hooks/use-storage-file";
+import { getStorageProvider } from "@/modules/data/storage/utils/storage-provider";
 import { isErrorWithErrors } from "@/lib/error";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@seliseblocks/genesis-os";
@@ -55,6 +57,9 @@ const MAX_FILES_IN_FLIGHT = 2;
 const DECLARED_SIZE_EXCEEDS_MAXIMUM = "declared_size_exceeds_maximum_allowed";
 const ACTUAL_SIZE_EXCEEDS_MAXIMUM = "actual_size_exceeds_maximum_allowed";
 
+/** Server code for a file the SFTP server did not accept (unreachable, wrong credentials, no write permission). */
+const SFTP_UPLOAD_FAILED = "file_upload_to_sftp_failed";
+
 /** The configured limit, or the documented default, capped at the platform ceiling. */
 const effectiveMaxFileSize = (maxFileSizeInBytes?: number): number =>
   Math.min(
@@ -65,6 +70,10 @@ const effectiveMaxFileSize = (maxFileSizeInBytes?: number): number =>
 /** Whether a rejected pre-signed request was refused because the declared size is over the limit. */
 const isDeclaredSizeRefusal = (errors: unknown): boolean =>
   !!errors && typeof errors === "object" && (errors as Record<string, unknown>).SizeInBytes === DECLARED_SIZE_EXCEEDS_MAXIMUM;
+
+/** Whether an SFTP upload was refused because the received file is over the limit. */
+const isActualSizeRefusal = (errors: unknown): boolean =>
+  !!errors && typeof errors === "object" && (errors as Record<string, unknown>).File === ACTUAL_SIZE_EXCEEDS_MAXIMUM;
 
 /**
  * Runs `task` for every item with at most `limit` running at once, starting them in order. Like
@@ -122,6 +131,8 @@ type UploadDmsFileModalProps = {
   onOpenChange: (value: boolean) => void;
   /** The configuration's name; the presign request sends it as `configurationName`. */
   name: string;
+  /** The configuration's stored provider. SFTP has no pre-signed URL, so its files are uploaded through the server. */
+  storageStrategy?: string | null;
   parentId?: string;
   dmsWorkspaceId: string;
   dmsWorkspaceName: string;
@@ -134,6 +145,7 @@ export const UploadDmsFileModal = ({
   open,
   onOpenChange,
   name,
+  storageStrategy,
   parentId = "",
   maxFileSizeInBytes,
   onUploadSuccess,
@@ -151,6 +163,9 @@ export const UploadDmsFileModal = ({
   const { mutateAsync: presignedMutate } = useGetPreSignedUrlForUpload();
   const { mutateAsync: uploadfileMutate } = useUploadFile();
   const { mutateAsync: completeUploadMutate } = useCompleteUpload();
+  const { mutateAsync: uploadToSftpMutate } = useUploadFileToLocalStorage();
+
+  const isSftp = getStorageProvider(storageStrategy).key === "sftp";
 
 
   const removeFile = (idx: number) => setFiles((prev) => prev.filter((_, i) => i !== idx));
@@ -165,7 +180,34 @@ export const UploadDmsFileModal = ({
     onOpenChange(nextOpen);
   };
 
+  const processSftpFile = async (file: File): Promise<FileOutcome> => {
+    const response = await uploadToSftpMutate({
+      File: file,
+      Name: file.name,
+      ProjectKey: projectKey,
+      ConfigurationName: name,
+      AccessModifier: accessModifier,
+      ObjectAccessLevel: objectAccessLevel || undefined,
+      ParentDirectoryId: parentId,
+      MetaData: "{}",
+      Tags: [],
+    });
+    if (response.isSuccess) return { name: file.name, status: "uploaded" };
+
+    if (isActualSizeRefusal(response.errors)) {
+      throw new Error(t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }));
+    }
+    const serverError = firstServerError(response.errors);
+    throw new Error(
+      !serverError || serverError === SFTP_UPLOAD_FAILED
+        ? t("UPLOAD_DMS_FILE_MODAL.SFTP_UPLOAD_FAILED")
+        : serverError,
+    );
+  };
+
   const processFile = async (file: File): Promise<FileOutcome> => {
+    if (isSftp) return processSftpFile(file);
+
     // Step 1: Get presigned URL. The backend decides whether completion is required for the
     // selected modifier under this configuration - the client only reports what it declared.
     const checksum = await computeSha256Hex(file);

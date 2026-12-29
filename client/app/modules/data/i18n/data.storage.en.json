@@ -325,6 +325,7 @@
   "UPLOAD_DMS_FILE_MODAL.REJECTED_FILE_EXCEEDS_SIZE_LIMIT": "rejected (file is larger than the {{size}} MB upload limit)",
   "UPLOAD_DMS_FILE_MODAL.REJECTED_REASON": "rejected ({{reason}})",
   "UPLOAD_DMS_FILE_MODAL.REMOVE_NAME": "Remove {{name}}",
+  "UPLOAD_DMS_FILE_MODAL.SFTP_UPLOAD_FAILED": "The SFTP server did not accept the file. Check that the server is reachable and the storage configuration is correct.",
   "UPLOAD_DMS_FILE_MODAL.STORAGE_ACCESS": "Storage access",
   "UPLOAD_DMS_FILE_MODAL.UPLOADING_2": "Uploading...",
   "UPLOAD_DMS_FILE_MODAL.UPLOADING_FILES_one": "Uploading {{count}} file…",

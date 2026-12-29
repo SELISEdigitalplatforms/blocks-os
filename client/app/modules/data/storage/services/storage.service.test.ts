@@ -114,6 +114,28 @@ describe("StorageService", () => {
       );
     });
 
+    it("sends tags as a JSON array, keeps an empty parent and leaves out omitted fields", async () => {
+      vi.mocked(http.post).mockResolvedValue(mockSuccessResponse);
+
+      await service.uploadFileToLocalStorage({
+        File: new File(["x"], "a.txt"),
+        MetaData: "{}",
+        Name: "a.txt",
+        ParentDirectoryId: "",
+        Tags: [],
+        AccessModifier: "Private",
+        ConfigurationName: "sftp",
+        ProjectKey: "project-key",
+        ObjectAccessLevel: undefined,
+      });
+
+      const form = vi.mocked(http.post).mock.calls.at(-1)![1] as FormData;
+      expect(form.get("Tags")).toBe("[]");
+      expect(form.get("ParentDirectoryId")).toBe("");
+      expect(form.has("ItemId")).toBe(false);
+      expect(form.has("ObjectAccessLevel")).toBe(false);
+    });
+
     it("should handle API errors", async () => {
       vi.mocked(http.post).mockRejectedValue(new Error("Local storage upload failed"));
 

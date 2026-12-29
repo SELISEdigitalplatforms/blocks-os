@@ -225,6 +225,9 @@ namespace Storage.DomainService.Services
                 return CreateErrorResponse<GetPreSignedUrlForUploadResponse>("Configuration", ConfigurationNotFound);
             }
 
+            if (IsLocalStorage(configuration))
+                return CreateErrorResponse<GetPreSignedUrlForUploadResponse>(StorageStrategyField, PreSignedUploadNotSupported);
+
             var declaredSizeError = ValidateDeclaredSize(request, configuration);
             if (declaredSizeError != null)
             {
@@ -266,6 +269,9 @@ namespace Storage.DomainService.Services
             {
                 return CreateErrorResponse<GetPreSignedUrlForUploadResponse>("Configuration", ConfigurationNotFound);
             }
+
+            if (IsLocalStorage(configuration))
+                return CreateErrorResponse<GetPreSignedUrlForUploadResponse>(StorageStrategyField, PreSignedUploadNotSupported);
 
             var declaredSizeError = ValidateDeclaredSize(request, configuration);
             if (declaredSizeError != null)
@@ -468,6 +474,18 @@ namespace Storage.DomainService.Services
             public required Dictionary<string, string> RequiredHeaders { get; init; }
             public required UploadKeyRoutingResult Routing { get; init; }
         }
+
+        private const string StorageStrategyField = "StorageStrategy";
+
+        /// <summary>
+        /// An SFTP-backed configuration has no pre-signed upload URL: its files go through
+        /// <see cref="UploadFileToLocalStorageAsync"/>. The upload is refused with this code before anything is written.
+        /// </summary>
+        private const string PreSignedUploadNotSupported = "pre_signed_upload_not_supported";
+
+        private static bool IsLocalStorage(StorageConfiguration configuration) =>
+            StorageTypes.TryGetCategory(configuration.StorageStrategy ?? string.Empty, out var category)
+            && category == StorageStrategyCategory.Local;
 
         private async Task<StorageConfiguration> GetConfigurationAsync(string? configurationName)
         {
@@ -1209,6 +1227,19 @@ namespace Storage.DomainService.Services
                 };
             }
 
+            // The console uploads at a storage's root with an empty parent. The file goes to the module's default
+            // folder, as it does for a pre-signed upload; the root listing shows folders only, so it would be hidden there.
+            // Null (in-process callers) still means no parent.
+            if (request.ParentDirectoryId is { Length: 0 } && string.IsNullOrEmpty(request.ItemId))
+            {
+                var defaultDirectory = await _directoryRepository
+                    .GetDefaultDirectoryByModuleNameAsync(nameof(ModuleName.Default_Cloud)).ConfigureAwait(false);
+                if (defaultDirectory is null)
+                    return CreateErrorResponse<LocalStorageUploadResponse>(nameof(request.ParentDirectoryId), "default_directory_not_found");
+
+                request.ParentDirectoryId = defaultDirectory.ItemId;
+            }
+
             var existingFile = string.IsNullOrEmpty(request.ItemId) ? null : await _fileRepository.GetFileByItemIdAsync(request.ItemId);
             if (existingFile is null && DmsValidationRules.NewFileNameError(request.Name) is { } nameError)
                 return NameRejected<LocalStorageUploadResponse>(nameError);
@@ -1621,9 +1652,6 @@ namespace Storage.DomainService.Services
                     Errors = new Dictionary<string, string> { { "access", "forbidden" } },
                 };
 
-            var latestFileVersionNumber = await _versionRepository.GetLatestFileVersionNumberAsync(existingFile.ItemId);
-            var newFileVersion = CreateNewFileVersion(existingFile.ItemId, latestFileVersionNumber);
-
             var configuration = await GetConfigurationAsync(request.ConfigurationName);
             if (configuration == null)
             {
@@ -1632,6 +1660,18 @@ namespace Storage.DomainService.Services
                     Errors = new Dictionary<string, string> { { "Configuration", ConfigurationNotFound } },
                 };
             }
+
+            if (IsLocalStorage(configuration))
+            {
+                return new CreateFileVersionResponse
+                {
+                    Errors = new Dictionary<string, string> { { StorageStrategyField, PreSignedUploadNotSupported } },
+                };
+            }
+
+            // Taking the next version number increments the file's version counter, so it waits until the upload is allowed.
+            var latestFileVersionNumber = await _versionRepository.GetLatestFileVersionNumberAsync(existingFile.ItemId);
+            var newFileVersion = CreateNewFileVersion(existingFile.ItemId, latestFileVersionNumber);
 
             var storageServiceProvider = GetStorageService(configuration);
 
