@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import {
   DmsItemType,
   type IDmsFileAndDirectoryInfo,
@@ -287,7 +288,7 @@ function setLocation(search: string) {
 }
 
 function renderDetail() {
-  return render(<StorageDetail />);
+  return render(<StorageDetail />, { wrapper: MemoryRouter });
 }
 
 /** The breadcrumb navigation of the page header. */
@@ -705,12 +706,22 @@ describe("StorageDetail", () => {
         fileId: "file-del",
         configurationName: "MyStore",
         projectKey: "t1",
+        permanent: false,
       }),
     );
     await waitFor(() =>
       expect(mocks.showSuccessToast).toHaveBeenCalledWith({
         description: "File Deleted successfully",
       }),
+    );
+  });
+
+  it("links to the trash, where a deleted item can be restored", async () => {
+    renderDetail();
+
+    expect(await screen.findByRole("link", { name: "Trash" })).toHaveAttribute(
+      "href",
+      "/storage/trash",
     );
   });
 
@@ -736,7 +747,10 @@ describe("StorageDetail", () => {
     await user.click(screen.getByRole("button", { name: /^yes$/i }));
 
     await waitFor(() =>
-      expect(mocks.deleteDirectory).toHaveBeenCalledWith({ directoryId: "fold-del" }),
+      expect(mocks.deleteDirectory).toHaveBeenCalledWith({
+        directoryId: "fold-del",
+        permanent: false,
+      }),
     );
     await waitFor(() =>
       expect(mocks.showSuccessToast).toHaveBeenCalledWith({
@@ -935,7 +949,10 @@ describe("StorageDetail", () => {
     await user.click(screen.getByRole("button", { name: /^yes$/i }));
 
     await waitFor(() =>
-      expect(mocks.deleteDirectory).toHaveBeenCalledWith({ directoryId: "fold-list" }),
+      expect(mocks.deleteDirectory).toHaveBeenCalledWith({
+        directoryId: "fold-list",
+        permanent: false,
+      }),
     );
   });
 
@@ -973,6 +990,7 @@ describe("StorageDetail", () => {
         fileId: "file-list",
         configurationName: "MyStore",
         projectKey: "t1",
+        permanent: false,
       }),
     );
   });

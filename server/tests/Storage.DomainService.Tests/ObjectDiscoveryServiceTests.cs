@@ -631,6 +631,40 @@ public class ObjectDiscoveryServiceTests : IDisposable
         (await Directories.Find(d => d.ItemId == "dir-1").FirstAsync()).IsArchived.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("file-1")]
+    [InlineData("dir-2")]
+    public async Task Restoring_one_item_from_a_deleted_directory_brings_the_directories_above_it_back(string restoredId)
+    {
+        await SeedDirectory("dir-1", "Reports", archived: true);
+        await SeedDirectory("dir-2", "2026", archived: true, ancestorIds: new List<string> { "dir-1" });
+        await SeedFile("file-1", "report.pdf", archived: true, ancestorIds: new List<string> { "dir-1", "dir-2" });
+        await SeedFile("sibling", "other.pdf", archived: true, ancestorIds: new List<string> { "dir-1" });
+
+        (await _discovery.RestoreAsync(restoredId)).IsSuccess.Should().BeTrue();
+
+        (await Directories.Find(d => d.ItemId == "dir-1").FirstAsync()).IsArchived.Should().BeFalse();
+        (await Directories.Find(d => d.ItemId == "dir-2").FirstAsync()).IsArchived.Should().BeFalse();
+        (await Files.Find(f => f.ItemId == "file-1").FirstAsync()).IsArchived.Should().BeFalse();
+        (await Files.Find(f => f.ItemId == "sibling").FirstAsync()).IsArchived.Should().BeTrue("only what was asked for is restored");
+    }
+
+    [Theory]
+    [InlineData("file-1")]
+    [InlineData("dir-2")]
+    public async Task Restoring_an_item_whose_directory_the_caller_cannot_restore_is_refused_and_changes_nothing(string restoredId)
+    {
+        await SeedDirectory("theirs", "Reports", createdBy: "someone-else", archived: true);
+        await GrantViewToAnotherUserAsync("theirs");
+        await SeedDirectory("dir-2", "2026", archived: true, ancestorIds: new List<string> { "theirs" });
+        await SeedFile("file-1", "report.pdf", archived: true, ancestorIds: new List<string> { "theirs" });
+
+        (await _discovery.RestoreAsync(restoredId)).Status.Should().Be(TrashOperationStatus.NotPermitted);
+
+        (await Directories.CountDocumentsAsync(d => !d.IsArchived)).Should().Be(0);
+        (await Files.CountDocumentsAsync(f => !f.IsArchived)).Should().Be(0);
+    }
+
     [Fact]
     public async Task Restoring_something_that_is_not_in_the_trash_reports_not_found()
     {

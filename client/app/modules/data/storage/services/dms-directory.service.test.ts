@@ -77,19 +77,19 @@ describe("DmsDirectoryService", () => {
     );
   });
 
-  it("defaults a delete to permanent removal", async () => {
+  it("moves a deleted directory to the trash by default", async () => {
     await service.deleteDirectory({ directoryId: "dir-1" });
 
     expect(http.post).toHaveBeenCalledWith(
       expect.stringContaining("/directory/delete-directory"),
-      { directoryId: "dir-1", permanent: true },
+      { directoryId: "dir-1", permanent: false },
     );
   });
 
-  it("forwards an explicit soft delete", async () => {
-    await service.deleteDirectory({ directoryId: "dir-1", permanent: false });
+  it("forwards an explicit permanent delete", async () => {
+    await service.deleteDirectory({ directoryId: "dir-1", permanent: true });
 
-    expect(http.post).toHaveBeenCalledWith(expect.any(String), { directoryId: "dir-1", permanent: false });
+    expect(http.post).toHaveBeenCalledWith(expect.any(String), { directoryId: "dir-1", permanent: true });
   });
 
   it("moves a directory to the root when no target is given", async () => {

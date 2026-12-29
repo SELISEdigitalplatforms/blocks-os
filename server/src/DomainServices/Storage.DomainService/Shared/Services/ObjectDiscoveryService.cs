@@ -252,6 +252,13 @@ namespace Storage.DomainService.Services
             var directory = await FindArchivedDirectoryAsync(resourceId, cancellationToken);
             if (directory is not null)
             {
+                // The caller's right to the directory itself comes first: a refused restore must change nothing.
+                if (await _resolver.ResolveAsync(Describe(directory), ObjectPermission.Delete, cancellationToken)
+                    && !await RestoreArchivedAncestorsAsync(resourceId, ObjectResourceType.Directory, directory.AncestorIds, cancellationToken))
+                {
+                    return TrashOperationResult.Failure(TrashOperationStatus.NotPermitted);
+                }
+
                 var restore = await _fileDirectoryManagementService.RestoreDirectoryAsync(resourceId, cancellationToken);
                 return restore.Status switch
                 {
@@ -273,6 +280,13 @@ namespace Storage.DomainService.Services
                 return TrashOperationResult.Failure(TrashOperationStatus.NotPermitted);
             }
 
+            // As the directory delete finds files: by the ancestor list or by the directory id, which older files may have alone.
+            List<string> above = [.. file.AncestorIds ?? [], .. string.IsNullOrEmpty(file.DirectoryId) ? Array.Empty<string>() : [file.DirectoryId]];
+            if (!await RestoreArchivedAncestorsAsync(resourceId, ObjectResourceType.File, above, cancellationToken))
+            {
+                return TrashOperationResult.Failure(TrashOperationStatus.NotPermitted);
+            }
+
             file.IsArchived = false;
             file.LastUpdatedBy = UserId;
             file.LastUpdatedDate = DateTime.UtcNow;
@@ -288,6 +302,50 @@ namespace Storage.DomainService.Services
 
             await AuditAsync(resourceId, ObjectResourceType.File, RestoreAuditAction, true, null, cancellationToken);
             return TrashOperationResult.Success();
+        }
+
+        /// <summary>
+        /// Takes the directories above a restored item out of the trash too. Otherwise the item would be in no listing at
+        /// all, and deleting its directory from the trash would delete the restored item with it. Only the directories
+        /// themselves come back; whatever else is in them stays in the trash. False = the caller may not restore one of
+        /// them, and nothing was changed.
+        /// </summary>
+        private async Task<bool> RestoreArchivedAncestorsAsync(
+            string resourceId, ObjectResourceType resourceType, List<string>? ancestorIds, CancellationToken cancellationToken)
+        {
+            if (ancestorIds is not { Count: > 0 }) return true;
+
+            var archived = await (await Directories.FindAsync(
+                    Builders<FileDirectory>.Filter.In(d => d.ItemId, ancestorIds)
+                    & Builders<FileDirectory>.Filter.Eq(d => d.IsArchived, true),
+                    cancellationToken: cancellationToken))
+                .ToListAsync(cancellationToken);
+            if (archived.Count == 0) return true;
+
+            foreach (var ancestor in archived)
+            {
+                if (await _resolver.ResolveAsync(Describe(ancestor), ObjectPermission.Delete, cancellationToken)) continue;
+                await AuditAsync(resourceId, resourceType, RestoreAuditAction, false, "its directory is in the trash", cancellationToken);
+                return false;
+            }
+
+            foreach (var ancestor in archived)
+            {
+                ancestor.IsArchived = false;
+                ancestor.LastUpdatedBy = UserId;
+                ancestor.LastUpdatedDate = DateTime.UtcNow;
+                await Directories.UpdateOneAsync(
+                    Builders<FileDirectory>.Filter.Eq(d => d.ItemId, ancestor.ItemId),
+                    Builders<FileDirectory>.Update
+                        .Set(d => d.IsArchived, false)
+                        .Set(d => d.LastUpdatedBy, ancestor.LastUpdatedBy)
+                        .Set(d => d.LastUpdatedDate, ancestor.LastUpdatedDate),
+                    cancellationToken: cancellationToken);
+                if (_objectItemWriter is not null) await _objectItemWriter.UpsertAsync(ancestor, cancellationToken);
+                await AuditAsync(ancestor.ItemId, ObjectResourceType.Directory, RestoreAuditAction, true, "with an item in it", cancellationToken);
+            }
+
+            return true;
         }
 
         public async Task<TrashOperationResult> DeleteFromTrashAsync(string resourceId, CancellationToken cancellationToken = default)
