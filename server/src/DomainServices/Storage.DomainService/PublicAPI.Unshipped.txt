@@ -201,6 +201,8 @@ DomainService.Configuration.PlatformStorageSource.PlatformStorageSource(Microsof
 DomainService.Configuration.PlatformStorageSource.RootScope() -> DomainService.Configuration.StorageConfigScope?
 DomainService.Configuration.PlatformStorageSource.RootTenantId.get -> string?
 DomainService.Configuration.StorageConfigurationProvider.StorageConfigurationProvider(Blocks.Genesis.IKeyValueStore! keyValueStore, DomainService.Configuration.IConfigurationRepository! legacy, DomainService.Configuration.IStorageSecretAccessor! secrets, Microsoft.Extensions.Logging.ILogger<DomainService.Configuration.StorageConfigurationProvider!>! logger, DomainService.Configuration.IPlatformStorageSource? platform) -> void
+DomainService.Configuration.StorageSettings.HostKeyFingerprint.get -> string?
+DomainService.Configuration.StorageSettings.HostKeyFingerprint.set -> void
 DomainService.Configuration.StorageSettings.IsPlatformManaged.get -> bool
 DomainService.Configuration.StorageSettings.IsPlatformManaged.set -> void
 const DomainService.Configuration.PlatformStorageSource.RootTenantIdKey = "RootTenantId" -> string!

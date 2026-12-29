@@ -12,6 +12,13 @@ const MAX_EXPIRY_SECONDS = 604_800;
 /** Upper bound for a configured maximum file size (100 MB), matching the backend's own limit. */
 const MAX_FILE_SIZE_MB = 100;
 
+/** 32 bytes in Base64, as `ssh-keygen -l` prints them; the padding is optional. */
+const SHA256_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}=?$/;
+
+/** One or more SHA-256 fingerprints, separated by commas. Empty means the server's key is not checked. */
+const isHostKeyFingerprintList = (value: string) =>
+  value === "" || value.split(",").every((item) => SHA256_FINGERPRINT.test(item.trim()));
+
 /**
  * `isEditMode` controls whether the provider-identity/credential fields below are required.
  * They are hidden (not just disabled) in the edit-mode form - see save-storage-configuration.tsx -
@@ -54,6 +61,7 @@ export const buildStorageConfigurationFormSchema = (isEditMode: boolean) =>
       userName: z.string().trim().nullable(),
       password: z.string().trim().nullable(),
       remoteBasePath: z.string().trim().nullable(),
+      hostKeyFingerprint: z.string().trim(),
       uploadUrlExpirySeconds: z
         .string()
         .trim()
@@ -104,9 +112,18 @@ export const buildStorageConfigurationFormSchema = (isEditMode: boolean) =>
       uploadCompletionRequiredFor: z.array(z.enum(["Public", "Private"])),
     })
     .superRefine((data, ctx) => {
-      if (isEditMode) return;
-
       const { storageStrategy } = data;
+
+      // Also checked in edit mode: unlike the rest of the address, the server's key can change.
+      if (storageStrategy === "SftpStorage" && !isHostKeyFingerprintList(data.hostKeyFingerprint)) {
+        ctx.addIssue({
+          path: ["hostKeyFingerprint"],
+          code: "custom",
+          message: tStatic(I18N_MODULE, "UTILS.HOST_KEY_FINGERPRINT_IS_INVALID"),
+        });
+      }
+
+      if (isEditMode) return;
 
       const requireFields = (fields: (keyof typeof data)[], messages: Record<string, string>) => {
         fields.forEach((field) => {
@@ -166,6 +183,7 @@ export const storageConfigurationFormDefaultValue: StorageConfigurationFormValue
   cloudStorageRegionEndPoint: "",
   connectionString: "",
   remoteBasePath: "",
+  hostKeyFingerprint: "",
   host: null,
   port: "",
   userName: "",
@@ -196,6 +214,7 @@ export function toStorageConfigurationFormValues(
     port: configuration.port,
     userName: configuration.userName,
     remoteBasePath: configuration.remoteBasePath,
+    hostKeyFingerprint: configuration.hostKeyFingerprint ?? "",
     uploadUrlExpirySeconds: String(configuration.uploadUrlExpirySeconds ?? 600),
     downloadUrlExpirySeconds: String(configuration.downloadUrlExpirySeconds ?? 300),
     maxFileSizeInMb: String(
