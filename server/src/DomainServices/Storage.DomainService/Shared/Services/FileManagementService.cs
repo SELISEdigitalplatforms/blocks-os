@@ -1003,7 +1003,7 @@ namespace Storage.DomainService.Services
                 return CreateSuccessResponse<BaseResponse>();
             }
 
-            var configuration = await GetConfigurationAsync(deleteFileRequest.ConfigurationName ?? existingFile.ConfigurationName);
+            var configuration = await GetDeleteConfigurationAsync(existingFile.ConfigurationName, deleteFileRequest.ConfigurationName);
             if (configuration == null)
             {
                 return CreateErrorResponse<BaseResponse>("Configuration", ConfigurationNotFound);
@@ -1033,6 +1033,22 @@ namespace Storage.DomainService.Services
             }
 
             return CreateSuccessResponse<BaseResponse>();
+        }
+
+        /// <summary>
+        /// The configuration a file's content is deleted from: the one it was stored with. Another one would not find the
+        /// content, count it as already deleted and remove the file's records, which leaves the content behind for good.
+        /// The caller's name is used only when the file has none (older files) or its configuration no longer exists.
+        /// </summary>
+        private async Task<StorageConfiguration?> GetDeleteConfigurationAsync(string? storedName, string? requestedName)
+        {
+            if (string.IsNullOrWhiteSpace(storedName))
+                return await GetConfigurationAsync(requestedName).ConfigureAwait(false);
+
+            var configuration = await GetConfigurationAsync(storedName).ConfigureAwait(false);
+            if (configuration is null && !string.IsNullOrWhiteSpace(requestedName))
+                configuration = await GetConfigurationAsync(requestedName).ConfigureAwait(false);
+            return configuration;
         }
 
         private async Task<bool> DeleteSingleFileFromStorageAsync(IStorageService storageService, StorageStrategyCategory category, File file, string? projectKey)
