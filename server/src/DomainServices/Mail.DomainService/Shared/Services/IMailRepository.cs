@@ -35,6 +35,12 @@ namespace Mail.DomainService.Services
         /// </summary>
         Task<string?> GetProjectDefaultLanguageAsync();
 
+        /// <summary>
+        /// One read: whether the project has this organization and it is not disabled. The Default organization is not
+        /// stored, so ask only about other ids.
+        /// </summary>
+        Task<bool> OrganizationExistsEnabledAsync(string organizationId);
+
         /// <summary>One read: the template with this ItemId, or null.</summary>
         Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId);
 

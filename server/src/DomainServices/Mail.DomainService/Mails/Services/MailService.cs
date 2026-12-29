@@ -68,7 +68,13 @@ namespace Mail.DomainService.Mails
             return await ProcessMailSent(mailToBeSent);
         }
 
-        public Task<BaseMutationResponse> ProcessMailAsync(SendMail request) => ProcessSendMailAsync(request, CallerOrganization(), queued: false);
+        public async Task<BaseMutationResponse> ProcessMailAsync(SendMail request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            var organizationId = await HttpSendOrganizationAsync(request).ConfigureAwait(false);
+            return await ProcessSendMailAsync(request, organizationId, queued: false).ConfigureAwait(false);
+        }
 
         // Queue producers (IAM invites, password resets, workflows, functions, ...) can set any context, so a queued
         // mail never takes its organization from the context: it uses the organization the message names, or the
@@ -101,10 +107,37 @@ namespace Mail.DomainService.Mails
         }
 
         /// <summary>
-        /// The organization in the caller's token, or the Default organization when it has none. Over HTTP no request
-        /// field sets the organization; <see cref="SendMail.OrganizationId"/> is read only from the queue.
+        /// The organization in the caller's token, or the Default organization when it has none.
         /// </summary>
         private static string CallerOrganization() => MailOrganization.Normalize(BlocksContext.GetContext()?.OrganizationId);
+
+        /// <summary>
+        /// The organization a <c>Mail/Send</c> over HTTP is sent for. A caller of the Default organization (or without
+        /// one) may name another organization of the project in <see cref="SendMail.OrganizationId"/>, the same callers
+        /// that may already manage every organization's templates. A caller of any other organization always sends for
+        /// its own, whatever the request names. An unknown or disabled organization is ignored, as every named one was
+        /// before, so the mail still goes out with the Default organization's template.
+        /// </summary>
+        private async Task<string> HttpSendOrganizationAsync(SendMail request)
+        {
+            var caller = CallerOrganization();
+            var requested = MailOrganization.Normalize(request.OrganizationId);
+            if (caller != MailOrganization.Default || requested == MailOrganization.Default)
+            {
+                return caller;
+            }
+
+            if (await _mailRepository.OrganizationExistsEnabledAsync(requested).ConfigureAwait(false))
+            {
+                return requested;
+            }
+
+            _logger.LogWarning(
+                "MAIL ORGANIZATION IGNORED: organization {RequestedOrganizationId} does not exist or is disabled; using the Default organization. correlationId={CorrelationId}",
+                MailLog.SingleLine(requested),
+                MailLog.SingleLine(request.CorrelationId ?? MailLog.None));
+            return caller;
+        }
 
         private async Task<bool> IsOnlyTheCallerAsync(BaseMailRequest request)
         {
