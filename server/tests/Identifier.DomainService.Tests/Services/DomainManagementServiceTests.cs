@@ -96,6 +96,29 @@ namespace Identifier.DomainService.Tests.Services
         }
 
         [Fact]
+        public async Task ConfigureDomainAsync_DomainVerifiedByAnotherProject_IsRefusedBeforeProvisioning()
+        {
+            using var _ = new BlocksTestContext(tenantId: "t1");
+            var tenant = new Tenant
+            {
+                DbConnectionString = "mongodb://x",
+                JwtTokenParameters = new JwtTokenParameters { IssueDate = System.DateTime.UtcNow, PrivateCertificatePassword = "pwd" },
+                TenantId = "t1",
+                Applications = new List<Applications> { new() { Domain = "https://app.example.com", CookieDomain = "example.com" } }
+            };
+            _tenants.Setup(t => t.GetTenantByID(It.IsAny<string>())).Returns(tenant);
+            _projectRepo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync("app.example.com", "t1")).ReturnsAsync(true);
+
+            var response = await Service().ConfigureDomainAsync(new ConfigureDomainRequest { CookieDomain = "https://App.example.com/" });
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().ContainSingle().Which.Key.Should().Be("domain_in_use");
+            tenant.Applications[0].IsDomainVerified.Should().BeFalse();
+            _blocksSecret.VerifyGet(s => s.SshHost, Times.Never);
+            _projectRepo.Verify(r => r.UpdateProjectAsync(It.IsAny<Tenant>()), Times.Never);
+        }
+
+        [Fact]
         public async Task ConfigureDomainAsync_UnverifiableDomain_ReturnsVerificationError()
         {
             using var _ = new BlocksTestContext(tenantId: "t1");
