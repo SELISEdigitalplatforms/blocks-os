@@ -79,7 +79,7 @@ public sealed class DataImportExportFileTests(MongoReplicaSetFixture fixture) : 
     {
         await StoreTwoAsync();
         var file = ExportStored();
-        file.Should().Contain("CreatedDate", "the export writes the system fields the insert refuses");
+        var original = Bed.Stored().Single(d => d["_id"] == "p-2");
         await Bed.Coll().DeleteOneAsync(new BsonDocument("_id", "p-2"));
         Bed.Serve(file);
 
@@ -90,27 +90,66 @@ public sealed class DataImportExportFileTests(MongoReplicaSetFixture fixture) : 
         restored["Name"].AsString.Should().Be("B");
         restored["Price"].ToInt32().Should().Be(2);
         restored["ParentId"].AsString.Should().Be("p-1");
+        restored["CreatedDate"].Should().Be(original["CreatedDate"]);
+        restored["LastUpdatedDate"].Should().Be(original["LastUpdatedDate"]);
     }
 
-    [Fact]
-    public async Task The_system_properties_of_an_export_are_ignored_and_stamped_again()
+    private const string SystemFields = """
+        "CreatedBy":"alice","CreatedDate":"2020-01-01T00:00:00.000Z","LastUpdatedBy":"bob","LastUpdatedDate":"2021-02-03T04:05:06.007Z","Read":{"Roles":["r1"],"UserIds":["alice"],"Permissions":[]}
+        """;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task System_fields_given_in_the_file_are_stored_as_sent(bool export)
     {
-        Bed.Serve(Export("""[{"ItemId":"p-1","Name":"A","CreatedBy":"someone","CreatedDate":"2020-01-01T00:00:00.000Z","LastUpdatedBy":"someone","LastUpdatedDate":"2020-01-01T00:00:00.000Z","Create":[],"Read":["x"],"Update":[],"Delete":[]}]"""));
+        var records = $$"""[{"ItemId":"p-1","Name":"A",{{SystemFields}}}]""";
+        Bed.Serve(export ? Export(records) : records);
 
         (await Bed.RunAsync()).Should().BeEquivalentTo(DataImportOutcome.Success(1));
 
-        Bed.Stored().Single()["CreatedBy"].AsString.Should().Be("u1");
+        var stored = Bed.Stored().Single();
+        stored["Name"].AsString.Should().Be("A");
+        stored["CreatedBy"].AsString.Should().Be("alice");
+        stored["LastUpdatedBy"].AsString.Should().Be("bob");
+        stored["CreatedDate"].ToUniversalTime().Should().Be(new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        stored["LastUpdatedDate"].ToUniversalTime().Should().Be(new DateTime(2021, 2, 3, 4, 5, 6, 7, DateTimeKind.Utc));
+        stored["Read"]["Roles"].AsBsonArray.Select(r => r.AsString).Should().Equal("r1");
+        stored["Read"]["UserIds"].AsBsonArray.Select(u => u.AsString).Should().Equal("alice");
     }
 
     [Fact]
-    public async Task A_plain_array_still_refuses_the_system_properties()
+    public async Task System_fields_left_out_or_null_are_stamped_per_record()
     {
-        Bed.Serve("""[{"Name":"A","CreatedBy":"someone"}]""");
+        Bed.Serve("""[{"Name":"A","CreatedBy":"alice"},{"Name":"B","CreatedBy":null}]""");
+
+        (await Bed.RunAsync()).IsSuccess.Should().BeTrue();
+
+        var stored = Bed.Stored().ToDictionary(d => d["Name"].AsString);
+        stored["A"]["CreatedBy"].AsString.Should().Be("alice");
+        stored["A"]["LastUpdatedBy"].AsString.Should().Be("u1");
+        stored["B"]["CreatedBy"].AsString.Should().Be("u1");
+        stored["A"]["CreatedDate"].ToUniversalTime().Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(5));
+    }
+
+    [Theory]
+    [InlineData("\"CreatedDate\":\"yesterday\"", "CreatedDate", "InvalidValue")]
+    [InlineData("\"CreatedDate\":5", "CreatedDate", "InvalidValue")]
+    [InlineData("\"CreatedBy\":5", "CreatedBy", "InvalidValue")]
+    [InlineData("\"Read\":[]", "Read", "InvalidValue")]
+    [InlineData("\"Read\":{\"Users\":[]}", "Read.Users", "UnknownField")]
+    [InlineData("\"Read\":{\"UserIds\":[1]}", "Read.UserIds[0]", "InvalidValue")]
+    [InlineData("\"CreatedBy\":\"a\",\"CreatedBy\":\"b\"", "CreatedBy", "InvalidKey")]
+    [InlineData("\"IsDeleted\":true", "IsDeleted", "UnknownField")]
+    public async Task A_bad_system_field_is_an_error_of_its_record_and_nothing_is_written(string property, string field, string type)
+    {
+        Bed.Serve($$"""[{"Name":"A"},{"Name":"B",{{property}}}]""");
 
         var outcome = await Bed.RunAsync();
 
-        outcome.ErrorCode.Should().Be("VALIDATION_FAILED");
-        outcome.Errors.Should().ContainSingle().Which.Field.Should().Be("CreatedBy");
+        var error = outcome.Errors.Should().ContainSingle().Subject;
+        (error.Record, error.Field, error.ValidationType).Should().Be((2, field, type));
+        Bed.Count().Should().Be(0);
     }
 
     [Fact]

@@ -44,7 +44,15 @@ public sealed record QueryCommand(
 /// </summary>
 public sealed record InsertCommand(string OperationName, Lazy<Dictionary<string, object?>> Record);
 
-public sealed record InsertManyCommand(string OperationName, Lazy<List<Dictionary<string, object?>>> Records);
+/// <summary>
+/// <paramref name="SystemValues"/>: system field values (audit fields, access lists) stored instead of the ones the
+/// gateway stamps, one entry per record in the same order. Only the console's data import sets it, from values it has
+/// checked; a REST or GraphQL caller can never supply them.
+/// </summary>
+public sealed record InsertManyCommand(
+    string OperationName,
+    Lazy<List<Dictionary<string, object?>>> Records,
+    IReadOnlyList<IReadOnlyDictionary<string, object?>>? SystemValues = null);
 
 public sealed record UpdateCommand(
     string OperationName,

@@ -804,9 +804,12 @@ data part (`DataImportEventConsumer`, gated kind `DataImport`) imports the JSON 
   replica set. A standalone data source answers 501 `ATOMIC_NOT_SUPPORTED` and nothing is queued.
 - **Export files can be imported.** Besides a plain JSON array, the import reads the file the schema data export writes
   (`format` `blocks.data.schema-data-export`, `formatVersion` 1), for the same schema name only. Records whose ItemId is
-  already stored, soft-deleted ones included, are skipped and never changed (`SkippedCount` in the notification); the
-  system properties an insert refuses are ignored, so imported records get new audit values. The limit of 1000 records
-  and 10 MB applies. Deploy the worker before (or with) the console: an older worker answers `INVALID_FILE`.
+  already stored, soft-deleted ones included, are skipped and never changed (`SkippedCount` in the notification).
+  The limit of 1000 records and 10 MB applies. Deploy the worker before (or with) the console: an older worker answers `INVALID_FILE`.
+- **System fields can be imported,** from either kind of file: `CreatedDate`, `CreatedBy`, `LastUpdatedDate`,
+  `LastUpdatedBy` and the `Create`, `Read`, `Update`, `Delete` access lists are stored as the file gives them; those it
+  leaves out are stamped as on any insert. `IsDeleted` and `DeletedDate` are still refused, and so are all of these on
+  REST and GraphQL inserts. User ids are not checked to exist. The request log still names who ran the import.
 - **(d) Files are kept.** Imported files stay in the project's Storage (Data Gateway folder, Private) until someone deletes
   them by hand; they count against Storage.
 - The worker now hosts the gateway engine, its transactions and the after-write queue (a hosted service) for the data

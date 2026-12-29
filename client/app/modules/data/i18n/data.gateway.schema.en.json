@@ -145,7 +145,7 @@
   "DATA_IMPORT.RECORDS_SKIPPED": "{{count}} records already existed and were skipped.",
   "DATA_IMPORT.RECORD_NUMBER": "Record {{record}}",
   "DATA_IMPORT.RUNNING": "Importing… You can close this dialog. The result appears here and as a message when the import finishes.",
-  "DATA_IMPORT.SAMPLE_NOTE": "The sample is built from the published schema. Its values may need editing to pass the schema's validation rules.",
+  "DATA_IMPORT.SAMPLE_NOTE": "The sample is built from the published schema. Its values may need editing to pass the schema's validation rules. You can also add system fields such as CreatedBy and CreatedDate; any you leave out are filled in for you.",
   "DATA_IMPORT.SAMPLE_UNAVAILABLE": "The published schema couldn't be loaded, so no sample can be made. Reload the page to try again.",
   "DATA_IMPORT.STARTING": "Starting import…",
   "DATA_IMPORT.START_FAILED": "The import couldn't be started. Try again.",

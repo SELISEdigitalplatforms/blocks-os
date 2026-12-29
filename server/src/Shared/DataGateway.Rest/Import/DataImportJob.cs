@@ -34,7 +34,9 @@ public interface IDataImportJob
 /// row and column rules do not apply (D4, D14), schema validation does;</item>
 /// <item>the schema live now (<c>SCHEMA_NOT_LIVE</c>), transactions on the pinned data source (<c>ATOMIC_NOT_SUPPORTED</c>);</item>
 /// <item>of an export file only: the records whose ItemId is already stored, soft-deleted ones included, are skipped and
-/// counted, never changed; the system properties an insert refuses are left out of the others;</item>
+/// counted, never changed;</item>
+/// <item>the system fields a record gives (audit fields and access lists, <see cref="ImportSystemFields"/>), checked and
+/// stored as sent; those it leaves out are stamped as on any insert;</item>
 /// <item>every record read as REST <c>insertMany</c> reads it and checked with the engine's own checks, every error
 /// collected (<c>VALIDATION_FAILED</c>);</item>
 /// <item>one transaction around the engine's <c>InsertManyAsync</c>; its after-write work runs only after the commit.</item>
@@ -129,8 +131,7 @@ public sealed partial class DataImportJob(
     }
 
     /// <summary>
-    /// The records of an export file that are not stored yet, without the system properties an insert refuses. The
-    /// errors keep the records' numbers in the file.
+    /// The records of an export file that are not stored yet. The errors keep the records' numbers in the file.
     /// </summary>
     private async Task<DataImportOutcome> ImportExportAsync(EntityModel entity, DataImportFile file, string operationName, CancellationToken cancellationToken)
     {
@@ -141,8 +142,7 @@ public sealed partial class DataImportJob(
         if (positions.Count == 0)
             return DataImportOutcome.Success(0, skipped);
 
-        var ignored = DataImportFile.IgnoredProperties(entity);
-        var items = positions.Select(position => DataImportFile.Without(file.Items[position], ignored)).ToList();
+        var items = positions.Select(position => file.Items[position]).ToList();
         var outcome = await ValidateAndWriteAsync(entity, items, operationName, cancellationToken);
         return outcome.IsSuccess
             ? outcome with { SkippedCount = skipped }
@@ -167,20 +167,25 @@ public sealed partial class DataImportJob(
     private async Task<DataImportOutcome> ValidateAndWriteAsync(EntityModel entity, IReadOnlyList<JsonElement> items, string operationName, CancellationToken cancellationToken)
     {
         // Read and check on copies the checks may change (defaults); the write reads the file again.
-        var (records, readErrors) = ReadRecords(items, entity);
+        var systemFields = ImportSystemFields.Of(entity);
+        var split = items.Select(item => ImportSystemFields.Split(item, systemFields)).ToList();
+        var bodies = split.Select(item => item.Body).ToList();
+        var (records, readErrors) = ReadRecords(bodies, entity);
         var found = new List<GatewayRecordError>(readErrors);
+        found.AddRange(split.SelectMany((item, index) => item.Errors.Select(e => new GatewayRecordError(index, e.Field, e.Message, e.ValidationType))));
         found.AddRange(await checks.ValidateInsertsAsync(entity, records));
         if (found.Count > 0)
             return DataImportOutcome.Invalid(ToErrors(found, items));
 
+        var systemValues = split.Select(item => item.Values).ToList();
         try
         {
             var inserted = await transactions.RunAtomicAsync(async _ =>
             {
                 // Each attempt reads the records again: an aborted attempt may have changed the ones it wrote.
-                var fresh = ReadRecords(items, entity).Records.Select(r => r!).ToList();
+                var fresh = ReadRecords(bodies, entity).Records.Select(r => r!).ToList();
                 var response = await engine.InsertManyAsync(entity,
-                    new InsertManyCommand(operationName, new Lazy<List<Dictionary<string, object?>>>(() => fresh)));
+                    new InsertManyCommand(operationName, new Lazy<List<Dictionary<string, object?>>>(() => fresh), systemValues));
                 return response.TotalImpactedData;
             }, cancellationToken);
             return DataImportOutcome.Success((int)inserted);
@@ -192,7 +197,7 @@ public sealed partial class DataImportJob(
         catch (GatewayException ex) when (ex.FieldErrors is { Count: > 0 })
         {
             // Another write took a unique value or an ItemId after the checks (D22): name the records where possible.
-            var again = await checks.CheckUniquenessAsync(entity, ReadRecords(items, entity).Records);
+            var again = await checks.CheckUniquenessAsync(entity, ReadRecords(bodies, entity).Records);
             var errors = again.Count > 0
                 ? ToErrors(again, items)
                 : ex.FieldErrors.Select(e => Clean(new DataImportError(RecordOf(ex.ItemIndex, e.Message), e.Field, e.Message, e.ValidationType), items)).ToList();

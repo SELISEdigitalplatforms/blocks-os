@@ -1,8 +1,6 @@
 using System.Text.Json;
-using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.Helpers;
 using DataGateway.DomainService.Services;
-using DataGateway.Rest.Entities;
 using DataGateway.Rest.Parsing;
 
 namespace DataGateway.Rest.Import;
@@ -99,33 +97,6 @@ internal sealed class DataImportFile : IDisposable
         && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } text
             ? text
             : null;
-
-    /// <summary>
-    /// The system properties an exported record carries that an insert into <paramref name="entity"/> refuses: the ones
-    /// the gateway stamps itself, and those that are not fields of the schema. A schema's own field of such a name stays.
-    /// </summary>
-    public static IReadOnlySet<string> IgnoredProperties(EntityModel entity) =>
-        SchemaDataRecordWriter.SystemProperties
-            .Where(name => FieldPaths.Find(entity.Schema.Fields, name) is null || !WritableFields.IsWritable(name, WriteOperation.Insert))
-            .ToHashSet(StringComparer.Ordinal);
-
-    /// <summary><paramref name="item"/> without its top-level <paramref name="ignored"/> properties; anything but an object as it is.</summary>
-    public static JsonElement Without(JsonElement item, IReadOnlySet<string> ignored)
-    {
-        if (item.ValueKind != JsonValueKind.Object)
-            return item;
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
-        {
-            writer.WriteStartObject();
-            foreach (var property in item.EnumerateObject().Where(property => !ignored.Contains(property.Name)))
-                property.WriteTo(writer);
-            writer.WriteEndObject();
-        }
-
-        using var document = JsonDocument.Parse(stream.ToArray());
-        return document.RootElement.Clone();
-    }
 
     public void Dispose() => _document.Dispose();
 }
