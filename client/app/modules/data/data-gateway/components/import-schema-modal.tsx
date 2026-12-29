@@ -72,7 +72,7 @@ const FileSvgDraw = () => {
       <div className="mb-1 text-sm text-high-emphasis">
         <span className="font-semibold text-primary">
           {t("IMPORT_SCHEMA_MODAL.CLICK_TO_UPLOAD")}
-        </span>
+        </span>{" "}
         {t("IMPORT_SCHEMA_MODAL.OR_DRAG_AND_DROP")}
       </div>
       <div className="text-xs text-low-emphasis">
