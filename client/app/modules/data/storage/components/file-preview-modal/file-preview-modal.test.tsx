@@ -67,6 +67,15 @@ describe("FilePreviewModal", () => {
     expect(await screen.findByText("hello world")).toBeInTheDocument();
   });
 
+  it("keeps a long unbroken line inside the dialog", async () => {
+    const line = `{"key":"${"x".repeat(500)}"}`;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ text: () => Promise.resolve(line) }));
+    render(<FilePreviewModal {...baseProps} fileExtension=".json" fileName="min.json" />);
+    // jsdom has no layout: assert the classes that let the column shrink and the line wrap.
+    expect(await screen.findByText(line)).toHaveClass("whitespace-pre-wrap", "wrap-anywhere");
+    expect(screen.getByRole("dialog")).toHaveClass("grid-cols-1");
+  });
+
   it("shows an error message when text fetch fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("net")));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
