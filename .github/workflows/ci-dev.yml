@@ -248,10 +248,10 @@ jobs:
       # The SonarQube server (13.x) refuses scanners that run on Java 17.
       JAVA_VERSION: "21"
       SKIP_QUALITY_GATE: true
-      # Keep the compiler and analyzer warnings (about 40,000, each printed twice) out of the job log. SonarQube still analyses them.
       # Every package is on nuget.org, as pr-backend and the image builds restore them. The default also asks
       # nuget.selise.biz for each one, so the analysis failed whenever that server did (502).
       NUGET_SOURCES: "https://api.nuget.org/v3/index.json"
+      # Keep the compiler and analyzer warnings (about 40,000, each printed twice) out of the job log. SonarQube still analyses them.
       DOTNET_BUILD_ARGS: "-clp:ErrorsOnly"
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_GLOBAL }}
