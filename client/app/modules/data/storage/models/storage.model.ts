@@ -168,6 +168,8 @@ export interface IDeleteResourceBasePayload {
 
 export interface IDeleteFilePayload extends IDeleteResourceBasePayload {
   fileId: string;
+  /** False moves the file to the trash. Omitted, the server deletes it for good. */
+  permanent?: boolean;
 }
 
 export interface IDeleteDirectoryPayload extends IDeleteResourceBasePayload {

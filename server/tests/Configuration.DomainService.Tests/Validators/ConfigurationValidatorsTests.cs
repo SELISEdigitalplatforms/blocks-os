@@ -51,6 +51,33 @@ namespace Configuration.DomainService.Tests.Validators
             SecretKey = "secret"
         };
 
+        private const string Fingerprint = "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8";
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("", true)]
+        [InlineData(Fingerprint, true)]
+        [InlineData(Fingerprint + "=", true)]
+        [InlineData(Fingerprint + ", " + Fingerprint, true)]
+        [InlineData(Fingerprint + ",", false)]
+        [InlineData("nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8", false)]
+        [InlineData("SHA256:short", false)]
+        [InlineData("MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48", false)]
+        public async Task Validate_HostKeyFingerprint_OnCreateAndUpdate(string? fingerprint, bool valid)
+        {
+            var create = HostRequest("SftpStorage", "sftp.example.com");
+            create.HostKeyFingerprint = fingerprint;
+            var update = new SaveStorageConfigurationRequest { UpdateRequest = true, ItemId = "id", HostKeyFingerprint = fingerprint };
+
+            foreach (var request in new[] { create, update })
+            {
+                var result = await Validator().ValidateAsync(request);
+                result.IsValid.Should().Be(valid);
+                if (!valid)
+                    result.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be(StorageConfigurationMessages.HostKeyFingerprintInvalid);
+            }
+        }
+
         [Theory]
         [InlineData("SftpStorage", "sftp.example.com")]
         [InlineData("SftpStorage", "93.184.216.34")]

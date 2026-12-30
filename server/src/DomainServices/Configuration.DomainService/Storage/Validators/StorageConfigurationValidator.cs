@@ -18,6 +18,12 @@ namespace Configuration.DomainService.Storage.Validators
         /// <summary>Upper bound for a configured maximum file size (100 MB), matching the client form's own limit.</summary>
         private const long MaxFileSizeInBytesLimit = 100 * 1024 * 1024;
 
+        /// <summary>Room for the keys of a server and their replacements.</summary>
+        private const int MaxHostKeyFingerprintLength = 1000;
+
+        /// <summary>32 bytes in Base64, without padding.</summary>
+        private const int Sha256Base64Length = 43;
+
         /// <summary>The only access modifiers <c>UploadCompletionRequiredFor</c> may name, matching blocks-data's <c>AccessModifierValidation</c>.</summary>
         private static readonly string[] AllowedUploadCompletionAccessModifiers = { "Public", "Private" };
 
@@ -86,6 +92,15 @@ namespace Configuration.DomainService.Storage.Validators
                 .Must(HaveOnlyAllowedAndUniqueAccessModifiers)
                 .WithMessage($"UploadCompletionRequiredFor may only contain unique values from: {string.Join(", ", AllowedUploadCompletionAccessModifiers)}.")
                 .When(config => config.UploadCompletionRequiredFor != null);
+
+            // On a create and an update: the server's key can change, the rest of its address cannot.
+            RuleFor(config => config.HostKeyFingerprint)
+                .Cascade(CascadeMode.Stop)
+                .MaximumLength(MaxHostKeyFingerprintLength)
+                .WithMessage(StorageConfigurationMessages.HostKeyFingerprintInvalid)
+                .Must(HaveOnlySha256Fingerprints)
+                .WithMessage(StorageConfigurationMessages.HostKeyFingerprintInvalid)
+                .When(config => !string.IsNullOrWhiteSpace(config.HostKeyFingerprint));
 
             When(config => !config.UpdateRequest && config.StorageStrategy == "SftpStorage", () =>
             {
@@ -159,6 +174,17 @@ namespace Configuration.DomainService.Storage.Validators
                 .MustAsync((host, cancellationToken) => IsPublicHostAsync(HostOfUrl(host), cancellationToken))
                 .WithMessage(StorageConfigurationMessages.HostNotPublic);
             });
+        }
+
+        /// <summary>One or more <c>SHA256:</c> fingerprints (32 bytes in Base64, as ssh-keygen prints them), comma-separated.</summary>
+        private static bool HaveOnlySha256Fingerprints(string? value) =>
+            (value ?? string.Empty).Split(',', StringSplitOptions.TrimEntries).All(IsSha256Fingerprint);
+
+        private static bool IsSha256Fingerprint(string text)
+        {
+            const string prefix = "SHA256:";
+            var encoded = text.StartsWith(prefix, StringComparison.Ordinal) ? text[prefix.Length..].TrimEnd('=') : string.Empty;
+            return encoded.Length == Sha256Base64Length && encoded.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
         }
 
         /// <summary>

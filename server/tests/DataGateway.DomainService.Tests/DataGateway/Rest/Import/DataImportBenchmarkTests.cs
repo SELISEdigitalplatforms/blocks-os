@@ -52,7 +52,7 @@ public sealed class DataImportBenchmarkTests(MongoReplicaSetFixture fixture, ITe
         {
             if (i > 0)
                 builder.Append(',');
-            var name = valid ? $"\"Name\":\"product-{i}\"," : string.Empty;
+            var name = valid ? $"\"Name\":\"product-{i}\"," : $"\"Name\":{i},";
             builder.Append($$"""{{{name}}"Price":{{i}},"ParentId":"p-0","Text":"{{text}}","Code":"c{{i}}","Color":"blue","Size":{{i % 50}},"Weight":1.5,"Active":true}""");
         }
         builder.Append(']');

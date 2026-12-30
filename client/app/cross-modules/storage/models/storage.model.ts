@@ -72,6 +72,8 @@ export interface IStorageConfiguration extends IStorageSecretStatuses {
   port: string | null;
   userName: string | null;
   remoteBasePath: string | null;
+  /** SFTP only: the host key fingerprints the server may present; empty when its key is not checked. */
+  hostKeyFingerprint?: string | null;
   /**
    * The project's copy of the platform default: files go to the Blocks platform's own storage with
    * its credentials, so the provider and secret statuses on this row are not the ones in use.
@@ -94,6 +96,8 @@ export interface IStorageConfigurationMutableSettings {
   downloadUrlExpirySeconds: number;
   maxFileSizeInBytes: number;
   uploadCompletionRequiredFor: ("Public" | "Private")[];
+  /** SFTP only. Left out, the server keeps the stored value; empty removes it. */
+  hostKeyFingerprint?: string;
 }
 
 /** A brand new configuration: the only request that may set a provider identity and its credentials. */

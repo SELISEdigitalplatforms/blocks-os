@@ -19,6 +19,8 @@ export interface DataImportResult {
   correlationId: string;
   fileId: string;
   importedCount: number;
+  /** Records of an export file left alone because they already exist. */
+  skippedCount: number;
   /** Null on success; an unknown code is kept as sent and worded as IMPORT_FAILED. */
   errorCode: string | null;
   totalErrorCount: number;

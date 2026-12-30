@@ -69,7 +69,7 @@ public sealed class DataImportEventConsumerTests
 
         var payload = Received(sent);
         payload.EnumerateObject().Select(p => p.Name).Should().Equal(
-            "IsSuccess", "SchemaName", "FileId", "CorrelationId", "ImportedCount", "ErrorCode", "TotalErrorCount", "Errors",
+            "IsSuccess", "SchemaName", "FileId", "CorrelationId", "ImportedCount", "SkippedCount", "ErrorCode", "TotalErrorCount", "Errors",
             "title", "description");
         payload.GetProperty("IsSuccess").GetBoolean().Should().BeTrue();
         payload.GetProperty("SchemaName").GetString().Should().Be("Product");
@@ -81,6 +81,20 @@ public sealed class DataImportEventConsumerTests
         payload.GetProperty("Errors").GetArrayLength().Should().Be(0);
         payload.GetProperty("title").GetString().Should().Be("Data import finished");
         payload.GetProperty("description").GetString().Should().Be("2 records imported into Product.");
+    }
+
+    [Fact]
+    public async Task Success_of_an_export_file_counts_the_skipped_records()
+    {
+        JobEnds(DataImportOutcome.Success(20, skippedCount: 100));
+
+        await Consumer().Consume(Event());
+
+        var payload = Received(_sent.Single());
+        payload.GetProperty("ImportedCount").GetInt32().Should().Be(20);
+        payload.GetProperty("SkippedCount").GetInt32().Should().Be(100);
+        payload.GetProperty("description").GetString().Should()
+            .Be("20 records imported into Product. 100 already existed and were skipped.");
     }
 
     [Fact]

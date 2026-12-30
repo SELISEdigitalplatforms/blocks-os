@@ -53,6 +53,7 @@ export function parseDataImportNotification(notificationData: unknown): DataImpo
     correlationId,
     fileId: typeof payload.FileId === "string" ? payload.FileId : "",
     importedCount: countOf(payload.ImportedCount),
+    skippedCount: countOf(payload.SkippedCount),
     errorCode: textOrNull(payload.ErrorCode),
     totalErrorCount: Math.max(countOf(payload.TotalErrorCount), errors.length),
     errors,

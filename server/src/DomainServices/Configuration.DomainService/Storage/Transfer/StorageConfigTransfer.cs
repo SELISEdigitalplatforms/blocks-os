@@ -152,6 +152,7 @@ public sealed class StorageConfigTransferItems(IStorageConfigurationService stor
         UploadUrlExpirySeconds = Number(item, "uploadUrlExpirySeconds") is { } upload ? (int)upload : null,
         DownloadUrlExpirySeconds = Number(item, "downloadUrlExpirySeconds") is { } download ? (int)download : null,
         MaxFileSizeInBytes = Number(item, "maxFileSizeInBytes"),
+        HostKeyFingerprint = Text(item, "hostKeyFingerprint"),
         UploadCompletionRequiredFor = item["uploadCompletionRequiredFor"] is JsonArray list
             ? [.. list.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var t) ? t : null).OfType<string>()]
             : null,
@@ -186,6 +187,7 @@ public sealed class StorageConfigTransferItems(IStorageConfigurationService stor
         Put("port", c.Port);
         Put("userName", c.UserName);
         Put("remoteBasePath", c.RemoteBasePath);
+        Put("hostKeyFingerprint", c.HostKeyFingerprint);
         if (c.UploadUrlExpirySeconds is { } upload) item["uploadUrlExpirySeconds"] = upload;
         if (c.DownloadUrlExpirySeconds is { } download) item["downloadUrlExpirySeconds"] = download;
         if (c.MaxFileSizeInBytes is { } size) item["maxFileSizeInBytes"] = size;

@@ -1,0 +1,93 @@
+using System.Text.Json;
+using DataGateway.DomainService.Helpers;
+using DataGateway.DomainService.Services;
+using DataGateway.Rest.Parsing;
+
+namespace DataGateway.Rest.Import;
+
+/// <summary>
+/// A parsed import file: a plain JSON array of records, or a file written by the schema data export
+/// (<see cref="SchemaDataExportService"/>), whose records are in its <c>records</c> property. Disposing it releases the
+/// parsed document, and with it <see cref="Items"/>.
+/// </summary>
+internal sealed class DataImportFile : IDisposable
+{
+    private const string ItemIdProperty = SchemaDataRecordWriter.ItemIdProperty;
+
+    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+
+    private readonly JsonDocument _document;
+
+    private DataImportFile(JsonDocument document, JsonElement records, bool isExport)
+    {
+        _document = document;
+        Items = [.. records.EnumerateArray()];
+        IsExport = isExport;
+    }
+
+    /// <summary>The records in file order, 1 to <see cref="DataImportJob.MaxRecords"/>; an item may still be no object.</summary>
+    public IReadOnlyList<JsonElement> Items { get; }
+
+    /// <summary>Whether the schema data export wrote the file.</summary>
+    public bool IsExport { get; }
+
+    /// <summary>
+    /// The file's records for an import into <paramref name="schemaName"/>, or the job-level code of why it has none:
+    /// <c>INVALID_FILE</c>, <c>EXPORT_VERSION_NOT_SUPPORTED</c> or <c>EXPORT_SCHEMA_MISMATCH</c>.
+    /// </summary>
+    public static (DataImportFile? File, string? ErrorCode) Parse(byte[] bytes, string schemaName)
+    {
+        var content = bytes.AsMemory();
+        if (content.Span.StartsWith(Utf8Bom))
+            content = content[Utf8Bom.Length..];
+        // A record may nest as deep in an export file, where the records are one level further down.
+        var isObject = content.Span.TrimStart(" \t\r\n"u8) is [(byte)'{', ..];
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = JsonRecordReader.MaxDepth + (isObject ? 2 : 1) });
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return (null, DataImportCodes.InvalidFile);
+        }
+
+        var root = document.RootElement;
+        var isExport = IsExportFile(root);
+        var error = isExport ? CheckExport(root, schemaName) : null;
+        var records = root;
+        if (error is null && ((isExport && !root.TryGetProperty("records", out records)) || !HasRecords(records)))
+            error = DataImportCodes.InvalidFile;
+        if (error is null)
+            return (new DataImportFile(document, records, isExport), null);
+
+        document.Dispose();
+        return (null, error);
+    }
+
+    private static bool HasRecords(JsonElement records) =>
+        records.ValueKind == JsonValueKind.Array && records.GetArrayLength() is > 0 and <= DataImportJob.MaxRecords;
+
+    private static bool IsExportFile(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && IsText(root, "format", SchemaDataExportService.Format);
+
+    private static string? CheckExport(JsonElement root, string schemaName)
+    {
+        if (!root.TryGetProperty("formatVersion", out var version) || version.ValueKind != JsonValueKind.Number
+            || !version.TryGetInt32(out var number) || number != SchemaDataExportService.FormatVersion)
+            return DataImportCodes.ExportVersionNotSupported;
+        return IsText(root, "schemaName", schemaName) ? null : DataImportCodes.ExportSchemaMismatch;
+    }
+
+    private static bool IsText(JsonElement root, string name, string expected) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.ValueEquals(expected);
+
+    /// <summary>A record's own <c>ItemId</c>; null when it has none that is a non-empty string.</summary>
+    public static string? ItemIdOf(JsonElement item) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(ItemIdProperty, out var id)
+        && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } text
+            ? text
+            : null;
+
+    public void Dispose() => _document.Dispose();
+}
