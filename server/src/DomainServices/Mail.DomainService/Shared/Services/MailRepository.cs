@@ -19,6 +19,7 @@ namespace Mail.DomainService.Services
         private const string TemplateRankField = "_organizationRank";
         private const string IdentityConfigurationsCollection = "IdentityConfigurations";
         private const string DefaultLanguageField = "DefaultLanguage";
+        private const string OrganizationsCollection = "Organizations";
         private readonly IDbContextProvider _dbContextProvider;
 
         private readonly IBlocksDataAccess _dataAccess;
@@ -201,6 +202,15 @@ namespace Mail.DomainService.Services
                 && !string.IsNullOrWhiteSpace(value.AsString)
                     ? value.AsString.Trim()
                     : null;
+        }
+
+        public Task<bool> OrganizationExistsEnabledAsync(string organizationId)
+        {
+            // IAM owns the document. IsDisabled != true: an organization written without the flag counts as enabled.
+            var filter = Builders<BsonDocument>.Filter.Eq("_id", organizationId)
+                & Builders<BsonDocument>.Filter.Ne("IsDisabled", true);
+
+            return GetCollectionByName<BsonDocument>(OrganizationsCollection).Find(filter).AnyAsync();
         }
 
         public async Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId)

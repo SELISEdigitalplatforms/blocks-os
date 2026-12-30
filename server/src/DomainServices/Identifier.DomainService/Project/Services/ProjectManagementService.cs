@@ -971,17 +971,20 @@ namespace Identifier.DomainService.Projects
             return new BaseResponse { IsSuccess = true };
         }
 
-        // A request without a tenant key finds its tenant by domain, and the first match wins, so
-        // two projects on one domain would send requests to the wrong one. Only a new or changed
-        // domain is checked; duplicates saved before this check are left as they are.
+        // A custom domain belongs to the project that verified it. One that is only added elsewhere is
+        // a claim and blocks nobody; DomainManagementService asks again before it verifies a domain, so
+        // only one of the claims can win. Only a new or changed domain is checked.
         private async Task<BaseResponse?> RejectDomainOfAnotherProjectAsync(Tenant project, UpdateProjectRequest request)
         {
             var domain = NormalizeDomain(request.Application?.Domain);
             var isNewDomain = request.Action == ApplicationAction.Add
                 || (request.Action == ApplicationAction.Edit && domain != NormalizeDomain(request.ApplicationDomain));
 
-            if (!isNewDomain || domain.Length == 0
-                || !await _projectRepository.IsDomainUsedByAnotherProjectAsync(domain, project.TenantId))
+            // Genesis finds a tenant by host alone, so a port or a path must not hide a taken host.
+            var host = domain.Split('/')[0].Split(':')[0];
+
+            if (!isNewDomain || host.Length == 0
+                || !await _projectRepository.IsCustomDomainVerifiedByAnotherProjectAsync(host, project.TenantId))
             {
                 return null;
             }

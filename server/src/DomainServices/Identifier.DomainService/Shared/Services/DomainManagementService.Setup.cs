@@ -90,6 +90,12 @@ namespace Identifier.DomainService.Shared
 
             try
             {
+                // Inside the lock, so a run that has just finished for another project is seen.
+                if (await _projectRepository.IsCustomDomainVerifiedByAnotherProjectAsync(domain, tenantId).ConfigureAwait(false))
+                {
+                    return DomainInUseError(domain, tenantId);
+                }
+
                 if (!await RunDnsStepAsync(DomainSetupSteps.AppDns, domain, onProgress))
                 {
                     return SetupError("domain_verification_failed", $"No DNS record found for {domain}.");
