@@ -84,11 +84,12 @@ import {
   MoreVertical,
   Music,
   Plus,
+  Trash2,
   Upload,
   Video,
 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useGetStorageConfigurations } from "@/modules/data/storage/hooks/use-storage-configuration";
 import {
   FileGridSkeleton,
@@ -446,6 +447,8 @@ export function StorageDetail() {
         fileId: id,
         configurationName: storage?.name,
         projectKey,
+        // The server deletes for good when this is left out.
+        permanent: false,
       });
       if (res.isSuccess) {
         showSuccessToast({ description: t("STORAGE_DETAIL.FILE_DELETED_SUCCESSFULLY") });
@@ -462,7 +465,7 @@ export function StorageDetail() {
   // from there, so the hook invalidates both the children and trash listings.
   const handleDeleteDirectory = async (id: string) => {
     try {
-      await deleteDirectoryItem({ directoryId: id });
+      await deleteDirectoryItem({ directoryId: id, permanent: false });
       showSuccessToast({ description: t("STORAGE_DETAIL.DIRECTORY_DELETED_SUCCESSFULLY") });
     } catch (error) {
       showErrorToast({ errors: error });
@@ -682,6 +685,12 @@ export function StorageDetail() {
             onClick={() => window.open(getAreaSwaggerUrl("data"), "_blank")}
           >
             {t("STORAGE_DETAIL.API_DOCS")}
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to={`${storagePath}/trash`}>
+              <Trash2 className="mr-2 h-4 w-4" />
+              {t("STORAGE_DETAIL.TRASH")}
+            </Link>
           </Button>
           {/* <LogMenu link="/services/storage/logs" /> */}
           <DropdownMenu>
