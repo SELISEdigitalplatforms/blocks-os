@@ -4,8 +4,10 @@ import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 import { ArchiveAction } from "@blocks-idp/iam/components/archive-action";
 import { DisabledReason } from "@blocks-idp/iam/components/disabled-reason";
+import { useIamTransferSelection } from "@blocks-idp/iam/components/iam-transfer-actions";
 import { useDeleteRole } from "@blocks-idp/iam/hooks/use-roles";
 import { useGrantScope } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { IRole } from "@blocks-idp/iam/models/role";
@@ -15,6 +17,7 @@ import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { UpdateRole } from "../update-role/update-role";
 import { useRolesSortQueryParams } from "./roles-filter-toolbar";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type RolesTableProps = {
   roles: IRole[];
@@ -39,6 +42,16 @@ const RoleRowActions = ({ row, onEdit }: { row: IRole; onEdit: (role: IRole) => 
   const { mutateAsync, isPending } = useDeleteRole();
   const { roleEditBlock } = useGrantScope();
   const blockedReason = roleEditBlock(row);
+  // Edit and archive change the role (SPEC37 H13).
+  const canManage = useCan()("roles", "manage");
+  // An archived role is no longer exported, so it leaves the selection.
+  const archive = async (input: { id: string; confirmRevokeFromUsers?: boolean }) => {
+    const result = await mutateAsync(input);
+    const { ids, setIds } = useIamTransferSelection.getState();
+    if (ids.has(input.id)) setIds(new Set([...ids].filter((id) => id !== input.id)));
+    return result;
+  };
+  if (!canManage) return null;
   return (
     <div
       className="flex justify-end"
@@ -74,7 +87,7 @@ const RoleRowActions = ({ row, onEdit }: { row: IRole; onEdit: (role: IRole) => 
           entity="role"
           name={row.name}
           itemId={row.itemId}
-          archive={mutateAsync}
+          archive={archive}
           isPending={isPending}
         />
       )}
@@ -97,6 +110,8 @@ export const RolesList = ({
     [setSortQueryParams],
   );
   const { scope } = useGrantScope();
+  const selectedIds = useIamTransferSelection((state) => state.ids);
+  const setSelectedIds = useIamTransferSelection((state) => state.setIds);
   // Shown once the grant scope has loaded (system user too), or when a role already has a parent.
   const showManagedBy = Boolean(scope) || roles.some((role) => Boolean(role.parentRoleSlug));
   const gridColumns = showManagedBy ? MANAGED_BY_GRID : BASE_GRID;
@@ -118,12 +133,19 @@ export const RolesList = ({
       <div className="scrollbar-hidden-x overflow-x-hidden md:overflow-x-auto">
         <div className="flex flex-col gap-3 md:min-w-[840px]">
           <div className={`hidden items-center gap-4 px-4 md:grid ${gridColumns}`}>
-            <FilterControls.SortHeader
-              id="Name"
-              label={t("common:NAME")}
-              value={sortQueryParams}
-              onChange={sortHandler}
-            />
+            <div className="flex min-w-0 items-center gap-3">
+              <TransferSelectAll
+                shownIds={roles.map((role) => role.itemId)}
+                selectedIds={selectedIds}
+                onChange={setSelectedIds}
+              />
+              <FilterControls.SortHeader
+                id="Name"
+                label={t("common:NAME")}
+                value={sortQueryParams}
+                onChange={sortHandler}
+              />
+            </div>
             <FilterControls.SortHeader
               id="Slug"
               label={t("ROLES_LIST.COLUMN_SLUG")}
@@ -161,6 +183,14 @@ export const RolesList = ({
               className={`group flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 outline-hidden transition-colors hover:border-primary/30 focus-visible:border-primary/30 md:grid md:items-center md:gap-4 ${gridColumns}`}
             >
               <div className="flex min-w-0 items-center gap-3">
+                <div role="presentation" onKeyDown={(event) => event.stopPropagation()}>
+                  <TransferSelectRow
+                    id={role.itemId}
+                    name={role.name}
+                    selectedIds={selectedIds}
+                    onChange={setSelectedIds}
+                  />
+                </div>
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <ShieldCheck className="h-4 w-4" />
                 </div>

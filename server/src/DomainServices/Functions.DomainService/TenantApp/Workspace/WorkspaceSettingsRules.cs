@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Functions.DomainService.TenantApp.Actions;
 
 namespace Functions.DomainService.TenantApp.Workspace
 {
@@ -17,7 +18,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         private const int CronFields = 5;
         private const string MatchField = "match";
 
-        private static readonly HashSet<string> Visibilities = new(StringComparer.Ordinal) { "public", "private" };
+        private static readonly HashSet<string> Visibilities = new(StringComparer.Ordinal) { "public", "signed-in", "private" };
         private static readonly HashSet<string> Triggers = new(StringComparer.Ordinal) { "http", "action", "schedule", "websocket" };
         private static readonly HashSet<string> Methods = new(StringComparer.Ordinal) { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD" };
         private static readonly HashSet<string> Phases = new(StringComparer.Ordinal) { "before", "after", "error" };
@@ -46,14 +47,14 @@ namespace Functions.DomainService.TenantApp.Workspace
         private static readonly Dictionary<string, Func<JsonNode?, string?>> FunctionFields = new(StringComparer.Ordinal)
         {
             ["name"] = n => IsText(n, MaxNameChars) ? null : "name is a text of at most 128 characters.",
-            ["visibility"] = n => IsOneOf(n, Visibilities) ? null : "visibility is public or private.",
+            ["visibility"] = n => IsOneOf(n, Visibilities) ? null : "visibility is public, signed-in or private.",
             [WorkspaceAccessRules.AccessField] = WorkspaceAccessRules.Problem,
             ["triggers"] = n => IsList(n, Triggers.Count, v => IsOneOf(v, Triggers)) ? null : "triggers lists http, action, schedule and/or websocket.",
             ["routes"] = n => IsList(n, 50, IsRoute) ? null : "routes is a list of at most 50 { method, path }: method GET, POST, PUT, PATCH, DELETE or HEAD; path at most 256 characters.",
             ["schedules"] = n => IsList(n, 5, IsSchedule) ? null : "schedules is a list of at most 5 { cron, payload? }; cron has 5 fields (UTC).",
             ["tags"] = n => IsList(n, 20, v => IsText(v, 64)) ? null : "tags is a list of at most 20 texts of at most 64 characters.",
             ["skipMiddleware"] = n => IsList(n, 100, v => IsText(v, MaxNameChars)) ? null : "skipMiddleware is a list of at most 100 middleware names.",
-            [WorkspaceSettings.ActionsField] = n => IsList(n, 100, v => IsText(v, MaxNameChars)) ? null : "actions is a list of at most 100 Action names.",
+            [WorkspaceSettings.ActionsField] = n => IsList(n, 100, IsActionName) ? null : "actions is a list of at most 100 Action names; " + ActionNameRules.Problem + ".",
             ["bodyLimitBytes"] = n => IsInt(n, 1, int.MaxValue) ? null : "bodyLimitBytes is a positive whole number.",
             ["rateLimitPerMinute"] = n => IsInt(n, 1, int.MaxValue) ? null : "rateLimitPerMinute is a positive whole number.",
             [InvalidTokenField] = n => IsOneOf(n, InvalidTokenModes) ? null : "invalidToken is refuse or anonymous.",
@@ -148,6 +149,9 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         private static bool IsText(JsonNode? node, int maxChars)
             => node is JsonValue value && value.GetValueKind() == JsonValueKind.String && value.GetValue<string>().Length <= maxChars;
+
+        private static bool IsActionName(JsonNode? node)
+            => node is JsonValue value && value.GetValueKind() == JsonValueKind.String && ActionNameRules.IsValid(value.GetValue<string>());
 
         private static bool IsOneOf(JsonNode? node, HashSet<string> allowed)
             => node is JsonValue value && value.GetValueKind() == JsonValueKind.String && allowed.Contains(value.GetValue<string>());

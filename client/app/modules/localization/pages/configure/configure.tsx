@@ -1,6 +1,8 @@
 import { Badge } from "@/components/ui-kits/badge/badge";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
+import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Dialog, DialogTrigger } from "@/components/ui-kits/dialog/dialog";
 import {
   DropdownMenu,
@@ -27,7 +29,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui-kits/table/table";
+import { AiTranslationCard } from "@/modules/localization/components/configure/ai-translation-card";
 import NewLanguage from "@/modules/localization/components/modals/new-language/new-language";
+import { LocalizationTransferActions } from "@/modules/localization/components/localization-transfer/localization-transfer-actions";
 import {
   useDeleteLanguage,
   useGetLanguages,
@@ -38,7 +42,9 @@ import {
 import { ILanguageConfig, IWebhookConfig } from "@/modules/localization/models/language";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  CellContext,
   ColumnDef,
+  HeaderContext,
   flexRender,
   getCoreRowModel,
   getFacetedRowModel,
@@ -49,7 +55,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { EllipsisVertical, Plus, Star, Trash } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import ConfirmationModal from "@/modules/localization/components/shared/confirmation-modal/confirmation-modal";
@@ -91,6 +97,58 @@ const ActionsHeader = () => {
   );
 };
 
+/** The page's export selection, read by the checkbox column through the table's meta. */
+type LanguageSelectionMeta = {
+  selectedIds: ReadonlySet<string>;
+  setSelectedIds: Dispatch<SetStateAction<Set<string>>>;
+};
+
+// Stable components (not inline in the columns, which are rebuilt each render), so a checkbox keeps its focus.
+const SelectAllLanguagesHeader = ({ table }: HeaderContext<ILanguageConfig, unknown>) => {
+  const { t } = useT(MODULE);
+  const { selectedIds, setSelectedIds } = table.options.meta as LanguageSelectionMeta;
+  const shownIds = table.getRowModel().rows.map((row) => row.original.itemId);
+  const shownSelected = shownIds.filter((id) => selectedIds.has(id)).length;
+  const allSelected = shownIds.length > 0 && shownSelected === shownIds.length;
+  return (
+    <Checkbox
+      aria-label={t("CONFIGURE.SELECT_ALL_ARIA")}
+      checked={allSelected || (shownSelected > 0 && "indeterminate")}
+      disabled={shownIds.length === 0}
+      onCheckedChange={(checked) =>
+        setSelectedIds((current) => {
+          const next = new Set(current);
+          for (const id of shownIds) {
+            if (checked === true) next.add(id);
+            else next.delete(id);
+          }
+          return next;
+        })
+      }
+    />
+  );
+};
+
+const SelectLanguageCell = ({ row, table }: CellContext<ILanguageConfig, unknown>) => {
+  const { t } = useT(MODULE);
+  const { selectedIds, setSelectedIds } = table.options.meta as LanguageSelectionMeta;
+  const itemId = row.original.itemId;
+  return (
+    <Checkbox
+      aria-label={t("CONFIGURE.SELECT_ROW_ARIA", { name: row.original.languageName })}
+      checked={selectedIds.has(itemId)}
+      onCheckedChange={(value) =>
+        setSelectedIds((current) => {
+          const next = new Set(current);
+          if (value === true) next.add(itemId);
+          else next.delete(itemId);
+          return next;
+        })
+      }
+    />
+  );
+};
+
 const SKELETON_LANGUAGE_ROW_KEYS = Array.from(
   { length: 5 },
   (_, rowNumber) => `language-row-skeleton-${rowNumber}`,
@@ -118,6 +176,9 @@ const LoadingSkelton = () => (
           <TableHeader>
             <TableRow className="px-4 py-3 hover:bg-transparent">
               <TableHead>
+                <Skeleton className="h-4 w-4" />
+              </TableHead>
+              <TableHead>
                 <Skeleton className="h-4 w-20" />
               </TableHead>
               <TableHead>
@@ -131,6 +192,9 @@ const LoadingSkelton = () => (
           <TableBody>
             {SKELETON_LANGUAGE_ROW_KEYS.map((rowKey) => (
               <TableRow key={rowKey}>
+                <TableCell>
+                  <Skeleton className="h-4 w-4" />
+                </TableCell>
                 <TableCell>
                   <div className="flex w-[150px] items-center">
                     <Skeleton className="h-4 w-24" />
@@ -240,10 +304,17 @@ type WebhookFormValues = z.infer<ReturnType<typeof buildWebhookSchema>>;
 
 function Configure() {
   const { t } = useT(MODULE);
+  // SPEC37 H13: import/export need `language::transfer`; languages and the webhook `language::edit`,
+  // deleting a language `language::delete`.
+  const can = useCan();
+  const canEdit = can("language", "edit");
+  const canDelete = can("language", "delete");
+  const canTransfer = can("language", "transfer");
   const [isNewLanguageDialogOpen, setIsNewLanguageDialogOpen] = useState(false);
   const [isMakeDefaultDialogOpen, setIsMakeDefaultDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [selectedLanguageData, setSelectedLanguageData] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const { isLoading: isLanguageListLoading, data: languageListData } = useGetLanguages();
   const { isPending: isDeleteLanguagePending, mutateAsync: deleteAsync } = useDeleteLanguage();
   const { isPending: isSetDefaultPending, mutateAsync: setDefaultAsync } = useSetDefaultLanguage();
@@ -402,7 +473,17 @@ function Configure() {
     }
   };
 
+  // Ticked languages are exported instead of all; a language that is gone is dropped.
+  const languageIds = new Set((languageListData ?? []).map((language) => language.itemId));
+  const exportIds = [...selectedIds].filter((id) => languageIds.has(id));
+
   const columns: ColumnDef<ILanguageConfig>[] = [
+    {
+      id: "select",
+      enableHiding: false,
+      header: SelectAllLanguagesHeader,
+      cell: SelectLanguageCell,
+    },
     {
       accessorKey: "languageName",
       header: LanguageHeader,
@@ -435,6 +516,7 @@ function Configure() {
       enableHiding: false,
       header: ActionsHeader,
       cell: ({ row }) => {
+        if (!canEdit && !canDelete) return null;
         return (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -443,27 +525,31 @@ function Configure() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                className="cursor-pointer"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onMakeDefaultClick(row.getValue("languageName"));
-                }}
-              >
-                <Star className="mr-2 h-4 w-4" />
-                <span>{t("CONFIGURE.MAKE_DEFAULT_TITLE")}</span>
-              </DropdownMenuItem>
+              {canEdit && (
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMakeDefaultClick(row.getValue("languageName"));
+                  }}
+                >
+                  <Star className="mr-2 h-4 w-4" />
+                  <span>{t("CONFIGURE.MAKE_DEFAULT_TITLE")}</span>
+                </DropdownMenuItem>
+              )}
 
-              <DropdownMenuItem
-                className="cursor-pointer text-error"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteLanguageClick(row.getValue("languageName"));
-                }}
-              >
-                <Trash className="mr-2 h-4 w-4" />
-                <span>{t("CONFIGURE.DELETE_TITLE")}</span>
-              </DropdownMenuItem>
+              {canDelete && (
+                <DropdownMenuItem
+                  className="cursor-pointer text-error"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteLanguageClick(row.getValue("languageName"));
+                  }}
+                >
+                  <Trash className="mr-2 h-4 w-4" />
+                  <span>{t("CONFIGURE.DELETE_TITLE")}</span>
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         );
@@ -473,7 +559,11 @@ function Configure() {
   const table = useReactTable({
     data: languageListData || [],
     columns,
-    enableRowSelection: false,
+    getRowId: (row) => row.itemId,
+    meta: { selectedIds, setSelectedIds } satisfies LanguageSelectionMeta,
+    state: {
+      rowSelection: Object.fromEntries(exportIds.map((id) => [id, true])),
+    },
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
@@ -488,24 +578,34 @@ function Configure() {
     <div>
       <div className="flex items-end justify-between">
         <h1 className="mt-5 text-2xl font-semibold">{t("CONFIGURE.PAGE_TITLE")}</h1>
-        <Dialog open={isNewLanguageDialogOpen} onOpenChange={setIsNewLanguageDialogOpen}>
-          <DialogTrigger asChild>
-            <Button
-              size="sm"
-              variant="default"
-              className="h-10 bg-primary text-sm text-primary-foreground"
-            >
-              <Plus className="mr-2 h-5 w-5" />
-              <span className="sr-only sm:not-sr-only">{t("CONFIGURE.NEW_LANGUAGE")}</span>
-            </Button>
-          </DialogTrigger>
-          {isNewLanguageDialogOpen && (
-            <NewLanguage
-              onClose={(val) => setIsNewLanguageDialogOpen(val ?? false)}
-              existingLanguages={languageListData || []}
+        <div className="flex items-center gap-2">
+          {canTransfer && (
+            <LocalizationTransferActions
+              selectedIds={exportIds}
+              onExported={() => setSelectedIds(new Set())}
             />
           )}
-        </Dialog>
+          {canEdit && (
+            <Dialog open={isNewLanguageDialogOpen} onOpenChange={setIsNewLanguageDialogOpen}>
+              <DialogTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="h-10 bg-primary text-sm text-primary-foreground"
+                >
+                  <Plus className="mr-2 h-5 w-5" />
+                  <span className="sr-only sm:not-sr-only">{t("CONFIGURE.NEW_LANGUAGE")}</span>
+                </Button>
+              </DialogTrigger>
+              {isNewLanguageDialogOpen && (
+                <NewLanguage
+                  onClose={(val) => setIsNewLanguageDialogOpen(val ?? false)}
+                  existingLanguages={languageListData || []}
+                />
+              )}
+            </Dialog>
+          )}
+        </div>
       </div>
       <Card className="mt-6 rounded-sm border border-border shadow-none">
         <CardHeader>
@@ -645,21 +745,25 @@ function Configure() {
                   )}
                 />
               </div>
-              <div className="flex justify-end">
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="default"
-                  className="h-10 bg-primary text-sm text-primary-foreground"
-                  disabled={isSaveWebhookPending || !isWebhookFormDirty}
-                >
-                  {t("CONFIGURE.SAVE_WEBHOOK")}
-                </Button>
-              </div>
+              {canEdit && (
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="default"
+                    className="h-10 bg-primary text-sm text-primary-foreground"
+                    disabled={isSaveWebhookPending || !isWebhookFormDirty}
+                  >
+                    {t("CONFIGURE.SAVE_WEBHOOK")}
+                  </Button>
+                </div>
+              )}
             </form>
           </Form>
         </CardContent>
       </Card>
+
+      <AiTranslationCard />
 
       <Dialog open={isMakeDefaultDialogOpen} onOpenChange={setIsMakeDefaultDialogOpen}>
         <ConfirmationModal

@@ -57,6 +57,7 @@ vi.mock("@/modules/logic/workflow/components/workflow-execution", () => ({
 }));
 
 import { WorkflowDetails } from "@/modules/logic/workflow/pages/workflow-details/workflow-details";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const PATH = "/p1/app/workflow/wf1";
 
@@ -251,5 +252,38 @@ describe("WorkflowDetails", () => {
       expect(toasts.showErrorToast).toHaveBeenCalledWith({ errors: "Not allowed" }),
     );
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkflowDetails access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    });
+    return render(
+      <WithGrants grants={grants}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={[PATH]}>
+            <TooltipProvider>
+              <Routes>
+                <Route path="/:scope/app/workflow/:id" element={<WorkflowDetails />} />
+              </Routes>
+            </TooltipProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </WithGrants>,
+    );
+  };
+
+  it("view only: the workflow opens without Save, Publish or its menu", async () => {
+    renderAs(["workflows::view"]);
+    expect(await screen.findByText("Invoice sync")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
+    expect(document.querySelector('[aria-haspopup="menu"]')).toBeNull();
+  });
+
+  it("manage brings Save", async () => {
+    renderAs(["workflows::view", "workflows::manage"]);
+    expect(await screen.findByRole("button", { name: /save/i })).toBeTruthy();
   });
 });

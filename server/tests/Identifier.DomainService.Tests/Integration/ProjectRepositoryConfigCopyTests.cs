@@ -80,13 +80,13 @@ namespace Identifier.DomainService.Tests.Integration
             tracer.IsDefaultConfigurationCopied.Should().BeTrue();
 
             var target = TargetDb(project);
-            // Mail configurations are not copied raw (the seed's secret ids belong to the root tenant): the mail copier
+            // Mail configurations are not copied raw (safe fields only, no transport or credential): the mail copier
             // gets the seed and the project database.
             (await target.GetCollection<BsonDocument>("MailServerConfigurations").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty)).Should().Be(0);
             _mailSeedCopier.Verify(c => c.CopyAsync(
                 It.Is<IMongoDatabase>(d => d.DatabaseNamespace.DatabaseName == source.DatabaseNamespace.DatabaseName),
                 It.Is<IMongoDatabase>(d => d.DatabaseNamespace.DatabaseName == target.DatabaseNamespace.DatabaseName),
-                null, project.TenantId, project.CreatedBy), Times.Once);
+                project.TenantId, project.CreatedBy), Times.Once);
 
             var copiedIdentity = await target.GetCollection<BsonDocument>("IdentityConfigurations")
                 .Find(FilterDefinition<BsonDocument>.Empty).FirstOrDefaultAsync();
@@ -245,7 +245,7 @@ namespace Identifier.DomainService.Tests.Integration
             (await (await target.ListCollectionNamesAsync()).ToListAsync()).Should().Contain(probe);
             // No document copy ran: the documents-copied flag was already set.
             (await target.GetCollection<BsonDocument>("EmailTemplates").CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty)).Should().Be(0);
-            _mailSeedCopier.Verify(c => c.CopyAsync(It.IsAny<IMongoDatabase>(), It.IsAny<IMongoDatabase>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+            _mailSeedCopier.Verify(c => c.CopyAsync(It.IsAny<IMongoDatabase>(), It.IsAny<IMongoDatabase>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
         }
 
         [Fact]

@@ -57,7 +57,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         if (await IsSchemaNameExistsAsync(request.SchemaName))
             return new ServiceResponse<ActionResponse>().SetErrorMessage("Schema with the same name already exists").SetHttpStatusCode(400);
 
-        if (await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
+        if (IsReservedPlatformCollection(request.CollectionName, request.SchemaType) || await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
             return new ServiceResponse<ActionResponse>().SetErrorMessage($"Collection name '{request.CollectionName}' is reserved by a system entity").SetHttpStatusCode(400);
 
         var collidingSchemaName = await FindCollidingSchemaNameAsync(request.SchemaName, excludeItemId: null);
@@ -80,7 +80,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         var result = await _repository.InsertAsync<SchemaDefinition>(schema);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(result.ItemId, SchemaChangeType.SchemaCreate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaCreate);
-        _logger.LogInformation("Schema created: {SchemaName}, ItemId: {ItemId}", schema.SchemaName, result.ItemId);
+        _logger.LogInformation("Schema created: {SchemaName}, ItemId: {ItemId}", LogMasking.OneLine(schema.SchemaName), result.ItemId);
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = result.ItemId });
     }
 
@@ -98,7 +98,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         if (await IsSchemaNameExistsAsync(request.SchemaName, schema.ItemId))
             return new ServiceResponse<ActionResponse>().SetErrorMessage("Schema with the same name already exists").SetHttpStatusCode(400);
 
-        if (await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
+        if (IsReservedPlatformCollection(request.CollectionName, request.SchemaType, schema) || await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
             return new ServiceResponse<ActionResponse>().SetErrorMessage($"Collection name '{request.CollectionName}' is reserved by a system entity").SetHttpStatusCode(400);
 
         var collidingSchemaName = await FindCollidingSchemaNameAsync(request.SchemaName, schema.ItemId);
@@ -129,7 +129,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         await RenameValidationVariablePrefixAsync(schema.ItemId, previousSchemaName, schema.SchemaName);
         await _schemaChangeLogService.CreateSchemaChangeLogAsync(schema.ItemId, SchemaChangeType.SchemaUpdate);
         await _schemaChangeLogService.NotifyChangedAsync(schema, SchemaChangeType.SchemaUpdate);
-        _logger.LogInformation("Schema updated: {SchemaName}", schema.SchemaName);
+        _logger.LogInformation("Schema updated: {SchemaName}", LogMasking.OneLine(schema.SchemaName));
         return new ServiceResponse<ActionResponse>().SetSuccess(new ActionResponse { Acknowledged = true, ItemId = result.ItemId });
     }
 
@@ -312,7 +312,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to drop 2dsphere index for field {FieldName} on schema {SchemaName}", name, schema.SchemaName);
+                _logger.LogError(ex, "Failed to drop 2dsphere index for field {FieldName} on schema {SchemaName}", name, LogMasking.OneLine(schema.SchemaName));
             }
         }
 
@@ -324,7 +324,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to create 2dsphere index for field {FieldName} on schema {SchemaName}", name, schema.SchemaName);
+                _logger.LogError(ex, "Failed to create 2dsphere index for field {FieldName} on schema {SchemaName}", name, LogMasking.OneLine(schema.SchemaName));
             }
         }
     }
@@ -406,7 +406,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         if (await IsSchemaNameExistsAsync(request.SchemaName))
             return new ServiceResponse<ActionResponse>().SetErrorMessage("Schema with the same name already exists").SetHttpStatusCode(400);
 
-        if (await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
+        if (IsReservedPlatformCollection(request.CollectionName, request.SchemaType) || await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
             return new ServiceResponse<ActionResponse>().SetErrorMessage($"Collection name '{request.CollectionName}' is reserved by a system entity").SetHttpStatusCode(400);
 
         var collidingSchemaName = await FindCollidingSchemaNameAsync(request.SchemaName, excludeItemId: null);
@@ -450,7 +450,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         if (await IsSchemaNameExistsAsync(request.SchemaName, schema.ItemId))
             return new ServiceResponse<ActionResponse>().SetErrorMessage("Schema with the same name already exists").SetHttpStatusCode(400);
 
-        if (await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
+        if (IsReservedPlatformCollection(request.CollectionName, request.SchemaType, schema) || await IsSystemCollectionNameAsync(request.CollectionName, request.SchemaType))
             return new ServiceResponse<ActionResponse>().SetErrorMessage($"Collection name '{request.CollectionName}' is reserved by a system entity").SetHttpStatusCode(400);
 
         var collidingSchemaName = await FindCollidingSchemaNameAsync(request.SchemaName, schema.ItemId);
@@ -871,7 +871,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
         }
         await _repository.UpdateManyAsync(validations);
         _logger.LogInformation("Reference validations on {Count} fields now point at {NewName} (was {PreviousName})",
-            validations.Count, newName, previousName);
+            validations.Count, LogMasking.OneLine(newName), LogMasking.OneLine(previousName));
     }
 
     /// <summary>
@@ -919,7 +919,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
                 if (attempt == MaxRenameAttempts)
                 {
                     _logger.LogWarning("Policy {PolicyId} kept changing while {PreviousName} was renamed to {NewName}; its cross-schema rules were not rewritten",
-                        id, previousName, newName);
+                        id, LogMasking.OneLine(previousName), LogMasking.OneLine(newName));
                     break;
                 }
                 var current = await _repository.GetItemsAsync(collection,
@@ -934,7 +934,7 @@ public class SchemaDefinitionService : ISchemaDefinitionService
             await _schemaChangeLogService.CreateSchemaChangeLogAsync(schemaId, SchemaChangeType.SchemaPolicyUpdate);
         if (changed > 0)
             _logger.LogInformation("Cross-schema access rules on {Count} policies now point at {NewName} (was {PreviousName})",
-                changed, newName, previousName);
+                changed, LogMasking.OneLine(newName), LogMasking.OneLine(previousName));
     }
 
     private const int MaxRenameAttempts = 3;
@@ -972,6 +972,14 @@ public class SchemaDefinitionService : ISchemaDefinitionService
             }
         }
     }
+
+    // A platform collection (KeyValueStores and the like, see ReservedCollectionNames) is never a tenant Entity's
+    // collection. An update that keeps an Entity's stored collection unchanged is not rechecked, so a schema saved
+    // before a name was reserved stays editable; the gateway still never serves it (SchemaAssembler drops it).
+    private static bool IsReservedPlatformCollection(string? collectionName, SchemaType schemaType, SchemaDefinition? stored = null) =>
+        schemaType == SchemaType.Entity
+        && ReservedCollectionNames.Contains(collectionName)
+        && !(stored is { SchemaType: SchemaType.Entity } && string.Equals(stored.CollectionName, collectionName, StringComparison.Ordinal));
 
     private async Task<bool> IsSystemCollectionNameAsync(string? collectionName, SchemaType schemaType)
     {

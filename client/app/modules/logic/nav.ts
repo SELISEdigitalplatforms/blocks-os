@@ -16,6 +16,7 @@ const logicMenus: Menu[] = [
       return text("NAVIGATION_MENUS.SCHEDULES");
     },
     path: "/app/schedule",
+    feature: "schedules",
     icon: CalendarClock,
   },
   {
@@ -25,6 +26,7 @@ const logicMenus: Menu[] = [
       return text("NAVIGATION_MENUS.WORKFLOW");
     },
     path: "/app/workflow",
+    feature: "workflows",
     icon: Workflow,
   },
   {
@@ -34,6 +36,7 @@ const logicMenus: Menu[] = [
       return text("NAVIGATION_MENUS.FUNCTIONS");
     },
     path: "/app/functions",
+    feature: "functions",
     icon: FunctionIcon,
   },
   {
@@ -43,6 +46,7 @@ const logicMenus: Menu[] = [
       return text("NAVIGATION_MENUS.PROXY");
     },
     path: "/app/proxy",
+    feature: "proxies",
     icon: ProxyIcon,
   },
 ];

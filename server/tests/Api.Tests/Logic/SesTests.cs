@@ -259,4 +259,105 @@ public sealed class SesTests : IDisposable
         SnsMessageValidator.CanonicalString(confirmation).Should()
             .Be("Message\nbody\nMessageId\nm\nSubscribeURL\nhttps://sns.x.amazonaws.com/\nTimestamp\nts\nToken\nt\nTopicArn\narn\nType\nSubscriptionConfirmation\n");
     }
+
+    // ---- story #373 Phase 2: the SES row joins its mail (X-Blocks-Mail-Id) and keeps its event's own time ----
+
+    private const string AcceptedAt = "2026-11-16T10:00:00.000Z";
+
+    /// <summary>
+    /// A signed notification of <paramref name="eventType"/> whose <c>mail.headers</c> carry <paramref name="mailIdHeader"/>
+    /// (when not null) and whose event object is <paramref name="eventBody"/> (as SES sends it, under the event's name).
+    /// </summary>
+    private JsonObject SesEvent(string messageId, string eventType, JsonObject? eventBody, string? mailIdHeader)
+    {
+        var message = Notification(messageId);
+        var ses = JsonNode.Parse(message["Message"]!.GetValue<string>())!.AsObject();
+        ses["eventType"] = eventType;
+        ses.Remove("delivery");
+        if (eventBody is not null)
+        {
+            ses[eventType.ToLowerInvariant()] = eventBody;
+        }
+
+        if (mailIdHeader is not null)
+        {
+            ses["mail"]!["headers"]!.AsArray().Add(new JsonObject { ["name"] = "x-blocks-mail-id", ["value"] = mailIdHeader });
+        }
+
+        message["Message"] = ses.ToJsonString();
+        return Signed(message);
+    }
+
+    private async Task<MailBoxEntity> RecordedAsync(JsonObject message, string messageId)
+    {
+        using var response = await PostAsync(message);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await RowsAsync(messageId)).Should().ContainSingle().Subject;
+    }
+
+    [Fact]
+    public async Task The_mail_id_header_is_stored_in_the_rows_MailId()
+    {
+        // H7 (case-insensitive header name, as X-Tenant-Id).
+        var messageId = "ses-mailid-" + Guid.NewGuid().ToString("N");
+        var mailId = Guid.NewGuid().ToString();
+
+        var row = await RecordedAsync(SesEvent(messageId, "Delivery", new JsonObject { ["timestamp"] = "2026-11-16T10:00:03.000Z" }, mailId), messageId);
+
+        row.MailId.Should().Be(mailId);
+        row.MessageId.Should().Be(messageId);
+        row.ItemId.Should().NotBe(mailId, "an SES row keeps its own id, so it is never taken for the attempt row");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-guid")]
+    [InlineData("{\"$ne\":null}")]
+    public async Task A_missing_or_non_GUID_mail_id_header_leaves_MailId_null(string? header)
+    {
+        // C6, A5: the row groups by its SES message id, as before.
+        var messageId = "ses-nomailid-" + Guid.NewGuid().ToString("N");
+
+        var row = await RecordedAsync(SesEvent(messageId, "Delivery", new JsonObject { ["timestamp"] = "2026-11-16T10:00:03.000Z" }, header), messageId);
+
+        row.MailId.Should().BeNull();
+    }
+
+    public static TheoryData<string, string?, string> EventDates() => new()
+    {
+        // event type, the event's own timestamp (null: none in the payload), the stored Date
+        { "Delivery", "2026-11-16T10:00:03.000Z", "2026-11-16T10:00:03.000Z" },
+        { "Bounce", "2026-11-16T10:00:04.000Z", "2026-11-16T10:00:04.000Z" },
+        { "Complaint", "2026-11-16T10:05:00.000Z", "2026-11-16T10:05:00.000Z" },
+        { "Delivery", null, AcceptedAt },
+        { "Bounce", null, AcceptedAt },
+        { "Complaint", null, AcceptedAt },
+        { "Delivery", "0001-01-01T00:00:00", AcceptedAt },
+        { "Send", null, AcceptedAt },
+        { "Reject", null, AcceptedAt },
+    };
+
+    [Theory]
+    [MemberData(nameof(EventDates))]
+    public async Task The_row_date_is_the_events_own_timestamp_or_the_accept_time(string eventType, string? ownTimestamp, string expected)
+    {
+        // H7, review point 1: Delivery, Bounce and Complaint rows order by when they happened.
+        var messageId = "ses-date-" + Guid.NewGuid().ToString("N");
+        var body = new JsonObject();
+        if (ownTimestamp is not null)
+        {
+            body["timestamp"] = ownTimestamp;
+        }
+
+        if (eventType == "Bounce")
+        {
+            body["bounceType"] = "Permanent";
+            body["bouncedRecipients"] = new JsonArray(new JsonObject { ["emailAddress"] = "recipient@example.test", ["diagnosticCode"] = "550 5.1.1 unknown" });
+        }
+
+        var row = await RecordedAsync(SesEvent(messageId, eventType, body, null), messageId);
+
+        row.Date.Should().Be(DateTime.Parse(expected, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal));
+    }
 }

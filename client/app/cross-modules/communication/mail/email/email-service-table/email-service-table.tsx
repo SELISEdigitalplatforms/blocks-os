@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui-kits/button/button";
+import { useTemplateAccess } from "@blocks-communication/mail/hooks/use-template-access";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { PageHeader } from "@/components/page-header/page-header";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
@@ -24,10 +25,11 @@ import {
 import { EmailOrganizationPicker } from "@blocks-communication/mail/components/email-service/email-organization-picker/email-organization-picker";
 import { DEFAULT_ORGANIZATION_ID } from "@blocks-communication/mail/constants/organization";
 import { useGetEmailTemplates } from "@blocks-communication/mail/hooks/use-email-template";
+import { MailTemplateTransferActions } from "@blocks-communication/mail/components/mail-template-transfer/mail-template-transfer-actions";
 import { useGetLanguages } from "@blocks-localization/hooks/use-language-manager";
 import { CirclePlus } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { useT } from "@seliseblocks/genesis-os";
 import { useEmailUsageFilterQueryParams } from "../email-usage/email-usage-filter-toolbar";
@@ -87,16 +89,21 @@ function EmailTabsBar({
   tabs,
   activeTab,
   showOrganizationPicker,
+  transferActions,
   onTabChange,
   onAddTemplate,
 }: Readonly<{
   tabs: { value: EmailTabKey; label: string }[];
   activeTab: EmailTabKey;
   showOrganizationPicker: boolean;
+  /** Import and Export of the templates; none for another organization than Default. */
+  transferActions?: ReactNode;
   onTabChange: (value: string) => void;
   onAddTemplate: () => void;
 }>) {
   const { t } = useT("os.communication.mail");
+  // Adding, importing and exporting templates (SPEC37 Appendix B).
+  const { canSave } = useTemplateAccess();
   return (
     <div className="mb-4 flex flex-col gap-3 sm:mb-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:gap-y-3">
       <div className="flex min-w-0 items-center gap-4">
@@ -132,15 +139,20 @@ function EmailTabsBar({
       {activeTab === "Emailstemplates" ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {showOrganizationPicker ? <EmailOrganizationPicker /> : null}
-          <Button
-            size="default"
-            variant="default"
-            className="bg-primary text-primary-foreground shadow-none"
-            onClick={onAddTemplate}
-          >
-            <CirclePlus className="h-5 w-5 lg:mr-2" />
-            <span className="sr-only lg:not-sr-only">{t("EMAIL_SERVICE_TABLE.ADD_TEMPLATE")}</span>
-          </Button>
+          {canSave && transferActions}
+          {canSave && (
+            <Button
+              size="default"
+              variant="default"
+              className="bg-primary text-primary-foreground shadow-none"
+              onClick={onAddTemplate}
+            >
+              <CirclePlus className="h-5 w-5 lg:mr-2" />
+              <span className="sr-only lg:not-sr-only">
+                {t("EMAIL_SERVICE_TABLE.ADD_TEMPLATE")}
+              </span>
+            </Button>
+          )}
         </div>
       ) : null}
     </div>
@@ -166,6 +178,7 @@ function TemplatesListBody({
   children: ReactNode;
 }>) {
   const { t } = useT("os.communication.mail");
+  const { canSave } = useTemplateAccess();
   if (isLoading) {
     return <LoadingSkelton />;
   }
@@ -187,10 +200,12 @@ function TemplatesListBody({
         <p className="text-sm text-high-emphasis">
           {t("EMAIL_SERVICE_TABLE.ORGANIZATION_EMPTY", { organization: organizationName })}
         </p>
-        <Button onClick={onAddTemplate}>
-          <CirclePlus className="mr-2 h-5 w-5" />
-          {t("EMAIL_SERVICE_TABLE.ADD_TEMPLATE")}
-        </Button>
+        {canSave && (
+          <Button onClick={onAddTemplate}>
+            <CirclePlus className="mr-2 h-5 w-5" />
+            {t("EMAIL_SERVICE_TABLE.ADD_TEMPLATE")}
+          </Button>
+        )}
       </div>
     );
   }
@@ -223,7 +238,13 @@ interface EmailServiceTableProps {
 }
 export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProps> = {}) {
   const { t } = useT("os.communication.mail");
-  const { tabs, tabMeta } = tabTexts(t);
+  const { tabs: allTabs, tabMeta } = tabTexts(t);
+  // Incoming and Outgoing Mails read the mailbox (SPEC38 §4): without it only the templates show,
+  // whatever tab the address names, and no mailbox request is sent (C16).
+  const { canReadMailbox } = useTemplateAccess();
+  const tabs = canReadMailbox
+    ? allTabs
+    : allTabs.filter(({ value }) => value === DEFAULT_EMAIL_TAB);
   const { queryParams, setQueryParams } = useTemplatesFilterQueryParams();
   const { sortQueryParams } = useTemplatesSortQueryParams();
   const organization = useEmailOrganization();
@@ -259,7 +280,10 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
   const [emailTab, setEmailTab] = useQueryState("emailTab", {
     defaultValue: DEFAULT_EMAIL_TAB,
   });
-  const activeTab: EmailTabKey = isEmailTabKey(emailTab) ? emailTab : DEFAULT_EMAIL_TAB;
+  const activeTab: EmailTabKey =
+    isEmailTabKey(emailTab) && (canReadMailbox || emailTab === DEFAULT_EMAIL_TAB)
+      ? emailTab
+      : DEFAULT_EMAIL_TAB;
   const activeTabMeta = tabMeta[activeTab];
 
   const handleTabChange = (value: string) => {
@@ -319,6 +343,9 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
     if (!data?.templates) return [];
     return data.templates;
   }, [data]);
+  // Templates ticked for Export; kept across pages and filters. Export is for the Default organization only.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const canSelect = organizationId === DEFAULT_ORGANIZATION_ID;
   const configs = Array.isArray(emailConfigsData) ? emailConfigsData : [];
   const languages = Array.isArray(languageListData) ? languageListData : [];
   return (
@@ -331,6 +358,15 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
             tabs={tabs}
             activeTab={activeTab}
             showOrganizationPicker={organization.isMultiOrgEnabled}
+            transferActions={
+              canSelect ? (
+                <MailTemplateTransferActions
+                  canExport={!isLoading && totalCount > 0}
+                  selectedIds={[...selectedIds]}
+                  onExported={() => setSelectedIds(new Set())}
+                />
+              ) : null
+            }
             onTabChange={handleTabChange}
             onAddTemplate={() => navigate(newTemplatePath())}
           />
@@ -368,6 +404,8 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
                       organizationName={organizationName}
                       isMultiOrgEnabled={organization.isMultiOrgEnabled}
                       onRowClick={handleRowClick}
+                      selectedIds={selectedIds}
+                      onSelectedIdsChange={canSelect ? setSelectedIds : undefined}
                     />
                   </TemplatesListBody>
                   <ScrollBar orientation="horizontal" />
@@ -393,20 +431,24 @@ export function EmailServiceTable({ onRowClick }: Readonly<EmailServiceTableProp
               )}
             </Card>
           </TabsContent>
-          <TabsContent value="Inbox">
-            <Card className="rounded shadow-none">
-              <CardContent>
-                <EmailUsageList isInbound />
-              </CardContent>
-            </Card>
-          </TabsContent>
-          <TabsContent value="Outgoingmails">
-            <Card className="rounded shadow-none">
-              <CardContent>
-                <EmailUsageList isInbound={false} />
-              </CardContent>
-            </Card>
-          </TabsContent>
+          {canReadMailbox && (
+            <>
+              <TabsContent value="Inbox">
+                <Card className="rounded shadow-none">
+                  <CardContent>
+                    <EmailUsageList isInbound />
+                  </CardContent>
+                </Card>
+              </TabsContent>
+              <TabsContent value="Outgoingmails">
+                <Card className="rounded shadow-none">
+                  <CardContent>
+                    <EmailUsageList isInbound={false} />
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </>
+          )}
         </Tabs>
       </div>
     </main>

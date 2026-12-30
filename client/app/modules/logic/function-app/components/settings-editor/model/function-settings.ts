@@ -1,4 +1,3 @@
-import type { IWorkspaceChangeOp } from "@/modules/logic/function-app/types/functions-editor.types";
 import {
   ROUTE_METHODS,
   type FunctionTrigger,
@@ -6,9 +5,9 @@ import {
   type IFunctionSettings,
   type RouteMethod,
 } from "@/modules/logic/function-app/types/settings.types";
+import { fnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import type { IFnRules } from "@/modules/logic/function-app/types/fn-rules.types";
 
-/** The builder takes at most 5 schedules per function. */
-export const MAX_SCHEDULES = 5;
 export const DEFAULT_CRON = "0 2 * * *";
 
 export const triggersOf = (settings: IFunctionSettings): FunctionTrigger[] => settings.triggers ?? ["http"];
@@ -18,8 +17,13 @@ export const toggleTrigger = (settings: IFunctionSettings, trigger: FunctionTrig
   const current = triggersOf(settings);
   const triggers = on ? [...new Set([...current, trigger])] : current.filter((item) => item !== trigger);
   const needsSchedule = on && trigger === "schedule" && !settings.schedules?.length;
-  return needsSchedule ? { triggers, schedules: [{ cron: DEFAULT_CRON }] } : { triggers };
+  if (needsSchedule) return { triggers, schedules: [{ cron: DEFAULT_CRON }] };
+  // Schedules need the schedule trigger: turning it off removes them too (the file never keeps schedules the build would ignore).
+  return !on && trigger === "schedule" ? { triggers, schedules: [] } : { triggers };
 };
+
+/** Removes every saved schedule and turns the schedule trigger off. */
+export const clearSchedules = (settings: IFunctionSettings): Partial<IFunctionSettings> => toggleTrigger(settings, "schedule", false);
 
 export const routePathOf = (settings: IFunctionSettings) => settings.routes?.[0]?.path ?? "";
 
@@ -38,6 +42,53 @@ export const setWebRoute = (path: string, methods: readonly RouteMethod[]): Part
   return { routes: list.map((method) => ({ method, path: normalized })) };
 };
 
+const isParam = (part: string) => part.startsWith(":");
+const isOptional = (part: string) => isParam(part) && part.endsWith("?");
+const paramName = (part: string) => part.slice(1).replace(/\?$/, "");
+
+/** Characters, literal parts and the reserved first part (the build's `routes` patterns and reserved names). */
+const routeTextProblem = (path: string, parts: string[], rules: IFnRules): string | null => {
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  const literal = new RegExp(rules.routes.literalPattern);
+  const badPart = parts.some((part) => !isParam(part) && part !== "*" && !literal.test(part));
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  if (!new RegExp(rules.routes.pathPattern).test(path) || badPart) return "SETTINGS_TAB.ROUTE_BAD_CHARS";
+  return rules.reservedNames.includes(parts[0] ?? "") ? "SETTINGS_TAB.ROUTE_RESERVED" : null;
+};
+
+/** Parameter names, the `*` place and names used twice. */
+const routeParamProblem = (parts: string[], rules: IFnRules): string | null => {
+  // The pattern is the Function BE's served rule (`GET /manage/rules`), not user input; it is built as served.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  const nameRule = new RegExp(rules.routes.paramNamePattern);
+  const names = parts.filter(isParam).map(paramName);
+  if (names.some((name) => !nameRule.test(name))) return "SETTINGS_TAB.ROUTE_BAD_PARAM";
+  const wildcardAt = parts.indexOf("*");
+  if (wildcardAt >= 0 && wildcardAt !== parts.length - 1) return "SETTINGS_TAB.ROUTE_WILDCARD_LAST";
+  return new Set(names).size === names.length ? null : "SETTINGS_TAB.ROUTE_PARAM_TWICE";
+};
+
+/** `:name?` (optional) may only end the address, never with `*` and never alone. */
+const routeOptionalProblem = (parts: string[]): string | null => {
+  const firstOptional = parts.findIndex(isOptional);
+  if (firstOptional < 0) return null;
+  if (parts.includes("*")) return "SETTINGS_TAB.ROUTE_OPTIONAL_WILDCARD";
+  if (parts.slice(firstOptional).some((part) => !isOptional(part))) return "SETTINGS_TAB.ROUTE_OPTIONAL_END";
+  return firstOptional === 0 ? "SETTINGS_TAB.ROUTE_OPTIONAL_ALONE" : null;
+};
+
+/**
+ * Why a typed web address would be refused, as a `SETTINGS_TAB.ROUTE_*` text key; null when it is fine. The patterns
+ * come from the service (`GET /manage/rules`); the order rules are code, checked against its `routePaths` cases.
+ */
+export const routeProblemOf = (path: string, rules: IFnRules = fnRules()): string | null => {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  const parts = normalized.split("/").filter(Boolean);
+  return routeTextProblem(normalized, parts, rules) ?? routeParamProblem(parts, rules) ?? routeOptionalProblem(parts);
+};
+
 /** "Use for this function" on a middleware: off = its name is in `skipMiddleware`. */
 export const setMiddlewareUse = (settings: IFunctionSettings, name: string, use: boolean): Partial<IFunctionSettings> => {
   const others = (settings.skipMiddleware ?? []).filter((item) => item !== name);
@@ -46,7 +97,7 @@ export const setMiddlewareUse = (settings: IFunctionSettings, name: string, use:
 
 export const addSchedule = (settings: IFunctionSettings, cron = DEFAULT_CRON): Partial<IFunctionSettings> => {
   const schedules = settings.schedules ?? [];
-  return schedules.length >= MAX_SCHEDULES ? {} : { schedules: [...schedules, { cron }] };
+  return schedules.length >= fnRules().functionLimits.maxSchedules ? {} : { schedules: [...schedules, { cron }] };
 };
 
 export const updateSchedule = (settings: IFunctionSettings, index: number, next: IFunctionSchedule): Partial<IFunctionSettings> => ({
@@ -58,7 +109,3 @@ export const removeSchedule = (settings: IFunctionSettings, index: number): Part
   const schedules = (settings.schedules ?? []).filter((_, at) => at !== index);
   return schedules.length ? { schedules } : { schedules, triggers: triggersOf(settings).filter((item) => item !== "schedule") };
 };
-
-/** Deleting a function: its code and its settings file go in one batch, so neither is left alone. */
-export const deleteFunctionOps = (codePath: string, settingsPath: string, existing: ReadonlySet<string>): IWorkspaceChangeOp[] =>
-  [codePath, settingsPath].filter((path) => existing.has(path)).map((path) => ({ op: "delete", path }));

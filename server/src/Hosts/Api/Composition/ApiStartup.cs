@@ -14,6 +14,8 @@ public static class ApiStartup
             ["__BLOCKS_GRAPHQL_DEPRECATED_SINCE__"] = Api.Composition.Data.FrontendRuntimeValues.GraphQLDeprecatedSince,
             // shell: genesis's header switcher shows only the external apps (the areas have the console's own launcher).
             ["__BLOCKS_ALLOWED_SERVICES__"] = Api.Composition.Data.FrontendRuntimeValues.AllowedServices,
+            // localization: whether the Configure page shows the AI translation card (Ai:ModelSelectionEnabled of its view).
+            ["__BLOCKS_LOCALIZATION_AI_MODEL_SELECTION__"] = Api.Composition.Localization.LocalizationRuntimeValues.AiModelSelection,
         };
 
     /// <summary>

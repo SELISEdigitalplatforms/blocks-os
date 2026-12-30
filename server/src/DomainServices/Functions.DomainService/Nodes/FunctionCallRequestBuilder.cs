@@ -5,7 +5,7 @@ namespace Functions.DomainService.Nodes
     /// <summary>A setting of the function step that cannot be used. Nothing is sent; the step fails with this message.</summary>
     public sealed class FunctionCallSetupException(string message) : Exception(message);
 
-    /// <summary>Method and path of a call (the part after <c>/api/fn</c>, already URL-encoded).</summary>
+    /// <summary>Method and path of a call (the part after <c>/fn/v4</c>, already URL-encoded).</summary>
     public sealed record FunctionCallTarget(string Method, string Path);
 
     /// <summary>
@@ -20,7 +20,8 @@ namespace Functions.DomainService.Nodes
         public const string NoBody = "none";
         public const int DefaultTimeoutSeconds = 60;
         public const int MaxTimeoutSeconds = 120;
-        public const string ApiPrefix = "/api/fn";
+        /// <summary>Path of the Function App Gateway on the public API host (the edge maps it to the Gateway's <c>/api/fn</c>).</summary>
+        public const string ApiPrefix = "/fn/v4";
         public const string KeyHeader = "x-blocks-key";
         public const string AuthorizationHeader = "Authorization";
         public const string ContentTypeHeader = "Content-Type";
@@ -31,11 +32,12 @@ namespace Functions.DomainService.Nodes
         // Set by Blocks (the project key and the caller's token): never taken from the step.
         private static readonly HashSet<string> BlocksHeaders = new(StringComparer.OrdinalIgnoreCase) { KeyHeader, AuthorizationHeader };
 
-        // Hop-by-hop, framing, cookies and the platform's own x-fn-* headers.
+        // Hop-by-hop, framing, cookies, the browser headers (a step must not trigger the Gateway's browser Origin check,
+        // which answers 406) and the platform's own x-fn-* headers.
         private static readonly HashSet<string> RefusedHeaders = new(StringComparer.OrdinalIgnoreCase)
         {
             "cookie", "host", "content-length", "content-encoding", "transfer-encoding", "connection", "upgrade", "te",
-            "trailer", "keep-alive", "expect", "proxy-authorization", "proxy-connection",
+            "trailer", "keep-alive", "expect", "proxy-authorization", "proxy-connection", "origin", "referer",
         };
 
         [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,62}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
@@ -95,7 +97,7 @@ namespace Functions.DomainService.Nodes
                 if (BlocksHeaders.Contains(name))
                     throw new FunctionCallSetupException($"The header {name} is set by Blocks. Remove it from the step.");
                 if (!IsMatch(HeaderName(), name) || RefusedHeaders.Contains(name)
-                    || name.StartsWith("x-fn-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("proxy-", StringComparison.OrdinalIgnoreCase))
+                    || name.StartsWith("x-fn-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("sec-fetch-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("proxy-", StringComparison.OrdinalIgnoreCase))
                     throw new FunctionCallSetupException($"The header {name} cannot be sent from a workflow. Remove it from the step.");
                 var value = rawValue ?? string.Empty;
                 if (value.Contains('\r') || value.Contains('\n'))
@@ -105,7 +107,7 @@ namespace Functions.DomainService.Nodes
             return result;
         }
 
-        /// <summary>The full URL: the Gateway base (config, not user input) + <c>/api/fn</c> + path + query.</summary>
+        /// <summary>The full URL: the public API host (config, not user input) + <c>/fn/v4</c> + path + query.</summary>
         public static Uri Url(string? baseUrl, FunctionCallTarget target, string query)
         {
             ArgumentNullException.ThrowIfNull(target);

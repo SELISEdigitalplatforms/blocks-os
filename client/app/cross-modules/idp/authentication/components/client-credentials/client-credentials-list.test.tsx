@@ -32,6 +32,7 @@ vi.mock("@blocks-idp/authentication/hooks/use-auth-clients", () => ({
 }));
 
 import { ClientCredentialList } from "./client-credentials-list";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const CLIENT_ID = "client-abcdef123456";
 const NEW_SECRET = "new-secret-123";
@@ -178,5 +179,26 @@ describe("ClientCredentialList", () => {
     await user.click(buttons[buttons.length - 1]);
     await waitFor(() => expect(h.showErrorToast).toHaveBeenCalled());
     expect(h.showSuccessToast).not.toHaveBeenCalled();
+  });
+});
+
+describe("ClientCredentialList access (SPEC37 H13)", () => {
+  it("view only: no rotate, status or delete control", () => {
+    render(
+      <WithGrants grants={["client-credentials::view"]}>
+        <ClientCredentialList data={[client]} isLoading={false} onEdit={vi.fn()} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: "Rotate client secret" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+  });
+
+  it("manage brings the controls", () => {
+    render(
+      <WithGrants grants={["client-credentials::view", "client-credentials::manage"]}>
+        <ClientCredentialList data={[client]} isLoading={false} />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: "Rotate client secret" })).toBeTruthy();
   });
 });

@@ -1,6 +1,6 @@
 namespace Functions.DomainService.TenantApp
 {
-    /// <summary>Names shared by the Tenant Function App parts (collections, Redis keys).</summary>
+    /// <summary>Names shared by the Tenant Function App parts (collections). OS uses no functions Redis key.</summary>
     public static class FunctionAppConstants
     {
         // ---- root database (one document per tenant) ----
@@ -19,18 +19,6 @@ namespace Functions.DomainService.TenantApp
 
         /// <summary>OS audit entries are kept this long (TTL on ReceivedAt).</summary>
         public static readonly TimeSpan AuditRetention = TimeSpan.FromDays(365);
-
-        /// <summary>Change stream length kept (approximate).</summary>
-        public const int ChangeStreamMaxLength = 1000;
-
-        /// <summary>Redis key prefix of every tenant key (the only prefix the tenant ACL user may use).</summary>
-        public static string TenantKeyPrefix(string tenantId) => $"fn:{{{tenantId}}}:";
-
-        /// <summary>Tenant inbox stream (Actions, queue items, schedule fires).</summary>
-        public static string InboxStream(string tenantId) => $"{TenantKeyPrefix(tenantId)}in";
-
-        /// <summary>Change signal stream of a tenant.</summary>
-        public static string ChangeStream(string tenantId) => $"{TenantKeyPrefix(tenantId)}changes";
 
         /// <summary>Kubernetes namespace of a tenant (service: <c>fn-&lt;id lowercased&gt;</c>).</summary>
         public static string NamespaceOf(string tenantId) => "fn-" + tenantId.ToLowerInvariant();

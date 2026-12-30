@@ -27,7 +27,7 @@ public sealed class WorkflowExportServiceTests : IDisposable
 
     public void Dispose() => BlocksContext.ClearContext();
 
-    private WorkflowExportService Service(int maxItems = 200) => new(_repo.Object, _jobs.Object, TransferTestKit.Helper(maxItems));
+    private WorkflowExportService Service() => new(_repo.Object, _jobs.Object);
 
     [Fact]
     public async Task IdsAllVisibleStartsJobWithIdsAsync()
@@ -90,17 +90,6 @@ public sealed class WorkflowExportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task TooManyIdsAreRejectedBeforeReadsAsync()
-    {
-        var act = () => Service(maxItems: 1).StartAsync(new WorkflowExportRequest { WorkflowIds = ["w1", "w2"] }, CancellationToken.None);
-
-        var ex = (await act.Should().ThrowAsync<DataTransferException>()).Which;
-        ex.Code.Should().Be(DataTransferCodes.ExportTooManyItems);
-        ex.Values!["count"].Should().Be(2);
-        ex.Values["max"].Should().Be(1);
-    }
-
-    [Fact]
     public async Task AllWithNothingVisibleIsNoItemsAsync()
     {
         _repo.Setup(r => r.GetWorkflowsCountAsync("t1", null, null, null, null)).ReturnsAsync(0);
@@ -111,13 +100,13 @@ public sealed class WorkflowExportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AllOverTheLimitIsTooManyAsync()
+    public async Task AllHasNoItemLimitAsync()
     {
-        _repo.Setup(r => r.GetWorkflowsCountAsync("t1", null, null, null, null)).ReturnsAsync(201);
+        _repo.Setup(r => r.GetWorkflowsCountAsync("t1", null, null, null, null)).ReturnsAsync(500);
 
-        var act = () => Service().StartAsync(new WorkflowExportRequest { All = true }, CancellationToken.None);
+        var started = await Service().StartAsync(new WorkflowExportRequest { All = true }, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.ExportTooManyItems);
-        _started.Should().BeNull();
+        started.ItemCount.Should().Be(500);
+        _started!.RequestedCount.Should().Be(500);
     }
 }

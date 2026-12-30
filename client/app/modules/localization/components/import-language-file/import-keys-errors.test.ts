@@ -10,6 +10,7 @@ import {
   placementOf,
   readImportKeysError,
   readReviewFailure,
+  readXlfFieldError,
   reviewFailureToastText,
   storageLimitErrorText,
   toLimitMb,
@@ -243,6 +244,43 @@ describe("new limits (#305 C1, H12)", () => {
   it("says a KEYS_CHANGED_AFTER_REVIEW result wrote nothing (#305 §4 Done)", () => {
     expect(importResultErrorText("KEYS_CHANGED_AFTER_REVIEW")).toBe(
       "Keys changed after your review. Nothing was imported. Review the file again.",
+    );
+  });
+});
+
+describe("XLF settings errors (#416 §6.7, C1)", () => {
+  it("places each XLF preview code on its field with its text", () => {
+    const refused = (field: string, code: string) => ({ status: 400, errors: { [field]: code } });
+    expect(readXlfFieldError(refused("XlfLanguage", "XLF_LANGUAGE_REQUIRED"))).toEqual({
+      field: "language",
+      message: dictionary["IMPORT_KEYS_DIALOG.ERROR_XLF_LANGUAGE_REQUIRED"],
+    });
+    expect(readXlfFieldError(refused("XlfLanguage", "XLF_LANGUAGE_UNKNOWN"))?.field).toBe(
+      "language",
+    );
+    expect(readXlfFieldError(refused("XlfModule", "XLF_MODULE_REQUIRED"))?.field).toBe("module");
+    expect(readXlfFieldError(refused("XlfModule", "XLF_MODULE_NOT_FOUND"))).toEqual({
+      field: "module",
+      message: dictionary["IMPORT_KEYS_DIALOG.ERROR_XLF_MODULE_NOT_FOUND"],
+    });
+    expect(readXlfFieldError(refused("XlfModule", "INVALID_REQUEST"))).toEqual({
+      field: "module",
+      message: dictionary["IMPORT_KEYS_DIALOG.ERROR_XLF_MODULE_INVALID"],
+    });
+  });
+
+  it("leaves file errors and unknown codes to the existing placement", () => {
+    expect(readXlfFieldError({ status: 400, errors: { FileId: "INVALID_FILE" } })).toBeNull();
+    expect(readXlfFieldError({ status: 400, errors: { XlfModule: "SOMETHING_ELSE" } })).toBeNull();
+    expect(readXlfFieldError(new Error("network"))).toBeNull();
+    expect(placementOf("INVALID_FILE", "analysis")).toBe("file-inline");
+    expect(placementOf("EMPTY_FILE", "preview")).toBe("file-inline");
+    expect(placementOf("TOO_MANY_KEYS", "preview")).toBe("file-inline");
+  });
+
+  it("has a result text for a direct XLF import the worker refused (C9)", () => {
+    expect(importResultErrorText("XLF_REVIEW_REQUIRED")).toBe(
+      dictionary["IMPORT_KEYS_DIALOG.RESULT_ERROR_XLF_REVIEW_REQUIRED"],
     );
   });
 });

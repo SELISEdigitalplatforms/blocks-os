@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { MAX_FOLDER_DEPTH } from "@/modules/logic/function-app/utils/workspace";
 
 interface INameInputProps {
   label: string;
@@ -9,6 +8,8 @@ interface INameInputProps {
   hint?: string;
   /** Left padding (px) so the input lines up with the tree row it replaces. */
   indent: number;
+  /** Most sub-folders here (shown with the "too deep" problem). */
+  maxDepth: number;
   /** The problem with a typed name (an i18n key), or null when it can be used. */
   check: (text: string) => string | null;
   /** Returns true when done (the input closes). */
@@ -17,7 +18,7 @@ interface INameInputProps {
 }
 
 /** VS Code's inline name box in the explorer: Enter applies, Escape cancels, a problem shows under it. */
-export const NameInput = ({ label, initial = "", hint, indent, check, onSubmit, onCancel }: Readonly<INameInputProps>) => {
+export const NameInput = ({ label, initial = "", hint, indent, maxDepth, check, onSubmit, onCancel }: Readonly<INameInputProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -62,7 +63,7 @@ export const NameInput = ({ label, initial = "", hint, indent, check, onSubmit, 
       />
       {problem && (
         <span className="wb-input-note" data-error="true">
-          {t(problem, { depth: MAX_FOLDER_DEPTH })}
+          {t(problem, { depth: maxDepth })}
         </span>
       )}
       {!problem && hint && <span className="wb-input-note">{hint}</span>}

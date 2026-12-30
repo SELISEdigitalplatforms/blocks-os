@@ -18,7 +18,9 @@ namespace Api.Tests.Localization.Controllers
             _assistantServiceMock = new Mock<IAssistantService>();
 
             // Create a loose mock that allows any method calls without throwing
-            _controller = new AssistantController(_assistantServiceMock.Object, _moduleManagementServiceMock.Object)
+            _controller = new AssistantController(_assistantServiceMock.Object, _moduleManagementServiceMock.Object,
+                Mock.Of<ILocalizationAiSettingsService>(), Mock.Of<Microsoft.AspNetCore.Authorization.IAuthorizationService>(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<AssistantController>.Instance)
             {
                 ControllerContext = new ControllerContext()
             };

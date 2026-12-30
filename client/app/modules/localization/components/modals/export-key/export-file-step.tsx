@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { CalendarIcon, X } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 import { Button } from "@/components/ui-kits/button/button";
@@ -15,12 +15,16 @@ import type { ExportOutputType } from "@/modules/localization/models/language";
 
 const MODULE = "localization.tools";
 
-/** The formats offered; XLF stays hidden (SPEC23 D2). JSON is the default (D6). */
+/** The formats offered, XLF after CSV (spec #416 §4). JSON is the default (D6). */
 export const EXPORT_FORMATS: readonly { id: ExportOutputType; label: string }[] = [
   { id: 0, label: "JSON" },
   { id: 3, label: "XLSX" },
   { id: 4, label: "CSV" },
+  { id: 5, label: "XLF" },
 ];
+
+/** The XLF output type, which has a helper line while it is selected. */
+export const XLF_OUTPUT_TYPE: ExportOutputType = 5;
 
 export type ExportDateRange = { from?: Date; to?: Date } | null;
 
@@ -56,6 +60,7 @@ export function ExportFileStep({
 }: Readonly<ExportFileStepProps>) {
   const { t } = useT(MODULE);
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const xlfHelpId = useId();
 
   return (
     <div className="flex flex-col gap-4">
@@ -64,6 +69,7 @@ export function ExportFileStep({
         onValueChange={(value) => onOutputTypeChange(Number(value) as ExportOutputType)}
         className="space-y-2"
         aria-label={t("EXPORT_KEY.FILE_FORMAT")}
+        aria-describedby={outputType === XLF_OUTPUT_TYPE ? xlfHelpId : undefined}
       >
         {EXPORT_FORMATS.map((format) => (
           <div key={format.id} className="flex items-center gap-2">
@@ -77,6 +83,15 @@ export function ExportFileStep({
           </div>
         ))}
       </RadioGroup>
+      {outputType === XLF_OUTPUT_TYPE && (
+        <p
+          id={xlfHelpId}
+          className="-mt-2 text-xs text-muted-foreground"
+          data-testid="export-xlf-help"
+        >
+          {t("EXPORT_KEY.XLF_HELP")}
+        </p>
+      )}
 
       <div className="flex flex-col gap-1.5">
         <Label id="export-date-range-label" className="text-sm text-foreground/80">

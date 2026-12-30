@@ -3,6 +3,7 @@ using Devops.DomainService.Deployment.Models.Request;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ReleaseDriver;
+using Identifier.DomainService.PlatformAdmin.Access;
 
 namespace Api.Controllers.Os
 {
@@ -17,6 +18,7 @@ namespace Api.Controllers.Os
     {
         [HttpGet]
         [ProtectedEndPoint("blocks-release::auth::authorization-status")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> IsAuthorized()
         {
             return await releaseDriverService.IsAuthorizeAsync();
@@ -24,6 +26,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-release::auth::access-token")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> AccessToken([FromQuery] string code)
         {
             return await releaseDriverService.GetAccessTokenAsync(code);
@@ -31,6 +34,7 @@ namespace Api.Controllers.Os
 
         [HttpPost]
         [ProtectedEndPoint("blocks-release::auth::remove-authorization")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> RemoveAuthorization()
         {
             return await releaseDriverService.RemoveAuthorizationAsync();
@@ -43,6 +47,7 @@ namespace Api.Controllers.Os
             return await releaseDriverService.DeleteAuthorizationAsync();
         }
 
+        [RootTenantGuard]
         [HttpGet]
         [ProtectedEndPoint("blocks-release::build::repos-list")]
         public async Task<BaseApiResponse> GetReposList()
@@ -52,6 +57,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-release::github::user")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> GetUser()
         {
             return await releaseDriverService.GetUserAsync();
@@ -59,6 +65,7 @@ namespace Api.Controllers.Os
 
         [HttpGet]
         [ProtectedEndPoint("blocks-release::github::repos")]
+        [RootConsoleApi]
         public async Task<BaseApiResponse> GetRepos([FromQuery] string? Search, [FromQuery] int PageNumber = 1, [FromQuery] int PageSize = 30)
         {
             return await releaseDriverService.SearchRepositoriesAsync(Search, PageNumber, PageSize);
@@ -71,6 +78,7 @@ namespace Api.Controllers.Os
             return await releaseDriverService.GetBranchesAsync(repo);
         }
 
+        [RootTenantGuard]
         [HttpGet]
         [ProtectedEndPoint("blocks-release::github::branch-exists")]
         public async Task<BaseApiResponse> GithubBranchExists([FromQuery] string repoId)
@@ -78,6 +86,7 @@ namespace Api.Controllers.Os
             return await releaseDriverService.GithubBranchExistsAsync(repoId);
         }
 
+        [RootTenantGuard]
         [HttpPost]
         [ProtectedEndPoint("blocks-release::build::repo-domain-update")]
         public async Task<BaseApiResponse> UpdateRepoDomain([FromBody] RepoDomainUpdateRequest request)

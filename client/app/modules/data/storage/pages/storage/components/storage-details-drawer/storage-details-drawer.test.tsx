@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { TooltipProvider } from "@/components/ui-kits/tooltip/tooltip";
 import type { IStorageConfiguration } from "@/modules/data/storage/models/storage.model";
 import { StorageDetailsDrawer } from "@/modules/data/storage/pages/storage/components/storage-details-drawer/storage-details-drawer";
 
@@ -29,6 +30,58 @@ describe("StorageDetailsDrawer", () => {
     );
     expect(screen.getByText("My Bucket")).toBeInTheDocument();
     expect(screen.getByText("AWS")).toBeInTheDocument();
+  });
+
+  it("labels an AWS configuration as AWS, with the AWS image", () => {
+    render(
+      <StorageDetailsDrawer
+        open
+        onOpenChange={vi.fn()}
+        storage={makeStorage({ storageStrategy: "AWS" })}
+      />,
+    );
+    expect(screen.getByText("AWS", { exact: true })).toHaveClass("text-sm", "font-medium");
+    const image = document.querySelector('img[src="/assets/images/amazon.png"]');
+    expect(image).toHaveAttribute("alt", "");
+    expect(image?.parentElement).toHaveClass("h-8", "w-8", "bg-orange-100", "dark:bg-orange-900/20");
+    expect(screen.queryByText("SFTP")).not.toBeInTheDocument();
+  });
+
+  it("labels an unknown provider value as Other with the stored value in a tooltip", async () => {
+    render(
+      <TooltipProvider>
+        <StorageDetailsDrawer
+          open
+          onOpenChange={vi.fn()}
+          storage={makeStorage({ storageStrategy: "aws-x" as IStorageConfiguration["storageStrategy"] })}
+        />
+      </TooltipProvider>,
+    );
+    const other = screen.getByText("Other");
+    expect(screen.queryByText("SFTP")).not.toBeInTheDocument();
+    expect(screen.queryByText("aws-x")).not.toBeInTheDocument();
+    act(() => other.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("aws-x");
+  });
+
+  it("renders markup in the name and the stored value as text", async () => {
+    const markup = "<img src=x onerror=alert(1)>";
+    render(
+      <TooltipProvider>
+        <StorageDetailsDrawer
+          open
+          onOpenChange={vi.fn()}
+          storage={makeStorage({
+            name: markup,
+            storageStrategy: markup as IStorageConfiguration["storageStrategy"],
+          })}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText(markup)).toBeInTheDocument();
+    act(() => screen.getByText("Other").focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(markup);
+    expect(document.querySelector('img[src="x"]')).not.toBeInTheDocument();
   });
 
   it("maps SftpStorage to the SFTP label", () => {

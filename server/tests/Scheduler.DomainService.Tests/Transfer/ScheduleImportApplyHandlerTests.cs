@@ -42,7 +42,7 @@ public sealed class ScheduleImportApplyHandlerTests : IDisposable
         new(_schedules.Object, ScheduleTransferTestKit.Helper(), _organizations.Object, NullLogger<ScheduleImportApplyHandler>.Instance);
 
     private static TransferImportContext Context(IReadOnlyList<JsonObject> items, params ImportRowChoice[] rows) =>
-        new("job-9", TransferAreas.Scheduler, ScheduleTransferRules.Format, items, [], 1, rows);
+        new("job-9", TransferAreas.Scheduler, ScheduleTransferRules.Format, items, [], 1, rows, SamePlace: true);
 
     private static ImportRowChoice Create(string key, Dictionary<string, JsonNode?>? fields = null) =>
         new() { Key = key, Action = ImportRowChoice.ActionCreate, Fields = fields };

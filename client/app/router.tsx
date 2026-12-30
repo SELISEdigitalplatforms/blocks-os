@@ -4,6 +4,7 @@ import { CallbackPage, ConsolePage, LoginPage, ProfilePage } from "@seliseblocks
 import { createBrowserRouter, matchRoutes, Navigate, Outlet, useLocation } from "react-router";
 import { navigationMenus } from "@/constants/navigation-menus";
 import { ScopedDashboardRoute } from "@/routes/scoped-dashboard-route";
+import { EnvironmentFeatureGuard } from "@/components/feature-access/environment-feature-guard";
 import { DeepLinkRedirect } from "@/components/deep-link-redirect/deep-link-redirect";
 import { PendingConnectRedirect } from "@/components/pending-connect-redirect/pending-connect-redirect";
 import { OrganizationDisabledGate } from "@/components/organization-disabled-gate";
@@ -12,8 +13,13 @@ import { OrganizationDisabledGate } from "@/components/organization-disabled-gat
 import { EmailConfigurationPage, NewCommunication } from "@/cross-modules/communication/mail";
 import { NotificationConfigurationListPage } from "@/cross-modules/communication/notification/components/notification-configuration-list";
 import { AiCreditsPage } from "@/cross-modules/ai-credits/pages/ai-credits/ai-credits-page";
-import { PlatformAdminRoute } from "@/pages/platform-admin/platform-admin-route";
+import {
+  PlatformAdminIndexRedirect,
+  PlatformAdminRoute,
+} from "@/pages/platform-admin/platform-admin-route";
 import { PlatformTenantsPage } from "@/pages/platform-admin/platform-tenants-page";
+import { PlatformBannersPage } from "@/pages/platform-admin/banners/platform-banners-page";
+import { PlatformBannerEditorPage } from "@/pages/platform-admin/banners/platform-banner-editor-page";
 import { SecretList } from "@/cross-modules/secrets/components/secret-list/secret-list";
 import { ActionsPage } from "@/cross-modules/actions/pages/actions/actions-page";
 import { WebhooksPage } from "@/cross-modules/webhooks/pages/webhooks/webhooks-page";
@@ -250,347 +256,379 @@ export const router = createBrowserRouter([
               {
                 path: ":itemId",
                 element: (
-                  <ScopedDashboardRoute redirectPaths={redirectPaths} navigationMenus={navigationMenus} />
+                  <ScopedDashboardRoute
+                    redirectPaths={redirectPaths}
+                    navigationMenus={navigationMenus}
+                  />
                 ),
                 children: [
                   {
-                    index: true,
-                    element: <Navigate to="dashboard" replace />,
-                  },
-                  {
-                    path: "dashboard",
-                    element: (
-                      <>
-                        <DeepLinkRedirect isRoute={isAppRoute} />
-                        <DashboardOverview />
-                      </>
-                    ),
-                  },
-                  // Area modules (modules/<area>/routes.tsx), same paths as the old consoles.
-                  // ── data area module (modules/data): /app/:itemId/data-gateway/*, /app/:itemId/storage/* (the old console URLs) ──
-                  ...dataRoutes,
-                  // ── localization area module (modules/localization) ──
-                  ...localizationRoutes,
-                  // ── logic area module (modules/logic): /app/:itemId/workflow, schedule, functions, proxy (the old console URLs; the old open-in-os/actions bookmark redirects to os Actions) ──
-                  ...logicRoutes,
-                  {
-                    path: "secret-management",
-                    element: <SecretManagementLayout />,
+                    element: <EnvironmentFeatureGuard />,
                     children: [
                       {
                         index: true,
-                        element: <Navigate to="my-services" replace />,
+                        element: <Navigate to="dashboard" replace />,
                       },
                       {
-                        path: "secret",
-                        element: <SecretList />,
-                      },
-                      {
-                        path: "my-services",
-                        element: <MyServicesPage />,
-                      },
-                      // Redirect from the retired "managed-services" path
-                      {
-                        path: "managed-services",
-                        element: <Navigate to="/app/secret-management/my-services" replace />,
-                      },
-                      {
-                        path: "oidc",
-                        children: [
-                          {
-                            index: true,
-                            element: <OIDC />,
-                          },
-                          {
-                            path: OIDC_BRANDING_ROUTE_PATH,
-                            element: <OidcBrandingPage />,
-                          },
-                          {
-                            path: OIDC_CLIENT_ROUTE_PATH,
-                            element: <OidcClientPage />,
-                          },
-                        ],
-                      },
-                      {
-                        path: "client-credentials",
-                        element: <ClientCredentials />,
-                      },
-                      {
-                        path: "identity-providers",
-                        element: <IdentityProviderPage />,
-                      },
-                      {
-                        path: "sso",
-                        element: <SSO />,
-                      },
-                      {
-                        path: "external-idp",
-                        element: <Certificates />,
-                      },
-                      {
-                        path: "captcha",
-                        element: <ConfigureCaptcha />,
-                      },
-                      {
-                        path: "mfa",
-                        element: <ConfigureMFA />,
-                      },
-                      // Temporarily disabled
-                      // {
-                      //   path: "magic-url",
-                      //   element: <MagicUrls />,
-                      //   children: [
-                      //     {
-                      //       path: ":id",
-                      //       element: <MagicUrlDetailsPage />,
-                      //     },
-                      //   ],
-                      // },
-                      // Storage and the Data Gateway are configured in the data area module now; the old
-                      // secret-management pages redirect there (../.. is /app/:itemId).
-                      {
-                        path: "storage",
-                        element: <Navigate to="../../storage" replace />,
-                      },
-                      {
-                        path: "data-gateway",
-                        element: <Navigate to="../../data-gateway/configuration" replace />,
-                      },
-                      {
-                        path: "actions",
-                        element: <ActionsPage />,
-                      },
-                      {
-                        path: "webhooks",
-                        children: [
-                          {
-                            index: true,
-                            element: <WebhooksPage />,
-                          },
-                          {
-                            path: ":id",
-                            element: <WebhookDetailsPage />,
-                          },
-                        ],
-                      },
-                      {
-                        path: "email",
-                        element: <EmailConfigurationPage />,
-                      },
-                      {
-                        // /notification, /notification/new, /notification/push, /notification/push/devices, /notification/<id>
-                        path: "notification/:notificationId?/:notificationSub?",
-                        element: <NotificationConfigurationListPage />,
-                      },
-                      {
-                        path: "external-idp",
-                        element: <Certificates />,
-                      },
-                      {
-                        path: "integration",
-                        element: <IntegrationPage />,
-                      },
-                      // Temporarily disabled
-                      // {
-                      //   path: "ai-models",
-                      //   element: <AIModels />,
-                      //   children: [
-                      //     {
-                      //       path: ":provider",
-                      //       element: <AiModelSelectedRoute />,
-                      //     },
-                      //   ],
-                      // },
-                    ],
-                  },
-                  {
-                    path: "idp/*",
-                    element: <LegacyIdpRedirect />,
-                  },
-                  {
-                    path: "iam",
-                    element: <AuthenticationConfigLayout />,
-                    children: [
-                      {
-                        index: true,
-                        element: <Navigate to="settings" replace />,
-                      },
-                      {
-                        path: "settings",
-                        element: <IdpSettingsPage />,
-                      },
-                      {
-                        path: "oidc-template",
-                        element: <OidcTemplate />,
-                      },
-                      {
-                        path: "users",
-                        element: <Users />,
-                      },
-                      {
-                        path: "user",
-                        element: <Navigate to="../users" replace />,
-                      },
-                      {
-                        path: "user-detail",
-                        element: <Navigate to="../users" replace />,
-                      },
-                      {
-                        path: "user-detail/:id",
-                        element: <IamUserDetailPage />,
-                      },
-                      {
-                        path: "organizations",
-                        element: <Organizations />,
-                      },
-                      {
-                        path: "organization",
-                        element: <Navigate to="../organizations" replace />,
-                      },
-                      {
-                        path: "organization-detail",
-                        element: <Navigate to="../organizations" replace />,
-                      },
-                      {
-                        path: "organization-detail/:orgId",
-                        element: <IamOrgDetailPage />,
-                      },
-                      {
-                        path: "roles",
-                        element: <Roles />,
-                      },
-                      {
-                        path: "role",
-                        element: <Navigate to="../roles" replace />,
-                      },
-                      {
-                        path: "role-detail",
-                        element: <Navigate to="../roles" replace />,
-                      },
-                      {
-                        path: "role-detail/:id",
-                        element: <IamRoleDetailPage />,
-                      },
-                      {
-                        path: "permissions",
-                        element: <Permissions />,
-                      },
-                      {
-                        path: "data-access",
-                        element: <DataAccessPage />,
-                      },
-                      {
-                        path: "signup-link-configurations",
-                        element: <SignupLinkConfigurations />,
-                      },
-                      {
-                        path: "signup-link-activity",
-                        element: <SignupLinkActivity />,
-                      },
-                      {
-                        path: "permission",
-                        element: <Navigate to="../permissions" replace />,
-                      },
-                      {
-                        path: "permission-detail",
-                        element: <Navigate to="../permissions" replace />,
-                      },
-                      {
-                        path: "permission-detail/new",
-                        element: <IamAddPermissionPage />,
-                      },
-                      {
-                        path: "permission-detail/:id",
-                        element: <IamPermissionDetailPage />,
-                      },
-                    ],
-                  },
-                  {
-                    path: "api-settings",
-                    element: <ApiSettingsPage />,
-                  },
-                  {
-                    path: "email-management",
-                    element: <EmailManagementLayout />,
-                    children: [
-                      {
-                        index: true,
-                        element: <EmailPage />,
-                      },
-                      {
-                        path: "new-communication",
-                        element: <NewCommunication />,
-                      },
-                      {
-                        path: "communications/:id",
-                        element: <EmailCommunicationDetailsPage />,
-                      },
-                      {
-                        path: "communications/:id/edit",
-                        element: <EmailTemplateEditPage />,
-                      },
-                      {
-                        path: "usage/:id",
-                        element: <EmailUsageDetailsPage />,
-                      },
-                    ],
-                  },
-                  {
-                    path: "ai-credits",
-                    element: <AiCreditsPage />,
-                  },
-                  // Platform admin: impersonated into the root tenant only (the guard asks the server).
-                  {
-                    path: "platform-admin",
-                    children: [
-                      { index: true, element: <Navigate to="tenants" replace /> },
-                      {
-                        path: "tenants",
+                        path: "dashboard",
                         element: (
-                          <PlatformAdminRoute>
-                            <PlatformTenantsPage />
-                          </PlatformAdminRoute>
+                          <>
+                            <DeepLinkRedirect isRoute={isAppRoute} />
+                            <DashboardOverview />
+                          </>
                         ),
                       },
-                    ],
-                  },
-                  // ── Area modules (modules/<area>/routes.tsx), mounted at /app/:itemId/<area>/* ──
-                  // Kept under its own `monitor/` segment, not spread here: monitor's `dashboard` collides with
-                  // os's `/app/:itemId/dashboard` above. Its links use useMonitorPath.
-                  { path: "monitor", children: monitorRoutes },
-                  {
-                    path: "lmt",
-                    element: <LmtLayout />,
-                    children: [
+                      // Area modules (modules/<area>/routes.tsx), same paths as the old consoles.
+                      // ── data area module (modules/data): /app/:itemId/data-gateway/*, /app/:itemId/storage/* (the old console URLs) ──
+                      ...dataRoutes,
+                      // ── localization area module (modules/localization) ──
+                      ...localizationRoutes,
+                      // ── logic area module (modules/logic): /app/:itemId/workflow, schedule, functions, proxy (the old console URLs; the old open-in-os/actions bookmark redirects to os Actions) ──
+                      ...logicRoutes,
                       {
-                        index: true,
-                        element: <Navigate to="usage" replace />,
-                      },
-                      { path: "usage", element: <UsageRoute /> },
-                      { path: "tracing", element: <TracingRoute /> },
-                      {
-                        path: "tracing/:traceId",
-                        element: <LmtTraceDetailRoute />,
-                      },
-                      {
-                        path: "tracing/timeline/:traceId",
-                        element: <LmtTraceDetailsRedirect />,
-                      },
-                      {
-                        path: "logs",
-                        element: <Outlet />,
+                        path: "secret-management",
+                        element: <SecretManagementLayout />,
                         children: [
                           {
                             index: true,
-                            element: <LogsRoute />,
+                            element: <Navigate to="my-services" replace />,
                           },
                           {
-                            path: ":serviceName",
-                            element: <LmtServiceLogsRoute />,
+                            path: "secret",
+                            element: <SecretList />,
                           },
                           {
-                            path: ":serviceName/trace/:traceId",
-                            element: <LmtServiceLogTraceRoute />,
+                            path: "my-services",
+                            element: <MyServicesPage />,
+                          },
+                          // Redirect from the retired "managed-services" path
+                          {
+                            path: "managed-services",
+                            element: <Navigate to="/app/secret-management/my-services" replace />,
+                          },
+                          {
+                            path: "oidc",
+                            children: [
+                              {
+                                index: true,
+                                element: <OIDC />,
+                              },
+                              {
+                                path: OIDC_BRANDING_ROUTE_PATH,
+                                element: <OidcBrandingPage />,
+                              },
+                              {
+                                path: OIDC_CLIENT_ROUTE_PATH,
+                                element: <OidcClientPage />,
+                              },
+                            ],
+                          },
+                          {
+                            path: "client-credentials",
+                            element: <ClientCredentials />,
+                          },
+                          {
+                            path: "identity-providers",
+                            element: <IdentityProviderPage />,
+                          },
+                          {
+                            path: "sso",
+                            element: <SSO />,
+                          },
+                          {
+                            path: "external-idp",
+                            element: <Certificates />,
+                          },
+                          {
+                            path: "captcha",
+                            element: <ConfigureCaptcha />,
+                          },
+                          {
+                            path: "mfa",
+                            element: <ConfigureMFA />,
+                          },
+                          // Temporarily disabled
+                          // {
+                          //   path: "magic-url",
+                          //   element: <MagicUrls />,
+                          //   children: [
+                          //     {
+                          //       path: ":id",
+                          //       element: <MagicUrlDetailsPage />,
+                          //     },
+                          //   ],
+                          // },
+                          // Storage and the Data Gateway are configured in the data area module now; the old
+                          // secret-management pages redirect there (../.. is /app/:itemId).
+                          {
+                            path: "storage",
+                            element: <Navigate to="../../storage" replace />,
+                          },
+                          {
+                            path: "data-gateway",
+                            element: <Navigate to="../../data-gateway/configuration" replace />,
+                          },
+                          {
+                            path: "actions",
+                            element: <ActionsPage />,
+                          },
+                          {
+                            path: "webhooks",
+                            children: [
+                              {
+                                index: true,
+                                element: <WebhooksPage />,
+                              },
+                              {
+                                path: ":id",
+                                element: <WebhookDetailsPage />,
+                              },
+                            ],
+                          },
+                          {
+                            path: "email",
+                            element: <EmailConfigurationPage />,
+                          },
+                          {
+                            // /notification, /notification/new, /notification/push, /notification/push/devices, /notification/<id>
+                            path: "notification/:notificationId?/:notificationSub?",
+                            element: <NotificationConfigurationListPage />,
+                          },
+                          {
+                            path: "external-idp",
+                            element: <Certificates />,
+                          },
+                          {
+                            path: "integration",
+                            element: <IntegrationPage />,
+                          },
+                          // Temporarily disabled
+                          // {
+                          //   path: "ai-models",
+                          //   element: <AIModels />,
+                          //   children: [
+                          //     {
+                          //       path: ":provider",
+                          //       element: <AiModelSelectedRoute />,
+                          //     },
+                          //   ],
+                          // },
+                        ],
+                      },
+                      {
+                        path: "idp/*",
+                        element: <LegacyIdpRedirect />,
+                      },
+                      {
+                        path: "iam",
+                        element: <AuthenticationConfigLayout />,
+                        children: [
+                          {
+                            index: true,
+                            element: <Navigate to="settings" replace />,
+                          },
+                          {
+                            path: "settings",
+                            element: <IdpSettingsPage />,
+                          },
+                          {
+                            path: "oidc-template",
+                            element: <OidcTemplate />,
+                          },
+                          {
+                            path: "users",
+                            element: <Users />,
+                          },
+                          {
+                            path: "user",
+                            element: <Navigate to="../users" replace />,
+                          },
+                          {
+                            path: "user-detail",
+                            element: <Navigate to="../users" replace />,
+                          },
+                          {
+                            path: "user-detail/:id",
+                            element: <IamUserDetailPage />,
+                          },
+                          {
+                            path: "organizations",
+                            element: <Organizations />,
+                          },
+                          {
+                            path: "organization",
+                            element: <Navigate to="../organizations" replace />,
+                          },
+                          {
+                            path: "organization-detail",
+                            element: <Navigate to="../organizations" replace />,
+                          },
+                          {
+                            path: "organization-detail/:orgId",
+                            element: <IamOrgDetailPage />,
+                          },
+                          {
+                            path: "roles",
+                            element: <Roles />,
+                          },
+                          {
+                            path: "role",
+                            element: <Navigate to="../roles" replace />,
+                          },
+                          {
+                            path: "role-detail",
+                            element: <Navigate to="../roles" replace />,
+                          },
+                          {
+                            path: "role-detail/:id",
+                            element: <IamRoleDetailPage />,
+                          },
+                          {
+                            path: "permissions",
+                            element: <Permissions />,
+                          },
+                          {
+                            path: "data-access",
+                            element: <DataAccessPage />,
+                          },
+                          {
+                            path: "signup-link-configurations",
+                            element: <SignupLinkConfigurations />,
+                          },
+                          {
+                            path: "signup-link-activity",
+                            element: <SignupLinkActivity />,
+                          },
+                          {
+                            path: "permission",
+                            element: <Navigate to="../permissions" replace />,
+                          },
+                          {
+                            path: "permission-detail",
+                            element: <Navigate to="../permissions" replace />,
+                          },
+                          {
+                            path: "permission-detail/new",
+                            element: <IamAddPermissionPage />,
+                          },
+                          {
+                            path: "permission-detail/:id",
+                            element: <IamPermissionDetailPage />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "api-settings",
+                        element: <ApiSettingsPage />,
+                      },
+                      {
+                        path: "email-management",
+                        element: <EmailManagementLayout />,
+                        children: [
+                          {
+                            index: true,
+                            element: <EmailPage />,
+                          },
+                          {
+                            path: "new-communication",
+                            element: <NewCommunication />,
+                          },
+                          {
+                            path: "communications/:id",
+                            element: <EmailCommunicationDetailsPage />,
+                          },
+                          {
+                            path: "communications/:id/edit",
+                            element: <EmailTemplateEditPage />,
+                          },
+                          {
+                            path: "usage/:id",
+                            element: <EmailUsageDetailsPage />,
+                          },
+                        ],
+                      },
+                      {
+                        path: "ai-credits",
+                        element: <AiCreditsPage />,
+                      },
+                      // Platform admin: impersonated into the root tenant only (the guard asks the server).
+                      {
+                        path: "platform-admin",
+                        children: [
+                          { index: true, element: <PlatformAdminIndexRedirect /> },
+                          {
+                            path: "tenants",
+                            element: (
+                              <PlatformAdminRoute>
+                                <PlatformTenantsPage />
+                              </PlatformAdminRoute>
+                            ),
+                          },
+                          {
+                            path: "banners",
+                            element: (
+                              <PlatformAdminRoute capability="canManageBanners">
+                                <PlatformBannersPage />
+                              </PlatformAdminRoute>
+                            ),
+                          },
+                          {
+                            path: "banners/new",
+                            element: (
+                              <PlatformAdminRoute capability="canManageBanners">
+                                <PlatformBannerEditorPage />
+                              </PlatformAdminRoute>
+                            ),
+                          },
+                          {
+                            path: "banners/:bannerId",
+                            element: (
+                              <PlatformAdminRoute capability="canManageBanners">
+                                <PlatformBannerEditorPage />
+                              </PlatformAdminRoute>
+                            ),
+                          },
+                        ],
+                      },
+                      // ── Area modules (modules/<area>/routes.tsx), mounted at /app/:itemId/<area>/* ──
+                      // Kept under its own `monitor/` segment, not spread here: monitor's `dashboard` collides with
+                      // os's `/app/:itemId/dashboard` above. Its links use useMonitorPath.
+                      { path: "monitor", children: monitorRoutes },
+                      {
+                        path: "lmt",
+                        element: <LmtLayout />,
+                        children: [
+                          {
+                            index: true,
+                            element: <Navigate to="usage" replace />,
+                          },
+                          { path: "usage", element: <UsageRoute /> },
+                          { path: "tracing", element: <TracingRoute /> },
+                          {
+                            path: "tracing/:traceId",
+                            element: <LmtTraceDetailRoute />,
+                          },
+                          {
+                            path: "tracing/timeline/:traceId",
+                            element: <LmtTraceDetailsRedirect />,
+                          },
+                          {
+                            path: "logs",
+                            element: <Outlet />,
+                            children: [
+                              {
+                                index: true,
+                                element: <LogsRoute />,
+                              },
+                              {
+                                path: ":serviceName",
+                                element: <LmtServiceLogsRoute />,
+                              },
+                              {
+                                path: ":serviceName/trace/:traceId",
+                                element: <LmtServiceLogTraceRoute />,
+                              },
+                            ],
                           },
                         ],
                       },

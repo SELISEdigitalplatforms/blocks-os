@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Scheduler.DomainService.Dtos;
 using Scheduler.DomainService.Dtos.Responses;
 using Blocks.Genesis.Entities.Logic;
+using Scheduler.DomainService.Utils;
 
 namespace Scheduler.DomainService.Repositories
 {
@@ -48,7 +49,7 @@ namespace Scheduler.DomainService.Repositories
         {
             FilterDefinition<Schedule> filter = string.IsNullOrEmpty(searchKey)
                 ? Builders<Schedule>.Filter.Empty
-                : Builders<Schedule>.Filter.Regex(x => x.Name, new MongoDB.Bson.BsonRegularExpression(searchKey, "i"));
+                : Builders<Schedule>.Filter.Regex(x => x.Name, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(searchKey), "i"));
             if (scheduleKind.HasValue)
             {
                 filter &= Builders<Schedule>.Filter.Eq(
@@ -133,7 +134,7 @@ namespace Scheduler.DomainService.Repositories
             return new BsonDocumentProjectionDefinition<Schedule>(document);
         }
 
-        public async Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds, int limit)
+        public async Task<ScheduleExportRead> GetApplicationForExportAsync(IReadOnlyCollection<string>? itemIds)
         {
             var filter = Builders<Schedule>.Filter.Eq(x => x.Kind, ScheduleKind.Application);
             if (itemIds is not null)
@@ -148,7 +149,6 @@ namespace Scheduler.DomainService.Repositories
             var projection = WithTransferFields(scope.Projection);
             var stored = await (projection is null ? find : find.Project<Schedule>(projection))
                 .SortBy(x => x.ItemId)
-                .Limit(limit + 1)
                 .ToListAsync().ConfigureAwait(false);
             return new ScheduleExportRead(stored, scope.ForView(stored));
         }
@@ -236,11 +236,11 @@ namespace Scheduler.DomainService.Repositories
                 var result = await schedulesCollection.DeleteOneAsync(filter);
                 if (result.DeletedCount > 0)
                 {
-                    _logger.LogInformation($"Schedule {itemId} is deleted.");
+                    _logger.LogInformation($"Schedule {LogValue.Clean(itemId)} is deleted.");
                     return true;
                 }
 
-                _logger.LogInformation($"Schedule {itemId} was not found in database for deletion.");
+                _logger.LogInformation($"Schedule {LogValue.Clean(itemId)} was not found in database for deletion.");
                 return false;
             }
             catch (Exception ex)

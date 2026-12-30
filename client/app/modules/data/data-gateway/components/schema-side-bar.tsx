@@ -10,13 +10,24 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, CloudUpload, Database, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { refreshSchemaLists, usePendingSchemaIds, useSchemaList } from "@/modules/data/data-gateway/hooks/use-configuration";
+import {
+  refreshSchemaLists,
+  usePendingSchemaIds,
+  useSchemaList,
+} from "@/modules/data/data-gateway/hooks/use-configuration";
 import { ISchemaDetails } from "@/modules/data/data-gateway/models/data-service";
 import { schemaExposure } from "@/modules/data/data-gateway/utils/schema-exposure";
-import { parseSchemaImportNotification, showSchemaImportFailure } from "@/modules/data/data-gateway/utils/schema-import-notification";
-import { SCHEMA_LIVE_STATE_LABELS, schemaLiveState } from "@/modules/data/data-gateway/utils/schema-live-state";
+import {
+  parseSchemaImportNotification,
+  showSchemaImportFailure,
+} from "@/modules/data/data-gateway/utils/schema-import-notification";
+import {
+  SCHEMA_LIVE_STATE_LABELS,
+  schemaLiveState,
+} from "@/modules/data/data-gateway/utils/schema-live-state";
 import { AccessTierDot } from "@/modules/data/data-gateway/components/primitives";
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 
@@ -59,12 +70,34 @@ const SchemaListSkeleton = () => (
  * are. Values match the server's SchemaType: 1 Entity, 2 Child.
  */
 const TYPE_FILTERS = [
-  { value: "all", get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:ALL"); } },
-  { value: "1", get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY"); } },
-  { value: "2", get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD"); } },
+  {
+    value: "all",
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "common:ALL");
+    },
+  },
+  {
+    value: "1",
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY");
+    },
+  },
+  {
+    value: "2",
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD");
+    },
+  },
 ] as const;
 
-const SCHEMA_TYPE_LABELS: Record<number, string> = { get 1() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY"); }, get 2() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD"); } };
+const SCHEMA_TYPE_LABELS: Record<number, string> = {
+  get 1() {
+    return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.ENTITY");
+  },
+  get 2() {
+    return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_SIDE_BAR.CHILD");
+  },
+};
 
 export default function SchemasSidebar({
   onAddSchema,
@@ -75,6 +108,8 @@ export default function SchemasSidebar({
   onListQueryChange,
 }: SchemaListProps) {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
+  // Adding a schema needs `data-gateway::edit` (SPEC37 H13).
+  const canEdit = useCan()("data-gateway", "edit");
   const queryClient = useQueryClient();
 
   const { register, watch } = useForm<SearchFormValues>({
@@ -83,20 +118,15 @@ export default function SchemasSidebar({
     },
   });
 
-   
   const search = watch("search");
   const debouncedSearch = useDebounce(search, 500);
   const selectedProject = useProjectStore().selectedProject;
   const projectKey = selectedProject?.tenantId || "";
-  const [internalSelectedSchemaId, setInternalSelectedSchemaId] = useState<
-    string | null
-  >(null);
+  const [internalSelectedSchemaId, setInternalSelectedSchemaId] = useState<string | null>(null);
 
   // Use external selected schema ID if provided, otherwise use internal state
   const selectedSchemaId =
-    externalSelectedSchemaId !== undefined
-      ? externalSelectedSchemaId
-      : internalSelectedSchemaId;
+    externalSelectedSchemaId !== undefined ? externalSelectedSchemaId : internalSelectedSchemaId;
 
   // Sync internal state with external selected schema ID
   useEffect(() => {
@@ -189,17 +219,28 @@ export default function SchemasSidebar({
     <div className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-sm border border-border/40 bg-card">
       {/* Header */}
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/40 pl-4 pr-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">{t("SCHEMA_SIDE_BAR.SCHEMAS")}</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+          {t("SCHEMA_SIDE_BAR.SCHEMAS")}
+        </h2>
         {schemaListQuery?.data && (
-          <span className="text-[11px] text-muted-foreground" aria-label={t("SCHEMA_SIDE_BAR.TOTALCOUNT_SCHEMAS", { totalCount })}>
+          <span
+            className="text-[11px] text-muted-foreground"
+            aria-label={t("SCHEMA_SIDE_BAR.TOTALCOUNT_SCHEMAS", { totalCount })}
+          >
             {totalCount}
           </span>
         )}
         <div className="flex-1" />
-        <Button size="sm" className="h-[26px] shrink-0 gap-1 px-2.5 text-xs" onClick={onAddSchema}>
-          <Plus className="h-3.5 w-3.5" />
-          {t("common:ADD")}
-        </Button>
+        {canEdit && (
+          <Button
+            size="sm"
+            className="h-[26px] shrink-0 gap-1 px-2.5 text-xs"
+            onClick={onAddSchema}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t("common:ADD")}
+          </Button>
+        )}
       </div>
 
       {/* Filter by name */}
@@ -250,7 +291,10 @@ export default function SchemasSidebar({
             // Reference count used to be a badge behind the Child filter. The
             // row has no room for it in a flat list, so it rides the tooltip.
             const references = schema.totalSchemaReferences
-              ? t("SCHEMA_SIDE_BAR.SCHEMANAME_TOTALSCHEMAREFERENCES", { schemaName: schema.schemaName, totalSchemaReferences: schema.totalSchemaReferences })
+              ? t("SCHEMA_SIDE_BAR.SCHEMANAME_TOTALSCHEMAREFERENCES", {
+                  schemaName: schema.schemaName,
+                  totalSchemaReferences: schema.totalSchemaReferences,
+                })
               : schema.schemaName;
             // What the live version serves differs from these drafts.
             const liveState = schemaLiveState(schema, pendingSchemaIds);
@@ -331,7 +375,13 @@ export default function SchemasSidebar({
 
       {schemaListQuery?.data && totalCount > pageSize && (
         <div className="flex h-[38px] shrink-0 items-center gap-1.5 border-t border-border/40 pl-3 pr-2 text-[11px] text-muted-foreground">
-          <p>{t("SCHEMA_SIDE_BAR.FROM_TO_OF_TOTAL", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, totalCount), total: totalCount })}</p>
+          <p>
+            {t("SCHEMA_SIDE_BAR.FROM_TO_OF_TOTAL", {
+              from: (page - 1) * pageSize + 1,
+              to: Math.min(page * pageSize, totalCount),
+              total: totalCount,
+            })}
+          </p>
           <div className="flex-1" />
           <Button
             variant="outline"

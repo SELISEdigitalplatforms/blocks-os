@@ -5,7 +5,7 @@ import { Button } from "@/components/ui-kits/button/button";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { useCallAddress } from "@/modules/logic/function-app/components/detail/trigger-cards";
+import { useCallAddress } from "@/modules/logic/function-app/hooks/use-call-address";
 import { CodeArea, Segmented } from "@/modules/logic/function-app/pages/playground-page/parts/common";
 import { fillPath, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 import { substitute } from "@/modules/logic/function-app/utils/playground/variables";

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { HttpError } from "@seliseblocks/genesis-os/lib";
 import {
   createLmtQueryAgentSchema,
   lmtQueryAgentFormDefaultValue,
@@ -6,8 +7,22 @@ import {
   getTimestampOrNow,
   isValidJSON,
   formatJSON,
-  handleAgentEvent,
+  statusForAction,
+  mapCompletionFrame,
+  buildCompletionPayload,
+  isClientHttpError,
+  isUsageLimitHttpError,
 } from "./utils";
+import type { ICompletionFrame } from "@blocks-ai/types/agent.service.type";
+import { parseCompletionBuffer } from "@blocks-ai/shared/utils/parse-completion-sse";
+import {
+  recordedCompletionStream,
+  recordedConversationId,
+  recordedSuggestions,
+  recordedToolStatuses,
+  rootUsageLimitFrame,
+  usageLimitFrame,
+} from "./__fixtures__/completion-stream";
 
 describe("lmtQueryAgentSchema", () => {
   it("accepts a non-empty query within the length limit", () => {
@@ -75,43 +90,259 @@ describe("formatJSON", () => {
   });
 });
 
-describe("handleAgentEvent", () => {
-  const makeCallbacks = () => ({
-    showStatus: vi.fn(),
-    clearStatus: vi.fn(),
-    renderAnswer: vi.fn(),
-    showError: vi.fn(),
+describe("statusForAction (H7, spec §6.4)", () => {
+  it.each([
+    ["Project_Gets", "LMT_QUERY_AGENT.STATUS_PROJECT"],
+    ["GetBlocksServices", "LMT_QUERY_AGENT.STATUS_SERVICES"],
+    ["GetTraces", "LMT_QUERY_AGENT.STATUS_TRACES"],
+    ["GetTrace", "LMT_QUERY_AGENT.STATUS_TRACES"],
+    ["GetLogs", "LMT_QUERY_AGENT.STATUS_LOGS"],
+    ["GetLogsByDate", "LMT_QUERY_AGENT.STATUS_LOGS"],
+    ["GetOperationalAnalytics", "LMT_QUERY_AGENT.STATUS_ANALYTICS"],
+    ["GetServiceAnalytics", "LMT_QUERY_AGENT.STATUS_ANALYTICS"],
+    ["execute", "LMT_QUERY_AGENT.STATUS_ANALYSING"],
+    ["find_actions", "LMT_QUERY_AGENT.STATUS_THINKING"],
+    ["describe_actions", "LMT_QUERY_AGENT.STATUS_THINKING"],
+    ["SomethingNew", "LMT_QUERY_AGENT.STATUS_THINKING"],
+    ["toString", "LMT_QUERY_AGENT.STATUS_THINKING"],
+  ])("maps %s to %s", (action, key) => {
+    expect(statusForAction(action)).toBe(key);
   });
 
-  it.each(["start", "agent_inference_started", "tool_call", "tool_result", "tool_error"])(
-    "shows a status message for the %s event",
+  it("maps the Run Command step to analysing (T7) and a missing action to thinking", () => {
+    expect(statusForAction("Run Action", "Run Command")).toBe("LMT_QUERY_AGENT.STATUS_ANALYSING");
+    expect(statusForAction(undefined, "LMT & Tracing")).toBe("LMT_QUERY_AGENT.STATUS_THINKING");
+    expect(statusForAction()).toBe("LMT_QUERY_AGENT.STATUS_THINKING");
+  });
+});
+
+const streamed = (streamingResponse: ICompletionFrame["streamingResponse"]): ICompletionFrame => ({
+  type: "ASSISTANT_STREAMED_RESPONSE",
+  reason: "ACTIVE",
+  streamingResponse,
+});
+
+describe("mapCompletionFrame (spec §6.2)", () => {
+  it("stores the conversation id from CONVERSATION_CREATED, with tolerant lookups", () => {
+    expect(
+      mapCompletionFrame({ type: "CONVERSATION_CREATED", response: { conversationId: "c1" } }),
+    ).toEqual({ kind: "conversation", conversationId: "c1" });
+    expect(mapCompletionFrame({ type: "CONVERSATION_CREATED", response: { id: "c2" } })).toEqual({
+      kind: "conversation",
+      conversationId: "c2",
+    });
+    expect(mapCompletionFrame({ type: "CONVERSATION_CREATED", conversationId: "c3" })).toEqual({
+      kind: "conversation",
+      conversationId: "c3",
+    });
+    expect(mapCompletionFrame({ type: "CONVERSATION_CREATED", response: { id: 4 } })).toEqual({
+      kind: "conversation",
+      conversationId: undefined,
+    });
+  });
+
+  it("maps USER_MESSAGE to the thinking status", () => {
+    expect(mapCompletionFrame({ type: "USER_MESSAGE" })).toEqual({ kind: "thinking" });
+  });
+
+  it("maps a string LLM_ANSWER to text and ignores other data", () => {
+    expect(mapCompletionFrame(streamed({ type: "LLM_ANSWER", data: "Hi" }))).toEqual({
+      kind: "text",
+      text: "Hi",
+    });
+    expect(mapCompletionFrame(streamed({ type: "LLM_ANSWER", data: { x: 1 } }))).toEqual({
+      kind: "ignore",
+    });
+  });
+
+  it("maps ANSWER_SEGMENT_COMPLETED to a segment end", () => {
+    expect(mapCompletionFrame(streamed({ type: "ANSWER_SEGMENT_COMPLETED" }))).toEqual({
+      kind: "segmentEnd",
+    });
+  });
+
+  it("maps TOOL_CALL_STARTED by the action after the last colon, else the tool name", () => {
+    expect(
+      mapCompletionFrame(
+        streamed({
+          type: "TOOL_CALL_STARTED",
+          data: { tool_name: "Run Action", args: { action_id: "tool:9:GetTraces" } },
+        }),
+      ),
+    ).toEqual({ kind: "tool", statusKey: "LMT_QUERY_AGENT.STATUS_TRACES" });
+    expect(
+      mapCompletionFrame(streamed({ type: "TOOL_CALL_STARTED", data: { tool_name: "execute" } })),
+    ).toEqual({ kind: "tool", statusKey: "LMT_QUERY_AGENT.STATUS_ANALYSING" });
+    expect(
+      mapCompletionFrame(
+        streamed({
+          type: "TOOL_CALL_STARTED",
+          data: { tool_name: "Run", args: [], step: { params: { name: "Run Command" } } },
+        }),
+      ),
+    ).toEqual({ kind: "tool", statusKey: "LMT_QUERY_AGENT.STATUS_ANALYSING" });
+    expect(
+      mapCompletionFrame(
+        streamed({ type: "TOOL_CALL_STARTED", data: { tool_name: "x", step: { params: 1 } } }),
+      ),
+    ).toEqual({ kind: "tool", statusKey: "LMT_QUERY_AGENT.STATUS_THINKING" });
+    expect(mapCompletionFrame(streamed({ type: "TOOL_CALL_STARTED" }))).toEqual({
+      kind: "tool",
+      statusKey: "LMT_QUERY_AGENT.STATUS_THINKING",
+    });
+  });
+
+  it.each(["TOOL_CALL_COMPLETED", "TOKEN_ANALYTICS", "SEARCH_RESPONSE", "SOMETHING_NEW"])(
+    "ignores %s",
     (type) => {
-      const cb = makeCallbacks();
-      handleAgentEvent({ type }, cb);
-      expect(cb.showStatus).toHaveBeenCalledTimes(1);
-      expect(typeof cb.showStatus.mock.calls[0][0]).toBe("string");
+      expect(mapCompletionFrame(streamed({ type }))).toEqual({ kind: "ignore" });
     },
   );
 
-  it("surfaces errors for the error event", () => {
-    const cb = makeCallbacks();
-    handleAgentEvent({ type: "error", error: "boom" }, cb);
-    expect(cb.showError).toHaveBeenCalledWith("boom");
+  it("ignores ASSISTANT_STREAMED_RESPONSE without a streaming type and a frame without a type", () => {
+    expect(mapCompletionFrame({ type: "ASSISTANT_STREAMED_RESPONSE" })).toEqual({ kind: "ignore" });
+    expect(mapCompletionFrame({})).toEqual({ kind: "ignore" });
+    expect(mapCompletionFrame({ type: "constructor" })).toEqual({ kind: "ignore" });
   });
 
-  it("clears the status and renders the answer on final_answer", () => {
-    const cb = makeCallbacks();
-    const event = { type: "final_answer", answer: "42" };
-    handleAgentEvent(event, cb);
-    expect(cb.clearStatus).toHaveBeenCalled();
-    expect(cb.renderAnswer).toHaveBeenCalledWith(event);
+  it("maps END_OF_STREAM without a reason to a normal end, ignoring the root reason (C21)", () => {
+    expect(mapCompletionFrame(streamed({ type: "END_OF_STREAM" }))).toEqual({ kind: "end" });
+    expect(mapCompletionFrame(streamed({ type: "END_OF_STREAM", reason: "" }))).toEqual({
+      kind: "end",
+    });
+    expect(mapCompletionFrame(streamed({ type: "END_OF_STREAM", reason: 42 }))).toEqual({
+      kind: "end",
+    });
+    expect(mapCompletionFrame({ type: "END_OF_STREAM", reason: "paused" })).toEqual({
+      kind: "end",
+    });
   });
 
-  it("ignores unknown event types", () => {
-    const cb = makeCallbacks();
-    handleAgentEvent({ type: "something-else" }, cb);
-    expect(cb.showStatus).not.toHaveBeenCalled();
-    expect(cb.showError).not.toHaveBeenCalled();
-    expect(cb.renderAnswer).not.toHaveBeenCalled();
+  it.each(["approval_pending", "auth_pending", "paused", "x"])(
+    "maps END_OF_STREAM with reason %s to action not available (D5, C9)",
+    (reason) => {
+      expect(mapCompletionFrame(streamed({ type: "END_OF_STREAM", reason }))).toEqual({
+        kind: "actionNeeded",
+      });
+    },
+  );
+
+  it.each([
+    "APPROVAL_REQUIRED",
+    "approval_required",
+    "AUTH_REQUIRED",
+    "auth_required",
+    "CONFIRM_REQUIRED",
+    "confirm_required",
+  ])("maps %s to action not available (D5, C9)", (type) => {
+    expect(mapCompletionFrame(streamed({ type }))).toEqual({ kind: "actionNeeded" });
+    expect(mapCompletionFrame({ type })).toEqual({ kind: "actionNeeded" });
+  });
+
+  it.each(["STREAM_CANCELLED", "QUEUED_REQUEST_CANCELLED", "STEER_CANCELLED"])(
+    "maps %s to cancelled (C10)",
+    (type) => {
+      expect(mapCompletionFrame(streamed({ type }))).toEqual({ kind: "cancelled" });
+    },
+  );
+
+  it("keeps the first three non-empty string suggestions, trimmed (H9)", () => {
+    expect(
+      mapCompletionFrame(
+        streamed({ type: "SMART_SUGGESTIONS", data: [" A ", 1, "", "  ", "B", null, "C", "D"] }),
+      ),
+    ).toEqual({ kind: "suggestions", suggestions: ["A", "B", "C"] });
+    expect(mapCompletionFrame(streamed({ type: "SMART_SUGGESTIONS", data: "A" }))).toEqual({
+      kind: "suggestions",
+      suggestions: [],
+    });
+  });
+
+  it("maps the D4 usage-limit SERVER_ERROR, inside streamingResponse or at the root (D6)", () => {
+    const [nested] = parseCompletionBuffer(usageLimitFrame()).frames;
+    const [root] = parseCompletionBuffer(rootUsageLimitFrame()).frames;
+    expect(mapCompletionFrame(nested)).toEqual({ kind: "error", usageLimit: true });
+    expect(mapCompletionFrame(root)).toEqual({ kind: "error", usageLimit: true });
+  });
+
+  it("finds the usage limit in streamingResponse.data and response too (T5)", () => {
+    expect(
+      mapCompletionFrame(
+        streamed({ type: "SERVER_ERROR", data: { category: "usage_limit", code: "x" } }),
+      ),
+    ).toEqual({ kind: "error", usageLimit: true });
+    expect(
+      mapCompletionFrame({
+        type: "SERVER_ERROR",
+        response: { category: "usage_limit" },
+      }),
+    ).toEqual({ kind: "error", usageLimit: true });
+  });
+
+  it("maps any other SERVER_ERROR to an agent error (C5)", () => {
+    expect(mapCompletionFrame({ type: "SERVER_ERROR", error: "Backend exploded" })).toEqual({
+      kind: "error",
+      usageLimit: false,
+    });
+    expect(
+      mapCompletionFrame(streamed({ type: "SERVER_ERROR", data: "usage_limit", category: "x" })),
+    ).toEqual({ kind: "error", usageLimit: false });
+  });
+
+  it("maps the D4 recording in order (H16)", () => {
+    const actions = parseCompletionBuffer(recordedCompletionStream).frames.map(mapCompletionFrame);
+    expect(actions[0]).toEqual({ kind: "conversation", conversationId: recordedConversationId });
+    expect(actions[1]).toEqual({ kind: "thinking" });
+    const tools = actions.filter((a) => a.kind === "tool").map((a) => a.statusKey);
+    expect(tools).toEqual(recordedToolStatuses);
+    expect(actions.filter((a) => a.kind === "text")).toHaveLength(98);
+    expect(actions.filter((a) => a.kind === "segmentEnd")).toHaveLength(2);
+    expect(actions.at(-2)).toEqual({ kind: "end" });
+    expect(actions.at(-1)).toEqual({ kind: "suggestions", suggestions: recordedSuggestions });
+    expect(actions.some((a) => a.kind === "actionNeeded" || a.kind === "error")).toBe(false);
+  });
+});
+
+describe("buildCompletionPayload (spec §6.1)", () => {
+  it("names the agent and a temporary conversation on the first message (H1)", () => {
+    expect(buildCompletionPayload("Hi", "m-1", null)).toEqual({
+      agentId: "75b5dd26-f0c9-59e3-80cf-9fde4ba2dc76",
+      isTemporary: true,
+      isStream: true,
+      suggestions: true,
+      message: { id: "m-1", content: "Hi" },
+    });
+  });
+
+  it("sends only the conversation id on a follow-up (H2)", () => {
+    const payload = buildCompletionPayload("More", "m-2", "c1");
+    expect(payload).toEqual({
+      conversationId: "c1",
+      isStream: true,
+      suggestions: true,
+      message: { id: "m-2", content: "More" },
+    });
+    expect(payload).not.toHaveProperty("agentId");
+    expect(payload).not.toHaveProperty("isTemporary");
+  });
+});
+
+describe("HTTP error helpers", () => {
+  it("recognises 4xx errors only", () => {
+    expect(isClientHttpError(new HttpError(404, { errors: {} }))).toBe(true);
+    expect(isClientHttpError(new HttpError(400, { errors: {} }))).toBe(true);
+    expect(isClientHttpError(new HttpError(500, { errors: {} }))).toBe(false);
+    expect(isClientHttpError(new Error("network"))).toBe(false);
+    expect(isClientHttpError(undefined)).toBe(false);
+  });
+
+  it("recognises a usage-limit refusal by its error category (H11)", () => {
+    expect(isUsageLimitHttpError(new HttpError(402, { errors: { category: "usage_limit" } }))).toBe(
+      true,
+    );
+    expect(isUsageLimitHttpError(new HttpError(402, { errors: { category: "other" } }))).toBe(
+      false,
+    );
+    expect(isUsageLimitHttpError(new Error("x"))).toBe(false);
   });
 });

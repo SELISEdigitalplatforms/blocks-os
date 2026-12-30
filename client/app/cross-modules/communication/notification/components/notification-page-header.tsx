@@ -15,6 +15,7 @@ interface NotificationPageHeaderProps {
   title: string;
   description: string;
   titleSuffix?: ReactNode;
+  actions?: ReactNode;
   /** Back to the notification list; the pages live on query params, so the route breadcrumb can't do it. */
   onBack: () => void;
 }
@@ -24,6 +25,7 @@ export function NotificationPageHeader({
   title,
   description,
   titleSuffix,
+  actions,
   onBack,
 }: Readonly<NotificationPageHeaderProps>) {
   useNotificationT();
@@ -44,7 +46,12 @@ export function NotificationPageHeader({
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      <PageHeader title={title} description={description} titleSuffix={titleSuffix} />
+      <PageHeader
+        title={title}
+        description={description}
+        titleSuffix={titleSuffix}
+        actions={actions}
+      />
     </div>
   );
 }

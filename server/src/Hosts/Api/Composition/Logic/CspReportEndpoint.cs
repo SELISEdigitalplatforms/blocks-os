@@ -87,7 +87,7 @@ public static class CspReportEndpoint
 
         logger.LogWarning(
             "CSP violation report ({ContentType}, {DroppedSinceLast} dropped by rate cap): {Report}",
-            mediaType, dropped, Sanitize(Encoding.UTF8.GetString(buffer, 0, read)));
+            mediaType?.ReplaceLineEndings(string.Empty), dropped, Sanitize(Encoding.UTF8.GetString(buffer, 0, read)));
     }
 
     /// <summary>One shared budget per minute. Returns how many reports were dropped before this one.</summary>

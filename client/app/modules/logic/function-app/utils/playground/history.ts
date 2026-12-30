@@ -1,4 +1,4 @@
-import { storableDraft, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
+import { newDraft, storableDraft, type IKeyValue, type IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 
 /** My last calls, per user and project, in this browser only. No token and no sign-in header is ever kept. */
 export interface IHistoryEntry {
@@ -19,9 +19,32 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const storageKey = (tenantKey: string, userId: string | null) => `fn-playground-history2:${tenantKey}:${userId ?? "anonymous"}`;
 
-const isEntry = (value: unknown): value is IHistoryEntry => {
-  const entry = value as IHistoryEntry;
-  return typeof value === "object" && value !== null && typeof entry.id === "string" && typeof entry.at === "number" && typeof entry.request === "object" && entry.request !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const rows = (value: unknown): IKeyValue[] => (Array.isArray(value) ? value.filter(isRecord).map((row) => row as unknown as IKeyValue) : []);
+const text = (value: unknown, fallback: string) => (typeof value === "string" ? value : fallback);
+
+/**
+ * An entry from storage, made safe to show: the request gets every field a draft has (older versions saved fewer), the
+ * label, status and duration get defaults. Without an id, a time or a request object the entry is dropped (null).
+ */
+const normalizeEntry = (value: unknown): IHistoryEntry | null => {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.at !== "number" || !isRecord(value.request)) return null;
+  const raw = value.request;
+  const status = typeof value.status === "number" ? value.status : 0;
+  const request = newDraft({
+    ...(raw as Partial<IRequestDraft>),
+    name: text(raw.name, ""),
+    method: text(raw.method, "GET"),
+    path: text(raw.path, "/"),
+    params: rows(raw.params),
+    headers: rows(raw.headers),
+    formFields: rows(raw.formFields),
+    pathValues: isRecord(raw.pathValues) ? (raw.pathValues as Record<string, string>) : {},
+    tests: Array.isArray(raw.tests) ? raw.tests : [],
+    settings: isRecord(raw.settings) ? { ...newDraft().settings, ...raw.settings } : newDraft().settings,
+    token: "",
+  });
+  return { id: value.id, at: value.at, request, status, label: text(value.label, status > 0 ? "" : "failed"), durationMs: typeof value.durationMs === "number" ? value.durationMs : 0 };
 };
 
 /** Entries newer than 30 days, newest first. */
@@ -31,7 +54,7 @@ const fresh = (entries: readonly IHistoryEntry[], now: number) => entries.filter
 export const loadHistory = (tenantKey: string, userId: string | null, now = Date.now()): IHistoryEntry[] => {
   try {
     const parsed: unknown = JSON.parse(globalThis.localStorage.getItem(storageKey(tenantKey, userId)) ?? "[]");
-    return Array.isArray(parsed) ? fresh(parsed.filter(isEntry), now) : [];
+    return Array.isArray(parsed) ? fresh(parsed.map(normalizeEntry).filter((entry): entry is IHistoryEntry => entry !== null), now) : [];
   } catch {
     return [];
   }
@@ -52,10 +75,10 @@ export const addHistory = (entries: readonly IHistoryEntry[], entry: IHistoryEnt
 
 /** Entries whose address, function or name holds the search text. */
 export const searchHistory = (entries: readonly IHistoryEntry[], search: string) => {
-  const text = search.trim().toLowerCase();
-  if (!text) return [...entries];
+  const query = search.trim().toLowerCase();
+  if (!query) return [...entries];
   return entries.filter((entry) =>
-    [entry.request.path, entry.request.functionId ?? "", entry.request.name, entry.request.actionName ?? ""].some((value) => value.toLowerCase().includes(text)),
+    [entry.request.path, entry.request.functionId ?? "", entry.request.name, entry.request.actionName ?? ""].some((value) => value.toLowerCase().includes(query)),
   );
 };
 

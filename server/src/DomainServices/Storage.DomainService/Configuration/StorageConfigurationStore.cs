@@ -117,6 +117,11 @@ namespace DomainService.Configuration
                     field.SetSecretId(row, secretId);
                 }
 
+                // The platform's copy stays the platform's (credentials read in the root tenant) until the project
+                // gives it a credential of its own; a settings-only edit keeps it. A caller cannot set the mark.
+                row.IsPlatformManaged = existing?.IsPlatformManaged == true
+                    && StorageSecretFields.All.All(f => string.IsNullOrEmpty(f.GetSecretId(row)));
+
                 await rows.SetAsync(row, cancellationToken).ConfigureAwait(false);
             }
             catch

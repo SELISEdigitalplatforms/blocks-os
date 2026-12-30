@@ -194,17 +194,36 @@ export async function verifyAlreadyInvitedValidationFlow(page: Page, inviteEmail
   });
 }
 
-export async function resendInvitationFlow(page: Page, personRow: Locator): Promise<boolean> {
-  const menuButton = personRow.getByRole("button", { name: "Open menu" });
-  if (!(await menuButton.isVisible({ timeout: 5000 }))) {
-    return false;
-  }
-  await menuButton.click();
-  const resendItem = page.getByRole("menuitem", { name: "Resend Invitation" });
-  if (!(await resendItem.isVisible({ timeout: 5000 }))) {
-    await page.keyboard.press("Escape");
-    return false;
-  }
+/** The owner's access summary on an environment chip of a People row (SPEC37 H11). */
+const ROW_ACCESS_SUMMARY = /^(\d+ menus?|Full|View only|Not set)$/;
+
+/**
+ * Opens a People row's menu and waits for one of its items; fails when the item does not appear.
+ *
+ * The People table rebuilds its columns when the feature list arrives (a second request, after
+ * People/Gets), and the rebuilt action cell is a new component: an open row menu is removed from
+ * the page (story #583). So wait for the row's access summary (it is shown only once the feature
+ * list is there), and open the menu again if a later re-render closed it.
+ */
+export async function openRowMenuItemFlow(
+  page: Page,
+  personRow: Locator,
+  itemName: string,
+): Promise<Locator> {
+  await expect(personRow.getByText(ROW_ACCESS_SUMMARY).first()).toBeVisible({ timeout: 30_000 });
+  const item = page.getByRole("menuitem", { name: itemName });
+  await expect(async () => {
+    if (!(await item.isVisible())) {
+      await personRow.getByRole("button", { name: "Open menu" }).click();
+    }
+    await expect(item).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
+  return item;
+}
+
+/** Resends the invitation of a person whose invitation is pending; fails when the item is missing. */
+export async function resendInvitationFlow(page: Page, personRow: Locator) {
+  const resendItem = await openRowMenuItemFlow(page, personRow, "Resend Invitation");
   await resendItem.click();
   await expect(page.getByRole("heading", { name: "Resend Invitation" })).toBeVisible({
     timeout: 10000,
@@ -215,7 +234,6 @@ export async function resendInvitationFlow(page: Page, personRow: Locator): Prom
       .getByRole("region", { name: /Notifications/i })
       .getByText(/Resend invitation mail successfully/, { exact: true }),
   ).toBeVisible({ timeout: 15000 });
-  return true;
 }
 
 export async function openInvitedPersonDetailsFlow(page: Page, personRow: Locator) {
@@ -229,11 +247,60 @@ export async function verifyEnvironmentAccessHeadingFlow(page: Page) {
   });
 }
 
-export async function removeEnvironmentAccessFlow(page: Page): Promise<boolean> {
-  const removeButton = page.getByRole("button", { name: /Remove access from/ }).first();
-  if (!(await removeButton.isVisible({ timeout: 10000 }))) {
-    return false;
+/**
+ * Opens the People list filtered by one address. The list is sorted by email and shows 10 rows a
+ * page, so without the filter a person's row can sit on a later page. The filter is kept in the
+ * address, so a reload keeps it.
+ */
+export async function openPeopleFilteredByEmailFlow(page: Page, email: string) {
+  await navigateToPeopleFlow(page);
+  const url = new URL(page.url());
+  url.searchParams.set("searchField", "email");
+  url.searchParams.set("search", email);
+  url.searchParams.set("page", "0");
+  await page.goto(url.toString(), { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "People" }).first()).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+/**
+ * Waits for the row of a person just invited (the row is written asynchronously after
+ * People/Invite), reloading the filtered list between tries. Fails when the row does not appear.
+ */
+export async function expectInvitedPersonRowFlow(page: Page, email: string): Promise<Locator> {
+  await openPeopleFilteredByEmailFlow(page, email);
+  const row = page.getByRole("row").filter({ hasText: email });
+  let attempt = 0;
+  try {
+    await expect(async () => {
+      if (attempt++ > 0) {
+        await page.reload({ waitUntil: "domcontentloaded" });
+      }
+      await expect(row).toBeVisible({ timeout: 10_000 });
+    }).toPass({ timeout: 60_000, intervals: [3_000] });
+  } catch {
+    throw new Error(
+      "The invited person's row did not appear in the People list filtered by their email " +
+        `within 60 s (${attempt} tries); People/Invite had answered isSuccess.`,
+    );
   }
+  return row;
+}
+
+/** Opens the person page of one address from the filtered People list. */
+export async function openPersonByEmailFlow(page: Page, email: string) {
+  const row = await expectInvitedPersonRowFlow(page, email);
+  await openInvitedPersonDetailsFlow(page, row);
+}
+
+/** Removes the person's first environment row; fails when the button does not appear. */
+export async function removeEnvironmentAccessFlow(page: Page) {
+  const removeButton = page.getByRole("button", { name: /Remove access from/ }).first();
+  // A real wait: isVisible({ timeout }) does not wait and skipped the removal without a word.
+  await expect(removeButton, 'the "Remove access from" button is on the person page').toBeVisible({
+    timeout: 30_000,
+  });
   await removeButton.click();
   // Strict: a hidden "Remove access" icon label also sits in the DOM behind
   // the dialog, and getByText's default case-insensitive match collides with
@@ -247,23 +314,6 @@ export async function removeEnvironmentAccessFlow(page: Page): Promise<boolean> 
       .getByRole("region", { name: /Notifications/i })
       .getByText(/Access removed from/, { exact: true }),
   ).toBeVisible({ timeout: 15000 });
-  return true;
-}
-
-export async function grantEnvironmentAccessFlow(page: Page): Promise<boolean> {
-  const grantButton = page.getByRole("button", { name: /Grant access to/ }).first();
-  if (!(await grantButton.isVisible({ timeout: 10000 }))) {
-    return false;
-  }
-  await grantButton.click();
-  await expect(page.getByText("Grant Access")).toBeVisible({ timeout: 10000 });
-  await page.getByRole("button", { name: "Grant", exact: true }).click();
-  await expect(
-    page
-      .getByRole("region", { name: /Notifications/i })
-      .getByText(/Access granted to/, { exact: true }),
-  ).toBeVisible({ timeout: 15000 });
-  return true;
 }
 
 export async function verifyMobileEnvironmentAccessLayoutFlow(page: Page) {

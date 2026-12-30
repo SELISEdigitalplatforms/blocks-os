@@ -26,21 +26,19 @@ describe("transferErrorText (H14)", () => {
     ],
     ["NO_ITEMS", undefined, "The file has no items to import."],
     [
-      "TOO_MANY_ITEMS",
-      { count: 1201, max: 200 },
-      "The file has 1,201 items; at most 200 can be imported at once.",
-    ],
-    [
       "INVALID_CHOICES",
       { key: "7" },
       "The import choices do not match the file. Check the preview again.",
     ],
     ["EXPORT_NO_ITEMS", undefined, "There is nothing to export."],
+    ["FILE_NOT_FOUND", undefined, "The uploaded file could not be found. Choose the file again."],
+    ["FILE_CHANGED", undefined, "The file changed after the review. Choose the file again."],
     [
-      "EXPORT_TOO_MANY_ITEMS",
-      { count: 201, max: 200 },
-      "201 items were selected; at most 200 can be exported at once.",
+      "CHANGED_AFTER_PREVIEW",
+      { keys: ["0"] },
+      "Some items changed here after the review. Check the review again, then import.",
     ],
+    ["STORAGE_FAILED", undefined, "The file could not be saved or opened in storage. Try again."],
     [
       "EXPORT_TOO_LARGE",
       { maxBytes: 1024 },

@@ -1,6 +1,16 @@
 import fs from "fs";
 import path from "path";
 
+/** The file's text, or null when it does not exist. */
+function readIfExists(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 /**
  * Point the locally-served Blocks Data at itself (:5000), not the remote dev host.
  *
@@ -21,7 +31,8 @@ export default function globalSetup() {
   if (!baseURL) return; // playwright.config.ts already throws when unset
 
   const indexHtml = path.resolve(__dirname, "../server/Api/wwwroot/index.html");
-  if (!fs.existsSync(indexHtml)) {
+  const original = readIfExists(indexHtml);
+  if (original === null) {
     console.warn(
       `[e2e] index.html not found at ${indexHtml} — skipping BLOCKS_DATA_BASE_URL patch. ` +
         `Build the FE first (cd client && npm run build, or run.sh -a).`,
@@ -29,7 +40,6 @@ export default function globalSetup() {
     return;
   }
 
-  const original = fs.readFileSync(indexHtml, "utf8");
   const patched = original.replace(
     /(BLOCKS_DATA_BASE_URL:\s*")([^"]*)(")/g,
     `$1${baseURL}$3`,

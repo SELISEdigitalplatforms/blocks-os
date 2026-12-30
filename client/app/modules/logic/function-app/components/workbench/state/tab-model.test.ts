@@ -6,9 +6,12 @@ import {
   EMPTY_LAYOUT,
   makeTab,
   MAX_GROUPS,
+  moveRight,
   openTab,
   renameInTabs,
+  revealTab,
   splitRight,
+  TOOL_TARGET,
   type IEditorLayout,
 } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 
@@ -71,5 +74,76 @@ describe("editor tabs", () => {
     const longer = makeTab("file", "functions/a.tsx");
     const layout = renameInTabs(withTabs(A, longer), A_PATH, "functions/z.ts");
     expect(layout.groups[0].tabs.map((tab) => tab.target)).toEqual(["functions/z.ts", "functions/a.tsx"]);
+  });
+
+  it("ClosingTheRightSplit_KeepsTheLeftTabOpenAndFocused", () => {
+    const split = splitRight(withTabs(A, B), A);
+    const closed = closeTab(split, 1, A.id);
+    expect(closed.groups).toHaveLength(1);
+    expect(closed.groups[0].tabs.map((tab) => tab.id)).toEqual([A.id, B.id]);
+    expect(activeTab(closed)?.id).toBe(B.id); // the left group keeps its own active tab
+  });
+
+  it("ClosingTheLeftCopy_KeepsTheRightSplitAsTheOnlyGroup", () => {
+    const split = splitRight(withTabs(A), A);
+    const closed = closeTab(split, 0, A.id);
+    expect(closed.groups).toHaveLength(1);
+    expect(closed.groups[0].tabs.map((tab) => tab.id)).toEqual([A.id]);
+    expect(closed.activeGroup).toBe(0);
+  });
+
+  it("SplittingTwice_DoesNotAddThirdGroupOrDuplicateTab", () => {
+    const once = splitRight(withTabs(A), A);
+    const twice = splitRight(once, A);
+    expect(twice.groups).toHaveLength(MAX_GROUPS);
+    expect(twice.groups[1].tabs).toHaveLength(1);
+  });
+
+  it("ClosingAnotherFileInTheSplit_LeavesTheSharedFileInBothGroups", () => {
+    const split = openTab(splitRight(withTabs(A, B), A), B, 1);
+    const closed = closeTab(split, 1, B.id);
+    expect(closed.groups.map((group) => group.tabs.map((tab) => tab.id))).toEqual([[A.id, B.id], [A.id]]);
+  });
+});
+
+describe("tool tabs (Runs, Events, Logs)", () => {
+  const RUNS = makeTab("runs", TOOL_TARGET);
+  const ids = (layout: IEditorLayout) => layout.groups.map((group) => group.tabs.map((tab) => tab.id));
+
+  it("RevealingAToolOpenInTheOtherGroup_FocusesItThere_WithoutASecondTab", () => {
+    const layout = moveRight(withTabs(A, RUNS), RUNS);
+    const focused = revealTab({ ...layout, activeGroup: 0 }, RUNS);
+    expect(ids(focused)).toEqual([[A.id], [RUNS.id]]);
+    expect(focused.activeGroup).toBe(1);
+    expect(activeTab(focused)?.id).toBe(RUNS.id);
+  });
+
+  it("RevealingAToolOpenNowhere_OpensItInTheActiveGroup", () => {
+    const layout = revealTab(withTabs(A), RUNS);
+    expect(ids(layout)).toEqual([[A.id, RUNS.id]]);
+    expect(activeTab(layout)?.id).toBe(RUNS.id);
+  });
+
+  it("SplitRightOnATool_MovesIt_SoItNeverShowsTwice", () => {
+    const moved = moveRight(withTabs(A, RUNS), RUNS);
+    expect(ids(moved)).toEqual([[A.id], [RUNS.id]]);
+    expect(activeTab(moved)?.id).toBe(RUNS.id);
+  });
+
+  it("MovingTheOnlyTabOfTheOnlyGroup_ChangesNothing", () => {
+    const layout = withTabs(RUNS);
+    expect(moveRight(layout, RUNS)).toBe(layout);
+  });
+
+  it("MovingATabAlreadyOnTheRight_ChangesNothing", () => {
+    const layout = moveRight(withTabs(A, RUNS), RUNS);
+    expect(moveRight(layout, RUNS)).toBe(layout);
+  });
+
+  it("MovingIntoAnExistingRightGroup_AddsItThere", () => {
+    const layout = openTab(splitRight(withTabs(B), B), RUNS, 0);
+    const left = closeTab(layout, 0, B.id);
+    const moved = moveRight(openTab(left, A, 0), RUNS);
+    expect(ids(moved)).toEqual([[A.id], [B.id, RUNS.id]]);
   });
 });

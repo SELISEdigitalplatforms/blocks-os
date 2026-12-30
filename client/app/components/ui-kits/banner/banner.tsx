@@ -2,9 +2,10 @@ import { AlertCircle, Info, ShieldAlert, TriangleAlert } from "lucide-react";
 import { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-type BannerVariant = "warning" | "info" | "destructive" | "success";
+export type BannerVariant = "warning" | "info" | "destructive" | "success";
 
-const variantStyles: Record<BannerVariant, string> = {
+/** Border, background and text colours of each variant (light and dark); the platform banner strip reuses them. */
+export const bannerVariantClasses: Record<BannerVariant, string> = {
   warning:
     "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/30 dark:bg-amber-950/20 dark:text-amber-200",
   info: "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900/30 dark:bg-blue-950/20 dark:text-blue-200",
@@ -14,7 +15,8 @@ const variantStyles: Record<BannerVariant, string> = {
     "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/30 dark:bg-emerald-950/20 dark:text-emerald-200",
 };
 
-const iconColorStyles: Record<BannerVariant, string> = {
+/** Icon colour of each variant. */
+export const bannerIconClasses: Record<BannerVariant, string> = {
   warning: "text-amber-600 dark:text-amber-500",
   info: "text-blue-600 dark:text-blue-500",
   destructive: "text-red-600 dark:text-red-500",
@@ -52,11 +54,11 @@ export const Banner = ({
       className={cn(
         "mb-4 flex items-start gap-2.5 rounded-md border text-left",
         compact ? "px-3 py-2" : "px-4 py-3",
-        variantStyles[variant],
+        bannerVariantClasses[variant],
         className,
       )}
     >
-      <span className={cn("mt-0.5 shrink-0", iconColorStyles[variant])}>
+      <span className={cn("mt-0.5 shrink-0", bannerIconClasses[variant])}>
         {icon ?? <Icon className="h-4 w-4" />}
       </span>
       <div className="min-w-0 flex-1 text-xs leading-relaxed">

@@ -214,6 +214,16 @@ describe("use-organization hooks", () => {
 
       expect(result.current.fetchStatus).toBe("idle");
     });
+
+    it("should not fetch when the caller turns it off (#563)", () => {
+      const { result } = renderHook(
+        () => useGetOrganizationConfig(TEST_PROJECT_KEY, { enabled: false }),
+        { wrapper: createWrapper() },
+      );
+
+      expect(result.current.fetchStatus).toBe("idle");
+      expect(iamService.organization.getOrganizationConfig).not.toHaveBeenCalled();
+    });
   });
 
   describe("useSaveOrganizationConfig", () => {

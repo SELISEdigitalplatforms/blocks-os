@@ -3,13 +3,19 @@ using Localization.DomainService.Shared.Entities;
 using Microsoft.Extensions.Logging;
 using System.IO.Compression;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Localization.DomainService.Services
 {
+    /// <summary>
+    /// The XLF export without a template (spec #416 §6.6): a zip with one Angular-style <c>messages.{code}.xlf</c> per
+    /// selected language, the default language included, each with one <c>&lt;file&gt;</c> per module and one
+    /// <c>&lt;trans-unit id="{KeyName}"&gt;</c> per key, so the files import back unchanged.
+    /// </summary>
     public class XlfOutputGeneratorService : OutputGenerator
     {
-        private readonly ILogger<XlfOutputGeneratorService> _logger;
+        private readonly ILogger<XlfOutputGeneratorService>? _logger;
 
         public XlfOutputGeneratorService()
         {
@@ -23,7 +29,7 @@ namespace Localization.DomainService.Services
         public override Task<T> GenerateAsync<T>(List<BlocksLanguage> languageSettings, List<BlocksLanguageModule> applications,
             List<BlocksLanguageKey> resourceKeys, string defaultLanguage)
         {
-            return GenerateAsync<T>(languageSettings, applications, resourceKeys, defaultLanguage, null);
+            return GenerateAsync<T>(languageSettings, applications, resourceKeys, defaultLanguage, null!);
         }
 
         public override Task<T> GenerateAsync<T>(List<BlocksLanguage> languageSettings, List<BlocksLanguageModule> applications,
@@ -31,197 +37,151 @@ namespace Localization.DomainService.Services
         {
             try
             {
-                _logger?.LogInformation("++ Started XlfOutputGeneratorService: GenerateAsync()...");
-
-                // Use all language codes from BlocksLanguage collection
-                var identifiers = languageSettings
+                var languages = languageSettings
                     .Select(x => x.LanguageCode)
                     .Where(x => !string.IsNullOrEmpty(x))
-                    .Distinct()
-                    .OrderBy(x => x)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(x => x, StringComparer.Ordinal)
                     .ToList();
-
-                // Remove default language from target languages (it will be the source)
-                var targetLanguages = identifiers.Where(x => x != defaultLanguage).ToList();
-
-                if (!targetLanguages.Any())
+                var entryNames = UilmExportFileNames.XlfEntryNames(languages);
+                var modules = resourceKeys
+                    .GroupBy(x => x.ModuleId)
+                    .Select(g => (Name: applications.FirstOrDefault(x => x.ItemId == g.Key)?.ModuleName ?? "Unknown", Keys: g.ToList()))
+                    .ToList();
+                // The default value is every entry's source: its markup check runs once per key, not once per language.
+                var sources = new Dictionary<BlocksLanguageKey, IReadOnlyList<XNode>>(ReferenceEqualityComparer.Instance);
+                foreach (var key in resourceKeys)
                 {
-                    _logger?.LogWarning("No target languages found for XLF export");
-                    return Task.FromResult((T)(object)null);
+                    sources.TryAdd(key, UilmXlfInlineContent.Nodes(Value(key, defaultLanguage)));
                 }
 
-                XNamespace ns = "urn:oasis:names:tc:xliff:document:1.2";
-
-                // Create a ZIP archive containing separate XLF files for each language
                 var zipStream = new MemoryStream();
-
                 using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, true))
                 {
-                    // Group resource keys by module
-                    var groupedByModule = resourceKeys.GroupBy(x => x.ModuleId);
-
-                    // Create one XLF file per target language
-                    foreach (var targetLanguage in targetLanguages)
+                    foreach (var language in languages)
                     {
-                        _logger?.LogInformation("Generating XLF file for language: {TargetLanguage}", targetLanguage);
-
-                        // Create root XLIFF element for this language
-                        var xliff = new XElement(ns + "xliff",
-                            new XAttribute("version", "1.2"),
-                            new XAttribute(XNamespace.Xmlns + "xsi", "http://www.w3.org/2001/XMLSchema-instance")
-                        );
-
-                        // Add file elements for each module
-                        foreach (var moduleGroup in groupedByModule)
+                        Dictionary<string, string>? languageReferenceTranslations = null;
+                        referenceTranslations?.TryGetValue(language, out languageReferenceTranslations);
+                        var zipEntry = archive.CreateEntry(entryNames[language], CompressionLevel.Optimal);
+                        using var entryStream = zipEntry.Open();
+                        using var writer = XmlWriter.Create(entryStream, _writerSettings);
+                        writer.WriteStartDocument();
+                        writer.WriteStartElement("xliff", XliffNamespace);
+                        writer.WriteAttributeString("version", "1.2");
+                        writer.WriteAttributeString("xmlns", "xsi", null, "http://www.w3.org/2001/XMLSchema-instance");
+                        foreach (var (moduleName, keys) in modules)
                         {
-                            var module = applications.FirstOrDefault(x => x.ItemId == moduleGroup.Key);
-                            var moduleName = module?.ModuleName ?? "Unknown";
-
-                            // Get reference translations for this language if available
-                            Dictionary<string, string> languageReferenceTranslations = null;
-                            if (referenceTranslations != null && referenceTranslations.ContainsKey(targetLanguage))
-                            {
-                                languageReferenceTranslations = referenceTranslations[targetLanguage];
-                            }
-
-                            var fileElement = CreateFileElement(ns, defaultLanguage, targetLanguage, moduleName, moduleGroup.ToList(), languageReferenceTranslations);
-                            xliff.Add(fileElement);
+                            WriteFile(writer, defaultLanguage, language, moduleName, keys, sources, languageReferenceTranslations);
                         }
-
-                        // Create XML document
-                        var document = new XDocument(
-                            new XDeclaration("1.0", "utf-8", null),
-                            xliff
-                        );
-
-                        // Create entry in ZIP for this language
-                        var entryName = $"{targetLanguage}.xlf";
-                        var zipEntry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
-
-                        using (var entryStream = zipEntry.Open())
-                        using (var writer = new StreamWriter(entryStream, new UTF8Encoding(false)))
-                        {
-                            document.Save(writer, SaveOptions.None);
-                        }
-
-                        _logger?.LogInformation("Added {EntryName} to ZIP archive", entryName);
+                        writer.WriteEndElement();
+                        writer.WriteEndDocument();
                     }
                 }
 
                 zipStream.Position = 0;
-
-                _logger?.LogInformation("++ XlfOutputGeneratorService: GenerateAsync() completed successfully with {Count} language files", targetLanguages.Count);
-
+                _logger?.LogInformation("XlfOutputGeneratorService: wrote {Count} language files", languages.Count);
                 return Task.FromResult((T)(object)zipStream);
             }
+#pragma warning disable CA1031 // the caller turns a null result into a failed export.
             catch (Exception ex)
+#pragma warning restore CA1031
             {
-                _logger?.LogError("XlfOutputGeneratorService: GenerateAsync() Error: {ExMessage}", ex.Message);
-                return Task.FromResult((T)(object)null);
+                _logger?.LogError(ex, "XlfOutputGeneratorService: the XLF export could not be written");
+                return Task.FromResult((T)(object)null!);
             }
         }
 
-        private XElement CreateFileElement(XNamespace ns, string sourceLanguage, string targetLanguage,
-            string moduleName, List<BlocksLanguageKey> resourceKeys, Dictionary<string, string>? referenceTranslations)
+        private const string XliffNamespace = Import.UilmImportStreamParser.XliffNamespace;
+
+        /// <summary>Indented UTF-8 without a byte order mark, as the export always wrote it.</summary>
+        private static readonly XmlWriterSettings _writerSettings = new() { Indent = true, Encoding = new UTF8Encoding(false) };
+
+        private static string? Value(BlocksLanguageKey key, string culture) => key.Resources?.FirstOrDefault(r => r?.Culture == culture)?.Value;
+
+        private static void WriteFile(XmlWriter writer, string sourceLanguage, string targetLanguage, string moduleName, List<BlocksLanguageKey> resourceKeys,
+            Dictionary<BlocksLanguageKey, IReadOnlyList<XNode>> sources, Dictionary<string, string>? referenceTranslations)
         {
-            var fileElement = new XElement(ns + "file",
-                new XAttribute("source-language", sourceLanguage),
-                new XAttribute("target-language", targetLanguage),
-                new XAttribute("datatype", "plaintext"),
-                new XAttribute("original", moduleName),
-                new XAttribute("product-name", "UILM")
-            );
+            writer.WriteStartElement("file", XliffNamespace);
+            writer.WriteAttributeString("source-language", sourceLanguage);
+            writer.WriteAttributeString("target-language", targetLanguage);
+            writer.WriteAttributeString("datatype", "plaintext");
+            writer.WriteAttributeString("original", moduleName);
+            writer.WriteAttributeString("product-name", "UILM");
 
-            // Add header
-            var header = new XElement(ns + "header",
-                new XElement(ns + "note", "Exported from UILM Localization System"),
-                new XElement(ns + "note", $"Module: {moduleName}"),
-                new XElement(ns + "note", $"Target Language: {targetLanguage}"),
-                new XElement(ns + "note", $"Export Date: {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}")
-            );
-            fileElement.Add(header);
+            writer.WriteStartElement("header", XliffNamespace);
+            writer.WriteElementString("note", XliffNamespace, "Exported from UILM Localization System");
+            writer.WriteElementString("note", XliffNamespace, $"Module: {moduleName}");
+            writer.WriteElementString("note", XliffNamespace, $"Target Language: {targetLanguage}");
+            writer.WriteElementString("note", XliffNamespace, $"Export Date: {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}");
+            writer.WriteEndElement();
 
-            // Add body with trans-units
-            var body = new XElement(ns + "body");
-
+            writer.WriteStartElement("body", XliffNamespace);
             foreach (var resourceKey in resourceKeys)
             {
-                var sourceResource = resourceKey.Resources?.FirstOrDefault(r => r.Culture == sourceLanguage);
-                var targetResource = resourceKey.Resources?.FirstOrDefault(r => r.Culture == targetLanguage);
+                WriteTransUnit(writer, targetLanguage, moduleName, resourceKey, sources[resourceKey], referenceTranslations);
+            }
+            writer.WriteEndElement();
+            writer.WriteEndElement();
+        }
 
-                // Skip if no source value
-                if (sourceResource == null || string.IsNullOrEmpty(sourceResource.Value))
-                    continue;
+        /// <summary>
+        /// One key: <c>id</c> and <c>resname</c> are the key name; <c>&lt;source&gt;</c> is the default value, empty when
+        /// there is none (A8); <c>&lt;target&gt;</c> the language's value with its state, or empty and needs-translation.
+        /// </summary>
+        private static void WriteTransUnit(XmlWriter writer, string targetLanguage, string moduleName, BlocksLanguageKey resourceKey,
+            IReadOnlyList<XNode> source, Dictionary<string, string>? referenceTranslations)
+        {
+            var targetResource = resourceKey.Resources?.FirstOrDefault(r => r?.Culture == targetLanguage);
+            var keyName = resourceKey.KeyName ?? string.Empty;
 
-                var transUnitId = $"{resourceKey.ItemId}_{targetLanguage}";
-                var transUnit = new XElement(ns + "trans-unit",
-                    new XAttribute("id", transUnitId),
-                    new XAttribute("resname", resourceKey.KeyName ?? "")
-                );
-
-                // Add source
-                transUnit.Add(new XElement(ns + "source", sourceResource.Value));
-
-                // Determine target value: prefer database value, then reference translation, then empty
-                string? targetValue = null;
-                string targetState = "needs-translation";
-
-                if (targetResource != null && !string.IsNullOrEmpty(targetResource.Value))
-                {
-                    // Use value from database
-                    targetValue = targetResource.Value;
-                    targetState = resourceKey.IsPartiallyTranslated ? "needs-translation" : "translated";
-                }
-                else if (referenceTranslations != null &&
-                         !string.IsNullOrEmpty(resourceKey.KeyName) &&
-                         referenceTranslations.TryGetValue(resourceKey.KeyName, out var refTranslation) &&
-                         !string.IsNullOrEmpty(refTranslation))
-                {
-                    // Use reference translation if no database value exists
-                    targetValue = refTranslation;
-                    targetState = "translated";
-                    _logger?.LogInformation("Using reference translation for key: {KeyName} in language: {Language}", resourceKey.KeyName, targetLanguage);
-                }
-
-                // Add target element
-                if (!string.IsNullOrEmpty(targetValue))
-                {
-                    var targetElement = new XElement(ns + "target", targetValue);
-                    targetElement.Add(new XAttribute("state", targetState));
-                    transUnit.Add(targetElement);
-                }
-                else
-                {
-                    // Empty target with needs-translation state
-                    transUnit.Add(new XElement(ns + "target",
-                        new XAttribute("state", "needs-translation"),
-                        string.Empty));
-                }
-
-                // Add notes with metadata
-                transUnit.Add(new XElement(ns + "note", $"Module: {moduleName}"));
-
-                if (resourceKey.Routes != null && resourceKey.Routes.Any())
-                {
-                    transUnit.Add(new XElement(ns + "note", $"Routes: {string.Join(", ", resourceKey.Routes)}"));
-                }
-
-                if (targetResource != null && targetResource.CharacterLength > 0)
-                {
-                    transUnit.Add(new XElement(ns + "note", $"CharacterLength: {targetResource.CharacterLength}"));
-                }
-
-                // Add context if available
-                if (!string.IsNullOrEmpty(resourceKey.Context))
-                {
-                    transUnit.Add(new XElement(ns + "note", $"Context: {resourceKey.Context}"));
-                }
-
-                body.Add(transUnit);
+            string? targetValue = null;
+            var targetState = "needs-translation";
+            if (!string.IsNullOrEmpty(targetResource?.Value))
+            {
+                targetValue = targetResource.Value;
+                targetState = resourceKey.IsPartiallyTranslated ? "needs-translation" : "translated";
+            }
+            else if (referenceTranslations != null && referenceTranslations.TryGetValue(keyName, out var refTranslation) && !string.IsNullOrEmpty(refTranslation))
+            {
+                targetValue = refTranslation;
+                targetState = "translated";
             }
 
-            fileElement.Add(body);
-            return fileElement;
+            writer.WriteStartElement("trans-unit", XliffNamespace);
+            writer.WriteAttributeString("id", keyName);
+            writer.WriteAttributeString("resname", keyName);
+            WriteContent(writer, "source", null, source);
+            WriteContent(writer, "target", targetState, UilmXlfInlineContent.Nodes(targetValue));
+
+            writer.WriteElementString("note", XliffNamespace, $"Module: {moduleName}");
+            if (resourceKey.Routes != null && resourceKey.Routes.Any())
+            {
+                writer.WriteElementString("note", XliffNamespace, $"Routes: {string.Join(", ", resourceKey.Routes)}");
+            }
+            if (targetResource != null && targetResource.CharacterLength > 0)
+            {
+                writer.WriteElementString("note", XliffNamespace, $"CharacterLength: {targetResource.CharacterLength}");
+            }
+            if (!string.IsNullOrEmpty(resourceKey.Context))
+            {
+                writer.WriteElementString("note", XliffNamespace, $"Context: {resourceKey.Context}");
+            }
+            writer.WriteEndElement();
+        }
+
+        /// <summary>A source or target element with the value's nodes (<see cref="UilmXlfInlineContent"/>).</summary>
+        private static void WriteContent(XmlWriter writer, string name, string? state, IReadOnlyList<XNode> nodes)
+        {
+            writer.WriteStartElement(name, XliffNamespace);
+            if (state is not null)
+            {
+                writer.WriteAttributeString("state", state);
+            }
+            foreach (var node in nodes)
+            {
+                node.WriteTo(writer);
+            }
+            writer.WriteEndElement();
         }
     }
 }

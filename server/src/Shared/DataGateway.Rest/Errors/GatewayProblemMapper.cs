@@ -12,9 +12,9 @@ namespace DataGateway.Rest.Errors;
 
 /// <summary>
 /// Turns a failure into the REST answer (spec §6.8), in one place: the gateway's codes keep their meaning
-/// (<c>AUTH_NOT_AUTHENTICATED</c> 401, <c>FORBIDDEN</c> 403, <c>NOT_FOUND</c> 404, <c>VALIDATION_ERROR</c> 400, or
-/// 409 when every field error is a uniqueness one); an access rule that couldn't be checked is a 403
-/// <c>DATA_GATEWAY_ACCESS_CHECK_FAILED</c> with the exception's message, which names the schema only; a request the
+/// (<c>AUTH_NOT_AUTHENTICATED</c> 401, <c>FORBIDDEN</c> 403, <c>NOT_FOUND</c> 404, <c>RATE_LIMITED</c> 429,
+/// <c>VALIDATION_ERROR</c> 400, or 409 when every field error is a uniqueness one); an access rule that couldn't be
+/// checked is a 403 <c>DATA_GATEWAY_ACCESS_CHECK_FAILED</c> with the exception's message, which names the schema only; a request the
 /// REST layer cannot read is a 400; anything else is a 500 with a generic detail, so no exception text (a database
 /// message, a connection string) reaches the caller.
 /// </summary>
@@ -25,6 +25,9 @@ public static class GatewayProblemMapper
     public const string UnsupportedMediaTypeCode = "UNSUPPORTED_MEDIA_TYPE";
     public const string PayloadTooLargeCode = "PAYLOAD_TOO_LARGE";
     public const string MethodNotAllowedCode = "METHOD_NOT_ALLOWED";
+
+    /// <summary>The caller is over the rate limit: 429, with <c>Retry-After</c>.</summary>
+    public const string RateLimitedCode = "RATE_LIMITED";
 
     /// <summary>A custom method (<c>POST /{entity}:{verb}</c>) whose verb is not one of <see cref="RestCustomMethods.All"/>.</summary>
     public const string UnknownMethodCode = "UNKNOWN_METHOD";
@@ -104,6 +107,7 @@ public static class GatewayProblemMapper
         GraphQlConstant.UnauthorizedErrorCode => (StatusCodes.Status401Unauthorized, ex.Code, ex.Message, ex.FieldErrors),
         GraphQlConstant.ForbiddenErrorCode => (StatusCodes.Status403Forbidden, ex.Code, ex.Message, ex.FieldErrors),
         NotFoundCode => (StatusCodes.Status404NotFound, ex.Code, ex.Message, ex.FieldErrors),
+        RateLimitedCode => (StatusCodes.Status429TooManyRequests, ex.Code, ex.Message, ex.FieldErrors),
         GraphQlConstant.ValidationErrorErrorCode when AllUnique(ex.FieldErrors) => (StatusCodes.Status409Conflict, ex.Code, ex.Message, ex.FieldErrors),
         GraphQlConstant.ValidationErrorErrorCode => (StatusCodes.Status400BadRequest, ex.Code, ex.Message, ex.FieldErrors),
         _ => Internal(),

@@ -34,6 +34,15 @@ namespace Functions.DomainService.Nodes
         /// <summary>"Wait up to" in seconds: 1 to <see cref="FunctionCallRequestBuilder.MaxTimeoutSeconds"/>; null = the default.</summary>
         public int? TimeoutSeconds { get; set; }
 
+        /// <summary>
+        /// Which token goes as Bearer: <c>""</c> (default) = the run's user token, or none when no user started the run;
+        /// <c>"clientCredential"</c> = a token of the client in <see cref="ClientId"/> (for runs started by an event or a schedule).
+        /// </summary>
+        public string AuthenticationType { get; set; } = string.Empty;
+
+        /// <summary>The IAM client credential id used when <see cref="AuthenticationType"/> is <c>"clientCredential"</c>.</summary>
+        public string ClientId { get; set; } = string.Empty;
+
         /// <summary>Ignored (an old v1 setting); kept so a workflow saved with it keeps loading.</summary>
         public int? WaitTimeoutSec { get; set; }
     }

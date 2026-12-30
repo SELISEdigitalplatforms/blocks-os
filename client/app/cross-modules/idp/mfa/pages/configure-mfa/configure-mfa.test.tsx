@@ -20,6 +20,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { ConfigureMFA } from "./configure-mfa";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const openRowMenu = async (user: ReturnType<typeof userEvent.setup>, rowName: RegExp) => {
   const row = screen.getByRole("row", { name: rowName });
@@ -65,9 +66,7 @@ describe("ConfigureMFA", () => {
     await openRowMenu(user, /Email/);
     await user.click(await screen.findByRole("menuitem", { name: "Disable" }));
 
-    expect(
-      await screen.findByText("Are you sure you want to disable Email MFA?"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Are you sure you want to disable Email MFA?")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Yes" }));
 
     await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
@@ -110,5 +109,33 @@ describe("ConfigureMFA", () => {
     await waitFor(() =>
       expect(h.showErrorToast).toHaveBeenCalledWith({ errors: { general: "bad" } }),
     );
+  });
+});
+
+describe("ConfigureMFA access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    h.getConfig.mockReturnValue({
+      isLoading: false,
+      isFetching: false,
+      data: { allowedMethods: [2] },
+    });
+  });
+
+  it("view only: no row menu", () => {
+    render(
+      <WithGrants grants={["mfa::view"]}>
+        <ConfigureMFA />
+      </WithGrants>,
+    );
+    expect(within(screen.getByRole("row", { name: /Email/ })).queryByRole("button")).toBeNull();
+  });
+
+  it("manage brings the row menu", () => {
+    render(
+      <WithGrants grants={["mfa::view", "mfa::manage"]}>
+        <ConfigureMFA />
+      </WithGrants>,
+    );
+    expect(within(screen.getByRole("row", { name: /Email/ })).getByRole("button")).toBeTruthy();
   });
 });

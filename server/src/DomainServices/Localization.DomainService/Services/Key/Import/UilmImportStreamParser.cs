@@ -10,7 +10,7 @@ namespace Localization.DomainService.Services.Import
 {
     /// <summary>
     /// Parses an import file from a stream, never holding the whole file (spec #305 §6.8): JSON item by item, CSV line by
-    /// line, XLSX from one temporary file with a forward-only reader. The rows and problems are those of the earlier
+    /// line, XLSX from one temporary file with a forward-only reader, XLF unit by unit (spec #416 §6.3). The rows and problems are those of the earlier
     /// in-memory parser (SPEC20 §6.1). Throws <see cref="UilmImportException"/> with <c>UNSUPPORTED_FILE_TYPE</c>,
     /// <c>INVALID_FILE</c>, <c>MISSING_COLUMNS</c>, <c>EMPTY_FILE</c> or <c>TOO_MANY_KEYS</c>; a stream that refuses to
     /// read further (size limit, broken download) throws its own exception through.
@@ -28,8 +28,11 @@ namespace Localization.DomainService.Services.Import
             UilmImportAnalyzer.KeyNameColumn, UilmImportAnalyzer.IsPartiallyTranslatedColumn
         };
 
-        /// <summary>Parses the file named <paramref name="fileName"/> from <paramref name="stream"/>, which is read to its end unless refused.</summary>
-        public static async Task<ParsedImportFile> ParseAsync(Stream stream, string? fileName, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Parses the file named <paramref name="fileName"/> from <paramref name="stream"/>, which is read to its end unless
+        /// refused. An XLF file needs its review's <paramref name="xlf"/> options (<c>XLF_REVIEW_REQUIRED</c> without them).
+        /// </summary>
+        public static async Task<ParsedImportFile> ParseAsync(Stream stream, string? fileName, CancellationToken cancellationToken = default, UilmImportXlfOptions? xlf = null)
         {
             ArgumentNullException.ThrowIfNull(stream);
             var format = UilmImportAnalyzer.FormatOf(fileName)
@@ -39,6 +42,7 @@ namespace Localization.DomainService.Services.Import
             {
                 UilmImportAnalyzer.FormatJson => await ParseJsonAsync(stream, cancellationToken).ConfigureAwait(false),
                 UilmImportAnalyzer.FormatCsv => await ParseCsvAsync(stream, cancellationToken).ConfigureAwait(false),
+                UilmImportAnalyzer.FormatXlf => await ParseXlfAsync(stream, xlf, cancellationToken).ConfigureAwait(false),
                 _ => await ParseXlsxAsync(stream, cancellationToken).ConfigureAwait(false),
             };
 
@@ -47,7 +51,12 @@ namespace Localization.DomainService.Services.Import
                 throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
             }
 
-            return new ParsedImportFile { Format = format, Rows = rows };
+            return new ParsedImportFile
+            {
+                Format = format,
+                Rows = rows,
+                Xlf = format == UilmImportAnalyzer.FormatXlf ? xlf!.Settings : null,
+            };
         }
 
         private static UilmImportException Invalid(string code, List<UilmImportProblem> problems) =>

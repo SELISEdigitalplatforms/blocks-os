@@ -27,10 +27,10 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         new(_repo.Object, helper ?? ScheduleTransferTestKit.Helper(), _jobs.Object, _organizations.Object);
 
     private void Stored(params Schedule[] schedules) =>
-        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<int>()))
-            .ReturnsAsync((IReadOnlyCollection<string>? ids, int limit) =>
+        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>()))
+            .ReturnsAsync((IReadOnlyCollection<string>? ids) =>
             {
-                var found = schedules.Where(s => ids is null || ids.Contains(s.ItemId)).Take(limit + 1).ToList();
+                var found = schedules.Where(s => ids is null || ids.Contains(s.ItemId)).ToList();
                 return new ScheduleExportRead(found, found);
             });
 
@@ -87,24 +87,18 @@ public sealed class ScheduleTransferServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ExportAllOverTheLimitReadsLimitPlusOneAndIsTooManyItemsAsync()
+    public async Task ExportAllHasNoItemLimitAsync()
     {
-        Stored(ScheduleTransferTestKit.Schedule("a", "A"), ScheduleTransferTestKit.Schedule("b", "B"), ScheduleTransferTestKit.Schedule("c", "C"));
+        Stored([.. Enumerable.Range(0, 300).Select(i => ScheduleTransferTestKit.Schedule($"s{i}", $"S{i}"))]);
+        StartExportJob? started = null;
+        _jobs.Setup(j => j.StartExportAsync(It.IsAny<StartExportJob>(), It.IsAny<CancellationToken>()))
+            .Callback((StartExportJob job, CancellationToken _) => started = job)
+            .ReturnsAsync(new DataTransferJobStarted("job-1", TransferStatuses.Queued));
 
-        var act = () => Service(ScheduleTransferTestKit.Helper(maxItems: 2)).StartExportAsync(new StartScheduleExportRequestDto { All = true }, CancellationToken.None);
+        await Service().StartExportAsync(new StartScheduleExportRequestDto { All = true }, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.ExportTooManyItems);
-        _repo.Verify(r => r.GetApplicationForExportAsync(null, 2), Times.Once);
-        _jobs.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ExportOfMoreIdsThanTheLimitIsTooManyItemsWithoutAReadAsync()
-    {
-        var act = () => Service(ScheduleTransferTestKit.Helper(maxItems: 1)).StartExportAsync(new StartScheduleExportRequestDto { ItemIds = ["a", "b"] }, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.ExportTooManyItems);
-        _repo.VerifyNoOtherCalls();
+        started!.RequestedCount.Should().Be(300);
+        _repo.Verify(r => r.GetApplicationForExportAsync(null), Times.Once);
     }
 
     [Fact]
@@ -138,29 +132,27 @@ public sealed class ScheduleTransferServiceTests : IDisposable
 
     // ---------- Read ----------
 
+    private static UnwrappedEnvelope Read(string json) =>
+        ScheduleTransferTestKit.Helper().Unwrap(System.Text.Encoding.UTF8.GetBytes(json), new ScheduleTransferArea().ReadOptions);
+
     [Fact]
-    public async Task ReadOfAWorkflowFileIsWrongFormatAsync()
+    public void ReadOfAWorkflowFileIsWrongFormat()
     {
-        var file = ScheduleTransferTestKit.File("{\"format\":\"blocks.logic.workflow-export\",\"schemaVersion\":1,\"items\":[{}]}");
+        var act = () => Read("{\"format\":\"blocks.logic.workflow-export\",\"schemaVersion\":1,\"items\":[{}]}");
 
-        var act = () => Service().ReadAsync(file, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.WrongFormat);
-        _repo.VerifyNoOtherCalls();
+        act.Should().Throw<DataTransferException>().Which.Code.Should().Be(DataTransferCodes.WrongFormat);
     }
 
     [Fact]
-    public async Task ReadOfANewerVersionIsUnsupportedVersionAsync()
+    public void ReadOfANewerVersionIsUnsupportedVersion()
     {
-        var file = ScheduleTransferTestKit.File("{\"format\":\"blocks.logic.schedule-export\",\"schemaVersion\":2,\"items\":[{}]}");
+        var act = () => Read("{\"format\":\"blocks.logic.schedule-export\",\"schemaVersion\":2,\"items\":[{}]}");
 
-        var act = () => Service().ReadAsync(file, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.UnsupportedVersion);
+        act.Should().Throw<DataTransferException>().Which.Code.Should().Be(DataTransferCodes.UnsupportedVersion);
     }
 
     [Fact]
-    public async Task ReadAnswersTheItemsAsync()
+    public void ReadAnswersTheItems()
     {
         var file = new JsonObject
         {
@@ -168,10 +160,33 @@ public sealed class ScheduleTransferServiceTests : IDisposable
             ["items"] = new JsonArray(ScheduleTransferTestKit.Item()), ["secretNames"] = new JsonArray("apiToken"), ["maskedValues"] = new JsonArray(),
         };
 
-        var envelope = await Service().ReadAsync(ScheduleTransferTestKit.File(file.ToJsonString()), CancellationToken.None);
+        var envelope = Read(file.ToJsonString());
 
         envelope.Items.Should().ContainSingle();
         envelope.SchemaVersion.Should().Be(1);
+    }
+
+    [Fact]
+    public void TheAreaIsMatchedByIdWithUpdateCopySkipInTheScheduleFolder()
+    {
+        var area = new ScheduleTransferArea();
+
+        area.KeyKind.Should().Be(Blocks.DataTransfer.Areas.TransferKeyKind.Id);
+        area.RowChoice.Should().Be(Blocks.DataTransfer.Areas.TransferRowChoice.UpdateCopySkip);
+        area.StorageFolder.Should().Be("Schedule");
+    }
+
+    [Fact]
+    public async Task ThePreviewerPassesTheFileAndPlaceAsync()
+    {
+        var service = new Mock<IScheduleTransferService>();
+        service.Setup(s => s.PreviewAsync(It.IsAny<IReadOnlyList<JsonObject>>(), It.IsAny<IReadOnlyList<MaskedValue>>(), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ImportPreview());
+
+        await new ScheduleImportPreviewer(service.Object).PreviewAsync(
+            new Blocks.DataTransfer.Areas.TransferImportInput(new UnwrappedEnvelope { Items = [ScheduleTransferTestKit.Item()] }, SamePlace: false), CancellationToken.None);
+
+        service.Verify(s => s.PreviewAsync(It.Is<IReadOnlyList<JsonObject>>(i => i.Count == 1), It.IsAny<IReadOnlyList<MaskedValue>>(), false, It.IsAny<CancellationToken>()));
     }
 
     // ---------- Preview ----------
@@ -202,7 +217,7 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         if (value is null && !field.Contains('.', StringComparison.Ordinal)) item.Remove(field);
         else ScheduleTransferRules.SetField(item, field, JsonValue.Create(value));
 
-        var preview = await Service().PreviewAsync([item], [], CancellationToken.None);
+        var preview = await Service().PreviewAsync([item], [], true, CancellationToken.None);
 
         var row = preview.Rows.Should().ContainSingle().Subject;
         row.Key.Should().Be("0");
@@ -222,7 +237,7 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         item["cronExpression"] = "bad";
         item["timeZone"] = "Nowhere/None";
 
-        var preview = await Service().PreviewAsync([item], [], CancellationToken.None);
+        var preview = await Service().PreviewAsync([item], [], true, CancellationToken.None);
 
         preview.Rows[0].ReasonCode.Should().Be(ScheduleTransferCodes.NameRequired);
     }
@@ -233,7 +248,7 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         Names("Nightly sync");
         Organizations();
 
-        var preview = await Service().PreviewAsync([ScheduleTransferTestKit.Item()], [], CancellationToken.None);
+        var preview = await Service().PreviewAsync([ScheduleTransferTestKit.Item()], [], true, CancellationToken.None);
 
         var row = preview.Rows.Single();
         row.Status.Should().Be(PreviewRow.StatusNew);
@@ -252,7 +267,7 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         Names();
         Organizations();
 
-        var preview = await Service(ScheduleTransferTestKit.Helper(secretStoreDown: true)).PreviewAsync([ScheduleTransferTestKit.Item()], [], CancellationToken.None);
+        var preview = await Service(ScheduleTransferTestKit.Helper(secretStoreDown: true)).PreviewAsync([ScheduleTransferTestKit.Item()], [], true, CancellationToken.None);
 
         var row = preview.Rows.Single();
         row.Status.Should().Be(PreviewRow.StatusNew);
@@ -275,6 +290,7 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         var preview = await Service().PreviewAsync(
             [item],
             [new MaskedValue { ItemKey = "0", Field = "description", Kind = MaskedValue.KindCleared }],
+            true,
             CancellationToken.None);
 
         var row = preview.Rows.Single();
@@ -293,7 +309,7 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         var item = ScheduleTransferTestKit.Item();
         item["organizationId"] = "org-7";
 
-        var preview = await Service().PreviewAsync([item], [], CancellationToken.None);
+        var preview = await Service().PreviewAsync([item], [], true, CancellationToken.None);
 
         var row = preview.Rows.Single();
         row.Status.Should().Be(PreviewRow.StatusNew);
@@ -305,67 +321,5 @@ public sealed class ScheduleTransferServiceTests : IDisposable
         row.Fields.Select(f => f.Field).Should().Equal(ScheduleTransferRules.EditableFields);
         _organizations.Verify(o => o.GetEnabledAmongAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains("org-7")), It.IsAny<CancellationToken>()), Times.Once);
         _organizations.Verify(o => o.GetEnabledPageAsync(null, 100, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task PreviewWithoutItemsIsNoItemsAsync()
-    {
-        var act = () => Service().PreviewAsync([], [], CancellationToken.None);
-
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.NoItems);
-    }
-
-    // ---------- Apply request ----------
-
-    [Fact]
-    public async Task ApplyWithAnUnknownOrRepeatedKeyIsInvalidChoicesAndStartsNothingAsync()
-    {
-        foreach (var rows in new List<ImportRowChoice[]>
-        {
-            new[] { new ImportRowChoice { Key = "5", Action = ImportRowChoice.ActionCreate } },
-            new[] { new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionSkip }, new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate } },
-        })
-        {
-            var act = () => Service().StartApplyAsync(new ImportApplyRequest<JsonObject> { Items = [ScheduleTransferTestKit.Item()], Rows = rows }, CancellationToken.None);
-
-            var ex = (await act.Should().ThrowAsync<DataTransferException>()).Which;
-            ex.Code.Should().Be(DataTransferCodes.InvalidChoices);
-            ex.Status.Should().Be(400);
-        }
-
-        _jobs.VerifyNoOtherCalls();
-        _repo.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ApplyAcceptsABlockedRowCreateAndANonEditableFieldWithoutReadingAsync()
-    {
-        var blocked = ScheduleTransferTestKit.Item();
-        blocked["cronExpression"] = "0 0 9 * * *";
-        StartImportJob? started = null;
-        _jobs.Setup(j => j.StartImportAsync(It.IsAny<StartImportJob>(), It.IsAny<CancellationToken>()))
-            .Callback((StartImportJob job, CancellationToken _) => started = job)
-            .ReturnsAsync(new DataTransferJobStarted("job-2", TransferStatuses.Queued));
-
-        var answer = await Service().StartApplyAsync(
-            new ImportApplyRequest<JsonObject>
-            {
-                Items = [ScheduleTransferTestKit.Item(), blocked],
-                SourceVersion = 1,
-                Rows =
-                [
-                    new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate, Fields = new Dictionary<string, JsonNode?> { ["name"] = "renamed" } },
-                    new ImportRowChoice { Key = "1", Action = ImportRowChoice.ActionCreate },
-                ],
-            },
-            CancellationToken.None);
-
-        answer.JobId.Should().Be("job-2");
-        started!.Area.Should().Be(TransferAreas.Scheduler);
-        started.Format.Should().Be(ScheduleTransferRules.Format);
-        started.Items.Should().HaveCount(2);
-        started.Rows.Should().HaveCount(2);
-        _repo.VerifyNoOtherCalls();
-        _organizations.VerifyNoOtherCalls();
     }
 }

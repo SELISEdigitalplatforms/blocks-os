@@ -118,5 +118,7 @@ export const normalizeAuthConfigResponse = (
     defaultLanguage: readString(raw, "defaultLanguage", "DefaultLanguage"),
     // Absent on servers predating the setting; IAM itself treats "never saved" as ask first.
     confirmSsoSignUp: readBoolean(raw, true, "confirmSsoSignUp", "ConfirmSsoSignUp"),
+    // Absent on IAM versions before story #409, and off until an admin turns it on.
+    emailFirstSignIn: readBoolean(raw, false, "emailFirstSignIn", "EmailFirstSignIn"),
   };
 };

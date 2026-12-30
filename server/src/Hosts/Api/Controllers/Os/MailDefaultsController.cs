@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using Configuration.DomainService.Mail.RequestModel;
 using Configuration.DomainService.Mail.Services;
+using Identifier.DomainService.PlatformAdmin.Access;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Controllers.Os
@@ -17,6 +18,7 @@ namespace Api.Controllers.Os
     /// confined to an organization gets 403 from the organization filter.
     /// </remarks>
     [ApiController]
+    [RootTenantGuard]
     [Route("Mail/[action]")]
     public class MailDefaultsController : ControllerBase
     {

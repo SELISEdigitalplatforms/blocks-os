@@ -11,6 +11,8 @@ namespace Localization.DomainService.Utilities
         public const string TranslateBlocksLanguageKeysQueue = "eurolm_translate_blocks_language_keys_listener";
         /// <summary>The blocks-logic UILM maintenance schedule and <c>Key/RunUilmMaintenance</c> send here.</summary>
         public const string UilmMaintenanceQueue = "eurolm_maintenance_listener";
+        /// <summary>The localization transfer jobs (story #258): languages, modules and glossary import and export.</summary>
+        public const string DataTransferQueue = "blocks_localization_data_transfer_listener";
         public const string EnvironmentDataMigrationQueue = "blocks_localization_environment_data_migration_listener";
         public const string MigrationCompletionTopic = "blocks_migration_topic";
         public const string MigrationCompletionTopicQueue = "blocks_migration_topic";
@@ -55,6 +57,7 @@ namespace Localization.DomainService.Utilities
                                              ConsumerSubscription.BindToQueue(TranslateBlocksLanguageKeyQueue),
                                              ConsumerSubscription.BindToQueue(TranslateBlocksLanguageKeysQueue),
                                              ConsumerSubscription.BindToQueue(UilmMaintenanceQueue),
+                                             ConsumerSubscription.BindToQueue(DataTransferQueue),
                                              // Producer only: blocks-os consumes completion events from the
                                              // "blocks_migration_topic" queue. Bind that queue to the exchange we
                                              // publish to, but don't consume it here — otherwise this worker takes
@@ -70,7 +73,7 @@ namespace Localization.DomainService.Utilities
             {
                 AzureServiceBusConfiguration = new AzureServiceBusConfiguration
                 {
-                    Queues = [UilmQueue, UilmImportExportQueue, EnvironmentDataMigrationQueue, TranslateAllKeysQueue, TranslateBlocksLanguageKeyQueue, TranslateBlocksLanguageKeysQueue, UilmMaintenanceQueue],
+                    Queues = [UilmQueue, UilmImportExportQueue, EnvironmentDataMigrationQueue, TranslateAllKeysQueue, TranslateBlocksLanguageKeyQueue, TranslateBlocksLanguageKeysQueue, UilmMaintenanceQueue, DataTransferQueue],
                     Topics = []
                 }
             };

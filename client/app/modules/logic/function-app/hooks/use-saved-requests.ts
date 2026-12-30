@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import { playgroundService } from "@/modules/logic/function-app/services/playground.service";
-import type { ISavedExample, ISavedRequestInput } from "@/modules/logic/function-app/types/playground.types";
+import type { ISavedRequestInput } from "@/modules/logic/function-app/types/playground.types";
 
 export const SAVED_REQUESTS_KEY = [FUNCTION_APP_QUERY_KEY, "playground", "saved"];
 
@@ -26,14 +26,10 @@ export const useSavedRequestActions = () => {
     mutationFn: ({ id, version }: { id: string; version: number }) => playgroundService.deleteRequest(id, version),
     onSettled,
   });
-  const addExample = useMutation({
-    mutationFn: ({ id, example, version }: { id: string; example: ISavedExample; version: number }) => playgroundService.addExample(id, example, version),
-    onSettled,
-  });
   const createFolder = useMutation({ mutationFn: (name: string) => playgroundService.createFolder(name), onSettled });
   const deleteFolder = useMutation({
     mutationFn: ({ id, version }: { id: string; version: number }) => playgroundService.deleteFolder(id, version),
     onSettled,
   });
-  return { saveRequest, deleteRequest, addExample, createFolder, deleteFolder };
+  return { saveRequest, deleteRequest, createFolder, deleteFolder };
 };

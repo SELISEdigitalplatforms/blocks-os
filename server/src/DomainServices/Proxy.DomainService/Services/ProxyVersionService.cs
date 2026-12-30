@@ -38,7 +38,7 @@ namespace Proxy.DomainService.Services
 
             _logger.LogInformation(
                 "Fetching change history for proxy {ProxyId}, tenant {TenantId}. Page: {Page}, PageSize: {PageSize}",
-                proxyId, tenantId, pageNumber, pageSize);
+                LogSafe.Value(proxyId), tenantId, pageNumber, pageSize);
 
             var totalCount = await _proxyVersionRepository.CountForProxyAsync(tenantId, proxyId);
             if (totalCount == 0)
@@ -47,7 +47,7 @@ namespace Proxy.DomainService.Services
                 if (proxy == null)
                 {
                     _logger.LogWarning(
-                        "Change history rejected: proxy {ProxyId} not found for tenant {TenantId}.", proxyId, tenantId);
+                        "Change history rejected: proxy {ProxyId} not found for tenant {TenantId}.", LogSafe.Value(proxyId), tenantId);
                     return new ProxyGetVersionsResponseDto
                     {
                         Data = null,
@@ -65,7 +65,7 @@ namespace Proxy.DomainService.Services
 
             _logger.LogInformation(
                 "Returned {Returned} of {TotalCount} history rows for proxy {ProxyId}, tenant {TenantId}.",
-                data.Count, totalCount, proxyId, tenantId);
+                data.Count, totalCount, LogSafe.Value(proxyId), tenantId);
 
             return new ProxyGetVersionsResponseDto { Data = data, TotalCount = totalCount, Errors = null };
         }
@@ -75,14 +75,14 @@ namespace Proxy.DomainService.Services
             var proxyId = request.ProxyId ?? string.Empty;
             var versionId = request.VersionId ?? string.Empty;
             _logger.LogInformation(
-                "Reverting proxy {ProxyId} to version {VersionId} for tenant {TenantId}.", proxyId, versionId, tenantId);
+                "Reverting proxy {ProxyId} to version {VersionId} for tenant {TenantId}.", LogSafe.Value(proxyId), LogSafe.Value(versionId), tenantId);
 
             var sourceVersion = await _proxyVersionRepository.GetAsync(tenantId, versionId);
             if (sourceVersion == null || !string.Equals(sourceVersion.ProxyId, proxyId, StringComparison.Ordinal))
             {
                 _logger.LogWarning(
                     "Revert rejected: version {VersionId} not found for proxy {ProxyId}, tenant {TenantId}.",
-                    versionId, proxyId, tenantId);
+                    LogSafe.Value(versionId), LogSafe.Value(proxyId), tenantId);
                 return ProxyMutationResponse.Failure(
                     404, ProxyErrorCodes.VersionNotFound, $"Version '{versionId}' was not found for this proxy.");
             }
@@ -91,7 +91,7 @@ namespace Proxy.DomainService.Services
             if (proxy == null)
             {
                 _logger.LogWarning(
-                    "Revert rejected: proxy {ProxyId} has been deleted (tenant {TenantId}).", proxyId, tenantId);
+                    "Revert rejected: proxy {ProxyId} has been deleted (tenant {TenantId}).", LogSafe.Value(proxyId), tenantId);
                 return ProxyMutationResponse.Failure(
                     409, ProxyErrorCodes.Deleted, $"Proxy '{proxyId}' has been deleted.");
             }
@@ -103,7 +103,7 @@ namespace Proxy.DomainService.Services
             {
                 _logger.LogWarning(
                     "Revert rejected: version {VersionId} (kind {Kind}) has nothing to revert.",
-                    versionId, sourceVersion.Kind);
+                    LogSafe.Value(versionId), sourceVersion.Kind);
                 return ProxyMutationResponse.Failure(
                     400, ProxyErrorCodes.VersionNotRevertable, "This version has no change to revert.");
             }
@@ -119,7 +119,7 @@ namespace Proxy.DomainService.Services
                     c => c.Field, _ => "This field was changed again by a later version.", StringComparer.Ordinal);
                 _logger.LogWarning(
                     "Revert rejected: version {VersionId} conflicts on [{Fields}] for proxy {ProxyId}, tenant {TenantId}.",
-                    versionId, string.Join(", ", conflicts.Select(c => c.Label)), proxyId, tenantId);
+                    LogSafe.Value(versionId), string.Join(", ", conflicts.Select(c => c.Label)), LogSafe.Value(proxyId), tenantId);
                 return ProxyMutationResponse.Failure(
                     409,
                     ProxyErrorCodes.RevertConflict,
@@ -137,7 +137,7 @@ namespace Proxy.DomainService.Services
                 {
                     _logger.LogWarning(
                         "Revert rejected: version {VersionId} would restore a disallowed upstream '{Upstream}' for proxy {ProxyId}, tenant {TenantId}.",
-                        versionId, ProxyUpstreamMasker.Mask(change.Before!), proxyId, tenantId);
+                        LogSafe.Value(versionId), ProxyUpstreamMasker.Mask(change.Before!), LogSafe.Value(proxyId), tenantId);
                     return ProxyMutationResponse.Failure(
                         400, ProxyErrorCodes.Validation, guardReason,
                         new Dictionary<string, string>(StringComparer.Ordinal) { ["upstream"] = guardReason });
@@ -164,7 +164,7 @@ namespace Proxy.DomainService.Services
             if (!await _proxyRepository.SaveConfigAsync(proxy, readVersion))
             {
                 _logger.LogWarning(
-                    "Revert of proxy {ProxyId} (tenant {TenantId}) refused: it changed while the revert ran.", proxyId, tenantId);
+                    "Revert of proxy {ProxyId} (tenant {TenantId}) refused: it changed while the revert ran.", LogSafe.Value(proxyId), tenantId);
                 return ProxyMutationResponse.Failure(
                     409, ProxyErrorCodes.VersionConflict,
                     "Someone else changed this proxy. Reload to see their changes, then try again.");
@@ -180,7 +180,7 @@ namespace Proxy.DomainService.Services
 
             _logger.LogInformation(
                 "Reverted the change from v{SourceVersion} on proxy {ProxyId} for tenant {TenantId}; wrote version {Version}.",
-                sourceVersion.VersionNumber, proxyId, tenantId, proxy.CurrentVersion);
+                sourceVersion.VersionNumber, LogSafe.Value(proxyId), tenantId, proxy.CurrentVersion);
             return ProxyMutationResponse.Success(proxy.ItemId, 200);
         }
 

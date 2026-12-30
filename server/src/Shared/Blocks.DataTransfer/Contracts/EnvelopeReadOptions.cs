@@ -9,6 +9,9 @@ public sealed class EnvelopeReadOptions
 
     public required int CurrentVersion { get; init; }
 
+    /// <summary>The largest file read; unset is <see cref="DataTransferOptions.MaxImportFileBytes"/>.</summary>
+    public long? MaxFileBytes { get; init; }
+
     /// <summary>
     /// Reads a legacy (v0) file, one whose root has no <c>format</c>. Returns its items at the current version, or
     /// <c>null</c> when the root is not a legacy file. Leave unset when the feature has no legacy files.

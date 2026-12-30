@@ -149,13 +149,30 @@ REST 10 MiB, `download-zip` with response buffering off and long timeouts, 15 Mi
 
 **Repointed in the appsettings (was carried to Phase 5).** `DownloadFilesControllerUrl` is read from the root configuration by `SftpStorageService` (not per area, and the secret merge in `db-scripts/seed-root.js` forces one root value). The Api's `appsettings.dev.json` and `appsettings.stg.json` and the worker's own appsettings now name the os host's data route, `https://<env>-os.../api/data/files/DownloadFile`, instead of the old logic host's `/api/Files/DownloadFile` (which the logic host never served). `NotificationServiceUrl` (`Areas:Data:*`, `Areas:Localization:*`, and the worker's appsettings) now names `https://<env>-os.../api/logic/Notifier/SendSecretNotification` (prod `https://os.seliseblocks.com/...`). **Devops:** a value in the secret document or gitops overrides these files; check that any such value (prod `DownloadFilesControllerUrl` lives there) names the os host too.
 
+**Data gateway rate limit.** GraphQL, REST, `gateway:batch` and `schema-exchange/import-data` count each HTTP request of a
+signed-in user or client once (a batch is one request, whatever it holds):
+
+- They share the Api's `UserRateLimitPerSecond` count with every other call that caller makes to the Api; over it the
+  caller is refused on all of them for 30 seconds. Gateway calls were not counted before, so **check the value against
+  the real gateway traffic per user and per client before switching this on in production** and raise it where one caller
+  sends more: an app's backend or a workflow's Data Action with one client credential is one caller. The Data Action step
+  does not retry a 429: each refused item becomes an error item.
+- **Production starts with it off** (`DataGateway:RateLimits:Enabled` is `false` in `appsettings.prod.json`). Set it to
+  `true` once the value is confirmed.
+- **Anonymous requests** are not counted here; limit them per IP in front of the Api. Workflows call the gateway through
+  its public address, so that limit has to allow the clusters' own outgoing addresses.
+- A refused request gets 429 with `Retry-After`; REST and batch use the gateway's problem body with code `RATE_LIMITED`.
+  Counted answers, refused or not, carry `RateLimit-Policy` and `RateLimit`. When Redis cannot answer, requests run
+  uncounted and without these headers.
+
 **Keys the merged secret document must carry, or the appsettings must default** (all read by data code; a missing one is the code's default):
 
 | Key | Where | Note |
 |---|---|---|
 | `DataGateway:GraphQL:DeprecatedSince`, `:SunsetDate`, `:MigrationGuideUrl` | secret document or appsettings | when unset, no `Deprecation`/`Sunset`/`Link` headers and an empty `__BLOCKS_GRAPHQL_DEPRECATED_SINCE__` |
-| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache |
+| `DataGateway:Rest`, `DataGateway:Rest:EntityViewCache` | secret document or appsettings | REST limits and the entity view cache; `MaxBulkItems` (default 1000) also limits a GraphQL `insertMany` |
 | `DataGateway:MaxPageSize`, `DataGateway:SchemaVersionPollSeconds` | secret document or appsettings | |
+| `DataGateway:RateLimits:Enabled` | secret document or appsettings (optional) | default `true`, `false` in `appsettings.prod.json`; `false` stops limiting the data gateway only (one warning in the startup log). See "Data gateway rate limit" above |
 | `DataGateway:SchemaImport:PreviewDuplicateCheckBudgetSeconds` | Api appsettings (optional) | the overall time, in seconds, of one import review's unique-index duplicate checks; missing or not positive means 20 |
 | `VerioSystemSettings:ApiKey`, `:BaseUri` | secret document | the worker (data part) and the Api |
 | `ChatGptEncryptedSecret`, `ChatGptEncryptionKey`, `AiCompletionUrl`, `ChatGptTemperature` | Key Vault / secret document | the regex assistant. `AiCompletionUrl` and `ChatGptTemperature` may be kept per area (`Areas:Data:*`, `Areas:Localization:*`) when data's and localization's old values differ: the regex assistant reads data's view, localization's assistant reads localization's |
@@ -526,13 +543,25 @@ blocks-functions repo (step 10, section `Functions:App`).
   writes none; delete leftovers), the tenant secrets `fn-app-redis-password` / `fn-app-mongo-password`, and the bus
   queue `blocks_logic_function_service_events` (OS consumes nothing from the Function BE; the queue can be deleted
   once the Function BE stops sending).
-- In git (appsettings of Api and Worker, per env): `Gateway:BaseUrl` (the cluster Gateway
-  that serves `/api/fn`, internal service DNS `http://fn-gateway-envoy.envoy-gateway-system.svc`; the workflow
-  "function" step calls it from the Api and the worker, so both must reach it; empty = the step fails with "not set up").
-- From the vault or environment (never in git): `Functions:App:Redis:WriterConnectionString` (the tenant pods' Redis,
-  a login that may only add to `fn:{t}:in` and `fn:{t}:changes`; required by Api and worker: there is no fallback to the
-  Blocks Redis; empty = Actions and playground sends fail with 503, change signals are skipped and logged), `Npm:RegistryUrl`.
-- OS BE and the Function BE share nothing at run time: no HTTP, no bus, no Redis keys. The Function BE reads the OS
+- The workflow "function" step calls `{FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL}/fn/v4/<id or route>` (the setting
+  the Data step uses), so it works from every cluster. The public API host of each environment must route `/fn/v4/*` to
+  the Function App Gateway's `/api/fn/*`. Unset = the step fails with "not set up". **Removed (2026-12-22):
+  `Gateway:BaseUrl`** (the in-cluster `fn-gateway-envoy` address only resolved on the cluster that runs the functions).
+- From the vault or environment (never in git): `Npm:RegistryUrl`.
+- **Removed (2026-12-12): `Functions:App:Redis:WriterConnectionString`** and its Redis writer login. OS writes nothing
+  to the functions Redis any more: Blocks Actions for functions, the settings change signal and the Playground runs are
+  the Function BE's. Delete the value from the vault/environment of the Api and the worker and drop the Redis ACL user
+  it named; the ACL change asked on 2026-12-11 (`+ping +echo +xadd +xlen +set +del` on `fn:{*}:...`) is **no longer
+  needed**.
+- **Function action queue (2026-12-12):** the Function BE consumes `blocks_logic_action_function_listener` (same
+  `MessageConnectionString`, Azure Service Bus or RabbitMQ; Helm `actionConsumer`, env `FN_ACTION_CONSUMER`, default
+  on). The OS worker only declares it. On Azure Service Bus the Function BE's login needs Listen on that queue (it
+  already has Send for the action queues); RabbitMQ needs read/configure on that queue for its user.
+  **Cut-over:** both may read the same queue for a short time (competing consumers: each message goes to one of them,
+  and both write the same idempotency marker), so the order of the two deploys does not matter; deploy the Function BE
+  first. While neither reads it, messages wait in the queue (nothing is lost).
+- OS BE and the Function BE share nothing at run time: no HTTP between them, no Redis keys; the only bus link is the
+  Genesis function action queue, which the Function BE reads. The Function BE reads the OS
   data (`FunctionAppTenants` and the workspace collections, all in the tenant DB) read-only from Mongo (`docs/function-app.md`
   "What the Function BE reads").
 - A missing value does not stop startup. The feature that needs it answers 503 (or a clear error) when used.
@@ -556,7 +585,7 @@ in `.github/images.json` and its values file in the three clusters of `l0-yml-ar
 | `env: Worker__Modules` | `blocks-os-net-react-worker` | unset (all parts); `monitor` only during rollout step 3c | which parts run (see "Worker hosts: two instead of nine") |
 | `terminationGracePeriodSeconds` | Api | not set: Kubernetes' default 30 s | the Api's host shutdown timeout is the default 30 s, so Kestrel stops waiting for in-flight requests after 30 s whatever the grace period; a longer grace buys nothing unless that timeout is raised too. Ordinary requests end well within it (uploads are capped at 101 MiB, webhooks at 51 MiB). The only longer requests are streams: `GET /api/data/objects/download-zip` (a zip built on the fly) and logic's SSE `Functions/StreamRun`, which may run for minutes, longer than any reasonable grace; a client that loses one retries, as with the old data and logic Apis, whose values files are not in this repository (devops: if the old `blocks-os`, `blocks-data` or `blocks-logic` values set a grace period, keep the largest here and raise `HostOptions.ShutdownTimeout` to match) |
 | `BLOCKS_VAULT_TYPE` | Api and both workers | as on the old services today | which vault Genesis reads (`docs/rollout.md` preconditions) |
-| `UserRateLimitPerSecond` | Api | the sum of the five old services' values | one shared per-user budget (`docs/rollout.md` preconditions) |
+| `UserRateLimitPerSecond` | Api | the sum of the five old services' values | one shared per-user budget (`docs/rollout.md` preconditions); signed-in data gateway calls count against it too ("Data gateway rate limit") |
 
 `env` is written as a list of `name`/`value` pairs; if the chart uses another key form, convert it and keep the
 values. Keep the other `env` entries the old `blocks-os` values files carry (vault, rate limit).
@@ -692,6 +721,9 @@ prod `os.seliseblocks.com` (confirm with the ingress files).
 
 ### Data setup scripts (run by someone with database access, not devops)
 
+The scripts are internal and not in this repository: get them from the
+maintainers and put them in `db-scripts/` at the repository root (git-ignored).
+
 `db-scripts/seed-root.js` (the root database, including the merged secret document) and
 `db-scripts/seed-tenant-permissions.js` (permission rows per tenant), with seed files prepared per environment and kept
 out of git (`db-scripts/README.md`): mongosh scripts run as `mongosh --nodb --file` with the connection string in the
@@ -756,6 +788,46 @@ two-worker change. The topics here are `blocks_migration_topic` (os) and `blocks
 
 RabbitMQ is not affected: queues are shared by name, and the Api declares queues and binds no consumer.
 
+## Data import into a schema (story #362)
+
+`POST /api/data/schema-exchange/import-data` queues a `DataImportEvent` on `blocks_uds_import_export_listener`; the worker's
+data part (`DataImportEventConsumer`, gated kind `DataImport`) imports the JSON file all or nothing and answers with a
+`data-import` notification to the caller. Phase 1 (#385) is server only; the console (#386) calls it.
+
+- **(a) Apply the notification config row before the console change is promoted.** Add `notification-config:data-import`
+  to the root tenant's `KeyValueStores` on dev, stg and prod (the row is in
+  `server/tests/Identifier.DomainService.Tests/TestData/notification-configs.builtin.json`, after `schema-import`:
+  `Scope` 1 Console, `NotifyMethod` `data-import`, live, not push). Without it the console never hears the result.
+- **(b) Optional setting:** `Worker__HeavyJobs__DataImport__Max` (default 2 imports at once per worker pod; more wait in
+  the gate). A value below 1 or not a whole number stops the worker at startup naming the setting.
+- **(c) Transactions are required.** The import writes in one MongoDB transaction, so the project's data source must be a
+  replica set. A standalone data source answers 501 `ATOMIC_NOT_SUPPORTED` and nothing is queued.
+- **Export files can be imported.** Besides a plain JSON array, the import reads the file the schema data export writes
+  (`format` `blocks.data.schema-data-export`, `formatVersion` 1), for the same schema name only. Records whose ItemId is
+  already stored, soft-deleted ones included, are skipped and never changed (`SkippedCount` in the notification).
+  The limit of 1000 records and 10 MB applies. Deploy the worker before (or with) the console: an older worker answers `INVALID_FILE`.
+- **System fields can be imported,** from either kind of file: `CreatedDate`, `CreatedBy`, `LastUpdatedDate`,
+  `LastUpdatedBy` and the `Create`, `Read`, `Update`, `Delete` access lists are stored as the file gives them; those it
+  leaves out are stamped as on any insert. `IsDeleted` and `DeletedDate` are still refused, and so are all of these on
+  REST and GraphQL inserts. User ids are not checked to exist. The request log still names who ran the import.
+- **Missing values never block an import.** A field left out, null or empty is accepted even when the schema requires it
+  or a validation rule would refuse it; the record is stored without it (or with its default). Values that are given are
+  still checked. A unique field is the exception MongoDB makes:
+  its unique index allows only one stored record without a value, so a second one is still refused.
+- **(d) Files are kept.** Imported files stay in the project's Storage (Data Gateway folder, Private) until someone deletes
+  them by hand; they count against Storage.
+- The worker now hosts the gateway engine, its transactions and the after-write queue (a hosted service) for the data
+  part, and reads the published-schema stores as the Api does. No new collection, index, secret or queue.
+
+Known limitations:
+
+- **(e) Console only.** Only the console's impersonated project session may call the endpoint. Scripts, the CLI, a project
+  user's own token and client-credentials tokens get 403 `IMPORT_NOT_ALLOWED`. The job writes as root (row and column rules
+  are not applied, schema validation is).
+- **(f) No per-schema lock.** Concurrent imports into one schema are settled by the ItemId and unique checks plus the
+  unique indexes inside the transaction; the loser fails with duplicate errors and writes nothing.
+- Redelivery runs the import again (see "Long jobs on redelivery").
+
 ## Long jobs on redelivery (design §9.2, checked)
 
 The broker redelivers a message only when its consumer crashed or the pod was killed before the ack (Genesis renews the
@@ -769,6 +841,7 @@ repeats paid work, so no job lock was added; the notification or webhook at the 
 | data schema import (`SchemaImportEventConsumer`) | The review (`POST .../schema-exchange/import/preview`) is read-only: it writes nothing, no change log and no audit row. The apply (`POST .../schema-exchange/import`) checks the selection (file hash, each schema's fingerprint, blocked rows, required schemas) and queues the event with the per-part hashes and the planned `IsUniqueData` index operations (`UniqueIndexOps`) it checked. The job runs the analysis again and resumes per part: a part already equal to the file is done and skipped, a part still equal to what the apply checked is written, anything else skips that schema as `changedAfterPreview`. Policies and validations are written as diffs; index drops and creates are idempotent (an index already there or already gone is not an error), and the `UniqueIndexOps` are replayed from the event, so a crash after the schema write is finished on redelivery. A second delivery reports the schemas as unchanged and writes no change log and no audit row. An event queued before the review existed (no `Items`) imports every schema of the file as before. | data unchanged; a no-op redelivery adds no change log or audit row; notification sent again |
 | data schema export (`SchemaExportEventConsumer`) | uploads the same file to the same `FileId` again | idempotent; notification sent again |
 | LMT archive restore (`ArchiveRestoreConsumer`) | `TryBeginProcessingAsync` claims the request with one conditional update (not in progress, not finished): a duplicate delivery loses and does nothing. A pod killed mid-restore leaves the request `InProgress`, so it is not resumed; ask for the restore again | never runs twice; an interrupted restore is requested again, as before |
+| data import into a schema (`DataImportEventConsumer`, #385) | runs the import again: records without ItemIds are inserted a second time; records with supplied ItemIds fail the second run with duplicate errors (`VALIDATION_FAILED`) and nothing more is written; the records of an export file are skipped as already stored | accepted (story #362, D23); a second notification is sent (a failure one when ItemIds were supplied) |
 | logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (logic part section; follow-up in `docs/follow-ups.md`) |
 
 During a rolling deploy of the schema-import review (Phase 3), an old worker pod can take an import queued by a new Api pod and process it the old way: every schema in the file, no stale check, no index sync. This is accepted and matches the import before this change. Phase 3 and its console change (Phase 4) are promoted together; rolling back one means rolling back both.

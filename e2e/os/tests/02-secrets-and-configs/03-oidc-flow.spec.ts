@@ -1,9 +1,11 @@
-import { test } from "../../../support/test-base";
+import { expect, test } from "../../../support/test-base";
 import {
   addAndRemoveRedirectUriFlow,
   changeBrandNameAndUndoFlow,
   createOidcClientFlow,
   deleteOidcClientFlow,
+  emailFirstField,
+  emailFirstSaveButton,
   editLoginPageHeadingFlow,
   editOidcClientAndSaveFlow,
   editSignupHeadingFlow,
@@ -12,10 +14,16 @@ import {
   navigateToOidcFlow,
   openEditOidcAndCloseFlow,
   openManageTemplateFlow,
+  openEmailFirstPageFlow,
   openNewOidcClientDialogFlow,
+  readEmailFirstTextsFlow,
+  restoreEmailFirstTextsFlow,
   rotateClientSecretFlow,
+  saveEmailFirstPageFlow,
   saveTemplateAndReturnToOidcListFlow,
   setThemeColorsFlow,
+  snapEmailFirstPreviewFlow,
+  type EmailFirstTexts,
   uploadValidLogoFlow,
   verifyAddDisabledAndUrlValidationFlow,
   verifyClearBrandNameFlow,
@@ -167,5 +175,76 @@ test.describe("flows", () => {
     await test.step("Delete the client via its confirmation dialog", async () => {
       await deleteOidcClientFlow(page, clientRow, clientName);
     });
+  });
+
+  // #414 §10 Part C (story #409 rule 12): the IAM login page's email step as an "Email first" page.
+  test("OIDC template Email first page: fields, preview, limits, save, round trip (#414)", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    let original: EmailFirstTexts | undefined;
+
+    try {
+      const { templateSections, oidcPages } =
+        await test.step("1. Pages lists Email first right after Login (H10)", async () => {
+          const editor = await openManageTemplateFlow(page);
+          await openEmailFirstPageFlow(page, editor.templateSections, editor.oidcPages);
+          return editor;
+        });
+
+      await test.step("2. 8 editable fields; capture them for cleanup (H11)", async () => {
+        original = await readEmailFirstTextsFlow(page);
+        for (const value of Object.values(original)) expect(value.trim()).not.toBe("");
+      });
+
+      await test.step("3. The preview shows the four states and replaces {provider} (H12)", async () => {
+        const preview = page.getByLabel("Email first page preview");
+        await expect(preview).toContainText(original!.heading);
+        await expect(preview).toContainText(original!.continueButton);
+        await expect(preview).toContainText(original!.providerChoiceHeading);
+        await expect(preview).toContainText("Contoso");
+        await expect(preview).toContainText("Fabrikam");
+        await expect(preview).toContainText(
+          original!.redirectingMessage.replaceAll("{provider}", "Contoso"),
+        );
+        await emailFirstField(page, "redirectingMessage").fill("E2E going to {provider}");
+        await expect(preview).toContainText("E2E going to Contoso");
+      });
+
+      await test.step("4. Heading is required; the no-match message holds 500 characters (C11)", async () => {
+        await emailFirstField(page, "heading").fill("");
+        await expect(page.getByText("Heading must be between 1 and 200 characters")).toBeVisible();
+        await expect(emailFirstSaveButton(page)).toBeDisabled();
+        await emailFirstField(page, "heading").fill("E2E Sign in");
+        await emailFirstField(page, "noMatchMessage").fill("n".repeat(600));
+        await expect(emailFirstField(page, "noMatchMessage")).toHaveValue("n".repeat(500));
+        await emailFirstField(page, "noMatchMessage").fill(original!.noMatchMessage);
+      });
+
+      await test.step("5. Save page sends 9 page keys with the Email first texts (H13)", async () => {
+        const body = await saveEmailFirstPageFlow(page);
+        expect(Object.keys(body.pages)).toHaveLength(9);
+        expect(Object.keys(body.pages.emailFirst)).toHaveLength(8);
+        expect(body.pages.emailFirst.heading).toBe("E2E Sign in");
+        expect(body.pages.emailFirst.redirectingMessage).toBe("E2E going to {provider}");
+      });
+
+      await test.step("6. After a reload the saved texts come back from IAM", async () => {
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(templateSections).toBeVisible({ timeout: 30_000 });
+        await openEmailFirstPageFlow(page, templateSections, oidcPages);
+        await expect(emailFirstField(page, "heading")).toHaveValue("E2E Sign in");
+        await expect(emailFirstField(page, "redirectingMessage")).toHaveValue(
+          "E2E going to {provider}",
+        );
+      });
+
+      await test.step("7. Screenshot (c): preview light and dark", async () => {
+        await snapEmailFirstPreviewFlow(page, testInfo, "Light");
+        await snapEmailFirstPreviewFlow(page, testInfo, "Dark");
+      });
+    } finally {
+      if (original) await restoreEmailFirstTextsFlow(page, original);
+    }
   });
 });

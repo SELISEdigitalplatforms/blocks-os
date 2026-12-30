@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, GitCompare, History, Rocket, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronRight, GitCompare, History, ListChecks, Rocket, Undo2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { ConfirmDialog } from "@/components/confirm-dialog/confirm-dialog";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FileIcon } from "@/modules/logic/function-app/components/workbench/parts/file-icon";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
+import { isRunningDeploy, useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 import { authorName, splitPath, versionBadge, versionNumbers, type VersionBadge } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { openDiff } from "@/modules/logic/function-app/components/scm/scm-open";
 import { scmErrorMessage } from "@/modules/logic/function-app/components/scm/scm-errors";
@@ -19,6 +20,8 @@ import { markOf } from "@/modules/logic/function-app/utils/workspace";
 
 const ICON = "h-4 w-4";
 const SMALL_ICON = "h-3.5 w-3.5";
+/** Deploys read to find the one of a version (the list the deploy toast and the header share). */
+const DEPLOYS_LOOKUP = 10;
 
 /** "Live" / "Previous live" next to a version. */
 export const VersionBadgeView = ({ badge }: Readonly<{ badge: VersionBadge }>) => {
@@ -74,6 +77,8 @@ const VersionBody = ({ version, number, onRestore }: Readonly<IVersionBodyProps>
   const { t } = useT(FUNCTION_APP_MODULE);
   const [mode, setMode] = useState<FilesMode>("changes");
   const openDeploy = useDeployDialog((state) => state.open);
+  const { data: deploys } = useDeploys(DEPLOYS_LOOKUP);
+  const deployOfVersion = deploys?.items.find((item) => item.commitId === version.id);
   return (
     <div className="scm-version-body">
       <VersionFiles version={version} mode={mode} />
@@ -90,6 +95,16 @@ const VersionBody = ({ version, number, onRestore }: Readonly<IVersionBodyProps>
           <Undo2 className={SMALL_ICON} />
           <span>{t("SCM.RESTORE")}</span>
         </button>
+        {deployOfVersion && (
+          <button
+            type="button"
+            className="scm-btn scm-btn-secondary"
+            onClick={() => openDeploy({ deployId: deployOfVersion.deployId, commitId: version.id, readOnly: !isRunningDeploy(deployOfVersion) })}
+          >
+            <ListChecks className={SMALL_ICON} />
+            <span>{t("DEPLOY.VIEW_STEPS")}</span>
+          </button>
+        )}
         <button type="button" className="scm-btn" onClick={() => openDeploy({ commitId: version.id })}>
           <Rocket className={SMALL_ICON} />
           <span>{t("SCM.DEPLOY_THIS", { number })}</span>

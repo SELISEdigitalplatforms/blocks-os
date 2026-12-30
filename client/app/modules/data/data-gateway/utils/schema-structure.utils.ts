@@ -72,3 +72,28 @@ export const getPreviewFieldType = (type?: string) => {
   const normalized = type.trim();
   return PREVIEW_TYPE_MAP[normalized] ?? normalized.toLowerCase();
 };
+
+/** The base entity's access properties; the gateway types each of them `OperationAccess`. */
+export const BASE_ENTITY_ACCESS_FIELD_NAMES = ["Create", "Read", "Update", "Delete"] as const;
+
+/**
+ * Whether a field is one of the base entity's access properties. Like the gateway's `IsBaseEntityField`, the
+ * name and the type must match exactly (case-sensitive); only surrounding spaces are ignored.
+ */
+export const isBaseEntityAccessField = (name?: string, type?: string | null): boolean => {
+  const trimmedName = name?.trim() ?? "";
+  return (
+    (BASE_ENTITY_ACCESS_FIELD_NAMES as readonly string[]).includes(trimmedName) &&
+    type?.trim() === OPERATION_ACCESS_SCHEMA.schemaName
+  );
+};
+
+/** The preview value of an `OperationAccess` property: `{ Roles: ["string"], UserIds: ["string"], Permissions: ["string"] }`. */
+export const OPERATION_ACCESS_PREVIEW: Readonly<Record<string, unknown>> = Object.freeze(
+  Object.fromEntries(
+    OPERATION_ACCESS_SCHEMA.fields.map((field) => {
+      const previewType = getPreviewFieldType(field.type);
+      return [field.name, field.isArray ? [previewType] : previewType];
+    }),
+  ),
+);

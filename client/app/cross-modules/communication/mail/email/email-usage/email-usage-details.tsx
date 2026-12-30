@@ -274,10 +274,18 @@ export const EmailUsageDetails = ({ id }: { id: string }) => {
             </div>
           </div>
 
-          {details.error && (
+          {(details.error || details.failureCode) && (
             <div className="flex items-start gap-2 rounded-md border border-error/30 bg-error/5 p-3 text-sm text-error">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span className="wrap-break-word">{details.error}</span>
+              <div className="min-w-0 space-y-1">
+                {details.error && <p className="wrap-break-word">{details.error}</p>}
+                {details.failureCode && (
+                  <p className="wrap-break-word">
+                    <span className="font-medium">{t("EMAIL_USAGE_DETAILS.FAILURE_CODE")}</span>{" "}
+                    <span>{details.failureCode}</span>
+                  </p>
+                )}
+              </div>
             </div>
           )}
 

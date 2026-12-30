@@ -33,6 +33,7 @@ import {
 import { deriveApplicationType } from "../create-oidc/utils";
 import { maskId } from "../../utils/mask-id.util";
 import { OIDC_LIST_PATH } from "./oidc-client-route";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.create-oidc";
 const FORM_ID = "oidc-client-page-form";
@@ -204,6 +205,7 @@ type OidcClientSectionsProps = Readonly<{
 /** The form itself: the same fields as the create dialog, grouped into sections. */
 const OidcClientSections = ({ ctl, titleOf, listPath }: OidcClientSectionsProps) => {
   const { t } = useT(I18N_MODULE);
+  const can = useCan();
   const { form, isDeviceFlowClient, isMobile, isPending } = ctl;
   const { isValid, isSubmitting } = form.formState;
 
@@ -261,7 +263,7 @@ const OidcClientSections = ({ ctl, titleOf, listPath }: OidcClientSectionsProps)
           </div>
         </Section>
 
-        {!isDeviceFlowClient && !isMobile && (
+        {!isDeviceFlowClient && !isMobile && can("identity-providers", "manage") && (
           <Section
             id="identity-provider"
             title={titleOf("identity-provider")}
@@ -277,9 +279,11 @@ const OidcClientSections = ({ ctl, titleOf, listPath }: OidcClientSectionsProps)
             <Button asChild variant="outline">
               <Link to={listPath}>{t("common:CANCEL")}</Link>
             </Button>
-            <Button type="submit" disabled={!isValid || isPending || isSubmitting}>
-              {t("common:UPDATE")}
-            </Button>
+            {can("oidc", "manage") && (
+              <Button type="submit" disabled={!isValid || isPending || isSubmitting}>
+                {t("common:UPDATE")}
+              </Button>
+            )}
           </div>
         </div>
       </form>
@@ -305,6 +309,7 @@ export const OidcClientEditor = ({ clientId }: Readonly<{ clientId: string }>) =
     active: true,
     onSaved: () => navigate(listPath),
   });
+  const can = useCan();
   const { form, isDeviceFlowClient, isMobile, isLoading, loaded } = ctl;
   const credential = loaded?.oIDCClientCredential;
 
@@ -321,7 +326,8 @@ export const OidcClientEditor = ({ clientId }: Readonly<{ clientId: string }>) =
     {
       id: "identity-provider",
       title: t("CREATE_OIDC.IDENTITY_PROVIDER"),
-      visible: browserApp && !isMobile,
+      // Registering the client as an identity provider calls the identity providers' API (Appendix B).
+      visible: browserApp && !isMobile && can("identity-providers", "manage"),
     },
   ];
   const titleOf = (id: SectionId) => sections.find((section) => section.id === id)?.title ?? "";

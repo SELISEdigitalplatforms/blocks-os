@@ -60,14 +60,6 @@ export interface IWorkspaceCommit {
   fileCount: number;
 }
 
-/** `committed` false = merge conflicts: the working copy now holds the merge result with markers. */
-export interface ICommitResult {
-  committed: boolean;
-  commit: IWorkspaceCommit | null;
-  conflicts: string[];
-  version: number;
-}
-
 export interface IPage<T> {
   items: T[];
   totalCount: number;
@@ -75,7 +67,6 @@ export interface IPage<T> {
 
 export interface IFunctionAppSettings {
   tenantId: string;
-  namespace: string;
   version: number;
   /** ctx.config of the project (names and values; secrets are never here). */
   config: Record<string, string>;
@@ -98,6 +89,8 @@ export interface IUpdateSettingsPayload {
   /** Left out = unchanged. */
   webSocketsEnabled?: boolean;
   workflowStepEnabled?: boolean;
+  /** The settings version the change was based on: a newer stored version answers 409 FN_CONFLICT (nothing written). */
+  expectedVersion?: number;
 }
 
 /** A deploy or rollback OS asked the service for (OS record). */
@@ -115,6 +108,12 @@ export interface IDeployEntry {
   finishedAt: string | null;
   /** Node.js version of the build, e.g. "26.1.0"; none for older deploys. A rollback holds the version it returned to. */
   nodeVersion?: string | null;
+  /** The service removed the report (older than the last 10 deploys): only this summary is left. */
+  trimmed?: boolean;
+  /** The service says this version can be rolled back to (absent on an older service). */
+  canRollback?: boolean;
+  /** While it waits for a build slot: its place in line, 1 = next. */
+  queuePosition?: number | null;
 }
 
 /** `GET .../deploys` of the Function BE. */
@@ -132,6 +131,9 @@ export interface IFnDeployList {
     createdAt: string;
     updatedAt: string;
     errorCode?: string;
+    trimmed?: boolean;
+    canRollback?: boolean;
+    queuePosition?: number;
   }[];
 }
 
@@ -154,7 +156,8 @@ export interface IBuildReport {
   warnings: IBuildFinding[];
 }
 
-export type DeployStatusValue = "queued" | "running" | "succeeded" | "failed" | "superseded";
+/** `cancelled`: a user stopped it while it waited or built. `superseded` only on old records. */
+export type DeployStatusValue = "queued" | "running" | "succeeded" | "failed" | "superseded" | "cancelled";
 export type DeployStageValue = "queued" | "building" | "rolling-out" | "pruning" | "done";
 
 export interface IDeployProblem {
@@ -175,9 +178,29 @@ export interface IDeployRecord {
   createdAt: string;
   updatedAt: string;
   report?: IBuildReport;
-  rollout?: { result: "succeeded" | "rolled-back" | "failed"; digest: string; previousDigest?: string; reason?: string };
+  rollout?: { result: "succeeded" | "rolled-back" | "failed"; reason?: string };
   error?: IDeployProblem;
   warnings: IDeployProblem[];
+  /** Who asked (user id); absent on older deploys. */
+  requestedBy?: string;
+  /** While it waits for a build slot (all of the platform busy): its place in line, 1 = next. */
+  queuePosition?: number;
+  /** Who cancelled it (user id). */
+  cancelledBy?: string;
+  /** Only the summary is kept (older than the last 10 deploys): no report, rollout or warnings. */
+  trimmed?: boolean;
+}
+
+/** The deploy or rollback that runs for the project, sent with a 409 FN_DEPLOY_IN_PROGRESS. */
+export interface IActiveDeploy {
+  deployId: string;
+  kind: "deploy" | "rollback";
+  commitId?: string;
+  status: DeployStatusValue;
+  stage: DeployStageValue;
+  queuePosition?: number;
+  createdAt: string;
+  requestedBy?: string;
 }
 
 export type TenantState = "running" | "sleeping" | "starting" | "paused" | "failed" | "none";
@@ -205,9 +228,12 @@ export interface ITenantStatus {
   pause?: ITenantPause;
   plan: ITenantPlan;
   lastDeploy?: { deployId: string; status: DeployStatusValue };
+  /** Whether the platform has a Blocks API for ctx.blocks (absent from an older service). */
+  blocksApi?: boolean;
 }
 
 export interface ILivePod {
+  /** Neutral instance id from the service (never the platform name); shown as "Instance N". */
   name: string;
   phase: string;
   ready: boolean;
@@ -318,11 +344,36 @@ export interface IFunctionRun {
   logs?: IFunctionRunLog[];
   /** Log lines that did not fit the per-run buffer. */
   logsDropped?: number;
+  /** Background runs: the event the try belongs to (opens it in Events) and its try number (0 = first). */
+  eventId?: string;
+  attempt?: number;
 }
 
 /** Answer of the run list: newest first, no log lines. */
 export interface IFunctionRunList {
   runs: Omit<IFunctionRun, "logs">[];
+  /** Days the project keeps single runs (absent from an older service). */
+  retentionDays?: number;
+}
+
+/** One function on one UTC day of the daily run summary (kept 365 days). */
+export interface IRunDailyPoint {
+  /** UTC day, `YYYY-MM-DD`. */
+  day: string;
+  functionId: string;
+  calls: number;
+  errors: number;
+  avgMs: number;
+  p95Ms: number;
+  topErrors: { code: string; count: number }[];
+  triggers: Record<string, number>;
+}
+
+/** Answer of the daily run summary: newest day first. */
+export interface IRunDailyStats {
+  /** Days the project keeps single runs; older days exist only in this summary. */
+  runsRetentionDays: number;
+  items: IRunDailyPoint[];
 }
 
 /** Answer of one run: its rows, oldest first. */
@@ -360,6 +411,51 @@ export interface IMinutePoint {
   logsDropped: number;
 }
 
+/** One pod at one minute (or step) of the pod history. null = no metric for that minute. */
+export interface IPodStatPoint {
+  minute: string;
+  pod: string;
+  cpuMillis: number | null;
+  memoryMi: number | null;
+  /** 0..1: the share of the step the pod was ready. */
+  ready: number;
+  restarts: number;
+}
+
+export interface IPodStats {
+  stepMinutes: number;
+  points: IPodStatPoint[];
+  limits: { cpuMillis: number | null; memoryMi: number | null };
+}
+
+export interface IUptimeBucket {
+  minute: string;
+  /** null = sleeping or paused: not counted. */
+  upPercent: number | null;
+  state: string;
+}
+
+export interface IUptime {
+  stepMinutes: number;
+  uptimePercent: number | null;
+  upMinutes: number;
+  countedMinutes: number;
+  buckets: IUptimeBucket[];
+}
+
+export interface IPodDetail {
+  name: string;
+  phase: string;
+  ready: boolean;
+  restarts: number;
+  startedAt?: string;
+  nodeVersion?: string;
+  lastTermination?: { exitCode: number; reason: string; finishedAt: string };
+  events: { reason: string; message: string; type: string; at: string; normal?: boolean }[];
+  crashLog?: string[];
+  crashLogError?: "FORBIDDEN" | "UNAVAILABLE";
+}
+
 export interface IPodEvent {
   id: string;
   kind: string;
@@ -368,6 +464,8 @@ export interface IPodEvent {
   message: string;
   count: number;
   at: string;
+  /** Expected during start or sleep (a health check failing): shown muted, not as a warning. */
+  normal?: boolean;
 }
 
 export interface IAuditEvent {
@@ -406,6 +504,7 @@ export interface IFnPodEvent {
   message: string;
   count: number;
   at: string;
+  normal?: boolean;
 }
 
 /** `GET .../audit` of the Function BE (os-monitor.yaml AuditEventRecord without tenantId). */
@@ -437,4 +536,13 @@ export interface INpmPackageVersions {
 export interface IFunctionAppError {
   code?: string;
   message?: string;
+}
+
+/** Why a secret is or is not readable by functions: no vault secret, not on the tenant allow list, or two with one name. */
+export type SecretReason = "ok" | "missing" | "notAllowed" | "duplicate";
+
+/** `GET config-status`: name → whether it has a value (never the value; secrets also say why not). */
+export interface IConfigStatus {
+  config: Record<string, { set: boolean }>;
+  secrets: Record<string, { set: boolean; reason?: SecretReason | null }>;
 }

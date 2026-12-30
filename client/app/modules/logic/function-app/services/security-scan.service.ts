@@ -1,6 +1,7 @@
 import { fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
 import { scmService } from "@/modules/logic/function-app/components/scm/scm.service";
 import { WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
+import { fnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import type {
   ICodeScanFinding,
   ICodeScanView,
@@ -11,11 +12,8 @@ import type {
 } from "@/modules/logic/function-app/types/security-scan.types";
 import type { IWorkspaceDiffEntry } from "@/modules/logic/function-app/types/function-app.types";
 
-/** The service takes at most 50 packages per check. */
-export const MAX_SCAN_PACKAGES = 50;
-/** The service takes at most 50 files and 2 MiB of code per check. */
-export const MAX_SCAN_FILES = 50;
-export const MAX_SCAN_BYTES = 2 * 1024 * 1024;
+/** How many packages, files and bytes of code the service takes per check (its `earlyScan` rules). */
+const scanLimits = () => fnRules().earlyScan;
 
 /** A scan runs in the background: asked this long at most, quick at first, then slower. */
 export const SCAN_POLL_LIMIT_MS = 2 * 60_000;
@@ -92,6 +90,7 @@ export const runScan = async <T>(kind: "code" | "packages", body: unknown, deps:
 /** The code files a version added or changed: `.ts` sources (not `.d.ts`, not settings), by path, within the limits. */
 export const changedCodeFiles = (entries: readonly IWorkspaceDiffEntry[]): { path: string; content: string }[] => {
   const encoder = new TextEncoder();
+  const { maxFiles, maxCodeBytes } = scanLimits();
   const picked: { path: string; content: string }[] = [];
   let bytes = 0;
   const candidates = entries
@@ -101,7 +100,7 @@ export const changedCodeFiles = (entries: readonly IWorkspaceDiffEntry[]): { pat
   for (const entry of candidates) {
     const content = entry.newContent ?? "";
     const size = encoder.encode(content).length;
-    if (picked.length === MAX_SCAN_FILES || bytes + size > MAX_SCAN_BYTES) break;
+    if (picked.length === maxFiles || bytes + size > maxCodeBytes) break;
     picked.push({ path: entry.path, content });
     bytes += size;
   }
@@ -111,7 +110,7 @@ export const changedCodeFiles = (entries: readonly IWorkspaceDiffEntry[]): { pat
 /** Early security checks against the Function BE (warn only; the deploy scan stays the gate). */
 export class SecurityScanService {
   scanPackages = async (packages: readonly IPackageRef[]): Promise<IPackageScanAnswer> => {
-    const answer = await runScan<{ results?: IPackageScanResult[] }>("packages", { packages: packages.slice(0, MAX_SCAN_PACKAGES) });
+    const answer = await runScan<{ results?: IPackageScanResult[] }>("packages", { packages: packages.slice(0, scanLimits().maxPackages) });
     return { status: answer.status, results: answer.result?.results ?? [] };
   };
 

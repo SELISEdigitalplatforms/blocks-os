@@ -1,5 +1,6 @@
 import { Bell, EllipsisVertical, Inbox, Lock, Pencil, Smartphone, Trash } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
@@ -20,6 +21,7 @@ import {
   sendToLabel,
   serviceLabel,
 } from "../utils/notification-labels";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const EMPTY = "–";
 
@@ -86,6 +88,8 @@ interface NotificationConfigRowProps {
   config: INotificationConfigRow;
   onEdit: (config: INotificationConfigRow) => void;
   onDelete: (config: INotificationConfigRow) => void;
+  /** The row's export checkbox. */
+  select?: ReactNode;
 }
 
 /** One table row: name, recipients, source, the channels and status. */
@@ -93,8 +97,13 @@ export function NotificationConfigRow({
   config,
   onEdit,
   onDelete,
+  select,
 }: Readonly<NotificationConfigRowProps>) {
   const { t } = useNotificationT();
+  const can = useCan();
+  // Edit needs `notification::manage`, delete `notification::delete` (SPEC37 H13).
+  const canManage = can("notification", "manage");
+  const canDelete = can("notification", "delete");
   const channels = channelFlags(config);
   return (
     <TableRow
@@ -105,6 +114,7 @@ export function NotificationConfigRow({
         if (event.key === "Enter" && event.target === event.currentTarget) onEdit(config);
       }}
     >
+      {select !== undefined && <TableCell className="w-10">{select}</TableCell>}
       <TableCell className="min-w-[280px] max-w-[460px] py-3">
         <div className="flex items-center gap-2">
           <span className="break-all font-mono text-sm font-medium">{config.name}</span>
@@ -147,30 +157,36 @@ export function NotificationConfigRow({
         </Badge>
       </TableCell>
       <TableCell onClick={(event) => event.stopPropagation()}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              className="h-5 w-5 p-0"
-              aria-label={t("NOTIFICATION_CONFIG_ROW.ACTIONS_FOR", { name: config.name })}
-            >
-              <EllipsisVertical width={20} height={20} />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem className="cursor-pointer" onClick={() => onEdit(config)}>
-              <Pencil className="mr-2 h-4 w-4" />
-              <span>{t("common:EDIT")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="cursor-pointer text-error"
-              onClick={() => onDelete(config)}
-            >
-              <Trash className="mr-2 h-4 w-4" />
-              <span>{t("common:DELETE")}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {(canManage || canDelete) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                className="h-5 w-5 p-0"
+                aria-label={t("NOTIFICATION_CONFIG_ROW.ACTIONS_FOR", { name: config.name })}
+              >
+                <EllipsisVertical width={20} height={20} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {canManage && (
+                <DropdownMenuItem className="cursor-pointer" onClick={() => onEdit(config)}>
+                  <Pencil className="mr-2 h-4 w-4" />
+                  <span>{t("common:EDIT")}</span>
+                </DropdownMenuItem>
+              )}
+              {canDelete && (
+                <DropdownMenuItem
+                  className="cursor-pointer text-error"
+                  onClick={() => onDelete(config)}
+                >
+                  <Trash className="mr-2 h-4 w-4" />
+                  <span>{t("common:DELETE")}</span>
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </TableCell>
     </TableRow>
   );

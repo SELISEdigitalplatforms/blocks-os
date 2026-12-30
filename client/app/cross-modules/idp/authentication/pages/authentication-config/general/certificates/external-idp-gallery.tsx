@@ -19,6 +19,7 @@ import {
   type ThirdPartyJwtProvider,
 } from "@/cross-modules/identifier/models/third-party-jwt-provider.model";
 import { ProviderLogo } from "./provider-logo";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.auth";
 
@@ -65,6 +66,8 @@ function ProviderEntry({
   onDelete,
 }: Readonly<{ type: ExternalIdp; provider: ThirdPartyJwtProvider } & ExternalIdpEntryActions>) {
   const { t } = useT(I18N_MODULE);
+  // Mapping claims, status, edit and delete change the provider (SPEC37 H13); Details stays.
+  const canManage = useCan()("external-idp", "manage");
 
   return (
     <li>
@@ -79,16 +82,18 @@ function ProviderEntry({
             {!provider.isActive && <Badge variant="secondary">{t("CERTIFICATES.INACTIVE")}</Badge>}
           </div>
           <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8"
-              aria-label={t("CERTIFICATES.MAP_JWT_CLAIM_FOR", { key: provider.key })}
-              onClick={() => onMapClaims(provider)}
-            >
-              <Waypoints className="mr-2 h-4 w-4" />
-              {t("CERTIFICATES.MAP_JWT_CLAIM")}
-            </Button>
+            {canManage && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8"
+                aria-label={t("CERTIFICATES.MAP_JWT_CLAIM_FOR", { key: provider.key })}
+                onClick={() => onMapClaims(provider)}
+              >
+                <Waypoints className="mr-2 h-4 w-4" />
+                {t("CERTIFICATES.MAP_JWT_CLAIM")}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -99,54 +104,58 @@ function ProviderEntry({
               {t("common:DETAILS")}
               <ChevronRight className="ml-1 h-4 w-4" />
             </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
+            {canManage && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className={cn(
+                        "h-8 w-8",
+                        provider.isActive
+                          ? "text-emerald-600 hover:text-destructive"
+                          : "text-muted-foreground hover:text-emerald-600",
+                      )}
+                      aria-label={
+                        provider.isActive
+                          ? t("CERTIFICATES.DISABLE_KEY", { key: provider.key })
+                          : t("CERTIFICATES.ENABLE_KEY", { key: provider.key })
+                      }
+                      disabled={isTogglingActive}
+                      onClick={() => onToggleActive(provider)}
+                    >
+                      {provider.isActive ? (
+                        <Power className="h-4 w-4" />
+                      ) : (
+                        <PowerOff className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {provider.isActive ? t("CERTIFICATES.DISABLE") : t("CERTIFICATES.ENABLE")}
+                  </TooltipContent>
+                </Tooltip>
                 <Button
                   size="icon"
                   variant="ghost"
-                  className={cn(
-                    "h-8 w-8",
-                    provider.isActive
-                      ? "text-emerald-600 hover:text-destructive"
-                      : "text-muted-foreground hover:text-emerald-600",
-                  )}
-                  aria-label={
-                    provider.isActive
-                      ? t("CERTIFICATES.DISABLE_KEY", { key: provider.key })
-                      : t("CERTIFICATES.ENABLE_KEY", { key: provider.key })
-                  }
-                  disabled={isTogglingActive}
-                  onClick={() => onToggleActive(provider)}
+                  className="h-8 w-8"
+                  aria-label={t("CERTIFICATES.EDIT_KEY", { key: provider.key })}
+                  onClick={() => onEdit(provider)}
                 >
-                  {provider.isActive ? (
-                    <Power className="h-4 w-4" />
-                  ) : (
-                    <PowerOff className="h-4 w-4" />
-                  )}
+                  <Pencil className="h-4 w-4" />
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {provider.isActive ? t("CERTIFICATES.DISABLE") : t("CERTIFICATES.ENABLE")}
-              </TooltipContent>
-            </Tooltip>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8"
-              aria-label={t("CERTIFICATES.EDIT_KEY", { key: provider.key })}
-              onClick={() => onEdit(provider)}
-            >
-              <Pencil className="h-4 w-4" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8"
-              aria-label={t("CERTIFICATES.DELETE_KEY", { key: provider.key })}
-              onClick={() => onDelete(provider)}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8"
+                  aria-label={t("CERTIFICATES.DELETE_KEY", { key: provider.key })}
+                  onClick={() => onDelete(provider)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
@@ -233,6 +242,7 @@ function ExternalIdpCard({
   const [expanded, setExpanded] = useState(true);
   const listId = useId();
   const addLabel = t("EXTERNAL_IDP_GALLERY.ADD_PROVIDER", { label: type.label });
+  const canManage = useCan()("external-idp", "manage");
 
   return (
     <Card className="p-0">
@@ -245,17 +255,19 @@ function ExternalIdpCard({
               {type.description}
             </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={addLabel}
-            title={addLabel}
-            className="h-7 w-7 shrink-0 p-0 hover:border-primary hover:bg-transparent hover:text-primary"
-            onClick={() => onAdd(type.name)}
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
+          {canManage && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={addLabel}
+              title={addLabel}
+              className="h-7 w-7 shrink-0 p-0 hover:border-primary hover:bg-transparent hover:text-primary"
+              onClick={() => onAdd(type.name)}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
 
         {entries.length > 0 && expanded && (

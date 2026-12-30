@@ -38,6 +38,7 @@ import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { OrganizationCombobox } from "@blocks-idp/iam/components/organization-combobox";
 import { NotifyUserCheckbox } from "@blocks-idp/iam/components/notify-user-checkbox";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.organizations";
 
@@ -84,6 +85,8 @@ export const InviteOrganizationUser = ({
   organizationName,
 }: InviteOrganizationUserProps) => {
   const { t } = useT(I18N_MODULE);
+  // Adding a person to an organization calls the users' API (SPEC37 Appendix B: users::create).
+  const canCreate = useCan()("users", "create");
   const { isPending: isCreatingUser, mutateAsync: createUser } = useAddUser();
   const queryClient = useQueryClient();
 
@@ -247,6 +250,7 @@ export const InviteOrganizationUser = ({
     }
   };
 
+  if (!canCreate) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

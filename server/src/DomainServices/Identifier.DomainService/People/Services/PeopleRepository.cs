@@ -4,9 +4,14 @@ using Identifier.DomainService.Entities;
 using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
 using MongoDB.Bson;
+using Microsoft.Extensions.Configuration;
 using MongoDB.Driver;
 using System.Text.RegularExpressions;
 using Blocks.Genesis.Entities.Iam;
+using Identifier.DomainService.Access.History;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Collections.Concurrent;
 
 namespace Identifier.DomainService.People
 {
@@ -16,6 +21,13 @@ namespace Identifier.DomainService.People
         private readonly ITenants _tenants;
         private readonly IProjectRepository _projectRepository;
         private readonly IMongoDatabase _rootDb;
+        private readonly IConfiguration? _configuration;
+        private readonly ILogger _logger;
+
+        // Databases whose ProjectAccessAudits indexes exist, so they are created once per process.
+        private static readonly ConcurrentDictionary<string, byte> AuditIndexedDatabases = new(StringComparer.Ordinal);
+        private const string AuditGroupDateIndexName = "TenantGroupId_CreatedDate";
+        private const string AuditGroupUserDateIndexName = "TenantGroupId_UserId_CreatedDate";
 
         private const string _userCollectionName = "Users";
         private const string _peopleCollectionName = "ProjectPeoples";
@@ -62,8 +74,12 @@ namespace Identifier.DomainService.People
         public PeopleRepository(IDbContextProvider dbContextProvider,
                                ITenants tenants,
                                IProjectRepository projectRepository,
-                               IBlocksSecret blocksSecret)
+                               IBlocksSecret blocksSecret,
+                               IConfiguration? configuration = null,
+                               ILogger<PeopleRepository>? logger = null)
         {
+            _configuration = configuration;
+            _logger = logger ?? (ILogger)NullLogger.Instance;
             _dbContextProvider = dbContextProvider;
             _tenants = tenants;
             _projectRepository = projectRepository;
@@ -86,6 +102,12 @@ namespace Identifier.DomainService.People
             if (request.IsInvitationConfirmed.HasValue)
             {
                 projectPeopleFilter &= Builders<ProjectPeople>.Filter.Eq(x => x.IsInvitationConfirmed, request.IsInvitationConfirmed.Value);
+            }
+
+            // One person's rows, still inside this group's environments: an id outside the group matches nothing.
+            if (!string.IsNullOrWhiteSpace(request.UserId))
+            {
+                projectPeopleFilter &= Builders<ProjectPeople>.Filter.Eq(x => x.UserId, request.UserId.Trim());
             }
 
             var searchTerm = request?.Filter?.Trim() ?? string.Empty;
@@ -183,6 +205,7 @@ namespace Identifier.DomainService.People
                         IsInvitationConfirmed = x.IsInvitationConfirmed,
                         IsCreator = x.IsCreator,
                         AccessPolicies = x.AccessPolicies ?? [],
+                        FeatureGrants = x.FeatureGrants,
                         Enviroment = _tenants.GetTenantByID(x.TenantId)?.Environment ?? string.Empty,
                     };
 
@@ -207,6 +230,9 @@ namespace Identifier.DomainService.People
             details.IsActive = !isDeactivated;
             // A deactivated account cannot be re-invited; only an administrator can turn it back on.
             details.AllowResendActivation = !isDeactivated && (!user.Active || !user.IsVerified);
+            // Unset dates are stored as DateTime.MinValue; null lets the page show "-".
+            details.LastLoggedInTime = user.LastLoggedInTime == default ? null : user.LastLoggedInTime;
+            details.CreatedDate = user.CreatedDate == default ? null : user.CreatedDate;
         }
 
         public async Task<Tenant> GetProjectByIdAsync(string tenantId)
@@ -316,6 +342,191 @@ namespace Identifier.DomainService.People
         {
             var filter = Builders<ProjectPeople>.Filter.Eq(x => x.TenantId, tenantId) & Builders<ProjectPeople>.Filter.Eq(x => x.UserId, userId);
             return await PeopleCollection.Find(filter).FirstOrDefaultAsync();
+        }
+
+        public async Task<bool> SaveGrantsAsync(IReadOnlyList<ProjectPeopleGrantUpdate> updates)
+        {
+            var now = DateTime.UtcNow;
+            var updatedBy = BlocksContext.GetContext()?.UserId;
+            var models = new List<WriteModel<ProjectPeople>>();
+
+            foreach (var row in updates ?? [])
+            {
+                if (row.AccessPolicies is null && row.FeatureGrants is null) continue;
+
+                var update = Builders<ProjectPeople>.Update
+                    .Set(x => x.LastUpdatedDate, now)
+                    .Set(x => x.LastUpdatedBy, updatedBy);
+                if (row.AccessPolicies is not null) update = update.Set(x => x.AccessPolicies, row.AccessPolicies);
+                if (row.FeatureGrants is not null) update = update.Set(x => x.FeatureGrants, row.FeatureGrants);
+
+                models.Add(new UpdateOneModel<ProjectPeople>(Builders<ProjectPeople>.Filter.Eq(x => x.ItemId, row.ItemId), update));
+            }
+
+            if (models.Count == 0) return false;
+
+            var result = await PeopleCollection.BulkWriteAsync(models);
+            return result.MatchedCount > 0;
+        }
+
+        public async Task<bool> DemoteOwnerRowsAsync(List<string> ids)
+        {
+            if (ids is null || ids.Count == 0) return false;
+
+            var filter = Builders<ProjectPeople>.Filter.In(x => x.ItemId, ids);
+            var update = Builders<ProjectPeople>.Update
+                .Set(x => x.IsCreator, false)
+                .Set(x => x.FeatureGrants, new List<string> { "*" })
+                .Set(x => x.IsInvitationConfirmed, true)
+                .Set(x => x.IsInvitationSent, true)
+                .Set(x => x.LastUpdatedDate, DateTime.UtcNow)
+                .Set(x => x.LastUpdatedBy, BlocksContext.GetContext()?.UserId);
+            var result = await PeopleCollection.UpdateManyAsync(filter, update);
+            return result.IsAcknowledged;
+        }
+
+        public async Task<string?> GetOwnerUserIdAsync(List<string> tenantIds)
+        {
+            if (tenantIds is null || tenantIds.Count == 0) return null;
+
+            var filter = Builders<ProjectPeople>.Filter.In(x => x.TenantId, tenantIds)
+                       & Builders<ProjectPeople>.Filter.Eq(x => x.IsCreator, true);
+            return await PeopleCollection.Find(filter).Project(x => x.UserId).FirstOrDefaultAsync();
+        }
+
+        public async Task<User?> GetRootUserByIdAsync(string userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId)) return null;
+
+            // Console users live in the root tenant's database. Without a configured root tenant this falls back to the
+            // token's tenant, which is the root tenant for a root session.
+            return await RootUsers().Find(Builders<User>.Filter.Eq(x => x.ItemId, userId)).FirstOrDefaultAsync();
+        }
+
+        public async Task<List<User>> GetRootUsersByIdsAsync(IReadOnlyCollection<string> userIds)
+        {
+            var ids = (userIds ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList();
+            if (ids.Count == 0) return [];
+
+            return await RootUsers().Find(Builders<User>.Filter.In(x => x.ItemId, ids)).ToListAsync();
+        }
+
+        public async Task<List<ProjectPeople>> GetProjectPeoplesByIdsAsync(IReadOnlyCollection<string> ids)
+        {
+            var list = (ids ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList();
+            if (list.Count == 0) return [];
+
+            return await PeopleCollection.Find(Builders<ProjectPeople>.Filter.In(x => x.ItemId, list)).ToListAsync();
+        }
+
+        public async Task InsertAccessAuditsAsync(IReadOnlyCollection<ProjectAccessAudit> entries)
+        {
+            if (entries is null || entries.Count == 0) return;
+
+            var collection = await AuditCollectionAsync();
+            await collection.InsertManyAsync(entries, new InsertManyOptions { IsOrdered = false });
+        }
+
+        public async Task<(List<ProjectAccessAudit> entries, long totalCount)> GetAccessAuditsAsync(ProjectAccessAuditQuery query, CancellationToken cancellationToken = default)
+        {
+            var collection = await AuditCollectionAsync();
+            var filter = AuditFilter(query);
+
+            var totalCount = await collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+            var entries = await collection.Find(filter)
+                .Sort(Builders<ProjectAccessAudit>.Sort.Descending(x => x.CreatedDate).Descending(x => x.ItemId))
+                .Skip(query.Page * query.PageSize)
+                .Limit(query.PageSize)
+                .ToListAsync(cancellationToken);
+
+            return (entries, totalCount);
+        }
+
+        public async Task<List<string>> GetMemberUserIdsAsync(List<string> tenantIds, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken = default)
+        {
+            var ids = (userIds ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList();
+            if (ids.Count == 0 || tenantIds is null || tenantIds.Count == 0) return [];
+
+            var filter = Builders<ProjectPeople>.Filter.In(x => x.TenantId, tenantIds)
+                       & Builders<ProjectPeople>.Filter.In(x => x.UserId, ids);
+            var userIdsCursor = await PeopleCollection.DistinctAsync(x => x.UserId, filter, cancellationToken: cancellationToken);
+            return await userIdsCursor.ToListAsync(cancellationToken);
+        }
+
+        /// <summary>The filter of one history page: always one project; the search text is escaped, never a pattern.</summary>
+        private static FilterDefinition<ProjectAccessAudit> AuditFilter(ProjectAccessAuditQuery query)
+        {
+            var builder = Builders<ProjectAccessAudit>.Filter;
+            var filter = builder.Eq(x => x.TenantGroupId, query.TenantGroupId);
+
+            if (!string.IsNullOrWhiteSpace(query.UserId))
+            {
+                filter &= builder.Eq(x => x.UserId, query.UserId);
+            }
+
+            if (!string.IsNullOrEmpty(query.Search))
+            {
+                var regex = new BsonRegularExpression(Regex.Escape(query.Search), "i");
+                filter &= query.SearchField == ProjectAccessHistoryLimits.SearchByEmail
+                    ? builder.Regex(x => x.Email, regex)
+                    : builder.Regex(x => x.Name, regex);
+            }
+
+            if (query.Environments is { Count: > 0 })
+            {
+                // A transfer concerns every environment, so it matches any of them.
+                filter &= builder.Or(
+                    builder.ElemMatch(x => x.Environments, Builders<ProjectAccessAuditEnvironment>.Filter.In(e => e.TenantId, query.Environments)),
+                    builder.Eq(x => x.Kind, ProjectAccessChangeKinds.OwnershipTransferred));
+            }
+
+            if (query.Kinds is { Count: > 0 })
+            {
+                filter &= builder.In(x => x.Kind, query.Kinds);
+            }
+
+            return filter;
+        }
+
+        /// <summary>
+        /// The history collection of the root database, never the request's tenant. Its indexes serve the project's
+        /// list and one person's list, both newest first. A failed index creation is logged and does not stop the caller.
+        /// </summary>
+        private async Task<IMongoCollection<ProjectAccessAudit>> AuditCollectionAsync()
+        {
+            var collection = _rootDb.GetCollection<ProjectAccessAudit>(ProjectAccessAudit.CollectionName);
+            var key = collection.Database.DatabaseNamespace.DatabaseName;
+            if (AuditIndexedDatabases.ContainsKey(key)) return collection;
+
+            try
+            {
+                var keys = Builders<ProjectAccessAudit>.IndexKeys;
+                await collection.Indexes.CreateManyAsync(
+                [
+                    new CreateIndexModel<ProjectAccessAudit>(
+                        keys.Ascending(x => x.TenantGroupId).Descending(x => x.CreatedDate),
+                        new CreateIndexOptions { Name = AuditGroupDateIndexName }),
+                    new CreateIndexModel<ProjectAccessAudit>(
+                        keys.Ascending(x => x.TenantGroupId).Ascending(x => x.UserId).Descending(x => x.CreatedDate),
+                        new CreateIndexOptions { Name = AuditGroupUserDateIndexName })
+                ]);
+                AuditIndexedDatabases.TryAdd(key, 0);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "The indexes of {Collection} could not be created", ProjectAccessAudit.CollectionName);
+            }
+
+            return collection;
+        }
+
+        /// <summary>Console users: the root tenant's database, or the token's tenant without a configured root tenant.</summary>
+        private IMongoCollection<User> RootUsers()
+        {
+            var rootTenantId = _configuration?["RootTenantId"];
+            return string.IsNullOrWhiteSpace(rootTenantId)
+                ? _dbContextProvider.GetCollection<User>(_userCollectionName)
+                : _dbContextProvider.GetDatabase(rootTenantId).GetCollection<User>(_userCollectionName);
         }
 
         public async Task<User> GetUserByEmailAsync(string email)

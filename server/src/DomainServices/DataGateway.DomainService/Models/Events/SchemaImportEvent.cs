@@ -18,6 +18,12 @@ public class SchemaImportEvent
     /// review existed: such an event imports every schema of the file without stale checks.
     /// </summary>
     public List<SchemaImportEventItem>? Items { get; set; }
+
+    /// <summary>
+    /// Environment migration: the reviewed import only adds and updates. Policies, validation rows and indexes that the
+    /// project has and the file does not are kept. False (the default, the console import) makes them match the file.
+    /// </summary>
+    public bool NeverDelete { get; set; }
 }
 
 /// <summary>One selected schema of an import, as checked by the apply API (computed server-side, never taken from the request).</summary>

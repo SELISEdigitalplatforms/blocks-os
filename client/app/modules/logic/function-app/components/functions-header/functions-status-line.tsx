@@ -3,10 +3,11 @@ import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
+import { useDeployerName } from "@/modules/logic/function-app/hooks/use-deployer-name";
 import { useLastLiveDeploy } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 
 /** "● Live › · 2 h ago by Nadia R. · 3 changes not deployed", or "Nothing deployed yet". */
 export const FunctionsStatusLine = () => {
@@ -15,6 +16,7 @@ export const FunctionsStatusLine = () => {
   const { data: settings, isPending: settingsPending } = useFunctionAppSettings();
   const { data: workspace, isPending: workspacePending } = useWorkspace();
   const lastLive = useLastLiveDeploy();
+  const who = useDeployerName(lastLive?.requestedBy, lastLive?.commitId);
   const changes = changeCount(workspace);
   const deployed = !!settings?.deployedCommitId;
 
@@ -43,8 +45,8 @@ export const FunctionsStatusLine = () => {
       )}
       {deployed && lastLive && (
         <span className="text-medium-emphasis">
-          {lastLive.requestedBy
-            ? t("WORKBENCH.HEADER_AGO_BY", { ago: formatRelativeTime(lastLive.finishedAt ?? lastLive.requestedAt), name: lastLive.requestedBy })
+          {who
+            ? t("WORKBENCH.HEADER_AGO_BY", { ago: formatRelativeTime(lastLive.finishedAt ?? lastLive.requestedAt), name: who })
             : formatRelativeTime(lastLive.finishedAt ?? lastLive.requestedAt)}
         </span>
       )}

@@ -12,7 +12,7 @@ import {
   scheduleExportFile,
   searchSchedules,
 } from "../../support/schedule-transfer";
-import { expectFinishedToastOrBlocked, isPost } from "../../support/workflow-transfer";
+import { expectFinishedToastOrBlocked, isPost, recordToast } from "../../support/workflow-transfer";
 import {
   ClipboardComponent,
   ConfirmationModalComponent,
@@ -115,6 +115,13 @@ test.describe("flow: Schedules menu", () => {
     });
 
     await test.step("Sidebar: clicking Schedules lands on the Schedules page with heading visible", async () => {
+      // Opening the collapsed "Logic" group (revealLink above) already opens the group's first page, Schedules
+      // (genesis-os sidebar; diag-sched-r3 2026-12-11). Go back to Overview so the Schedules click below is what
+      // navigates.
+      if (/\/schedule$/.test(new URL(page.url()).pathname)) {
+        await sidebar.clickLink("Overview");
+        await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
+      }
       const dashboardUrl = page.url();
       await sidebar.clickLink("Schedules");
       await expect(page).not.toHaveURL(dashboardUrl);
@@ -832,6 +839,8 @@ test.describe("flow: Schedules menu", () => {
         await gotoScheduleNew(form, page);
         await form.fillRequiredFields(name, "https://example.com/hook", "0 9 * * *");
         await form.selectTimezone("dhaka", "Asia/Dhaka");
+        // The create form starts with no header row (scheduleFormDefaultValues.webhook.headers is []).
+        await form.clickAddHeader();
         await form.fillHeaderKey("X-Api-Key");
         await form.fillHeaderValue("abc123");
         await form.writeJsonPayload(`{"t":"{{$VAR.${missingSecret}}}"}`);
@@ -866,9 +875,11 @@ test.describe("flow: Schedules menu", () => {
         await expect(list.importButton).toBeVisible({ timeout: 30_000 });
         await list.searchBy(name);
         await expect(list.rowCheckbox(name)).toBeVisible({ timeout: 30_000 });
-        await expect(list.exportButton).toHaveText("Export all");
+        // Drift 0a77c5c5 (PR #440, shared transfer actions): the button's text is "Export" (with a count badge);
+        // "Export all" / "Export selected (n)" is its accessible name.
+        await expect(list.exportButton).toHaveAccessibleName("Export all");
         await list.rowCheckbox(name).click();
-        await expect(list.exportButton).toHaveText("Export selected (1)");
+        await expect(list.exportButton).toHaveAccessibleName("Export selected (1)");
         await screenshot("title-row-one-selected-1280");
 
         const started = page.waitForResponse(isPost(/\/Scheduler\/StartScheduleExport$/), {
@@ -884,7 +895,7 @@ test.describe("flow: Schedules menu", () => {
             })
             .first(),
         ).toBeVisible();
-        await expect(list.exportButton).toHaveText("Export all");
+        await expect(list.exportButton).toHaveAccessibleName("Export all");
       });
 
       await test.step("Preview and cancel: New, same-name hint, missing secret, masked value, inactive note; nothing saved (H6, H7, C13, C16)", async () => {
@@ -923,16 +934,28 @@ test.describe("flow: Schedules menu", () => {
         expect((await searchSchedules(api!, name)).totalCount, "Cancel created nothing").toBe(1);
       });
 
-      await test.step("Import with a change: Check values → URL hook2 → Import → a new schedule; Inactive, Asia/Dhaka, hook2 (H8, H9, H10, H11)", async () => {
+      await test.step("Import with a change: Edit url → URL hook2 → Import → a new schedule; Inactive, Asia/Dhaka, hook2 (H8, H9, H10, H11)", async () => {
         const dialog = await openScheduleImportDialog(page);
         await chooseScheduleImportFile(dialog, `${name}.json`, exportedText);
         await expectScheduleReview(dialog);
         const row = dialog.getByTestId("schedule-import-row").first();
-        await row.getByRole("button", { name: "Check values" }).click();
-        await row.getByRole("textbox", { name: "webhook.url" }).fill("https://example.com/hook2");
+        // Drift d00968dd/de83f4e2 (#258): the review shows each schedule as a file diff; a value is changed with the
+        // line's "Edit <label>" button, and the editor's textbox is named by the line label ("url").
+        await row.getByRole("button", { name: "Edit url" }).click();
+        const url = row.getByRole("textbox", { name: "url", exact: true });
+        await expect(url).toHaveValue("https://example.com/hook");
+        await url.fill("https://example.com/hook2");
+        const diff = row.getByTestId("schedule-file-diff");
+        await expect(diff.getByText("https://example.com/hook2", { exact: true })).toBeVisible();
+        await expect(diff.getByText("edited", { exact: true })).toBeVisible();
 
+        // The console keeps one toast at a time (use-toast TOAST_LIMIT 1) and a fast job's "Your import finished"
+        // replaces "Import started" within about half a second (diag-sched-import-r1), so record it from the click on.
+        const importStarted = await recordToast(page, "Import started");
         await applyScheduleImport(page, dialog);
-        await expect(page.getByText("Import started", { exact: true }).first()).toBeVisible();
+        await expect
+          .poll(importStarted, { message: "the Import started toast was shown" })
+          .toBe(true);
         const finishedToast = expectFinishedToastOrBlocked(
           page,
           "Your import finished",
@@ -1040,9 +1063,21 @@ test.describe("flow: Schedules menu", () => {
             "PreviewScheduleImport",
             "ApplyScheduleImport",
           ]) {
-            const response = await anonymous.post(`${api!.origin}${SCHEDULER_API}/${action}`, {
-              data: {},
-            });
+            // ReadScheduleImportFile takes a multipart `file` (DataTransferRequestSizeLimit(Multipart = true), 4300f126):
+            // a JSON body is refused with 415 before the sign-in check, so send the form the dialog sends.
+            const body =
+              action === "ReadScheduleImportFile"
+                ? {
+                    multipart: {
+                      file: {
+                        name: "e2e.json",
+                        mimeType: "application/json",
+                        buffer: Buffer.from("{}"),
+                      },
+                    },
+                  }
+                : { data: {} };
+            const response = await anonymous.post(`${api!.origin}${SCHEDULER_API}/${action}`, body);
             expect(response.status(), `${action} without sign-in`).toBe(401);
           }
         } finally {

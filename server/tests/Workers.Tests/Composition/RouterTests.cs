@@ -26,7 +26,6 @@ public class RouterTests
     public static TheoryData<string, string, Type> ActionQueues => new()
     {
         { "blocks_logic_action_workflow_listener", "logic", typeof(BlocksActionConsumer) },
-        { "blocks_logic_action_function_listener", "logic", typeof(BlocksActionConsumer) },
         { "blocks_os_action_webhook_listener", "os", typeof(WebhookActionConsumer) },
     };
 
@@ -104,7 +103,8 @@ public class RouterTests
         completion.Should().NotContainKey("blocks_migration_topic1");
         var actions = Routes<BlocksAction>(built).Routes;
         actions["blocks_logic_action_workflow_listener"].Handler.Should().Be(typeof(BlocksActionConsumer));
-        actions["blocks_logic_action_function_listener"].Handler.Should().Be(typeof(BlocksActionConsumer));
+        // The function action queue is the blocks-functions service's: declared here, never consumed or routed.
+        actions.Should().NotContainKey("blocks_logic_action_function_listener");
         actions["blocks_os_action_webhook_listener"].Handler.Should().Be(typeof(WebhookActionConsumer));
     }
 

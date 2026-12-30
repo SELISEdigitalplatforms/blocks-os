@@ -22,6 +22,9 @@ namespace Configuration.DomainService.Storage.RequestModel
         public string? Port { get; set; }
         public string? UserName { get; set; }
         public string? RemoteBasePath { get; set; }
+
+        /// <summary>SFTP only: the host key fingerprints the server may present; null when its key is not checked.</summary>
+        public string? HostKeyFingerprint { get; set; }
         public int? UploadUrlExpirySeconds { get; set; }
         public int? DownloadUrlExpirySeconds { get; set; }
         public long? MaxFileSizeInBytes { get; set; }
@@ -32,6 +35,13 @@ namespace Configuration.DomainService.Storage.RequestModel
         public string AccessKeyStatus { get; set; } = StorageSecretStatus.None;
         public string PasswordStatus { get; set; } = StorageSecretStatus.None;
         public string SftpSecretKeyStatus { get; set; } = StorageSecretStatus.None;
+
+        /// <summary>
+        /// The platform's configuration, as copied by project setup: it holds no secret of its own (every status is
+        /// none) and uses the root tenant's provider and credentials. Only the expiry, size and upload settings are
+        /// the project's.
+        /// </summary>
+        public bool IsPlatformManaged { get; set; }
 
         public static StorageConfigurationResponse From(StorageSettings settings, IReadOnlyDictionary<string, string> secretStatus)
         {
@@ -56,6 +66,7 @@ namespace Configuration.DomainService.Storage.RequestModel
                 Port = settings.Port,
                 UserName = settings.UserName,
                 RemoteBasePath = settings.RemoteBasePath,
+                HostKeyFingerprint = settings.HostKeyFingerprint,
                 UploadUrlExpirySeconds = settings.UploadUrlExpirySeconds,
                 DownloadUrlExpirySeconds = settings.DownloadUrlExpirySeconds,
                 MaxFileSizeInBytes = settings.MaxFileSizeInBytes,
@@ -65,6 +76,7 @@ namespace Configuration.DomainService.Storage.RequestModel
                 AccessKeyStatus = Status(StorageSecretFields.AccessKey),
                 PasswordStatus = Status(StorageSecretFields.Password),
                 SftpSecretKeyStatus = Status(StorageSecretFields.SftpSecretKey),
+                IsPlatformManaged = settings.IsPlatformManaged,
             };
         }
     }

@@ -3,8 +3,8 @@ using MongoDB.Bson.Serialization.Attributes;
 namespace Blocks.DataTransfer.Jobs;
 
 /// <summary>
-/// One export or import (collection <c>DataTransferJobs</c>, tenant database). Owned by <see cref="UserId"/>. Items,
-/// choices, parameters and the import result are JSON strings, so their keys never become BSON field names.
+/// One export or import (collection <c>DataTransferJobs</c>, tenant database). Owned by <see cref="UserId"/>. An import
+/// keeps the stored file's id and hash, never its items. Choices, parameters and the import result are JSON strings, so their keys never become BSON field names.
 /// No email, name, roles or permissions are stored.
 /// </summary>
 [BsonIgnoreExtraElements]
@@ -45,15 +45,15 @@ public sealed class DataTransferJob
 
     public long? SizeInBytes { get; set; }
 
-    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
-    public DateTime ExpiresAt { get; set; }
-
     // ---- Import ----
 
     public string? ImportFormat { get; set; }
 
-    /// <summary><c>{items, maskedValues, sourceVersion}</c>.</summary>
-    public string? ImportItemsJson { get; set; }
+    /// <summary>The import file in Storage, read again by the job.</summary>
+    public string? ImportFileId { get; set; }
+
+    /// <summary>SHA-256 of the file the preview read: a different file fails the job <c>FILE_CHANGED</c>.</summary>
+    public string? ContentHash { get; set; }
 
     /// <summary>The <c>ImportRowChoice[]</c>.</summary>
     public string? ImportChoicesJson { get; set; }
@@ -71,7 +71,4 @@ public sealed class DataTransferJob
 
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
     public DateTime? FinishedAt { get; set; }
-
-    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
-    public DateTime? ExpiredAt { get; set; }
 }

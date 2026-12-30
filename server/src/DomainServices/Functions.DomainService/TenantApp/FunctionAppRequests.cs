@@ -10,7 +10,8 @@ namespace Functions.DomainService.TenantApp
 
     public sealed record RestoreWorkspaceRequest(string CommitId, string? Path, [property: JsonRequired] long ExpectedVersion);
 
+    /// <summary>A settings change; <paramref name="ExpectedVersion"/> (optional) = the version it was based on: a newer one answers 409 FN_CONFLICT.</summary>
     public sealed record UpdateFunctionAppSettingsRequest(
         IReadOnlyDictionary<string, string>? Config, IReadOnlyList<string>? SecretNames, IReadOnlyList<string>? PausedFunctions,
-        bool? WebSocketsEnabled = null, bool? WorkflowStepEnabled = null);
+        bool? WebSocketsEnabled = null, bool? WorkflowStepEnabled = null, long? ExpectedVersion = null);
 }

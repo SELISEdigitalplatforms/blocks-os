@@ -8,13 +8,13 @@ namespace Mail.DomainService.Services
     public interface IMailRepository
     {
         Task<bool> FileExists(string fileId);
-        Task<List<string>> GetEmailAdressOfUsers(IEnumerable<string> emails);
+        Task<List<string>> GetRecipientsOfUsers(IEnumerable<string> emails);
 
         /// <summary>
         /// The phone-as-email addresses ("&lt;phone&gt;@&lt;gateway&gt;") whose phone part is the phone number
         /// of a user of the project; any other address is left out.
         /// </summary>
-        Task<List<string>> GetPhoneEmailAddressesOfUsers(IEnumerable<string> addresses);
+        Task<List<string>> GetPhoneRecipientsOfUsers(IEnumerable<string> addresses);
 
         /// <summary>
         /// The email of the user with this id in this tenant's <c>Users</c>, or null when there is none.
@@ -34,6 +34,12 @@ namespace Mail.DomainService.Services
         /// when none is set.
         /// </summary>
         Task<string?> GetProjectDefaultLanguageAsync();
+
+        /// <summary>
+        /// One read: whether the project has this organization and it is not disabled. The Default organization is not
+        /// stored, so ask only about other ids.
+        /// </summary>
+        Task<bool> OrganizationExistsEnabledAsync(string organizationId);
 
         /// <summary>One read: the template with this ItemId, or null.</summary>
         Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId);

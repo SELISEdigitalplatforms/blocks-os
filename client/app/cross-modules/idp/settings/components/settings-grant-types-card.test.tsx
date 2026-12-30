@@ -90,4 +90,19 @@ describe("SettingsGrantTypesCard", () => {
     await user.click(first);
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
   });
+
+  // #414 H9 (story #409 cc 17): the grant-types card sends the loaded email-first switch.
+  it.each([true, false])(
+    "H9: a grant-type save sends the loaded emailFirstSignIn %s",
+    async (stored) => {
+      const user = userEvent.setup();
+      render(<SettingsGrantTypesCard config={{ ...config(), emailFirstSignIn: stored }} />);
+      await user.click(screen.getAllByRole("checkbox")[0]);
+      const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+      await waitFor(() => expect(save.disabled).toBe(false));
+      await user.click(save);
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].emailFirstSignIn).toBe(stored);
+    },
+  );
 });

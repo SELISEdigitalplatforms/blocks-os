@@ -28,6 +28,11 @@ export const IMPORT_KEYS_ERROR_CODES = [
   "NOTHING_TO_IMPORT",
   "IMPORT_FAILED",
   "ANALYSIS_TIMED_OUT",
+  "XLF_LANGUAGE_REQUIRED",
+  "XLF_LANGUAGE_UNKNOWN",
+  "XLF_MODULE_REQUIRED",
+  "XLF_MODULE_NOT_FOUND",
+  "XLF_REVIEW_REQUIRED",
 ] as const;
 
 export type ImportKeysErrorCode = (typeof IMPORT_KEYS_ERROR_CODES)[number];
@@ -78,6 +83,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const KNOWN = new Set<string>(IMPORT_KEYS_ERROR_CODES);
 const isKnownCode = (value: unknown): value is ImportKeysErrorCode =>
   typeof value === "string" && KNOWN.has(value);
+
+/** The XLF settings field a refused preview names (spec #416 §6.7): its `errors` key, then the field. */
+const XLF_FIELDS: Readonly<Record<string, "language" | "module">> = {
+  XlfLanguage: "language",
+  XlfModule: "module",
+};
+
+/** A refused preview's XLF field and its text (spec #416 §6.7), or null when no XLF field is named. */
+export const readXlfFieldError = (
+  error: unknown,
+): { field: "language" | "module"; message: string } | null => {
+  if (!isRecord(error) || !isRecord(error.errors)) return null;
+  for (const [key, value] of Object.entries(error.errors)) {
+    const field = XLF_FIELDS[key];
+    if (!field || !isKnownCode(value)) continue;
+    // The module field's INVALID_REQUEST is a module choice the server does not take (both, or a bad name).
+    const message =
+      value === "INVALID_REQUEST" ? t("ERROR_XLF_MODULE_INVALID") : t(`ERROR_${value}`);
+    return { field, message };
+  }
+  return null;
+};
 
 const parseMaybeJson = (value: unknown): unknown => {
   if (typeof value !== "string") return value;
@@ -247,6 +274,7 @@ const RESULT_ERROR_CODES = new Set([
   "KEYS_CHANGED_AFTER_REVIEW",
   "PARTIALLY_APPLIED",
   "IMPORT_FAILED",
+  "XLF_REVIEW_REQUIRED",
 ]);
 
 /**

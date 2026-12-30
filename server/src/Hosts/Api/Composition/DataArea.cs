@@ -1,3 +1,4 @@
+using DataGateway.DomainService.Migration;
 using Api.Composition.Data;
 using Api.Controllers.Data;
 using Blocks.Genesis;
@@ -6,6 +7,7 @@ using Blocks.Hosting.Routing;
 using Blocks.Hosting.Web;
 using DataGateway.DomainService;
 using DataGateway.DomainService.Entities;
+using DataGateway.DomainService.Gateway;
 using DataGateway.DomainService.GraphQL;
 using DataGateway.DomainService.Middlewares;
 using DataGateway.DomainService.Services;
@@ -46,9 +48,11 @@ public static class DataArea
             options.ConstraintMap[SchemaNameRouteConstraint.Name] = typeof(SchemaNameRouteConstraint));
 
         services.AddDataGatewayDomainServices();
+        services.AddSchemaMigrationStep();
         UseDataViewForRegexAssistant(services, dataConfiguration);
         services.AddDataGatewayGraphQL();
         services.AddDataGatewayRest(dataConfiguration);
+        services.AddDataGatewayRateLimit(dataConfiguration);
         services.AddStorageDomainServices();
         return services;
     }

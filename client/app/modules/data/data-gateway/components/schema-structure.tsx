@@ -59,6 +59,7 @@ import { SchemaStructureTableSkeleton } from "@/modules/data/data-gateway/compon
 import { Plus } from "lucide-react";
 import { useReadonlyExpanded } from "@/modules/data/data-gateway/hooks/use-readonly-expanded";
 import { SchemaDataTab } from "@/modules/data/data-gateway/components/schema-data";
+import { referenceFieldPathsOf } from "@/modules/data/data-gateway/components/schema-data/import-data/reference-fields";
 import { ChildSchemaExpandableContent } from "@/modules/data/data-gateway/components/child-schema-expandable-content";
 import { NestedTreeRowView, type NestedRowActions } from "@/modules/data/data-gateway/components/schema-structure/property-tree";
 import { useNestedTree, type TreeRoot } from "@/modules/data/data-gateway/hooks/use-nested-tree";
@@ -353,6 +354,7 @@ export default function SchemaStructureTable(props: SchemaStructureTableProps) {
   const { allSchemas } = useRestSchemas(projectKey);
   const pendingSchemaIds = usePendingSchemaIds(projectKey);
   const savedPiiFieldNames = useMemo(() => piiFieldNamesOf(schemaDetails.fields), [schemaDetails.fields]);
+  const savedReferenceFieldPaths = useMemo(() => referenceFieldPathsOf(schemaDetails.fields), [schemaDetails.fields]);
 
   const bulkOperations = useBulkOperations({
     fields,
@@ -905,6 +907,7 @@ export default function SchemaStructureTable(props: SchemaStructureTableProps) {
                 isLive={schemaDetails.isLive}
                 piiFieldNames={savedPiiFieldNames}
                 hasUnpublishedChanges={pendingSchemaIds.has(schemaDetails.id)}
+                referenceFieldPaths={savedReferenceFieldPaths}
               />
             </div>
           )}

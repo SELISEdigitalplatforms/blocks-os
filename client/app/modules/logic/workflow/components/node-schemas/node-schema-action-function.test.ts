@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const { getClientCredentials } = vi.hoisted(() => ({ getClientCredentials: vi.fn() }));
+vi.mock("@/modules/logic/workflow/services/iam.service", () => ({
+  authClientService: { clients: { getClientCredentials } },
+}));
 
 import {
+  CLIENT_CREDENTIAL_AUTH,
   NodeSchemaActionFunction,
   buildFunctionOptions,
   buildRouteOptions,
@@ -44,7 +50,31 @@ describe("NodeSchemaActionFunction (v3)", () => {
       method: "POST",
       inputMode: "item",
       timeoutSeconds: 60,
+      authenticationType: "",
+      clientId: "",
     });
+  });
+
+  it("calls as the run's user by default and offers a client credential for runs without a user", () => {
+    const options = field("authenticationType").options as { value: string }[];
+    expect(options.map((option) => option.value)).toEqual(["", CLIENT_CREDENTIAL_AUTH]);
+    expect(field("clientId").dependsOn).toEqual({ key: "authenticationType", value: CLIENT_CREDENTIAL_AUTH, operator: "equals" });
+  });
+
+  it("offers only active clients", async () => {
+    getClientCredentials.mockResolvedValue([
+      { itemId: "c1", name: "Nightly jobs", isActive: true },
+      { itemId: "c2", name: "Old client", isActive: false },
+    ]);
+    const options = field("clientId").options as (data: Record<string, unknown>, config: unknown) => Promise<unknown>;
+    await expect(options({}, {})).resolves.toEqual([{ value: "c1", label: "Nightly jobs" }]);
+  });
+
+  it("does not warn about a run without a user when the step calls as a client", () => {
+    const data = { functionId: "orders", authenticationType: CLIENT_CREDENTIAL_AUTH };
+    const details = buildWarningDetails([fn()], data, [trigger("schedule")]);
+    expect(details.tone).toBeUndefined();
+    expect(field("functionWarnings").detailsDependencies).toContain("authenticationType");
   });
 
   it("offers no header field that could carry the project key or token: the info says Blocks sets them", () => {
@@ -69,8 +99,20 @@ describe("NodeSchemaActionFunction (v3)", () => {
   it("lists deployed functions with their visibility and keeps a saved one that is gone, disabled", () => {
     const options = buildFunctionOptions([fn(), fn({ id: "hello", name: "hello", needsSignedInCaller: false, visibility: "public" })], "old-one");
     expect(options[0]).toMatchObject({ value: "old-one", disabled: true });
-    expect(options[1]).toMatchObject({ value: "orders", label: "Orders (orders)", description: "Private: signed-in callers only" });
-    expect(options[2]).toMatchObject({ value: "hello", label: "hello", description: "Public: anyone with the project key" });
+    expect(options[1]).toMatchObject({ value: "orders", label: "Orders (orders)", description: "Restricted or Signed-in — needs a token" });
+    expect(options[2]).toMatchObject({ value: "hello", label: "hello", description: "Public — anyone can call it" });
+  });
+
+  it("shows the declared routes next to the Public/Restricted badge, and an empty state when nothing is deployed", () => {
+    const routed = fn({ routes: [{ method: "GET", path: "/orders/:id" }, { method: "POST", path: "/orders" }] });
+    expect(buildFunctionOptions([routed], "")[0].description).toBe("Restricted or Signed-in — needs a token · GET /orders/:id, POST /orders");
+    expect(buildFunctionOptions([], "")).toEqual([{ value: "", label: "No deployed functions yet — deploy first", disabled: true }]);
+    expect(buildFunctionOptions(undefined, "")).toEqual([]);
+  });
+
+  it("labels a saved function that is no longer in the live version", () => {
+    expect(buildFunctionOptions([fn()], "gone")[0]).toMatchObject({ value: "gone", label: "gone — Not found in the live version", disabled: true });
+    expect(buildWarningDetails([fn()], { functionId: "gone" }, [trigger("manual")]).message).toContain("not found in the live version");
   });
 
   it("offers the function's routes, or a call by id when it has none", () => {
@@ -83,12 +125,20 @@ describe("NodeSchemaActionFunction (v3)", () => {
     const details = buildWarningDetails([fn()], { functionId: "orders" }, [trigger("schedule")]);
     expect(details.tone).toBe("warning");
     expect(details.message).toBe(
-      "This function needs a signed-in caller. This workflow can run without one, so the call will be refused (401). Make the function public, or start the workflow as a signed-in user.",
+      "This function is Restricted or Signed-in: the call needs a valid token (a signed-in user's, or a client's). Runs started by a user carry it; runs started by a schedule, an action, a webhook without sign-in, or a function have no user and will get 401.",
     );
   });
 
-  it("shows nothing when the workflow always has a signed-in user and the function has no access rules", () => {
-    expect(buildWarningDetails([fn()], { functionId: "orders" }, [trigger("manual")])).toEqual({ fields: [] });
+  it("shows the Private hint as plain text (no warning) when the workflow always has a signed-in user", () => {
+    const details = buildWarningDetails([fn()], { functionId: "orders" }, [trigger("manual")]);
+    expect(details.tone).toBeUndefined();
+    expect(details.message).toContain("This function is Restricted or Signed-in: the call needs a valid token (a signed-in user's, or a client's).");
+  });
+
+  it("says a Public function can be called by anyone, and nothing before a function is picked", () => {
+    const hello = fn({ id: "hello", needsSignedInCaller: false, visibility: "public" });
+    expect(buildWarningDetails([hello], { functionId: "hello" }, [trigger("schedule")])).toEqual({ fields: [], message: "This function is Public: anyone can call it." });
+    expect(buildWarningDetails([hello], { functionId: "" }, [trigger("schedule")])).toEqual({ fields: [] });
   });
 
   it("names the roles and permissions a starting user needs", () => {

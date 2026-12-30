@@ -8,6 +8,7 @@ import {
   IDeployedFunction,
   loadDeployedFunctions,
 } from "@/modules/logic/workflow/services/deployed-functions.service";
+import { authClientService } from "@/modules/logic/workflow/services/iam.service";
 import { functionStepWarningText } from "@/modules/logic/workflow/utils/function-step-warning-text";
 import {
   functionIdOf,
@@ -28,6 +29,9 @@ const code = (text: string) => React.createElement("code", { className: CODE_CLA
 /** "Wait up to": the function runtime answers 504 after 120 s. */
 export const DEFAULT_TIMEOUT_SECONDS = 60;
 export const MAX_TIMEOUT_SECONDS = 120;
+
+/** `authenticationType` value: the call sends a token of the chosen client (runs with no user). "" = the run's user. */
+export const CLIENT_CREDENTIAL_AUTH = "clientCredential";
 
 export const FUNCTION_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const;
 
@@ -56,6 +60,13 @@ export const setLastLoadedFunctions = (functions: IDeployedFunction[]) => {
 const visibilityLabel = (fn: IDeployedFunction) =>
   fn.needsSignedInCaller ? t("PRIVATE_SIGNED_IN_ONLY") : t("PUBLIC_ANYONE");
 
+/** "Private — needs a token · GET /orders/:id, POST /orders": the badge text, then the routes the function declares. */
+const optionDescription = (fn: IDeployedFunction) =>
+  [visibilityLabel(fn), fn.routes.map((route) => `${route.method} ${route.path}`).join(", ")].filter(Boolean).join(" · ");
+
+/** What the step needs to know about the picked function's visibility (shown even when nothing is wrong). */
+const visibilityHint = (fn: IDeployedFunction): string => (fn.needsSignedInCaller ? t("HINT_PRIVATE") : t("HINT_PUBLIC"));
+
 /**
  * The deployed functions as options. The function the step already uses stays in the list even when it is no longer
  * deployed (disabled, labelled), since SelectField clears a value it cannot find.
@@ -64,8 +75,11 @@ export const buildFunctionOptions = (functions: readonly IDeployedFunction[] | u
   const options: SelectOption[] = (functions ?? []).map((fn) => ({
     value: fn.id,
     label: fn.name && fn.name !== fn.id ? `${fn.name} (${fn.id})` : fn.id,
-    description: visibilityLabel(fn),
+    description: optionDescription(fn),
   }));
+  if (functions?.length === 0) {
+    options.push({ value: "", label: t("NO_DEPLOYED_FUNCTIONS"), disabled: true });
+  }
   if (savedId && !options.some((option) => option.value === savedId)) {
     options.unshift({ value: savedId, label: t("NOT_DEPLOYED", { name: savedId }), disabled: true });
   }
@@ -84,6 +98,12 @@ const firstRoute = (functionId: string): string => {
   return route ? routeValue(route.method, route.path) : "";
 };
 
+/** The active client credentials as options (the server refuses an inactive one too). */
+export const loadClientOptions = (): Promise<SelectOption[]> =>
+  authClientService.clients
+    .getClientCredentials()
+    .then((clients) => clients.filter((client) => client.isActive).map((client) => ({ value: client.itemId, label: client.name })));
+
 /** Why the "Wait up to" value cannot be used, or "" (empty = the default). The server refuses the same values. */
 export const timeoutProblem = (value: unknown): string => {
   if (value === null || value === undefined || value === "") return "";
@@ -93,16 +113,25 @@ export const timeoutProblem = (value: unknown): string => {
     : t("WAIT_UP_TO_INVALID", { max: MAX_TIMEOUT_SECONDS });
 };
 
-/** The warning shown in the step's form; the workflow's triggers come from the editor's store. */
+/**
+ * The text under the function picker; the workflow's triggers come from the editor's store. Warnings (and a bad wait
+ * time) show as a warning; otherwise the picked function's Public / Private hint shows as plain text.
+ */
 export const buildWarningDetails = (
   functions: readonly IDeployedFunction[] | undefined,
   data: Record<string, unknown>,
   nodes: readonly WorkflowNode[],
 ): ReadonlyDetails => {
-  const message = [functionStepWarningText(functionStepWarnings(functionIdOf(data), functions, nodes)), timeoutProblem(data.timeoutSeconds)]
+  // A client token goes on every run, so "a run without a user gets 401" does not apply.
+  const warnings = functionStepWarnings(functionIdOf(data), functions, nodes).filter(
+    (warning) => warning.kind !== "needsSignedInCaller" || data.authenticationType !== CLIENT_CREDENTIAL_AUTH,
+  );
+  const message = [functionStepWarningText(warnings), timeoutProblem(data.timeoutSeconds)]
     .filter(Boolean)
     .join(" ");
-  return message ? { fields: [], message, tone: "warning" } : { fields: [] };
+  if (message) return { fields: [], message, tone: "warning" };
+  const picked = functions?.find((candidate) => candidate.id === functionIdOf(data));
+  return picked?.canBeCalledOverHttp ? { fields: [], message: visibilityHint(picked) } : { fields: [] };
 };
 
 /** The workflow "function" step (v3): an HTTP call to a deployed function. v1/v2 steps are upgraded on load. */
@@ -132,7 +161,7 @@ export const NodeSchemaActionFunction: NodeSchemaDefinition = {
         key: "functionWarnings",
         // Display only: nothing is saved on the node.
         transient: true,
-        detailsDependencies: ["functionId", "timeoutSeconds"],
+        detailsDependencies: ["functionId", "timeoutSeconds", "authenticationType"],
         details: (data, config) =>
           loadFunctions().then((functions) =>
             buildWarningDetails(functions, data, Object.values(config.store.getState().nodesMap)),
@@ -166,6 +195,29 @@ export const NodeSchemaActionFunction: NodeSchemaDefinition = {
         dependsOn: { key: "route", value: "", operator: "notEquals" },
         fixedKeysDependencies: ["route"],
         fixedKeys: (data) => Promise.resolve(routeParameterNames(data.route)),
+      },
+      {
+        id: "authenticationType",
+        type: "select",
+        get label() { return t("AUTHENTICATION"); },
+        get info() { return t("AUTHENTICATION_INFO"); },
+        key: "authenticationType",
+        required: false,
+        options: [
+          { get label() { return t("RUN_USER"); }, value: "" },
+          { get label() { return t("CLIENT_CREDENTIAL"); }, value: CLIENT_CREDENTIAL_AUTH },
+        ],
+      },
+      {
+        id: "clientCredential",
+        type: "select",
+        get label() { return t("CLIENT_CREDENTIAL"); },
+        get info() { return t("CLIENT_CREDENTIAL_INFO"); },
+        key: "clientId",
+        required: true,
+        searchable: true,
+        options: () => loadClientOptions(),
+        dependsOn: { key: "authenticationType", value: CLIENT_CREDENTIAL_AUTH, operator: "equals" },
       },
       {
         id: "queryParameters",
@@ -242,6 +294,8 @@ export const NodeSchemaActionFunction: NodeSchemaDefinition = {
       inputMode: "item",
       inputExpression: "",
       timeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
+      authenticationType: "",
+      clientId: "",
     },
     settings: {},
   },

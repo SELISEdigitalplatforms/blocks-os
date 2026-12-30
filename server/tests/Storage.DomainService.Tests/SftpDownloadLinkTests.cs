@@ -1,0 +1,108 @@
+using System.Web;
+using Blocks.Genesis.Entities.Data;
+using DataGateway.DomainService.Tests.Infrastructure;
+using DomainService.Configuration;
+using DomainService.Storage;
+using DomainService.Storage.Services;
+using FluentAssertions;
+using FluentValidation;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Storage.DomainService.Entities;
+using Storage.DomainService.Services;
+using Storage.DomainService.Storage;
+using Storage.DomainService.Utilities;
+using File = Blocks.Genesis.Entities.Data.File;
+
+namespace Storage.DomainService.Tests;
+
+/// <summary>
+/// An SFTP download link must be opened with the configuration it was created for. A project can have several, each with
+/// its own signing key; without the name in the link the first one is used and refuses the signature.
+/// </summary>
+public sealed class SftpDownloadLinkTests : IDisposable
+{
+    private readonly List<StorageConfiguration> _configurations = [Sftp("First"), Sftp("Second"), Sftp("Client A & B/#1")];
+    private readonly Mock<IStorageServiceFactory> _storageServiceFactory = new();
+    private readonly string _tenantId;
+
+    public SftpDownloadLinkTests()
+    {
+        BlocksTestContext.Set();
+        _tenantId = Blocks.Genesis.BlocksContext.GetContext()!.TenantId;
+    }
+
+    public void Dispose() => BlocksTestContext.Clear();
+
+    private static StorageConfiguration Sftp(string name) => new()
+    {
+        Name = name, StorageStrategy = "SftpStorage", Host = "127.0.0.1", Port = "1", UserName = "user", Password = "password",
+        RemoteBasePath = "/data", SftpSecretKey = AesEncryptionHelper.GenerateAesKey(),
+    };
+
+    private async Task<string> CreateLinkAsync(StorageConfiguration configuration)
+    {
+        var settings = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["DownloadFilesControllerUrl"] = "https://os.test/api/files/DownloadFile" })
+            .Build();
+        var link = await new SftpStorageService(settings, configuration, Mock.Of<ILogger<SftpStorageService>>())
+            .GetDownloadUrlAsync(new DownloadUrlRequest
+            {
+                ItemId = "file-1", FileVersion = 1, ConfigurationName = configuration.Name, ProjectKey = _tenantId,
+                AccessModifier = AccessModifier.Private, ExpiryDuration = TimeSpan.FromMinutes(5),
+            });
+        return link!.Url;
+    }
+
+    private FileManagementService CreateSut()
+    {
+        var files = new Mock<IFileRepository>();
+        files.Setup(r => r.GetFileByItemIdAsync("file-1"))
+            .ReturnsAsync(new File { ItemId = "file-1", Name = "a.txt", TenantId = _tenantId });
+        var versions = new Mock<IFileVersionRepository>();
+        versions.Setup(r => r.GetFileVersions("file-1"))
+            .Returns([FileVersion.CreateNew("file-1", 1, new FileVersionOptions { ItemId = "v1", TenantId = _tenantId, Language = "en" })]);
+        var configurations = new Mock<IStorageConfigurationProvider>();
+        configurations.Setup(p => p.GetByNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string name, CancellationToken _) => _configurations.FirstOrDefault(c => c.Name == name));
+        configurations.Setup(p => p.GetByStrategyAsync("SftpStorage", It.IsAny<CancellationToken>())).ReturnsAsync(_configurations[0]);
+        var access = new Mock<IObjectAccessResolver>();
+        access.Setup(r => r.ResolveAsync(It.IsAny<ObjectResourceDescriptor>(), It.IsAny<ObjectPermission>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var storage = new Mock<IStorageService>();
+        storage.Setup(s => s.DownloadFileAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync(() => new MemoryStream([1]));
+        _storageServiceFactory.Setup(f => f.GetStorageService(It.IsAny<StorageConfiguration>())).Returns(storage.Object);
+
+        return new FileManagementService(
+            files.Object, _storageServiceFactory.Object, versions.Object, configurations.Object, Mock.Of<IFileDirectoryRepository>(),
+            Mock.Of<IValidator<GetPreSignedUrlForUploadRequest>>(), Mock.Of<IValidator<LocalStorageUploadRequest>>(),
+            Mock.Of<IValidator<UpdateFileRequest>>(), Mock.Of<Blocks.Genesis.IMessageClient>(), access.Object,
+            Mock.Of<IObjectAccessRepository>(), new UploadKeyRouter(), Mock.Of<IUploadVerificationService>(),
+            NullLogger<FileManagementService>.Instance);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_link_is_opened_with_the_configuration_it_was_created_for(int index)
+    {
+        var configuration = _configurations[index];
+        var query = HttpUtility.ParseQueryString(new Uri(await CreateLinkAsync(configuration)).Query);
+
+        // The same names the download endpoint binds.
+        var response = await CreateSut().DownloadFileFromLocalStorageAsync(new DownloadFileRequest
+        {
+            ConfigurationName = query[nameof(DownloadFileRequest.ConfigurationName)],
+            Signature = query[nameof(DownloadFileRequest.Signature)],
+            XBlocksKey = query["x-blocks-key"],
+        });
+
+        response.Errors.Should().BeNullOrEmpty();
+        response.IsSuccess.Should().BeTrue();
+        _storageServiceFactory.Verify(f => f.GetStorageService(configuration), Times.Once);
+    }
+}

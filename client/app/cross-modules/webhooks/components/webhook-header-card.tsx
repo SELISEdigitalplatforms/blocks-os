@@ -17,6 +17,7 @@ import { WEBHOOKS_I18N_MODULE } from "../constants/webhooks.constant";
 import type { IWebhook } from "../models/webhook.model";
 import { formatDateTime } from "../utils/format";
 import { WebhookStatusBadges } from "./webhook-status-badges";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const FACT_LABEL = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
 const FACT_VALUE = "mt-1.5 text-sm font-medium text-high-emphasis";
@@ -70,6 +71,10 @@ export function WebhookHeaderCard({
   onDelete,
 }: Readonly<WebhookHeaderCardProps>) {
   const { t } = useT(WEBHOOKS_I18N_MODULE);
+  const can = useCan();
+  // Test, edit and on/off need `webhooks::manage`, delete `webhooks::delete` (SPEC37 H13).
+  const canManage = can("webhooks", "manage");
+  const canDelete = can("webhooks", "delete");
   const isFailing = webhook.consecutiveFailures > 0;
   const secretText = webhook.secretSet
     ? t("DETAILS.SECRET_SET", { date: formatDateTime(webhook.secretChangedDate) })
@@ -98,51 +103,59 @@ export function WebhookHeaderCard({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" disabled={isTesting} onClick={onTest}>
-            {isTesting ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Send className="mr-2 h-4 w-4" aria-hidden="true" />
-            )}
-            <span>{t("DETAILS.SEND_TEST")}</span>
-          </Button>
-          <Button variant="outline" size="sm" onClick={onEdit}>
-            <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
-            <span>{t("common:EDIT")}</span>
-          </Button>
-          {webhook.isActive ? null : (
-            <Button variant="outline" size="sm" disabled={isSaving} onClick={onToggleActive}>
-              <Power className="mr-2 h-4 w-4" aria-hidden="true" />
-              <span>{t("DETAILS.TURN_ON")}</span>
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-9 w-9"
-                aria-label={t("DETAILS.MORE_ACTIONS")}
-              >
-                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          {canManage && (
+            <>
+              <Button variant="outline" size="sm" disabled={isTesting} onClick={onTest}>
+                {isTesting ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Send className="mr-2 h-4 w-4" aria-hidden="true" />
+                )}
+                <span>{t("DETAILS.SEND_TEST")}</span>
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {webhook.isActive ? (
-                <>
-                  <DropdownMenuItem disabled={isSaving} onSelect={onToggleActive}>
-                    <Power className="mr-2 h-4 w-4" aria-hidden="true" />
-                    <span>{t("DETAILS.TURN_OFF")}</span>
+              <Button variant="outline" size="sm" onClick={onEdit}>
+                <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
+                <span>{t("common:EDIT")}</span>
+              </Button>
+              {webhook.isActive ? null : (
+                <Button variant="outline" size="sm" disabled={isSaving} onClick={onToggleActive}>
+                  <Power className="mr-2 h-4 w-4" aria-hidden="true" />
+                  <span>{t("DETAILS.TURN_ON")}</span>
+                </Button>
+              )}
+            </>
+          )}
+          {((canManage && webhook.isActive) || canDelete) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9"
+                  aria-label={t("DETAILS.MORE_ACTIONS")}
+                >
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {canManage && webhook.isActive ? (
+                  <>
+                    <DropdownMenuItem disabled={isSaving} onSelect={onToggleActive}>
+                      <Power className="mr-2 h-4 w-4" aria-hidden="true" />
+                      <span>{t("DETAILS.TURN_OFF")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                ) : null}
+                {canDelete && (
+                  <DropdownMenuItem className="text-error focus:text-error" onSelect={onDelete}>
+                    <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <span>{t("DETAILS.DELETE_WEBHOOK")}</span>
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                </>
-              ) : null}
-              <DropdownMenuItem className="text-error focus:text-error" onSelect={onDelete}>
-                <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                <span>{t("DETAILS.DELETE_WEBHOOK")}</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
 

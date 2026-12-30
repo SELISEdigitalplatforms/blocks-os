@@ -3,6 +3,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using Blocks.Genesis;
 using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -170,7 +171,7 @@ namespace Mail.DomainService.Mails
             return new MailKitSmtpClientAdapter(_timeProvider);
         }
 
-        public async Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
+        public async Task<MailSendResult> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
         {
             // Composed once per mail; only the connection is retried.
             var message = MailMessageComposer.Compose(mailToBeSent, mailBody);
@@ -209,8 +210,9 @@ namespace Mail.DomainService.Mails
 
                     if (!failure.IsTransient || attempt >= maxAttempts)
                     {
+                        // The last attempt's failure decides the code.
                         LogFailed(failure.Exception, mailToBeSent, attempt, failure.Stage, client.Diagnostics);
-                        return false;
+                        return Failed(failure.Exception, failure.Stage);
                     }
 
                     wait = SmtpConnectRetryPolicy.WaitAfter(attempt);
@@ -239,7 +241,7 @@ namespace Mail.DomainService.Mails
         /// Sends on a logged-in session. Nothing here is retried: once DATA has started a resend
         /// could deliver the message twice.
         /// </summary>
-        private async Task<bool> SendConnectedAsync(
+        private async Task<MailSendResult> SendConnectedAsync(
             IMailKitSmtpClient client,
             MimeMessage message,
             MailToBeSent mailToBeSent,
@@ -264,6 +266,8 @@ namespace Mail.DomainService.Mails
                     // that size bounced at Microsoft 365 after SES had already accepted it.
                     message.Headers.Add("X-SES-CONFIGURATION-SET", _configuration["SnsConfigurationName"]);
                     message.Headers.Add("X-Tenant-Id", BlocksContext.GetContext()?.TenantId);
+                    // Links the SES status rows of this mail to its attempt row in the mailbox.
+                    message.Headers.Add(MailAttemptRecorder.MailIdHeader, mailToBeSent.ItemId);
                 }
 
                 await client.SendAsync(message).ConfigureAwait(false);
@@ -271,14 +275,18 @@ namespace Mail.DomainService.Mails
                 stage = SmtpConnectRetryPolicy.DisconnectStage;
                 await client.DisconnectAsync(true).ConfigureAwait(false);
 
-                return true;
+                return MailSendResult.Success();
             }
             catch (Exception e)
             {
+                // Unchanged: a failed disconnect after DATA is still reported as a failure.
                 LogFailed(e, mailToBeSent, attempt, stage, client.Diagnostics);
-                return false;
+                return Failed(e, stage);
             }
         }
+
+        private static MailSendResult Failed(Exception exception, string stage) =>
+            MailSendResult.Failed(SmtpFailureClassifier.ClassifyMailKit(exception, stage), smtpTransport: true);
 
         private void LogFailed(Exception e, MailToBeSent mailToBeSent, int attempts, string stage, SmtpConnectionDiagnostics diagnostics)
         {

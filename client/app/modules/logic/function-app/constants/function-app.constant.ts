@@ -15,12 +15,17 @@ export const FUNCTION_APP_ENDPOINTS = {
   WORKSPACE_COMMIT: `${BASE}/workspace/commit`,
   WORKSPACE_HISTORY: `${BASE}/workspace/history`,
   WORKSPACE_COMMITS: `${BASE}/workspace/commits`,
-  WORKSPACE_RESTORE: `${BASE}/workspace/restore`,
+  /** Several file changes in one step. */
+  WORKSPACE_CHANGES: `${BASE}/workspace/changes`,
   /** OS: the plan it keeps (the Function BE reads it from the OS data). */
   PLAN: `${BASE}/plan`,
   /** OS: the console records what a deploy or rollback that succeeded made live (commit, lockfile). */
   LIVE: `${BASE}/live`,
   SETTINGS: `${BASE}/settings`,
+  /** OS: one project config value (`/settings/config/{key}`). */
+  SETTINGS_CONFIG: `${BASE}/settings/config`,
+  /** OS: set / not set of config names and secrets (never values). */
+  CONFIG_STATUS: `${BASE}/config-status`,
   /** Deployed functions with visibility, access rules and routes (workflow function step). */
   FUNCTIONS: `${BASE}/functions`,
   /** OS: its own audit (settings, config, plan, lockfile, live commit); the service's audit comes from the Function BE. */
@@ -28,8 +33,6 @@ export const FUNCTION_APP_ENDPOINTS = {
   PACKAGES_SEARCH: `${BASE}/packages/search`,
   PACKAGES_VERSIONS: `${BASE}/packages/versions`,
   PLAYGROUND_SAVED: `${BASE}/playground/saved`,
-  PLAYGROUND_ACTION: `${BASE}/playground/action`,
-  PLAYGROUND_SCHEDULE: `${BASE}/playground/schedule`,
 } as const;
 
 /** Workspace layout (same rules as the server's WorkspacePathRules). */
@@ -46,7 +49,6 @@ export const WORKSPACE_PATHS = {
   ACTIONS: ".blocks/actions.json",
 } as const;
 
-export const FUNCTION_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 export const MIDDLEWARE_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIB_NAME_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
 
@@ -61,7 +63,45 @@ export const FUNCTION_APP_ROUTES = {
   DASHBOARD: "functions/-/dashboard",
 } as const;
 
+/** Paths of the Function BE user API (`fn-service.client` puts them under `/api/fn/manage`). */
+export const FN_SERVICE_PATHS = {
+  DEPLOYS: "/deploys",
+  DEPLOY: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}`,
+  DEPLOY_CANCEL: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/cancel`,
+  DEPLOY_LOCKFILE: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/lockfile`,
+  DEPLOY_EVENTS: (deployId: string) => `/deploys/${encodeURIComponent(deployId)}/events`,
+  ROLLBACK: "/rollback",
+  PAUSE: "/pause",
+  RESUME: "/resume",
+  STATUS: "/status",
+  LIVE: "/live",
+  LIVE_STREAM: "/live/stream",
+  RUNS: "/runs",
+  RUN: (requestId: string) => `/runs/${encodeURIComponent(requestId)}`,
+  RUN_LOGS: (requestId: string) => `/runs/${encodeURIComponent(requestId)}/logs`,
+  FUNCTION_LOG_STREAM: (functionId: string) => `/functions/${encodeURIComponent(functionId)}/logs/stream`,
+  STATS: "/stats",
+  STATS_DAILY: "/stats/daily",
+  STATS_SUMMARY: "/stats/summary",
+  POD_STATS: "/pod-stats",
+  UPTIME: "/uptime",
+  POD: (name: string) => `/pods/${encodeURIComponent(name)}`,
+  POD_EVENTS: "/pod-events",
+  AUDIT: "/audit",
+  /** The rules the service builds with, and the SDK types (same for every project). */
+  RULES: "/rules",
+  SDK_TYPES: "/sdk-types",
+  /** The plan and limits that apply to the selected project (read-only). */
+  LIMITS: "/limits",
+} as const;
+
+/** The one Settings tab of the workbench: its tab target (the pages inside are chosen in `settings-nav-store`). */
+export const SETTINGS_TAB_TARGET = "@settings";
+
 export const FUNCTION_APP_QUERY_KEY = "function-app";
+
+/** Every config-status read (settings editor, deploy review): one key, so a config change refreshes every view. */
+export const CONFIG_STATUS_QUERY_KEY = [FUNCTION_APP_QUERY_KEY, "config-status"];
 
 /** Breadcrumb titles of the Function App pages: the `-` route segment is hidden. */
 export const FUNCTION_APP_CRUMBS: Record<string, string | null> = { "/app/functions/-": null };

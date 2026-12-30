@@ -67,6 +67,12 @@ namespace Localization.DomainService.Tests.Services.Key
                         ? answer!
                         : new SuggestionResult { Content = "AI " + request.DestinationLanguageCode });
                 });
+            // With enforcement on, Translate All and bulk translate ask for their items together (#347); answered item by item here.
+            _assistant.Setup(a => a.SuggestTranslations(It.IsAny<IReadOnlyList<SuggestLanguageRequest>>()))
+                .Returns(async (IReadOnlyList<SuggestLanguageRequest> queries) => new BatchSuggestionResult
+                {
+                    Results = await Task.WhenAll(queries.Select(query => _assistant.Object.SuggestTranslation(query)))
+                });
             _languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(Languages());
             _serviceProvider.Setup(x => x.GetService(typeof(IGlossaryTerminologyService))).Returns(_terminology.Object);
 
@@ -135,6 +141,9 @@ namespace Localization.DomainService.Tests.Services.Key
             var byId = keys.ToDictionary(k => k.ItemId);
             _keyRepository.Setup(r => r.GetUilmResourceKey(It.IsAny<Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
                 .ReturnsAsync((Expression<Func<BlocksLanguageKey, bool>> filter, string _) => byId.Values.FirstOrDefault(filter.Compile())!);
+            // Bulk translate reads its keys with one query (#347 H11).
+            _keyRepository.Setup(r => r.GetKeysByIdsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync((IReadOnlyCollection<string> ids) => ids.Where(byId.ContainsKey).Select(id => byId[id]).ToList());
         }
 
         private void RepositorySkips(params string[] skippedIds)

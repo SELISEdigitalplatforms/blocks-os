@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE xliff [<!ENTITY greeting "Expanded">]>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file source-language="en-US" datatype="plaintext" original="ng2.template">
+    <body>
+      <trans-unit id="e2e.xlf.welcome">
+        <source>&greeting;</source>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

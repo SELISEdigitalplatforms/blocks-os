@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   scm: { saveVersion: vi.fn(), discard: vi.fn(), getLatest: vi.fn() },
 }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({ functionAppService: mocks.app }));
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({ functionBeService: mocks.app }));
 vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({ scmService: mocks.scm }));
 
 import { discardChanges, getLatest, saveVersion, saveVersionAndDeploy } from "@/modules/logic/function-app/components/scm/scm-actions";
@@ -58,6 +59,13 @@ describe("scm actions", () => {
     await discardChanges(7, null);
     expect(mocks.scm.discard).toHaveBeenNthCalledWith(1, 7, "lib/a.ts");
     expect(mocks.scm.discard).toHaveBeenNthCalledWith(2, 7, null);
+  });
+
+  it("Discard_ARename_DiscardsBothPaths_EachWithTheNewVersion", async () => {
+    mocks.scm.discard.mockResolvedValueOnce({ version: 8 }).mockResolvedValueOnce({ version: 9 });
+    await expect(discardChanges(7, ["functions/dum.ts", "functions/middleware.ts"])).resolves.toEqual({ version: 9 });
+    expect(mocks.scm.discard).toHaveBeenNthCalledWith(1, 7, "functions/dum.ts");
+    expect(mocks.scm.discard).toHaveBeenNthCalledWith(2, 8, "functions/middleware.ts");
   });
 
   it("GetLatest_ReturnsFilesWithConflicts", async () => {

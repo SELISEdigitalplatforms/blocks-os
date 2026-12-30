@@ -27,6 +27,8 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
     {
         SetContext("t1", "u1", "admin");
         _repo.Setup(r => r.CreateWorkflowAsync(It.IsAny<WorkflowEntity>())).Callback((WorkflowEntity w) => _created.Add(w)).Returns(Task.CompletedTask);
+        // No workflow of the file is here unless a test says so: every row is new.
+        _repo.Setup(r => r.GetVisibleWorkflowIdsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<bool?>())).ReturnsAsync([]);
     }
 
     public void Dispose() => BlocksContext.ClearContext();
@@ -35,7 +37,7 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
         new(new WorkflowImportFieldRules(_reader, Helper()), Helper(), _repo.Object, new FixedTime(Now), _logger.Object);
 
     private Task<ImportResult> Apply(IReadOnlyList<JsonObject> items, params ImportRowChoice[] rows) =>
-        Handler().ApplyAsync(new TransferImportContext("job-1", TransferAreas.Workflow, WorkflowTransferFormat.Name, items, [], 1, rows), CancellationToken.None);
+        Handler().ApplyAsync(new TransferImportContext("job-1", TransferAreas.Workflow, WorkflowTransferFormat.Name, items, [], 1, rows, SamePlace: true), CancellationToken.None);
 
     private static ImportRowChoice Create(string key, Dictionary<string, JsonNode?>? fields = null) =>
         new() { Key = key, Action = ImportRowChoice.ActionCreate, Fields = fields };
@@ -71,6 +73,17 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
         created.Language.Should().Be("en");
         created.Nodes.Should().ContainSingle().Which.Id.Should().NotBe("n1");
         created.Nodes[0].Parameters.ElementCount.Should().Be(0, "a manual trigger always has empty parameters");
+    }
+
+    [Fact]
+    public async Task AnEmptyWorkflowIsCreatedEmptyAsync()
+    {
+        var result = await Apply([Item("Empty", [])], Create("0"));
+
+        (result.Created, result.Failed).Should().Be((1, 0));
+        _created.Should().ContainSingle().Which.Name.Should().Be("Empty");
+        _created[0].Nodes.Should().BeEmpty();
+        _created[0].Edges.Should().BeEmpty();
     }
 
     [Fact]
@@ -159,7 +172,7 @@ public sealed class WorkflowImportApplyHandlerTests : IDisposable
     [Fact]
     public async Task FieldNotOfferedOrBlockedRowIsChoiceNotAllowedAsync()
     {
-        var blocked = Item("B", []);
+        var blocked = Item("B", [new JsonObject { ["id"] = "x" }]);
 
         var result = await Apply([Simple("A"), blocked], Create("0", new() { ["name"] = "hacked" }), Create("1"));
 

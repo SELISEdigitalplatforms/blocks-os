@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Monitor.Services;
+using Monitor.DomainService.Tests.Shared;
 using Monitor.DomainService.Validators;
 using FluentAssertions;
 using Moq;
@@ -21,7 +22,7 @@ namespace Monitor.DomainService.Tests.Validators
             _repo.Setup(r => r.GetByUrlAsync(It.IsAny<string>())).ReturnsAsync((MonitorConfiguration)null);
         }
 
-        private SaveMonitorConfigurationRequestValidator Sut() => new(_repo.Object);
+        private SaveMonitorConfigurationRequestValidator Sut(string address = "8.8.8.8") => new(_repo.Object, TestMonitorGuard.ResolvingTo(address));
 
         private static SaveMonitorConfigurationRequest Valid() => new()
         {
@@ -107,6 +108,33 @@ namespace Monitor.DomainService.Tests.Validators
 
             result.Errors.Select(e => e.ErrorMessage).Should().Contain(m => m.Contains("URL already exists"));
         }
+
+        [Theory]
+        [InlineData("http://169.254.169.254/metadata/instance")]
+        [InlineData("http://168.63.129.16/")]
+        [InlineData("http://20.50.1.10/")]
+        [InlineData("http://2130706433/")]
+        [InlineData("http://[::1]/")]
+        [InlineData("http://localhost:5000/")]
+        [InlineData("http://my-service/")]
+        [InlineData("http://blocks-os-net-react-api.default.svc.cluster.local/api/version")]
+        public async Task Validate_UrlThatIsNotAPublicDomain_Fails(string url)
+        {
+            var req = Valid();
+            req.Url = url;
+            var result = await Sut().ValidateAsync(req);
+            result.Errors.Select(e => e.ErrorMessage).Should().ContainSingle().Which.Should().Contain("public domain name");
+        }
+
+        [Fact]
+        public async Task Validate_PrivateAndUnknownDomains_FailWithTheSameMessage()
+        {
+            var privateHost = await Sut("10.0.0.5").ValidateAsync(Valid());
+            var unknownHost = await new SaveMonitorConfigurationRequestValidator(_repo.Object, TestMonitorGuard.UnknownHost()).ValidateAsync(Valid());
+
+            privateHost.IsValid.Should().BeFalse();
+            unknownHost.Errors.Select(e => e.ErrorMessage).Should().Equal(privateHost.Errors.Select(e => e.ErrorMessage));
+        }
     }
 
     public class UpdateMonitorConfigurationRequestValidatorTests
@@ -118,7 +146,7 @@ namespace Monitor.DomainService.Tests.Validators
             _repo.Setup(r => r.GetByUrlAsync(It.IsAny<string>())).ReturnsAsync((MonitorConfiguration)null);
         }
 
-        private UpdateMonitorConfigurationRequestValidator Sut() => new(_repo.Object);
+        private UpdateMonitorConfigurationRequestValidator Sut(string address = "8.8.8.8") => new(_repo.Object, TestMonitorGuard.ResolvingTo(address));
 
         [Fact]
         public async Task Validate_ValidRequest_Passes()
@@ -175,6 +203,42 @@ namespace Monitor.DomainService.Tests.Validators
                 .ReturnsAsync(new MonitorConfiguration { ItemId = "m1" });
 
             var result = await Sut().ValidateAsync(new UpdateMonitorConfigurationRequest { ItemId = "m1", Url = "https://a.test" });
+
+            result.IsValid.Should().BeTrue();
+        }
+
+        [Theory]
+        [InlineData("http://169.254.169.254/metadata/instance?api-version=2021-02-01")]
+        [InlineData("http://168.63.129.16/")]
+        [InlineData("http://127.0.0.1:1/x")]
+        public async Task Validate_ChangedToAnInternalAddress_Fails(string url)
+        {
+            _repo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(new MonitorConfiguration { ItemId = "m1", Url = "https://a.test" });
+
+            var result = await Sut().ValidateAsync(new UpdateMonitorConfigurationRequest { ItemId = "m1", Url = url });
+
+            result.Errors.Select(e => e.ErrorMessage).Should().ContainSingle().Which.Should().Contain("public domain name");
+        }
+
+        [Fact]
+        public async Task Validate_ChangedToADomainOnAPrivateAddress_Fails()
+        {
+            _repo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(new MonitorConfiguration { ItemId = "m1", Url = "https://a.test" });
+
+            var result = await Sut("169.254.169.254").ValidateAsync(new UpdateMonitorConfigurationRequest { ItemId = "m1", Url = "https://evil.test" });
+
+            result.IsValid.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData("https://down.test")]
+        [InlineData("http://20.50.1.10/")]
+        public async Task Validate_UnchangedUrl_IsNotCheckedAgain(string url)
+        {
+            _repo.Setup(r => r.GetConfigurationAsync("m1")).ReturnsAsync(new MonitorConfiguration { ItemId = "m1", Url = url });
+            var sut = new UpdateMonitorConfigurationRequestValidator(_repo.Object, TestMonitorGuard.UnknownHost());
+
+            var result = await sut.ValidateAsync(new UpdateMonitorConfigurationRequest { ItemId = "m1", Url = url, Name = "Renamed" });
 
             result.IsValid.Should().BeTrue();
         }

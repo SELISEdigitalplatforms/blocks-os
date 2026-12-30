@@ -25,6 +25,12 @@ namespace Workflow.DomainService.Services
         public Task<string?> CreateBlocksAuthorizationTokenAsync(CancellationToken ct = default);
 
         /// <summary>
+        /// Drops the cached delegated token of the run's grant, so the next <see cref="CreateBlocksAuthorizationTokenAsync"/>
+        /// exchanges the grant again. Used when a service answered that the user's access changed after the token was issued.
+        /// </summary>
+        public void InvalidateDelegatedToken();
+
+        /// <summary>
         /// The <see cref="BlocksContext"/> of the caller that <see cref="IsAuthenticated"/> just validated (it puts
         /// the principal on <c>request.HttpContext.User</c>), or <c>null</c> when there is none. Used to store a
         /// webhook's files as that caller.

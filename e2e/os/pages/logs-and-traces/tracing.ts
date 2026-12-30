@@ -1,5 +1,6 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { openLmt } from "../../../support/os-helpers";
+import { pausedStream, recordedStream, usageLimitStream } from "./completion-stream.fixture";
 
 export async function navigateToTracingFlow(page: Page) {
   // Strict: if the sidebar Tracing link is visible, use it; otherwise
@@ -155,4 +156,123 @@ export async function unknownTraceIdShowsNotFoundFlow(page: Page) {
   // states — anything else means the route handler silently swallowed
   // the failure.
   await expect(notFound.or(loadError)).toBeVisible({ timeout: 15_000 });
+}
+
+// #402 (story #398) spec §10 part A: the Blocks Agent panel talks to Blocks Agents'
+// /api/collaboration/completion. The agents API is intercepted here (no real call, no credits), so
+// this proves the requests and the rendering in a real browser, not the agents contract.
+
+export const LMT_AGENT_ID = "75b5dd26-f0c9-59e3-80cf-9fde4ba2dc76";
+
+export type CompletionFixture = "recorded" | "usage_limit" | "paused" | "server_error";
+
+const COMPLETION_BODIES: Record<Exclude<CompletionFixture, "server_error">, string> = {
+  recorded: recordedStream,
+  usage_limit: usageLimitStream,
+  paused: pausedStream,
+};
+
+export interface AgentCompletionStub {
+  /** Bodies of the completion POSTs, in order. */
+  requests: Array<Record<string, unknown>>;
+  /** Every request URL the page made while the stub was installed. */
+  urls: string[];
+  /** The body the next completion POST gets. */
+  use: (fixture: CompletionFixture) => void;
+  remove: () => Promise<void>;
+}
+
+const corsHeaders = (request: Request): Record<string, string> => ({
+  "access-control-allow-origin": request.headers()["origin"] ?? "*",
+  "access-control-allow-credentials": "true",
+});
+
+const preflight = (route: Route) =>
+  route.fulfill({
+    status: 204,
+    headers: {
+      ...corsHeaders(route.request()),
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-headers": "content-type, accept, x-blocks-key",
+    },
+  });
+
+export async function installAgentCompletionStub(page: Page): Promise<AgentCompletionStub> {
+  const requests: Array<Record<string, unknown>> = [];
+  const urls: string[] = [];
+  let fixture: CompletionFixture = "recorded";
+  const onRequest = (request: Request) => urls.push(request.url());
+  const onCompletion = async (route: Route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return preflight(route);
+    requests.push(request.postDataJSON() as Record<string, unknown>);
+    if (fixture === "server_error") {
+      return route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        headers: corsHeaders(request),
+        body: JSON.stringify({ errors: { general: "x" } }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      headers: corsHeaders(request),
+      body: COMPLETION_BODIES[fixture],
+    });
+  };
+  const onCancel = async (route: Route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return preflight(route);
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: corsHeaders(request),
+      body: JSON.stringify({ cancelled: true }),
+    });
+  };
+  page.on("request", onRequest);
+  await page.route("**/api/collaboration/completion", onCompletion);
+  await page.route("**/api/collaboration/cancel", onCancel);
+  return {
+    requests,
+    urls,
+    use: (next) => {
+      fixture = next;
+    },
+    remove: async () => {
+      page.off("request", onRequest);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    },
+  };
+}
+
+/** Opens the Blocks Agent sheet by its Bot icon (as openAiAgentSheetFlow) and keeps it open. */
+export async function openAgentPanel(page: Page): Promise<Locator> {
+  const askAiButton = page.locator("button:has(svg.lucide-bot)").first();
+  await expect(askAiButton).toBeVisible({ timeout: 8_000 });
+  await askAiButton.click();
+  const input = page.getByLabel("Message input");
+  await expect(input).toBeVisible({ timeout: 5_000 });
+  return input;
+}
+
+/** Types a question and sends it with Enter, then waits until the turn has ended. */
+export async function askAgent(page: Page, question: string) {
+  const input = page.getByLabel("Message input");
+  await expect(input).toBeEnabled({ timeout: 10_000 });
+  await input.fill(question);
+  await input.press("Enter");
+  // The question bubble renders in the same update that starts the turn.
+  await expect(page.getByText(question, { exact: true }).last()).toBeVisible();
+  await expectAgentTurnEnded(page);
+}
+
+/** A turn has ended: Stop is gone, Send is back and the textarea is enabled and focused (C17). */
+export async function expectAgentTurnEnded(page: Page) {
+  const input = page.getByLabel("Message input");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
+  await expect(input).toBeEnabled();
+  await expect(input).toBeFocused();
 }

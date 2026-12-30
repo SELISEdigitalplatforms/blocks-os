@@ -2,7 +2,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { RunStatus } from "@/modules/logic/function-app/components/runs-panel/run-model";
 import type { IFunctionRunLog } from "@/modules/logic/function-app/types/function-app.types";
-import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
+import { formatTimeOfDay } from "@/modules/logic/lib/format";
 
 const PILL_KIND: Readonly<Record<RunStatus, string>> = { succeeded: "ok", failed: "failed" };
 const PILL_KEY: Readonly<Record<RunStatus, string>> = {

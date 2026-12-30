@@ -24,10 +24,20 @@ namespace Api.Tests.Os.Controllers
     public class SecretsControllerTests
     {
         private readonly Mock<ISecretService> _service = new();
+        private readonly Mock<ISecretRepository> _repository = new();
+        private readonly Mock<ISecretAuthorizationService> _authorization = new();
+        private readonly Mock<ISecretAuditService> _audit = new();
+
+        private static readonly SecretCallerContext s_caller = new()
+        {
+            TenantId = "tenant-1", OrganizationId = "default", UserId = "user-1", Roles = [], IsRoot = false, Impersonated = false,
+        };
 
         private SecretsController Controller()
         {
-            var controller = new SecretsController(_service.Object)
+            _authorization.Setup(a => a.ResolveContext()).Returns(s_caller);
+            var reader = new SecretApiValueReader(_service.Object, _repository.Object, _authorization.Object, _audit.Object);
+            var controller = new SecretsController(_service.Object, reader)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };

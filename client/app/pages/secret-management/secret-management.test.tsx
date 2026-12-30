@@ -32,6 +32,18 @@ vi.mock("@/cross-modules/webhooks/hooks/use-webhooks", () => ({
   useGetWebhooks: () => ({ data: h.webhooksData }),
 }));
 vi.mock("@/hooks/use-toast", () => ({ toast: (...a: unknown[]) => h.toast(...a) }));
+vi.mock(
+  "@/cross-modules/communication/notification/components/notification-config-transfer-actions",
+  () => ({
+    NotificationConfigTransferActions: () => <div data-testid="notification-config-transfer" />,
+  }),
+);
+vi.mock("@/cross-modules/webhooks/components/webhook-transfer-actions", () => ({
+  WebhookTransferActions: () => <div data-testid="webhook-transfer" />,
+}));
+vi.mock("@/cross-modules/actions/components/action-transfer-actions", () => ({
+  ActionTransferActions: () => <div data-testid="action-transfer" />,
+}));
 vi.mock("nuqs", () => {
   const parser = { withDefault: (d: unknown) => ({ defaultValue: d }) };
   return {
@@ -91,6 +103,17 @@ vi.mock("@/components/ui-kits/dialog/dialog", () => ({
 }));
 
 import SecretManagementLayout from "./secret-management";
+import { accessFromGrants, type FeatureAccess } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
+
+const memberWith = (grants: string[]): FeatureAccess => ({
+  status: "ready",
+  isOwner: false,
+  ownerName: null,
+  environment: "prod",
+  retry: () => undefined,
+  ...accessFromGrants(grants, false),
+});
 
 const ADD_CONFIGURATION = "Add Configuration";
 const ADD_NOTIFICATION = "Add notification";
@@ -120,6 +143,13 @@ describe("SecretManagementLayout", () => {
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     expect(screen.getByText("Push")).toBeTruthy();
     expect(screen.getByText(ADD_NOTIFICATION)).toBeTruthy();
+    expect(screen.getByTestId("notification-config-transfer")).toBeTruthy();
+  });
+
+  it("shows Import and Export on the actions page", () => {
+    h.pathname = "/app/proj/secret-management/actions";
+    render(<SecretManagementLayout />);
+    expect(screen.getByTestId("action-transfer")).toBeTruthy();
   });
 
   it("hides the header Add webhook while the list is empty or loading", () => {
@@ -140,6 +170,7 @@ describe("SecretManagementLayout", () => {
     const { unmount } = render(<SecretManagementLayout />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Webhooks");
     expect(screen.getByText("Add webhook")).toBeTruthy();
+    expect(screen.getByTestId("webhook-transfer")).toBeTruthy();
     unmount();
 
     h.pathname = "/app/proj/secret-management/webhooks/wh-1";
@@ -309,5 +340,28 @@ describe("SecretManagementLayout", () => {
     render(<SecretManagementLayout />);
     expect(screen.queryByText("Save")).toBeNull();
     expect(screen.queryByText("Undo")).toBeNull();
+  });
+
+  it.each([
+    ["/app/proj/secret-management/secret", "create-secret-button"],
+    ["/app/proj/secret-management/notification", "notification-config-transfer"],
+  ])("hides the header action on %s without its operation (SPEC37 H13)", (path, testId) => {
+    h.pathname = path;
+    render(
+      <FeatureAccessContext.Provider value={memberWith(["secrets::view", "notification::view"])}>
+        <SecretManagementLayout />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.queryByTestId(testId)).toBeNull();
+  });
+
+  it("shows the header action with its operation", () => {
+    h.pathname = "/app/proj/secret-management/secret";
+    render(
+      <FeatureAccessContext.Provider value={memberWith(["secrets::view", "secrets::edit"])}>
+        <SecretManagementLayout />
+      </FeatureAccessContext.Provider>,
+    );
+    expect(screen.getByTestId("create-secret-button")).toBeTruthy();
   });
 });

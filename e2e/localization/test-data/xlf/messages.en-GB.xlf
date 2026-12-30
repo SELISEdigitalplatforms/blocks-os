@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file source-language="en-US" datatype="plaintext" original="ng2.template" target-language="en-GB">
+    <body>
+      <trans-unit id="e2e.xlf.welcome" datatype="html">
+        <source>Welcome</source>
+        <target state="translated">Welcome (GB)</target>
+      </trans-unit>
+      <trans-unit id="e2e.xlf.save" datatype="html">
+        <source>Save</source>
+        <target state="translated">Save (GB)</target>
+      </trans-unit>
+      <trans-unit id="e2e.xlf.cancel" datatype="html">
+        <source>Cancel</source>
+        <target state="needs-translation"/>
+      </trans-unit>
+      <trans-unit id="e2e.xlf.hello" datatype="html">
+        <source>Hello <x id="INTERPOLATION" equiv-text="{{ name }}"/></source>
+        <target state="needs-translation">Hi <x id="INTERPOLATION" equiv-text="{{ name }}"/></target>
+      </trans-unit>
+      <trans-unit id="e2e.xlf.save" datatype="html">
+        <source>Save</source>
+        <target state="translated">Save (GB)</target>
+      </trans-unit>
+      <trans-unit id=" " datatype="html">
+        <source>No id</source>
+        <target state="translated">No id (GB)</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

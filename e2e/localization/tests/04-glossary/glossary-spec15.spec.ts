@@ -378,7 +378,12 @@ test.describe("Glossary — SPEC15 edge cases", () => {
       const matches = await trackGlossaryMatches(page, (match) => match.glossaryId === ids.keep);
       const dialog = translations.editTranslationDialog;
       const textarea = translations.editTranslationTextarea;
-      const keepWarning = translations.violationItem(dialog, `Keep "${names.keep}" unchanged`);
+      // Drift 5c0f207c/b3dcc803: a Keep term written in another case is still a live issue (C26), now worded
+      // as the glossary spelling to write ("Write … as … (glossary spelling)") instead of "Keep … unchanged".
+      const keepWarning = translations.violationItem(
+        dialog,
+        `Write "${names.keep.toLowerCase()}" as "${names.keep}" (glossary spelling)`,
+      );
       const usedLabel = `Glossary ${names.keep}: Keep, used in the translation`;
 
       try {

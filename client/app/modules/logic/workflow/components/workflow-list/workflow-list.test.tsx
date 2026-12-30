@@ -42,7 +42,7 @@ vi.mock("@/modules/logic/workflow/hooks/use-workflow-transfer", () => ({
   useWorkflowExport: () => exportHook,
 }));
 vi.mock("@/modules/logic/workflow/components/workflow-import-dialog", () => ({
-  WorkflowImportDialog: () => null,
+  WorkflowImportDialog: ({ open }: { open: boolean }) => (open ? <div role="dialog" /> : null),
 }));
 import {
   WorkflowList,
@@ -279,34 +279,28 @@ describe("WorkflowList", () => {
 describe("WorkflowTransferActions", () => {
   it("H13: Export selected (n) exports exactly the selected workflows", async () => {
     const user = userEvent.setup();
-    wrap(<WorkflowTransferActions selectedIds={["a", "b"]} canExportAll />);
+    wrap(<WorkflowTransferActions selectedIds={["a", "b"]} />);
     await user.click(screen.getByRole("button", { name: "Export selected (2)" }));
     expect(exportHook.startExport).toHaveBeenCalledWith({ workflowIds: ["a", "b"] });
   });
 
-  it("H13: Export selected is disabled with nothing selected, Export all with an empty list", () => {
-    wrap(<WorkflowTransferActions selectedIds={[]} canExportAll={false} />);
-    expect(screen.getByRole("button", { name: "Export selected (0)" })).toHaveProperty(
-      "disabled",
-      true,
-    );
-    expect(screen.getByRole("button", { name: "Export all" })).toHaveProperty("disabled", true);
+  it("H13: Export is disabled with nothing selected", () => {
+    wrap(<WorkflowTransferActions selectedIds={[]} />);
+    expect(screen.getByRole("button", { name: "Select workflows to export" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: /Export selected/ })).toBeNull();
+    expect(exportHook.startExport).not.toHaveBeenCalled();
   });
 
-  it("H1: Export all exports every workflow", async () => {
+  it("Import is an icon button that opens the import dialog", async () => {
     const user = userEvent.setup();
-    wrap(<WorkflowTransferActions selectedIds={[]} canExportAll />);
-    await user.click(screen.getByRole("button", { name: "Export all" }));
-    expect(exportHook.startExport).toHaveBeenCalledWith({ all: true });
+    wrap(<WorkflowTransferActions selectedIds={[]} />);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
-  it("disables the button whose request runs", () => {
+  it("disables Export while its request runs", () => {
     exportHook.pendingSelection = { all: true };
-    wrap(<WorkflowTransferActions selectedIds={["a"]} canExportAll />);
-    expect(screen.getByRole("button", { name: "Export all" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "Export selected (1)" })).toHaveProperty(
-      "disabled",
-      false,
-    );
+    wrap(<WorkflowTransferActions selectedIds={["a"]} />);
+    expect(screen.getByRole("button", { name: "Export selected (1)" })).toHaveProperty("disabled", true);
   });
 });

@@ -5,40 +5,31 @@ import { PeopleDetailsTab } from "./people-details-tab";
 import { PeopleEnvironmentsTab } from "./people-environments-tab";
 import { PeopleAccessTab } from "./people-access-tab";
 import { useNavigate, useParams } from "react-router";
-import { useGetUserById } from "@blocks-idp/iam/hooks/use-user";
 import { PeopleStatusBadge } from "@/components/people/status-badge";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { Button } from "@/components/ui-kits/button/button";
 import { ArrowLeft } from "lucide-react";
 import { useGetPeople } from "@/hooks/use-people";
-import { useGetProjects } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { PeopleGroupedByEnvironments } from "@/models/people";
 import { getUserDisplayName } from "@blocks-idp/iam/utils/user-display-name";
+import { useCallback, useState } from "react";
+import { useProjectEnvironments } from "./use-project-environments";
 // Devices tab temporarily disabled.
 // import { UserDevices } from "@blocks-idp/iam/modules/user-management/user-devices"
 // import { getRuntimeEnv } from "@/lib/runtime-env"
 
-// The IAM user and People records do not always expose the same id during provisioning.
-// Prefer the route id, then the email used for this exact search. A single returned row is
-// also unambiguous and must not be discarded just because those two systems are out of sync.
+// The route id is the People row's own userId (the People table links with it), so the row is
+// matched on that id alone. Nothing else may stand in for it: a fallback could label this page
+// with somebody else's name and environments.
 export const findPersonRow = (
   people: PeopleGroupedByEnvironments[] | undefined,
   userId: string,
-  email?: string,
 ) => {
-  const rows = people ?? [];
   const normalizedId = userId.toLowerCase();
-  const normalizedEmail = email?.trim().toLowerCase();
-
-  return (
-    rows.find((candidate) => candidate.peopleDetails?.userId?.toLowerCase() === normalizedId) ??
-    rows.find(
-      (candidate) =>
-        !!normalizedEmail &&
-        candidate.peopleDetails?.email?.trim().toLowerCase() === normalizedEmail,
-    ) ??
-    (rows.length === 1 ? rows[0] : undefined)
+  return (people ?? []).find(
+    (candidate) =>
+      !!normalizedId && candidate.peopleDetails?.userId?.toLowerCase() === normalizedId,
   );
 };
 
@@ -61,42 +52,31 @@ export const PersonDetailPage = () => {
     menus: catalogMenus,
   } = useProjectPermissions(selectedTenantGroup ?? undefined);
 
-  const { data: userResponse, isLoading: isUserLoading } = useGetUserById({
-    id,
-    projectKey: "",
-  });
-  // IAM answers an unknown id with no user (`null`); the page treats that like a failed load.
-  const user = userResponse?.data ?? undefined;
-  const fullName = user ? getUserDisplayName(user) : "";
-
-  // People/Gets is the only source for this person's row, and its server-side email search
-  // does not return every row it should — an owner's own row comes back empty from it — which
-  // left the page reading an owner as a contributor with no environments. A miss therefore
-  // falls back to the unfiltered page and matches the row locally.
-  const { data: searchedPeople, isLoading: isSearchLoading } = useGetPeople({
-    page: 0,
-    pageSize: 100,
-    filter: user?.email || "",
-    searchField: "email",
-  });
-  const searchedPerson = findPersonRow(searchedPeople?.peoples, id, user?.email);
-  const needsUnfilteredLookup = !!user?.email && !isSearchLoading && !searchedPerson;
-  const { data: allPeople, isLoading: isAllPeopleLoading } = useGetPeople({
+  // The person comes from People/Gets, filtered to this member's rows in the group. This page
+  // runs at project level with a plain root token, so it must not ask IAM for the user: the root
+  // tenant guard refuses `GET iam/users/{id}` there (under a root token that endpoint reads every
+  // Blocks Cloud account). People/Gets is a project-scoped console endpoint and already carries
+  // the profile fields this page shows. An id outside the group returns no row.
+  const { data: peopleResponse, isLoading: isPeopleLoading } = useGetPeople({
     page: 0,
     pageSize: 100,
     filter: "",
     searchField: "email",
-    enabled: needsUnfilteredLookup,
+    userId: id,
+    enabled: !!id,
   });
+  const peopleRows = peopleResponse?.peoples;
+  const person = findPersonRow(peopleRows, id);
+  const member = person?.peopleDetails;
+  const fullName = member ? getUserDisplayName(member) : "";
 
-  const { data: environmentList, isLoading: isProjectLoading } = useGetProjects({
-    tenantGroupId: selectedTenantGroup ?? "",
-    enabled: !!selectedTenantGroup,
-  });
+  // Every environment of the project, in the usual order, for the access card's columns.
+  const {
+    environments: projectEnvironments,
+    environmentList,
+    isLoading: isProjectLoading,
+  } = useProjectEnvironments(selectedTenantGroup ?? undefined);
 
-  const peopleRows = searchedPerson ? searchedPeople?.peoples : allPeople?.peoples;
-  const person = searchedPerson ?? findPersonRow(allPeople?.peoples, id, user?.email);
-  const isPeopleLoading = isSearchLoading || (needsUnfilteredLookup && isAllPeopleLoading);
   const sharedEnvironments = person?.sharedEnviroments || [];
 
   // Read the rows as well as the derived field. `role` is newer than the rows, so relying on
@@ -109,13 +89,22 @@ export const PersonDetailPage = () => {
     sharedEnvironments.some((env) => !env.isInvitationConfirmed) &&
     !sharedEnvironments.some((env) => env.isCreator);
 
-  const isLoading = isUserLoading || (user && (isPeopleLoading || isProjectLoading));
+  // Same rule as the People table: not activated yet (no password or unverified) or deactivated.
+  const isInactive = !!member && (member.allowResendActivation || member.isActive === false);
+
+  const isLoading = isPeopleLoading || (!!member && isProjectLoading);
+
+  // On a narrow card, the second step (one menu) takes the page: the header, details and
+  // Environment Access are hidden until the owner goes back to the menu list (SPEC37 §4 Phone).
+  const [accessDetailStep, setAccessDetailStep] = useState(false);
+  const onDetailStepChange = useCallback((detail: boolean) => setAccessDetailStep(detail), []);
+  const personName = member?.firstName?.trim() || member?.email || "";
   // Devices tab temporarily disabled.
   // const projectKey = getRuntimeEnv("BLOCKS_X_BLOCKS_KEY") || ""
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-6 p-6">
-      <div>
+    <main className="flex min-w-0 flex-1 flex-col gap-6 p-4 sm:p-6">
+      <div hidden={accessDetailStep}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button
             variant="ghost"
@@ -138,9 +127,9 @@ export const PersonDetailPage = () => {
                   className="w-fit bg-warning-100 px-2 py-0.5 text-xs font-normal text-warning-700"
                 />
               )}
-              {user && (!user.active || !user.isVerified) && (
+              {isInactive && (
                 <PeopleStatusBadge
-                  status="Inactive"
+                  status={t("PERSON_DETAIL_PAGE.INACTIVE")}
                   className="w-fit bg-blocks-error-100 px-2 py-0.5 text-xs font-normal text-blocks-error-800"
                 />
               )}
@@ -153,16 +142,18 @@ export const PersonDetailPage = () => {
           handful of chips and a checkbox list between them — never enough to justify hiding
           two-thirds of the page behind a tab strip. */}
       <div className="flex flex-col gap-6">
-        <PeopleDetailsTab user={user} projectRole={projectRole} />
+        {!accessDetailStep && <PeopleDetailsTab member={member} projectRole={projectRole} />}
 
-        <PeopleEnvironmentsTab
-          user={user}
-          person={person}
-          peopleData={peopleRows}
-          environmentList={environmentList}
-          canRemove={can("people", "remove")}
-          canInvite={can("people", "invite")}
-        />
+        {!accessDetailStep && (
+          <PeopleEnvironmentsTab
+            member={member}
+            person={person}
+            peopleData={peopleRows}
+            environmentList={environmentList}
+            canRemove={can("people", "remove")}
+            canInvite={can("people", "invite")}
+          />
+        )}
 
         {isOwner && !isTargetOwner && selectedTenantGroup && id && (
           <PeopleAccessTab
@@ -171,8 +162,13 @@ export const PersonDetailPage = () => {
             isViewerOwner={isOwner}
             catalogMenus={catalogMenus}
             accessPolicies={person?.accessPolicies ?? []}
+            sharedEnvironments={sharedEnvironments}
+            environments={projectEnvironments}
+            personName={personName}
+            isPending={isPending}
             isTargetOwner={isTargetOwner}
-            isLoading={isPeopleLoading}
+            isLoading={isPeopleLoading || isProjectLoading}
+            onDetailStepChange={onDetailStepChange}
           />
         )}
       </div>

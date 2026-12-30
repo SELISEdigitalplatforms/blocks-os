@@ -1,12 +1,11 @@
 import type { CSSProperties } from "react";
 import { ChevronRight, Columns2, Palette, Settings, X } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
-import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { FUNCTION_APP_MODULE, SETTINGS_TAB_TARGET } from "@/modules/logic/function-app/constants/function-app.constant";
 import { CodeEditorTab } from "@/modules/logic/function-app/components/workbench/editors/code-editor-tab";
-import { editorKindOf, openSettingsTab, useEditorKinds } from "@/modules/logic/function-app/components/workbench/extensions";
+import { editorKindOf, runCommand, useEditorKinds, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { FileIcon } from "@/modules/logic/function-app/components/workbench/parts/file-icon";
 import { TabErrorBoundary } from "@/modules/logic/function-app/components/workbench/parts/tab-error-boundary";
-import { settingsFileOf } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import type { IEditorGroup, IEditorTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
@@ -29,6 +28,14 @@ interface ITabProps {
   groupIndex: number;
 }
 
+/** The tab's icon: the file's icon for code, the kind's own icon, else the settings gear. */
+const TabIcon = ({ tab }: Readonly<{ tab: IEditorTab }>) => {
+  useEditorKinds();
+  if (tab.kind === "file") return <FileIcon path={tab.target} />;
+  const Icon = editorKindOf(tab.kind)?.icon ?? Settings;
+  return <Icon className="h-3.5 w-3.5" aria-hidden="true" />;
+};
+
 const Tab = ({ tab, title, active, groupIndex }: Readonly<ITabProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const { data: workspace } = useWorkspace();
@@ -39,8 +46,14 @@ const Tab = ({ tab, title, active, groupIndex }: Readonly<ITabProps>) => {
 
   return (
     <div className="wb-tab" data-active={active}>
-      <button type="button" className="wb-tab-open" title={tab.target} aria-current={active ? "true" : undefined} onClick={() => activate(groupIndex, tab.id)}>
-        {tab.kind === "file" ? <FileIcon path={tab.target} /> : <Settings className="h-3.5 w-3.5" />}
+      <button
+        type="button"
+        className="wb-tab-open"
+        title={tab.kind === "file" ? tab.target : title}
+        aria-current={active ? "true" : undefined}
+        onClick={() => activate(groupIndex, tab.id)}
+      >
+        <TabIcon tab={tab} />
         <span>{title}</span>
         {mark && <span className={`wb-mark wb-mark-${mark}`}>{mark}</span>}
       </button>
@@ -108,8 +121,10 @@ export const EditorGroupView = ({ group, index, focused, style }: Readonly<IEdit
   const { split, focusGroup } = useEditorStore();
   const setThemePickerOpen = useWorkbenchUi((state) => state.setThemePickerOpen);
   const title = useTabTitle();
+  useEditorKinds();
   const active = group.tabs.find((tab) => tab.id === group.activeId) ?? null;
-  const settingsTarget = active?.kind === "file" && settingsFileOf(active.target) ? active.target : null;
+  const settingsOpen = active?.kind === "settings" && active.target === SETTINGS_TAB_TARGET;
+  const isTool = !!active && !!editorKindOf(active.kind)?.tool;
 
   return (
     <div
@@ -127,20 +142,25 @@ export const EditorGroupView = ({ group, index, focused, style }: Readonly<IEdit
           ))}
         </div>
         <div className="wb-acts">
-          {settingsTarget && (
-            <button type="button" className="wb-icon-btn" title={t("WORKBENCH.OPEN_SETTINGS")} aria-label={t("WORKBENCH.OPEN_SETTINGS")} onClick={() => openSettingsTab(settingsTarget)}>
-              <Settings className="h-[15px] w-[15px]" />
-            </button>
-          )}
+          <button
+            type="button"
+            className="wb-icon-btn"
+            title={t("WORKBENCH.OPEN_SETTINGS")}
+            aria-label={t("WORKBENCH.OPEN_SETTINGS")}
+            aria-pressed={settingsOpen}
+            onClick={() => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS)}
+          >
+            <Settings className="h-[15px] w-[15px]" />
+          </button>
           <button type="button" className="wb-icon-btn" title={t("WORKBENCH.COLOR_THEME")} aria-label={t("WORKBENCH.COLOR_THEME")} onClick={() => setThemePickerOpen(true)}>
             <Palette className="h-[15px] w-[15px]" />
           </button>
-          <button type="button" className="wb-icon-btn" title={t("WORKBENCH.SPLIT_RIGHT")} aria-label={t("WORKBENCH.SPLIT_RIGHT")} disabled={!active} onClick={() => active && split(active)}>
+          <button type="button" className="wb-icon-btn" title={t("WORKBENCH.SPLIT_RIGHT")} aria-label={t("WORKBENCH.SPLIT_RIGHT")} disabled={!active} onClick={() => active && split(active, isTool)}>
             <Columns2 className="h-[15px] w-[15px]" />
           </button>
         </div>
       </div>
-      {active && <Breadcrumbs tab={active} />}
+      {active && !settingsOpen && !isTool && <Breadcrumbs tab={active} />}
       {active ? (
         <TabContent tab={active} groupIndex={index} isActiveGroup={focused} />
       ) : (

@@ -27,6 +27,7 @@ import {
 import { useT } from "@seliseblocks/genesis-os";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type CheckboxCheckedState = boolean | "indeterminate";
 
@@ -36,6 +37,7 @@ type SettingsGrantTypesCardProps = {
 
 export const SettingsGrantTypesCard = ({ config }: SettingsGrantTypesCardProps) => {
   const { t } = useT("os.idp.settings");
+  const canManage = useCan()("iam-settings", "manage");
   const { mutateAsync, isPending } = useSaveSettingsAuthConfig();
   const form = useForm<GrantTypesFormValues>({
     defaultValues: { allowedGrantTypes: config.allowedGrantTypes },
@@ -98,11 +100,13 @@ export const SettingsGrantTypesCard = ({ config }: SettingsGrantTypesCardProps) 
               />
             ))}
             <FormMessage />
-            <div>
-              <Button type="submit" disabled={isPending || !isValid || !isDirty}>
-                {t("common:SAVE")}
-              </Button>
-            </div>
+            {canManage && (
+              <div>
+                <Button type="submit" disabled={isPending || !isValid || !isDirty}>
+                  {t("common:SAVE")}
+                </Button>
+              </div>
+            )}
           </form>
         </Form>
       </CardContent>

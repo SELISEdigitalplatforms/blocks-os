@@ -21,15 +21,15 @@ public sealed class ScheduleExportHandlerTests : IDisposable
 
     public void Dispose() => TestBlocksContext.Clear();
 
-    private ScheduleExportHandler Handler(int maxItems = 200, long maxBytes = 5 * 1024 * 1024) =>
-        new(_repo.Object, ScheduleTransferTestKit.Helper(maxItems, maxBytes), new FixedTime(ScheduleTransferTestKit.Now), NullLogger<ScheduleExportHandler>.Instance);
+    private ScheduleExportHandler Handler(long maxBytes = 5 * 1024 * 1024) =>
+        new(_repo.Object, ScheduleTransferTestKit.Helper(maxBytes), new FixedTime(ScheduleTransferTestKit.Now), NullLogger<ScheduleExportHandler>.Instance);
 
     /// <summary>The requester's read: each schedule as stored and as viewed (a view may clear fields).</summary>
     private void Read(IReadOnlyList<Schedule> stored, IReadOnlyList<Schedule>? view = null) =>
-        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<int>()))
-            .ReturnsAsync((IReadOnlyCollection<string>? ids, int limit) =>
+        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>()))
+            .ReturnsAsync((IReadOnlyCollection<string>? ids) =>
             {
-                var indexes = Enumerable.Range(0, stored.Count).Where(i => ids is null || ids.Contains(stored[i].ItemId)).Take(limit + 1).ToList();
+                var indexes = Enumerable.Range(0, stored.Count).Where(i => ids is null || ids.Contains(stored[i].ItemId)).ToList();
                 return new ScheduleExportRead([.. indexes.Select(i => stored[i])], [.. indexes.Select(i => (view ?? stored)[i])]);
             });
 
@@ -46,13 +46,13 @@ public sealed class ScheduleExportHandlerTests : IDisposable
 
         var outcome = await Handler().RunAsync(Context(output), CancellationToken.None);
 
-        outcome.Should().Be(new TransferExportOutcome("schedules-20261210-093005.json", "application/json", 2));
+        outcome.Should().Be(new TransferExportOutcome("schedule_export_20261210093005.json", "application/json", 2));
         var file = File(output);
         file["format"]!.GetValue<string>().Should().Be("blocks.logic.schedule-export");
         file["schemaVersion"]!.GetValue<int>().Should().Be(1);
         var item = file["items"]!.AsArray()[0]!.AsObject();
         item.Select(p => p.Key).Should().BeEquivalentTo(
-            "name", "description", "organizationId", "tags", "language", "cronExpression", "timeZone", "startDate", "endDate", "payload", "webhook");
+            "sourceId", "name", "description", "organizationId", "tags", "language", "cronExpression", "timeZone", "startDate", "endDate", "payload", "webhook");
         item["webhook"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("url", "method", "headers");
         item["timeZone"]!.GetValue<string>().Should().Be("Asia/Dhaka");
         item["startDate"]!.GetValue<string>().Should().Be("2026-12-01T00:00:00.0000000Z");
@@ -147,18 +147,6 @@ public sealed class ScheduleExportHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task AllOverTheLimitAtJobTimeIsTooManyItemsAndNeverTruncatedAsync()
-    {
-        Read([ScheduleTransferTestKit.Schedule("a", "A"), ScheduleTransferTestKit.Schedule("b", "B")]);
-        using var output = new MemoryStream();
-
-        var act = () => Handler(maxItems: 1).RunAsync(Context(output), CancellationToken.None);
-
-        (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.ExportTooManyItems);
-        output.Length.Should().Be(0);
-    }
-
-    [Fact]
     public async Task AllEmptyAtJobTimeIsExportNoItemsAsync()
     {
         Read([]);
@@ -185,7 +173,7 @@ public sealed class ScheduleExportHandlerTests : IDisposable
     [Fact]
     public async Task AnUnexpectedFailureIsRethrownAsync()
     {
-        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<int>())).ThrowsAsync(new TimeoutException());
+        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>())).ThrowsAsync(new TimeoutException());
         using var output = new MemoryStream();
 
         var act = () => Handler().RunAsync(Context(output), CancellationToken.None);

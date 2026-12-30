@@ -76,7 +76,8 @@ namespace Mail.DomainService.Mails.Office365
         protected virtual IOffice365GraphMailSession CreateSession(string accessToken) =>
             new GraphSdkMailSession(_httpClientFactory.CreateClient(HttpClientName), accessToken);
 
-        public virtual async Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody, string blocksTenantId)
+        /// <returns>Success, or the failure with the same code its log line carries.</returns>
+        public virtual async Task<MailSendResult> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody, string blocksTenantId)
         {
             var configuration = mailToBeSent.MailServerConfiguration;
 
@@ -94,18 +95,15 @@ namespace Mail.DomainService.Mails.Office365
             }
             catch (SecretVaultException ex)
             {
-                LogFailure(Office365FailureCode.VaultUnavailable, mailToBeSent, ex);
-                return false;
+                return Fail(Office365FailureCode.VaultUnavailable, mailToBeSent, ex);
             }
             catch (SecretException ex)
             {
-                LogFailure(Office365FailureCode.SecretResolutionFailed, mailToBeSent, ex);
-                return false;
+                return Fail(Office365FailureCode.SecretResolutionFailed, mailToBeSent, ex);
             }
             catch (Exception ex)
             {
-                LogFailure(Office365FailureCode.TokenAcquisitionFailed, mailToBeSent, ex);
-                return false;
+                return Fail(Office365FailureCode.TokenAcquisitionFailed, mailToBeSent, ex);
             }
 
             var mailbox = configuration.MailboxAddress!;
@@ -118,10 +116,11 @@ namespace Mail.DomainService.Mails.Office365
             }
             catch (ParseException ex)
             {
-                // Before any request. The SMTP path would have thrown the same parse out of the
-                // composer; here it is one classified line instead.
-                LogFailure(Office365FailureCode.RecipientRejected, mailToBeSent, ex, "an address could not be parsed");
-                return false;
+                // Before any request. The SMTP path throws the same parse out of the composer and
+                // the orchestrator reports it as MAIL_MESSAGE_INVALID; this is the same code, so an
+                // unparseable address fails alike on every provider. O365_RECIPIENT_REJECTED is
+                // kept for an address Exchange itself refuses.
+                return Fail(MailFailureCode.MessageInvalid, mailToBeSent, ex, "an address could not be parsed");
             }
 
             var session = CreateSession(accessToken);
@@ -137,7 +136,7 @@ namespace Mail.DomainService.Mails.Office365
                 : await SendThroughDraftAsync(session, mailbox, message, mailBody, mailToBeSent).ConfigureAwait(false);
         }
 
-        private async Task<bool> SendInlineAsync(
+        private async Task<MailSendResult> SendInlineAsync(
             IOffice365GraphMailSession session,
             string mailbox,
             Message message,
@@ -146,16 +145,15 @@ namespace Mail.DomainService.Mails.Office365
             try
             {
                 await session.SendMailAsync(mailbox, message).ConfigureAwait(false);
-                return true;
+                return MailSendResult.Success();
             }
             catch (Exception ex)
             {
-                LogGraphFailure(ex, mailToBeSent);
-                return false;
+                return FailGraph(ex, mailToBeSent);
             }
         }
 
-        private async Task<bool> SendThroughDraftAsync(
+        private async Task<MailSendResult> SendThroughDraftAsync(
             IOffice365GraphMailSession session,
             string mailbox,
             Message message,
@@ -169,8 +167,7 @@ namespace Mail.DomainService.Mails.Office365
             }
             catch (Exception ex)
             {
-                LogGraphFailure(ex, mailToBeSent);
-                return false;
+                return FailGraph(ex, mailToBeSent);
             }
 
             try
@@ -190,13 +187,13 @@ namespace Mail.DomainService.Mails.Office365
                 await session.SendDraftAsync(mailbox, draftId).ConfigureAwait(false);
 
                 // Sent. Graph moves the draft to Sent Items itself; there is nothing left to clean up.
-                return true;
+                return MailSendResult.Success();
             }
             catch (Exception ex)
             {
-                LogGraphFailure(ex, mailToBeSent);
+                var failed = FailGraph(ex, mailToBeSent);
                 await DeleteDraftAsync(session, mailbox, draftId, mailToBeSent).ConfigureAwait(false);
-                return false;
+                return failed;
             }
         }
 
@@ -416,10 +413,14 @@ namespace Mail.DomainService.Mails.Office365
             return safe.Length == 0 ? "none" : safe;
         }
 
-        private void LogGraphFailure(Exception exception, MailToBeSent mailToBeSent) =>
-            LogFailure(Classify(exception), mailToBeSent, exception, Describe(exception));
+        private MailSendResult FailGraph(Exception exception, MailToBeSent mailToBeSent) =>
+            Fail(Classify(exception), mailToBeSent, exception, Describe(exception));
 
-        private void LogFailure(string code, MailToBeSent mailToBeSent, Exception exception, string? reason = null) =>
+        /// <summary>Writes the one classified line and returns the same code, so the two never differ.</summary>
+        private MailSendResult Fail(string code, MailToBeSent mailToBeSent, Exception exception, string? reason = null)
+        {
             Office365FailureLog.Write(_logger, code, mailToBeSent, GraphHost, GraphPort, exception, reason);
+            return MailSendResult.Failed(code);
+        }
     }
 }

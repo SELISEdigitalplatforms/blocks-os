@@ -412,7 +412,7 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", key.KeyName, key.ModuleId, ex.Message);
+                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", LogSafe.Value(key.KeyName), LogSafe.Value(key.ModuleId), ex.Message);
                     errors[index] = KeyErrorLine(key, ex.Message);
                 }
             }
@@ -575,7 +575,7 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", save.Key.KeyName, save.Key.ModuleId, ex.Message);
+                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", LogSafe.Value(save.Key.KeyName), LogSafe.Value(save.Key.ModuleId), ex.Message);
                     errors[save.Index] = KeyErrorLine(save.Key, ex.Message);
                 }
             }
@@ -993,6 +993,8 @@ namespace Localization.DomainService.Services
 
         public async Task<TranslationRunResult> ChangeAll(TranslateAllEvent request)
         {
+            // One model for the whole run, all pages included.
+            await using var modelScope = await _assistantService.BeginModelScopeAsync();
             List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
             // The source is the tenant's default language, resolved before any read: without one (or with an
@@ -1038,7 +1040,7 @@ namespace Localization.DomainService.Services
                 }
 
                 var resourceKeys = new List<BlocksLanguageKey>();
-                var outcome = await ProcessResourceKeysAsync(dbResourceKeys.AsEnumerable().Select(key => (planningRequest, key)).ToList(), languageSetting, resourceKeys);
+                var outcome = await ProcessResourceKeysAsync(dbResourceKeys.AsEnumerable().Select(key => (planningRequest, key)).ToList(), languageSetting, resourceKeys, batched: true);
                 notTranslatedCount += outcome.NotTranslatedCount;
 
                 if (resourceKeys.Any())
@@ -1115,6 +1117,8 @@ namespace Localization.DomainService.Services
             string? sourceLanguage = null;
             try
             {
+                // One model for the whole event.
+                await using var modelScope = await _assistantService.BeginModelScopeAsync();
                 List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
                 sourceLanguage = ResolveSourceLanguage(languageSetting, request.DefaultLanguage);
@@ -1180,6 +1184,8 @@ namespace Localization.DomainService.Services
             string? sourceLanguage = null;
             try
             {
+                // One model for the whole event (at most 1,000 keys).
+                await using var modelScope = await _assistantService.BeginModelScopeAsync();
                 List<Language> languageSetting = await _languageManagementService.GetLanguagesAsync();
 
                 sourceLanguage = ResolveSourceLanguage(languageSetting, request.DefaultLanguage);
@@ -1192,13 +1198,8 @@ namespace Localization.DomainService.Services
                 var originalResourceKeys = new Dictionary<string, BlocksLanguageKey>();
                 var keysToTranslate = new List<(TranslateAllEvent, BlocksLanguageKey)>();
 
-                foreach (var keyId in request.KeyIds)
+                foreach (var (keyId, resourceKey) in await LoadKeysInRequestOrderAsync(request.KeyIds))
                 {
-                    var resourceKey = await _keyRepository.GetUilmResourceKey(
-                        x => x.ItemId == keyId,
-                        BlocksContext.GetContext()?.TenantId ?? ""
-                    );
-
                     if (resourceKey == null)
                     {
                         _logger.LogWarning("TranslateBlocksLanguageKeys: Key with ID {KeyId} not found", keyId);
@@ -1222,7 +1223,7 @@ namespace Localization.DomainService.Services
                     keysToTranslate.Add((translateAllEvent, resourceKey));
                 }
 
-                var outcome = await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList);
+                var outcome = await ProcessResourceKeysAsync(keysToTranslate, languageSetting, uilmResourceKeyList, batched: true);
 
                 var skippedCount = 0;
                 if (uilmResourceKeyList.Any())
@@ -1244,6 +1245,25 @@ namespace Localization.DomainService.Services
                 _logger.LogError(ex, "Error occurred while bulk translating BlocksLanguageKeys");
                 return TranslationRunResult.Failed(sourceLanguage);
             }
+        }
+
+        /// <summary>
+        /// The event's keys with one <see cref="IKeyRepository.GetKeysByIdsAsync"/> query (none for an empty list), in
+        /// the request's order (the query has none); a missing id is paired with null. An id named twice is read once.
+        /// </summary>
+        private async Task<List<(string KeyId, BlocksLanguageKey? Key)>> LoadKeysInRequestOrderAsync(List<string>? keyIds)
+        {
+            // A null id stays in the list as "" and is reported not found, as the per-key read did.
+            var ids = (keyIds ?? new List<string>()).Select(id => id ?? string.Empty).Distinct(StringComparer.Ordinal).ToList();
+            var stored = ids.Where(id => id.Length > 0).ToList();
+            if (stored.Count == 0) return ids.Select(id => (id, (BlocksLanguageKey?)null)).ToList();
+
+            var byId = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
+            foreach (var key in await _keyRepository.GetKeysByIdsAsync(stored) ?? new List<BlocksLanguageKey>())
+            {
+                if (key?.ItemId != null) byId.TryAdd(key.ItemId, key);
+            }
+            return ids.Select(id => (id, byId.GetValueOrDefault(id))).ToList();
         }
 
         public async Task<TranslationRunResult?> CompleteTranslateBlocksLanguageKeysBatchAsync(TranslateBlocksLanguageKeysEvent request, TranslationRunResult result)
@@ -1390,19 +1410,29 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>
+        /// Test seam (integration tests only): sends Translate All and bulk translate through the one-at-a-time path
+        /// even with glossary enforcement on, for comparing it with the batched path. There is no configuration for it.
+        /// </summary>
+        internal bool BatchTranslationDisabled { get; set; }
+
+        /// <summary>
         /// Translates the missing resources of several keys. All the AI calls are started together and the
         /// assistant caps how many run at once; the answers are then applied one at a time, in key and
         /// language order, exactly as the one-call-at-a-time loop applied them. Only the waiting overlaps.
+        /// With <paramref name="batched"/> (Translate All and bulk translate) and glossary enforcement on, the
+        /// assistant translates the items in batches instead of one call per item.
         /// </summary>
         private async Task<TranslationOutcome> ProcessResourceKeysAsync(IReadOnlyList<(TranslateAllEvent Request, BlocksLanguageKey Key)> items,
-            List<Language> languageSetting, List<BlocksLanguageKey> uilmResourceKeyList)
+            List<Language> languageSetting, List<BlocksLanguageKey> uilmResourceKeyList, bool batched = false)
         {
             var plans = items.Select(item => PlanResourceKey(item.Request, item.Key, languageSetting)).ToList();
             var moduleDescriptions = await GetModuleDescriptionsAsync(plans.Where(plan => plan.MissingResources.Count > 0).ToList());
 
-            var translations = await Task.WhenAll(plans.SelectMany(plan => plan.MissingResources.Select(missing =>
-                FetchMissingResourceAsync(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
-                    moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? "")))));
+            var translations = batched && !BatchTranslationDisabled && TerminologyService?.IsEnforcementEnabled == true
+                ? await FetchMissingResourcesBatchedAsync(plans, languageSetting, moduleDescriptions)
+                : await Task.WhenAll(plans.SelectMany(plan => plan.MissingResources.Select(missing =>
+                    FetchMissingResourceAsync(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
+                        moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? "")))));
 
             var outcome = new TranslationOutcome();
             var writtenPlans = new List<KeyTranslationPlan>();
@@ -1678,23 +1708,105 @@ namespace Localization.DomainService.Services
         private async Task<MissingResourceTranslation> FetchMissingResourceAsync(TranslateAllEvent request, BlocksLanguageKey resourceKey,
             Resource? defaultResource, Resource missingResource, List<Language> languageSetting, string? moduleDescription = null)
         {
+            var query = ConstructMissingQuery(request, resourceKey, defaultResource, missingResource, languageSetting, moduleDescription);
+            if (query == null)
+            {
+                return new MissingResourceTranslation(false, null);
+            }
+
+            var suggestion = await _assistantService.SuggestTranslation(query);
+            return new MissingResourceTranslation(true, suggestion);
+        }
+
+        /// <summary>
+        /// The suggestion request for one missing resource, or null (logged) when the target or the source language has
+        /// no configured name: no AI call is made for it.
+        /// </summary>
+        private SuggestLanguageRequest? ConstructMissingQuery(TranslateAllEvent request, BlocksLanguageKey resourceKey,
+            Resource? defaultResource, Resource missingResource, List<Language> languageSetting, string? moduleDescription)
+        {
             var languageName = languageSetting?.FirstOrDefault(x => x.LanguageCode == missingResource.Culture)?.LanguageName;
 
             if (string.IsNullOrEmpty(languageName))
             {
                 _logger.LogError("ChangeAll: No language name found for languageCode {MisssingResourceCulture}", missingResource.Culture);
-                return new MissingResourceTranslation(false, null);
+                return null;
             }
 
             // The source is resolved like the destination: without its name the AI would be asked to translate "from  to ...".
             if (string.IsNullOrEmpty(GetSourceLanguageName(languageSetting, request.DefaultLanguage)))
             {
                 _logger.LogError("ChangeAll: No language name found for source languageCode {SourceCulture}", request.DefaultLanguage);
-                return new MissingResourceTranslation(false, null);
+                return null;
             }
 
-            var suggestion = await _assistantService.SuggestTranslation(ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription));
-            return new MissingResourceTranslation(true, suggestion);
+            return ConstructQuery(request, resourceKey, defaultResource, missingResource, languageName, languageSetting, moduleDescription);
+        }
+
+        /// <summary>
+        /// The batched AI calls for every missing resource of the plans, in the same order as the one-at-a-time path:
+        /// the per-pair language checks first, then one <see cref="IAssistantService.SuggestTranslations"/> for the rest.
+        /// Logs the job's batching counters and each batch fallback or failure (counts, key ids and codes only).
+        /// </summary>
+        private async Task<MissingResourceTranslation[]> FetchMissingResourcesBatchedAsync(List<KeyTranslationPlan> plans,
+            List<Language> languageSetting, Dictionary<string, string> moduleDescriptions)
+        {
+            var translations = new List<MissingResourceTranslation>();
+            var queries = new List<SuggestLanguageRequest>();
+            var positions = new List<int>();
+            var keyIds = new List<string?>();
+            foreach (var plan in plans)
+            {
+                foreach (var missing in plan.MissingResources)
+                {
+                    var query = ConstructMissingQuery(plan.Request, plan.Key, plan.DefaultResource, missing, languageSetting,
+                        moduleDescriptions.GetValueOrDefault(plan.Key.ModuleId ?? ""));
+                    if (query != null)
+                    {
+                        positions.Add(translations.Count);
+                        queries.Add(query);
+                        keyIds.Add(plan.Key.ItemId);
+                    }
+                    translations.Add(new MissingResourceTranslation(false, null));
+                }
+            }
+
+            if (queries.Count == 0)
+            {
+                return translations.ToArray();
+            }
+
+            var batch = await _assistantService.SuggestTranslations(queries);
+            for (var index = 0; index < queries.Count; index++)
+            {
+                translations[positions[index]] = new MissingResourceTranslation(true, batch.Results[index]);
+            }
+            LogBatchJob(batch, keyIds);
+            return translations.ToArray();
+        }
+
+        private void LogBatchJob(BatchSuggestionResult batch, List<string?> keyIds)
+        {
+            var stats = batch.Stats;
+            foreach (var batchEvent in stats.Events)
+            {
+                var ids = string.Join(",", batchEvent.QueryIndexes.Select(index => keyIds[index]).Distinct(StringComparer.Ordinal));
+                if (batchEvent.IsFailure)
+                {
+                    _logger.LogWarning("Translate: a batch call failed ({Reason}, error {ErrorCode}); {ItemCount} items of a batch of {BatchSize} are not translated; keys {KeyIds}",
+                        batchEvent.Reason, batchEvent.ErrorCode ?? "none", batchEvent.QueryIndexes.Count, batchEvent.BatchSize, ids);
+                }
+                else
+                {
+                    _logger.LogWarning("Translate: a batch answer could not be used ({Reason}, error {ErrorCode}); {ItemCount} items of a batch of {BatchSize} are translated one at a time; keys {KeyIds}",
+                        batchEvent.Reason, batchEvent.ErrorCode ?? "none", batchEvent.QueryIndexes.Count, batchEvent.BatchSize, ids);
+                }
+            }
+
+            var singlePath = string.Join(", ", stats.SinglePathItems.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+            var notTranslated = batch.Results.Count(result => result == null || result.NotSent || string.IsNullOrWhiteSpace(result.Content));
+            _logger.LogInformation("Translate: {ItemCount} items, {Batches} batches in {BatchCalls} batch calls, {CorrectionBatches} correction batches, single path [{SinglePath}], {NotTranslated} not translated",
+                batch.Results.Count, stats.Batches, stats.BatchCalls, stats.CorrectionBatches, singlePath.Length == 0 ? "none" : singlePath, notTranslated);
         }
 
         /// <summary>
@@ -2276,7 +2388,8 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// Imports a stored key file (SPEC20 §6.1, §6.7). JSON, CSV and XLSX go through <see cref="UilmImportAnalyzer"/>,
-        /// as the review does: the counts of the result are the comparison's. XLF keeps its own path. Never throws for a
+        /// as the review does: the counts of the result are the comparison's. XLF is imported only from an applied review
+        /// (<c>XLF_REVIEW_REQUIRED</c> otherwise, spec #416 §6.5). Never throws for a
         /// refused file; a write failure is reported as <c>PARTIALLY_APPLIED</c> after the touched modules are recounted.
         /// </summary>
         public async Task<UilmImportResult> ImportUilmFileWithResultAsync(UilmImportEvent request)
@@ -2300,12 +2413,14 @@ namespace Localization.DomainService.Services
             }
 
             var extension = Path.GetExtension(fileData.Name ?? string.Empty);
-            if (extension.Equals(".xlf", StringComparison.OrdinalIgnoreCase))
+            var format = UilmImportAnalyzer.FormatOf(fileData.Name);
+            if (format == UilmImportAnalyzer.FormatXlf)
             {
-                return await ImportXlfFileWithResultAsync(fileData).ConfigureAwait(false);
+                // XLF is imported only from its review (spec #416 §6.5); this also ends a job queued before the deploy.
+                LogImportRefused(_logger, nameof(ImportUilmFileWithResultAsync), fileData.ItemId, fileData.Name, UilmImportErrorCodes.XlfReviewRequired);
+                return UilmImportResult.Failed(UilmImportErrorCodes.XlfReviewRequired);
             }
 
-            var format = UilmImportAnalyzer.FormatOf(fileData.Name);
             if (format is null)
             {
                 LogUnsupportedImportFileType(_logger, extension, request.FileId);
@@ -2361,18 +2476,6 @@ namespace Localization.DomainService.Services
                 return UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
             }
             return await ImportReviewRowsAsync(review, reviewRepository, request.ProjectKey).ConfigureAwait(false);
-        }
-
-        private async Task<UilmImportResult> ImportXlfFileWithResultAsync(FileResponse fileData)
-        {
-            var stream = await GetFileStream(fileData).ConfigureAwait(false);
-            if (stream is null)
-            {
-                return UilmImportResult.Failed(UilmImportErrorCodes.FileDownloadFailed);
-            }
-            return await ImportXlfFile(stream, fileData).ConfigureAwait(false)
-                ? new UilmImportResult()
-                : UilmImportResult.Failed(UilmImportErrorCodes.ImportFailed);
         }
 
         private void LogImportParseRefusal(string method, FileResponse fileData, string code, UilmImportException? refusal)
@@ -2904,513 +3007,6 @@ namespace Localization.DomainService.Services
             }
         }
 
-        private async Task<bool> ImportXlfFile(Stream stream, FileResponse fileData)
-        {
-            var progress = BeginImport();
-            try
-            {
-                // Validate filename pattern - only accept messages.xlf (base) or messages.{lang}.xlf (language files)
-                if (!IsValidXlfFileName(fileData.Name, out var extractedLanguageCode, out var isBaseFile))
-                {
-                    _logger.LogWarning("ImportXlfFile: Ignoring file {FileName} - filename does not match expected pattern (messages.xlf or messages.{{lang}}.xlf)", fileData.Name);
-                    return false;
-                }
-
-                // Get all languages from the database for mapping
-                var dbLanguages = await _languageManagementService.GetLanguagesAsync();
-
-                // Map the extracted language code to the full database language code
-                string? mappedLanguageCode = null;
-                if (!isBaseFile && !string.IsNullOrEmpty(extractedLanguageCode))
-                {
-                    mappedLanguageCode = MapToDbLanguageCode(extractedLanguageCode, dbLanguages);
-                    if (mappedLanguageCode == null)
-                    {
-                        _logger.LogWarning("ImportXlfFile: No matching language found in database for language code '{LanguageCode}' from file {FileName}. Ignoring file.",
-                            extractedLanguageCode, fileData.Name);
-                        return false;
-                    }
-                    else
-                    {
-                        _logger.LogInformation("ImportXlfFile: Mapped language code '{OriginalCode}' to '{MappedCode}'",
-                            extractedLanguageCode, mappedLanguageCode);
-                    }
-                }
-
-                _logger.LogInformation("ImportXlfFile: Processing file {FileName}, IsBaseFile: {IsBaseFile}, TargetLanguage: {TargetLanguage}",
-                    fileData.Name, isBaseFile, mappedLanguageCode ?? "N/A");
-
-                var languageJsonModels = ExtractModelsFromXlf(stream, mappedLanguageCode, isBaseFile, dbLanguages);
-                var dbApplications = await GetLanguageApplications(null);
-                await ProcessXlfFile(dbApplications, languageJsonModels);
-
-                _logger.LogInformation("ImportXlfFile: Successfully imported FileId:{Id}, FileName: {Name}", fileData.ItemId, fileData.Name);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                await ReportImportFailureAsync("ImportXlfFile", fileData, progress, ex).ConfigureAwait(false);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Maps a language code extracted from filename to the full language code in the database.
-        /// Supports matching by:
-        /// - Exact match (e.g., "de-DE" matches "de-DE")
-        /// - Prefix match (e.g., "de" matches "de-DE")
-        /// - Case-insensitive matching
-        /// </summary>
-        /// <param name="fileLanguageCode">Language code extracted from filename (e.g., "de", "en", "de-DE")</param>
-        /// <param name="dbLanguages">List of languages from database</param>
-        /// <returns>The matched database language code, or null if no match found</returns>
-        private static string? MapToDbLanguageCode(string? fileLanguageCode, List<Language>? dbLanguages)
-        {
-            if (string.IsNullOrEmpty(fileLanguageCode) || dbLanguages == null || !dbLanguages.Any())
-                return null;
-
-            // First, try exact match (case-insensitive)
-            var exactMatch = dbLanguages.FirstOrDefault(l =>
-                string.Equals(l.LanguageCode, fileLanguageCode, StringComparison.OrdinalIgnoreCase));
-            if (exactMatch != null)
-                return exactMatch.LanguageCode;
-
-            // Second, try prefix match (e.g., "de" matches "de-DE")
-            var prefixMatch = dbLanguages.FirstOrDefault(l =>
-                l.LanguageCode != null &&
-                l.LanguageCode.StartsWith(fileLanguageCode + "-", StringComparison.OrdinalIgnoreCase));
-            if (prefixMatch != null)
-                return prefixMatch.LanguageCode;
-
-            return null;
-        }
-
-        /// <summary>
-        /// Validates if the XLF filename matches the expected pattern.
-        /// Base file must be exactly "messages.xlf"
-        /// Language files must be exactly "messages.{languageCode}.xlf" (e.g., messages.de.xlf, messages.en.xlf)
-        /// </summary>
-        /// <param name="fileName">The filename to validate</param>
-        /// <param name="languageCode">Output: the extracted language code (null for base file)</param>
-        /// <param name="isBaseFile">Output: true if this is the base file (messages.xlf)</param>
-        /// <returns>True if the filename matches the expected pattern, false otherwise</returns>
-        private static bool IsValidXlfFileName(string fileName, out string? languageCode, out bool isBaseFile)
-        {
-            languageCode = null;
-            isBaseFile = false;
-
-            if (string.IsNullOrEmpty(fileName))
-                return false;
-
-            // Check for exact base file name: messages.xlf
-            if (fileName.Equals("messages.xlf", StringComparison.OrdinalIgnoreCase))
-            {
-                isBaseFile = true;
-                return true;
-            }
-
-            // Check for language file pattern: messages.{lang}.xlf
-            if (!fileName.StartsWith("messages.", StringComparison.OrdinalIgnoreCase) ||
-                !fileName.EndsWith(".xlf", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            // Extract language code from messages.{lang}.xlf
-            var nameWithoutExtension = fileName[..^4]; // Remove .xlf
-            var parts = nameWithoutExtension.Split('.');
-
-            // Should be exactly ["messages", "lang"] - no additional parts
-            if (parts.Length != 2)
-                return false;
-
-            var potentialLanguage = parts[1];
-
-            // Language codes are typically 2-5 characters (e.g., "en", "de", "fr", "en-US", "zh-CN")
-            // They should contain only letters and possibly a hyphen
-            if (potentialLanguage.Length >= 2 && potentialLanguage.Length <= 10 &&
-                potentialLanguage.All(c => char.IsLetter(c) || c == '-'))
-            {
-                languageCode = potentialLanguage;
-                return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Extracts language models from XLF file.
-        /// </summary>
-        /// <param name="stream">The XLF file stream</param>
-        /// <param name="targetLanguageFromFileName">The target language extracted from filename and mapped to DB (null for base files)</param>
-        /// <param name="isBaseFile">Whether this is a base file (keys only, no translations)</param>
-        /// <param name="dbLanguages">List of languages from database for mapping source language</param>
-        /// <returns>List of language models extracted from the file</returns>
-        private static List<LanguageJsonModel> ExtractModelsFromXlf(Stream stream, string? targetLanguageFromFileName = null, bool isBaseFile = false, List<Language>? dbLanguages = null)
-        {
-            var memoryStream = stream as MemoryStream;
-            var dataStream = new MemoryStream();
-            dataStream.Write(memoryStream.ToArray(), 0, memoryStream.ToArray().Length);
-            dataStream.Seek(0, SeekOrigin.Begin);
-
-            XNamespace ns = "urn:oasis:names:tc:xliff:document:1.2";
-            var document = XDocument.Load(dataStream);
-
-            var languageJsonModels = new Dictionary<string, LanguageJsonModel>();
-
-            // Parse all <file> elements
-            var fileElements = document.Root?.Elements(ns + "file");
-            if (fileElements == null)
-            {
-                return new List<LanguageJsonModel>();
-            }
-
-            foreach (var fileElement in fileElements)
-            {
-                // Use target language from filename if provided (already mapped), otherwise fall back to XML attribute and map it
-                var targetLanguage = targetLanguageFromFileName ??
-                    MapToDbLanguageCode(fileElement.Attribute("target-language")?.Value, dbLanguages) ??
-                    fileElement.Attribute("target-language")?.Value;
-                var moduleName = fileElement.Attribute("original")?.Value;
-
-                var body = fileElement.Element(ns + "body");
-                if (body == null) continue;
-
-                // Parse all <trans-unit> elements
-                var transUnits = body.Elements(ns + "trans-unit");
-                foreach (var transUnit in transUnits)
-                {
-                    var transUnitId = transUnit.Attribute("id")?.Value;
-                    // Trim whitespace from keyName to prevent duplicate entries due to leading/trailing spaces
-                    var keyName = transUnit.Element(ns + "source")?.Value?.Trim();
-                    if (string.IsNullOrEmpty(keyName)) continue;
-
-                    // Extract ItemId from trans-unit id (format: ItemId_Culture)
-
-                    var targetElement = transUnit.Element(ns + "target");
-                    var noteElements = transUnit.Elements(ns + "note");
-
-                    var targetValue = targetElement?.Value;
-                    var targetState = targetElement?.Attribute("state")?.Value;
-
-                    // Extract metadata from notes
-                    var routes = new List<string>();
-                    int characterLength = 0;
-
-                    foreach (var note in noteElements)
-                    {
-                        var noteValue = note.Value;
-                        if (noteValue.StartsWith("Module:"))
-                        {
-                            // Module name is already in fileElement.Attribute("original")
-                        }
-                        else if (noteValue.StartsWith("Routes:"))
-                        {
-                            var routesStr = noteValue.Replace("Routes:", "").Trim();
-                            routes = routesStr.Split(',').Select(r => r.Trim()).ToList();
-                        }
-                        else if (noteValue.StartsWith("CharacterLength:"))
-                        {
-                            var charLengthStr = noteValue.Replace("CharacterLength:", "").Trim();
-                            int.TryParse(charLengthStr, out characterLength);
-                        }
-                    }
-
-                    // Create or update LanguageJsonModel
-                    if (!languageJsonModels.ContainsKey(keyName))
-                    {
-                        languageJsonModels[keyName] = new LanguageJsonModel
-                        {
-                            _id = transUnitId,
-                            Module = moduleName,
-                            KeyName = keyName,
-                            Resources = new List<Resource>().ToArray(),
-                            Routes = routes,
-                            IsPartiallyTranslated = targetState == "needs-translation"
-                        };
-                    }
-
-                    var model = languageJsonModels[keyName];
-
-                    // Add or update resources
-                    var resourceList = model.Resources?.ToList() ?? new List<Resource>();
-
-                    // For base files, only import the key without any translations
-                    // Do not add any language resources - existing translations should be preserved
-                    if (isBaseFile)
-                    {
-                        // Base file: just import the key, no resources added
-                        // The key will be created/updated but existing translations are preserved via MergeResources
-                    }
-                    else
-                    {
-                        if (!string.IsNullOrEmpty(targetLanguage))
-                        {
-                            var targetResource = resourceList.FirstOrDefault(r => r.Culture == targetLanguage);
-                            if (targetResource == null)
-                            {
-                                resourceList.Add(new Resource
-                                {
-                                    Culture = targetLanguage,
-                                    Value = targetValue ?? string.Empty,
-                                    CharacterLength = characterLength
-                                });
-                            }
-                            else
-                            {
-                                // Update existing target resource
-                                targetResource.Value = targetValue ?? string.Empty;
-                                targetResource.CharacterLength = characterLength;
-                            }
-                        }
-                    }
-
-                    model.Resources = resourceList.ToArray();
-                }
-            }
-
-            return languageJsonModels.Values.ToList();
-        }
-
-        /// <summary>
-        /// Processes XLF file data using atomic upsert operations for concurrent import safety.
-        /// This is a separate function from ProcessJsonFile to handle XLF-specific requirements.
-        /// </summary>
-        private async Task ProcessXlfFile(List<BlocksLanguageModule> dbApplications, List<LanguageJsonModel> languageJsonModels)
-        {
-            var uilmApplicationsToBeInserted = new List<BlocksLanguageModule>();
-            var uilmApplicationsToBeUpdated = new List<BlocksLanguageModule>();
-
-            // Collect all keys to be upserted - we don't need to separate insert/update anymore
-            // The upsert operation handles both cases atomically with resource merging
-            var allResourceKeys = new List<BlocksLanguageKey>();
-            var resourceKeysWithoutId = new List<BlocksLanguageKey>();
-            var uilmResourceKeys = new List<BlocksLanguageKey>();
-            var oldUilmResourceKeys = new List<BlocksLanguageKey>();
-
-            // Batch fetch existing keys to reduce DB round trips
-            var keyIdentifiers = languageJsonModels
-                .Select(m => new { ModuleId = m.ModuleId, KeyName = m.KeyName })
-                .Distinct()
-                .ToList();
-
-            // Get all existing keys in one query for timeline tracking
-            var existingKeysDict = new Dictionary<string, BlocksLanguageKey>();
-            if (keyIdentifiers.Any())
-            {
-                var moduleIds = keyIdentifiers.Select(k => k.ModuleId).Distinct().ToList();
-                var existingKeys = await _keyRepository.GetUilmResourceKeys(
-                    x => moduleIds.Contains(x.ModuleId),
-                    _blocksBaseCommand?.ClientTenantId);
-
-                foreach (var key in existingKeys)
-                {
-                    var lookupKey = $"{key.ModuleId}|{key.KeyName}";
-                    existingKeysDict.TryAdd(lookupKey, key);
-                }
-            }
-
-            foreach (var languageJsonModel in languageJsonModels)
-            {
-                var id = languageJsonModel._id;
-                var appId = languageJsonModel.ModuleId;
-                var isPartiallyTranslated = languageJsonModel.IsPartiallyTranslated;
-                var moduleName = languageJsonModel?.Module;
-                var keyName = languageJsonModel.KeyName;
-
-                appId = HandleUilmApplication(dbApplications, uilmApplicationsToBeInserted, uilmApplicationsToBeUpdated, appId, isPartiallyTranslated,
-                    moduleName);
-
-                // Look up existing key from pre-fetched dictionary
-                var lookupKey = $"{appId}|{keyName}";
-                existingKeysDict.TryGetValue(lookupKey, out var olduilmResourceKey);
-
-                // Build the resource key - resources will be merged atomically by the upsert
-                // We pass the new resources only; the DB-level merge handles combining with existing
-                BlocksLanguageKey uilmResourceKey = new()
-                {
-                    KeyName = keyName,
-                    Resources = languageJsonModel.Resources, // Don't merge here - let upsert handle it atomically
-                    ItemId = olduilmResourceKey?.ItemId ?? id ?? Guid.NewGuid().ToString(),
-                    ModuleId = appId,
-                    IsPartiallyTranslated = isPartiallyTranslated,
-                    CreateDate = olduilmResourceKey?.CreateDate ?? DateTime.UtcNow,
-                    LastUpdateDate = DateTime.UtcNow,
-                    Value = string.Empty,
-                    Routes = languageJsonModel.Routes ?? olduilmResourceKey?.Routes,
-                    TenantId = CurrentTenantId
-                };
-
-                allResourceKeys.Add(uilmResourceKey);
-
-                // Track for timeline - separate into existing vs new for proper logging
-                if (olduilmResourceKey == null)
-                {
-                    resourceKeysWithoutId.Add(uilmResourceKey);
-                }
-                else
-                {
-                    oldUilmResourceKeys.Add(olduilmResourceKey);
-                    uilmResourceKeys.Add(uilmResourceKey);
-                }
-            }
-
-            // Save modules before keys so imported keys never reference a module that isn't stored yet.
-            // A module whose name another import already took is reused, and its keys move to it.
-            var validUilmApplicationsToBeInserted = uilmApplicationsToBeInserted.Where(x => x != null && x.ModuleName != null).DistinctBy(x => x.ModuleName).ToList();
-            var validUilmApplicationsToBeUpdated = uilmApplicationsToBeUpdated.Where(x => x != null && x.ModuleName != null).DistinctBy(x => x.ModuleName).ToList();
-            var progress = _importProgress.Value;
-            progress?.StartWriting(validUilmApplicationsToBeInserted.Concat(validUilmApplicationsToBeUpdated), uilmResourceKeys, resourceKeysWithoutId);
-            await InsertNewModulesBeforeKeysAsync(validUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
-            // A module whose name was taken was swapped for the existing one; count that one too.
-            progress?.Touch(validUilmApplicationsToBeInserted, uilmResourceKeys, resourceKeysWithoutId);
-            await SaveUilmApplication(validUilmApplicationsToBeInserted, validUilmApplicationsToBeUpdated, newModulesAlreadyInserted: true);
-
-            await SaveXlfResourceKeys(uilmResourceKeys, resourceKeysWithoutId, oldUilmResourceKeys);
-            await UpdateUilmApplicationKeyCounts(validUilmApplicationsToBeInserted, validUilmApplicationsToBeUpdated);
-        }
-
-        /// <summary>
-        /// Saves XLF resource keys using atomic upsert operations for concurrent import safety.
-        /// This is a separate function from SaveUilmResourceKey to handle XLF-specific requirements.
-        /// </summary>
-        private async Task SaveXlfResourceKeys(List<BlocksLanguageKey> uilmResourceKeys, List<BlocksLanguageKey> resourceKeysWithoutId, List<BlocksLanguageKey> oldUilmResourceKeys = null)
-        {
-            var importOperationId = Guid.NewGuid().ToString();
-
-            // Combine all keys and use upsert with merge to handle concurrent imports safely
-            var allKeys = new List<BlocksLanguageKey>();
-            allKeys.AddRange(uilmResourceKeys);
-            allKeys.AddRange(resourceKeysWithoutId);
-
-            if (allKeys.Any())
-            {
-                // Use upsert with resource merging - this is atomic and handles concurrent imports
-                var (upsertedCount, modifiedCount) = await _keyRepository.UpsertResourceKeysWithMergeAsync(allKeys, _blocksBaseCommand?.ClientTenantId);
-
-                // Create timeline entries for all keys
-                foreach (var resourceKey in uilmResourceKeys)
-                {
-                    try
-                    {
-                        await CreateKeyTimelineEntryAsync(oldUilmResourceKeys?.FirstOrDefault(x => x.ItemId == resourceKey.ItemId), resourceKey, LogFromConstants.UilmImportUpdate, importOperationId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to create timeline entry for updated Key {KeyId} during XLF import: {Error}", resourceKey.ItemId, ex.Message);
-                    }
-                }
-
-                foreach (var resourceKey in resourceKeysWithoutId)
-                {
-                    try
-                    {
-                        await CreateKeyTimelineEntryAsync(null, resourceKey, LogFromConstants.UilmImportInsert, importOperationId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to create timeline entry for new Key {KeyId} during XLF import: {Error}", resourceKey.ItemId, ex.Message);
-                    }
-                }
-
-                _logger.LogInformation("SaveXlfResourceKeys: Upserted {UpsertedCount} keys, Modified {ModifiedCount} keys", upsertedCount, modifiedCount);
-            }
-        }
-
-        private static string HandleUilmApplication(List<BlocksLanguageModule> dbApplications, List<BlocksLanguageModule> uilmApplicationsToBeInserted,
-            List<BlocksLanguageModule> uilmApplicationsToBeUpdated, string appId, bool isPartiallyTranslated, string moduleName)
-        {
-            if (string.IsNullOrWhiteSpace(appId))
-            {
-                appId = HandleApplicationWithoutAppId(dbApplications, uilmApplicationsToBeInserted, uilmApplicationsToBeUpdated, moduleName);
-            }
-            else
-            {
-                HandleApplicationWithAppId(dbApplications, uilmApplicationsToBeInserted, uilmApplicationsToBeUpdated, appId, moduleName);
-            }
-
-            return appId;
-        }
-
-        private static string HandleApplicationWithoutAppId(List<BlocksLanguageModule> dbApplications, List<BlocksLanguageModule> uilmApplicationsToBeInserted,
-            List<BlocksLanguageModule> uilmApplicationsToBeUpdated, string moduleName)
-        {
-            string appId;
-            var application = dbApplications?.FirstOrDefault(x => x.ModuleName == moduleName);
-            if (application != null)
-            {
-                appId = application.ItemId;
-                application.ModuleName = moduleName;
-
-                var alreadyAddedToUpdateList = uilmApplicationsToBeUpdated.FirstOrDefault(x => x.ModuleName == moduleName);
-                if (alreadyAddedToUpdateList is null)
-                {
-                    uilmApplicationsToBeUpdated.Add(application);
-                }
-            }
-            else
-            {
-                var alreadyInsertedToApp = uilmApplicationsToBeInserted.FirstOrDefault(x => x.ModuleName == moduleName);
-                if (alreadyInsertedToApp is null)
-                {
-                    var app = CreateImportedModule(Guid.NewGuid().ToString(), moduleName);
-
-                    uilmApplicationsToBeInserted.Add(app);
-                    appId = app.ItemId;
-                }
-                else
-                {
-                    appId = alreadyInsertedToApp.ItemId;
-                }
-            }
-
-            return appId;
-        }
-
-        private static void HandleApplicationWithAppId(List<BlocksLanguageModule> dbApplications, List<BlocksLanguageModule> uilmApplicationsToBeInserted, List<BlocksLanguageModule> uilmApplicationsToBeUpdated,
-            string appId, string moduleName)
-        {
-            var application = dbApplications?.FirstOrDefault(x => x.ItemId == appId);
-            if (application != null)
-            {
-                application.ModuleName = moduleName;
-
-                var alreadyAddedToUpdateList = uilmApplicationsToBeUpdated.FirstOrDefault(x => x.ItemId == appId);
-                if (alreadyAddedToUpdateList is null)
-                {
-                    uilmApplicationsToBeUpdated.Add(application);
-                }
-            }
-            else
-            {
-                var alreadyAddedToInsertList = uilmApplicationsToBeInserted.FirstOrDefault(x => x.ItemId == appId);
-                if (alreadyAddedToInsertList is null)
-                {
-                    BlocksLanguageModule uilmApplication = CreateImportedModule(appId, moduleName);
-
-                    uilmApplicationsToBeInserted.Add(uilmApplication);
-
-                }
-            }
-        }
-
-        private static BlocksLanguageModule CreateImportedModule(string itemId, string moduleName)
-        {
-            var context = BlocksContext.GetContext();
-            var now = DateTime.UtcNow;
-
-            return new BlocksLanguageModule
-            {
-                ItemId = itemId,
-                ModuleName = moduleName,
-                CreateDate = now,
-                LastUpdateDate = now,
-                CreatedBy = context?.UserId,
-                LastUpdatedBy = context?.UserId,
-                TenantId = context?.TenantId,
-            };
-        }
-
         /// <summary>
         /// Merges resources from import with existing resources.
         /// New resources override existing ones for the same culture.
@@ -3720,7 +3316,7 @@ namespace Localization.DomainService.Services
 
             if (invalidCollections.Any())
             {
-                _logger.LogWarning("Delete collections operation ended - Invalid collections specified: {InvalidCollections}", string.Join(", ", invalidCollections));
+                _logger.LogWarning("Delete collections operation ended - Invalid collections specified: {InvalidCollections}", LogSafe.Value(string.Join(", ", invalidCollections)));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
@@ -3737,7 +3333,7 @@ namespace Localization.DomainService.Services
 
                 var totalDeleted = deleteResults.Values.Sum();
                 _logger.LogInformation("Delete collections operation completed successfully. Collections: {Collections}, Total records deleted: {TotalDeleted}",
-                    string.Join(", ", request.Collections), totalDeleted);
+                    LogSafe.Value(string.Join(", ", request.Collections)), totalDeleted);
 
                 return new BaseMutationResponse
                 {
@@ -3760,7 +3356,7 @@ namespace Localization.DomainService.Services
 
         public async Task<BaseMutationResponse> RollbackAsync(RollbackRequest request)
         {
-            _logger.LogInformation("Rollback operation started for ItemId: {ItemId}", request.ItemId);
+            _logger.LogInformation("Rollback operation started for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
 
             try
             {
@@ -3769,7 +3365,7 @@ namespace Localization.DomainService.Services
 
                 if (timeline == null)
                 {
-                    _logger.LogWarning("Rollback failed - No timeline found for ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback failed - No timeline found for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3782,7 +3378,7 @@ namespace Localization.DomainService.Services
 
                 if (timeline.LogFrom == LogFromConstants.KeyBulkMove)
                 {
-                    _logger.LogWarning("Rollback rejected - Move entries cannot be rolled back. ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback rejected - Move entries cannot be rolled back. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3795,7 +3391,7 @@ namespace Localization.DomainService.Services
 
                 if (timeline.PreviousData == null || string.IsNullOrEmpty(timeline.PreviousData.ItemId))
                 {
-                    _logger.LogWarning("Rollback failed - No previous data available for ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback failed - No previous data available for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3827,7 +3423,7 @@ namespace Localization.DomainService.Services
                 if (string.IsNullOrEmpty(entryModuleId)) entryModuleId = currentKey.ModuleId;
                 if (!string.IsNullOrEmpty(timeline.PreviousData.ModuleId) && timeline.PreviousData.ModuleId != entryModuleId)
                 {
-                    _logger.LogWarning("Rollback rejected - the entry moved the key to another module. ItemId: {ItemId}", request.ItemId);
+                    _logger.LogWarning("Rollback rejected - the entry moved the key to another module. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                     return new BaseMutationResponse
                     {
                         IsSuccess = false,
@@ -3843,7 +3439,7 @@ namespace Localization.DomainService.Services
                     var holder = await _keyRepository.GetKeyByNameAsync(timeline.PreviousData.KeyName, currentKey.ModuleId);
                     if (holder != null && holder.ItemId != currentKey.ItemId)
                     {
-                        _logger.LogWarning("Rollback rejected - another key holds the previous name. ItemId: {ItemId}", request.ItemId);
+                        _logger.LogWarning("Rollback rejected - another key holds the previous name. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                         return RollbackDuplicateNameFailure();
                     }
                 }
@@ -3863,7 +3459,7 @@ namespace Localization.DomainService.Services
                 {
                     if (!await _keyRepository.ReplaceKeyByIdAsync(currentKey, upsert: false))
                     {
-                        _logger.LogWarning("Rollback failed - Key was deleted meanwhile. ItemId: {ItemId}", request.ItemId);
+                        _logger.LogWarning("Rollback failed - Key was deleted meanwhile. ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                         return new BaseMutationResponse
                         {
                             IsSuccess = false,
@@ -3883,7 +3479,7 @@ namespace Localization.DomainService.Services
                 // Create timeline entry for the rollback operation
                 await CreateKeyTimelineEntryAsync(rollbackFromKey, currentKey, LogFromConstants.Rollback);
 
-                _logger.LogInformation("Rollback operation completed successfully for ItemId: {ItemId}", request.ItemId);
+                _logger.LogInformation("Rollback operation completed successfully for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
 
                 return new BaseMutationResponse
                 {
@@ -3892,7 +3488,7 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Rollback operation failed for ItemId: {ItemId}", request.ItemId);
+                _logger.LogError(ex, "Rollback operation failed for ItemId: {ItemId}", LogSafe.Value(request.ItemId));
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,

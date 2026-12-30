@@ -7,6 +7,7 @@ import {
   FILE_B,
   HTTP_NODE_NAMES,
   SCHEDULE_NODE_NAMES,
+  SEED_NODE_NAME,
   echoWorkflowFile,
   httpCasesWorkflowFile,
   scheduledBinaryWorkflowFile,
@@ -20,6 +21,7 @@ import {
   deleteWorkflowAt,
   deleteWorkflowNamed,
   importWorkflowFile,
+  pinNodeData,
   type ImportedWorkflow,
 } from "../../support/workflow-import";
 import { HttpRequestInspector } from "../../po/pages/http-request-inspector.page";
@@ -246,6 +248,9 @@ test.describe("workflow — HTTP Request body types (blocks-os-net-react#54)", (
             page,
             httpCasesWorkflowFile(names.a, urls.test, ids, urls.tenant),
           );
+          // The import drops pinData since 4300f126 (#284); without Seed's one item, Execute Step only starts
+          // listening ("Trigger nodes Listining", no run id; diag-http-r1). Pin it again as the file had it.
+          await pinNodeData(page, api!, workflow, SEED_NODE_NAME, [{ seed: 1 }]);
           for (const node of Object.values(HTTP_NODE_NAMES))
             await expect(editor.canvasNode(node)).toBeVisible();
           return workflow;

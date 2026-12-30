@@ -19,10 +19,20 @@ namespace DomainService.Storage
         /// <summary>Azure container names are lowercase, 3-63 chars; leaves room for the "-quarantine" suffix.</summary>
         private const int MaxTenantSegmentLength = 63 - 11;
 
+        /// <summary>Azure container names are lowercase, 3-63 chars; leaves room for the "-private" suffix.</summary>
+        private const int MaxPrivateTenantSegmentLength = 63 - 8;
+
+        /// <summary>Key prefix of every file stored with <see cref="AccessModifier.Private"/> (see <see cref="StorageKeyBuilder"/>).</summary>
+        private const string PrivateKeyPrefix = "Private/";
+
         /// <summary>Lifetime of the server-generated, never-client-visible SAS used to authorize a same-account copy off a private container.</summary>
         private static readonly TimeSpan InternalCopySasExpiry = TimeSpan.FromMinutes(5);
 
+        /// <summary>The tenant's container with anonymous blob read access. Holds `Public/...` keys (and, until they are moved, legacy `Private/...` keys).</summary>
         private readonly BlobContainerClient _containerClient;
+
+        /// <summary>Private container backing every `Private/...` final key. Never created with public access, so a private file is only reachable through a signed URL.</summary>
+        private readonly BlobContainerClient _privateContainerClient;
 
         /// <summary>Private container backing `Public/Quarantine/...`, `Private/Quarantine/...`, and `Verification/...` candidate keys. Never created with public access.</summary>
         private readonly BlobContainerClient _quarantineContainerClient;
@@ -35,8 +45,53 @@ namespace DomainService.Storage
             _containerClient = blobServiceClient.GetBlobContainerClient(tenantSegment);
             _containerClient.CreateIfNotExists(PublicAccessType.Blob);
 
+            _privateContainerClient = blobServiceClient.GetBlobContainerClient(GetPrivateContainerName(tenantSegment));
+            _privateContainerClient.CreateIfNotExists(PublicAccessType.None);
+
             _quarantineContainerClient = blobServiceClient.GetBlobContainerClient(GetQuarantineContainerName(tenantSegment));
             _quarantineContainerClient.CreateIfNotExists(PublicAccessType.None);
+        }
+
+        /// <summary>
+        /// Name of the tenant's private container: the sanitized tenant segment, trimmed so the name stays
+        /// within Azure's 63-character limit, plus "-private". The "-private" and "-quarantine" suffixes
+        /// keep it distinct from the tenant's other containers.
+        /// </summary>
+        internal static string GetPrivateContainerName(string? tenantSegment)
+        {
+            var sanitized = StorageKeySanitizer.SanitizeTenantSegment(tenantSegment);
+            var trimmed = sanitized.Length > MaxPrivateTenantSegmentLength ? sanitized[..MaxPrivateTenantSegmentLength] : sanitized;
+
+            return $"{trimmed}-private";
+        }
+
+        /// <summary>True for a key stored with <see cref="AccessModifier.Private"/>, i.e. one that must live in the private container.</summary>
+        internal static bool IsPrivateKey(string? key) =>
+            key is not null && key.StartsWith(PrivateKeyPrefix, StringComparison.Ordinal);
+
+        /// <summary>The container a key is written to: the private container for `Private/...` keys, the tenant's public container otherwise.</summary>
+        private BlobContainerClient TargetFor(string key) => IsPrivateKey(key) ? _privateContainerClient : _containerClient;
+
+        /// <summary>
+        /// Finds the blob for a read. A `Private/...` key is looked up in the private container first and,
+        /// if it is not there yet, in the public container where it was stored before private files got their
+        /// own container.
+        /// TODO: remove the legacy lookup once every `Private/...` blob has been moved to the private containers.
+        /// </summary>
+        private async Task<BlobClient?> FindExistingBlobAsync(string? key)
+        {
+            if (string.IsNullOrEmpty(key))
+                return null;
+
+            var target = TargetFor(key).GetBlobClient(key);
+            if (await target.ExistsAsync())
+                return target;
+
+            if (!IsPrivateKey(key))
+                return null;
+
+            var legacy = _containerClient.GetBlobClient(key);
+            return await legacy.ExistsAsync() ? legacy : null;
         }
 
         private static string GetQuarantineContainerName(string? tenantSegment)
@@ -52,9 +107,9 @@ namespace DomainService.Storage
 
         public async Task<Stream?> DownloadFileAsync(string fileName, string? projectKey = null, string? itemId = null, string? versionId = null)
         {
-            var blobClient = _containerClient.GetBlobClient(fileName);
+            var blobClient = await FindExistingBlobAsync(fileName);
 
-            if (await blobClient.ExistsAsync())
+            if (blobClient is not null)
             {
                 var response = await blobClient.DownloadAsync();
                 return response.Value.Content;
@@ -64,14 +119,14 @@ namespace DomainService.Storage
 
         public async Task<SignedDownloadUrl?> GetDownloadUrlAsync(DownloadUrlRequest request)
         {
-            var blobClient = _containerClient.GetBlobClient(request.FileName);
+            var blobClient = await FindExistingBlobAsync(request.FileName);
 
-            if (await blobClient.ExistsAsync())
+            if (blobClient is not null)
             {
                 var expiresAtUtc = DateTimeOffset.UtcNow.Add(request.ExpiryDuration);
                 var sasBuilder = new BlobSasBuilder
                 {
-                    BlobContainerName = _containerClient.Name,
+                    BlobContainerName = blobClient.BlobContainerName,
                     BlobName = request.FileName,
                     Resource = "b",
                     ExpiresOn = expiresAtUtc
@@ -80,7 +135,8 @@ namespace DomainService.Storage
                 sasBuilder.SetPermissions(BlobContainerSasPermissions.Read);
 
                 var sasUri = blobClient.GenerateSasUri(sasBuilder).ToString();
-                var isAnonymousPublicUrl = request.AccessModifier == AccessModifier.Public;
+                // A `Private/...` key always keeps its SAS, whatever access modifier the request carries.
+                var isAnonymousPublicUrl = request.AccessModifier == AccessModifier.Public && !IsPrivateKey(request.FileName);
 
                 return new SignedDownloadUrl
                 {
@@ -103,27 +159,61 @@ namespace DomainService.Storage
             {
                 files.Add(blob.Name);
             }
+            await foreach (var blob in _privateContainerClient.GetBlobsAsync())
+            {
+                files.Add(blob.Name);
+            }
             return files;
         }
 
         public async Task<bool> DeleteFileAsync(string fileInfo)
         {
-            var blobClient = _containerClient.GetBlobClient(fileInfo);
-            await blobClient.DeleteIfExistsAsync();
+            await TargetFor(fileInfo).GetBlobClient(fileInfo).DeleteIfExistsAsync();
+
+            // TODO: remove once every `Private/...` blob has been moved to the private containers.
+            if (IsPrivateKey(fileInfo))
+                await _containerClient.GetBlobClient(fileInfo).DeleteIfExistsAsync();
+
             return true;
         }
 
         public async Task<BlobDeleteOutcome> TryDeleteFileAsync(string key)
         {
+            var outcome = await TryDeleteFromAsync(TargetFor(key), key).ConfigureAwait(false);
+            if (!IsPrivateKey(key))
+                return outcome;
+
+            // A `Private/...` key may still sit in the public container where it was stored before private files
+            // got their own container; delete it there too so a file deleted during the move does not survive.
+            // TODO: remove once every `Private/...` blob has been moved to the private containers.
+            var legacyOutcome = await TryDeleteFromAsync(_containerClient, key).ConfigureAwait(false);
+            return CombineDeleteOutcomes(outcome, legacyOutcome);
+        }
+
+        private static async Task<BlobDeleteOutcome> TryDeleteFromAsync(BlobContainerClient container, string key)
+        {
             try
             {
-                var response = await _containerClient.GetBlobClient(key).DeleteIfExistsAsync().ConfigureAwait(false);
+                var response = await container.GetBlobClient(key).DeleteIfExistsAsync().ConfigureAwait(false);
                 return MapDeleteResult(response.Value);
             }
             catch (Exception exception) when (MapDeleteException(exception).Status != BlobDeleteStatus.Fatal)
             {
                 return MapDeleteException(exception);
             }
+        }
+
+        /// <summary>
+        /// One outcome for a key deleted from both the private and the legacy public container. A skipped
+        /// key wins (the copy that could not be deleted must be logged), then Deleted, then NotFound. Fatal
+        /// never reaches here: <see cref="TryDeleteFromAsync"/> rethrows instead.
+        /// </summary>
+        internal static BlobDeleteOutcome CombineDeleteOutcomes(BlobDeleteOutcome primary, BlobDeleteOutcome legacy)
+        {
+            if (primary.Status == BlobDeleteStatus.Skipped) return primary;
+            if (legacy.Status == BlobDeleteStatus.Skipped) return legacy;
+            if (primary.Status == BlobDeleteStatus.Deleted || legacy.Status == BlobDeleteStatus.Deleted) return BlobDeleteOutcome.Deleted;
+            return BlobDeleteOutcome.NotFound;
         }
 
         /// <summary>DeleteIfExists answers false when the blob is already gone.</summary>
@@ -144,11 +234,12 @@ namespace DomainService.Storage
 
         public string GeneratePreSignedUploadUrlAsync(string fileName, TimeSpan expiry)
         {
-            var blobClient = _containerClient.GetBlobClient(fileName);
+            var container = TargetFor(fileName);
+            var blobClient = container.GetBlobClient(fileName);
 
             var sasBuilder = new BlobSasBuilder
             {
-                BlobContainerName = _containerClient.Name,
+                BlobContainerName = container.Name,
                 BlobName = fileName,
                 Resource = "b",
                 ExpiresOn = DateTimeOffset.UtcNow.Add(expiry)
@@ -240,7 +331,7 @@ namespace DomainService.Storage
         public async Task PromoteCandidateToFinalAsync(string candidateKey, string finalKey)
         {
             var source = _quarantineContainerClient.GetBlobClient(candidateKey);
-            var destination = _containerClient.GetBlobClient(finalKey);
+            var destination = TargetFor(finalKey).GetBlobClient(finalKey);
 
             await destination.SyncCopyFromUriAsync(GenerateInternalReadSasUri(source));
         }

@@ -570,6 +570,23 @@ namespace Workflow.DomainService.Tests
             token.Should().BeNull();
         }
 
+        [Fact]
+        public void InvalidateDelegatedToken_DropsTheCachedTokenOfTheRunsGrant()
+        {
+            var grantId = DelegationConstants.GrantIdPrefix + new string('a', DelegationConstants.GrantIdRandomBytes * 2);
+            DelegatedTokenContext.Set(grantId);
+            try
+            {
+                _service.InvalidateDelegatedToken();
+
+                _delegatedTokenProvider.Verify(p => p.Invalidate(grantId), Times.Once);
+            }
+            finally
+            {
+                DelegatedTokenContext.Clear();
+            }
+        }
+
         // ---------- helpers ----------
 
         private static ClaimsPrincipal PrincipalWith(

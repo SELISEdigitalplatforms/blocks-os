@@ -2,7 +2,8 @@ namespace Configuration.DomainService.Mail.Template
 {
     public class GetAllMailTemplatesRequest
     {
-        public int PageNumber { get; set; }
+        /// <summary>1-based (story #373): an omitted page is page 1; the Api refuses a page below 1.</summary>
+        public int PageNumber { get; set; } = 1;
         public int PageSize { get; set; }
         public string? SearchKey { get; set; }
         public string? SortProperty { get; set; }

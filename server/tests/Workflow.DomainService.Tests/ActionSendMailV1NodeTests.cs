@@ -6,6 +6,12 @@ using FluentAssertions;
 using Mail.DomainService;
 using Mail.DomainService.Mails;
 using Microsoft.Extensions.DependencyInjection;
+using Mail.DomainService.Entities;
+using Mail.DomainService.Mails.Strategies;
+using Mail.DomainService.Services;
+using Mail.DomainService.Shared.Enums;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using MongoDB.Bson;
 using Proxy.DomainService.Services;
@@ -330,6 +336,54 @@ namespace Workflow.DomainService.Tests
             result.OutputItems.Should().HaveCount(2);
             result.OutputItems[0].Data.Output["Success"].AsBoolean.Should().BeFalse();
             result.OutputItems[1].Data.Output["Success"].AsBoolean.Should().BeTrue();
+        }
+
+        // ----- #377 H13: a send that throws reaches the node as a normal failed item ----
+
+        [Fact]
+        public async Task RunAsync_ASendThatThrows_WritesANormalFailedItemWithTheCode_NotAnErrorItem()
+        {
+            // Through the real MailService and SendMailService: the sender throws, which used to
+            // escape to the node's AppendErrorOutputItem. No node code changed.
+            var repository = new Mock<IMailRepository>();
+            repository.Setup(r => r.GetEmailTemplateForOrganizationAsync("welcome", "en-US", It.IsAny<string>()))
+                .ReturnsAsync(new EmailTemplateChoice(
+                    new Blocks.Genesis.Entities.Os.EmailTemplate { ItemId = "t1", Name = "welcome", Language = "en-US", TemplateSubject = "Hi", TemplateBody = "<p>Hi</p>" }, []));
+            repository.Setup(r => r.GetMailServerConfigurationForSendAsync(It.IsAny<string?>(), It.IsAny<string>()))
+                .ReturnsAsync(new MailServerConfigurationChoice(
+                    new MailServerConfiguration { ItemId = "c1", Provider = MailServiceProvider.Zoho, AccountPassword = "pass" },
+                    MailConfigurationSource.Template));
+            var sender = new Mock<IOutboundMailSender>();
+            sender.SetupGet(s => s.Provider).Returns(MailServiceProvider.Zoho);
+            sender.Setup(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>()))
+                .ThrowsAsync(new InvalidOperationException("transport bug"));
+            var attachments = new Mock<IMailAttachmentResolver>();
+            attachments.Setup(a => a.ResolveAsync(It.IsAny<IEnumerable<string>?>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+            var validator = new Mock<FluentValidation.IValidator<MailToBeSent>>();
+            validator.Setup(v => v.ValidateAsync(It.IsAny<MailToBeSent>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new FluentValidation.Results.ValidationResult());
+            var sendService = new SendMailService(
+                NullLogger<SendMailService>.Instance,
+                repository.Object,
+                new OutboundMailSenderRegistry([sender.Object]),
+                new MailSendResolvers(attachments.Object, MailSecretsTestDoubles.PasswordResolver()),
+                Mock.Of<IMessageClient>(),
+                Options.Create(new MailStatusEventOptions { Enabled = false }));
+            var mailService = new MailService(validator.Object, Mock.Of<IMessageClient>(), repository.Object, sendService, NullLogger<MailService>.Instance);
+            var items = new List<WorkflowItemExecutionEntity> { Item("a", new BsonDocument()) };
+
+            var result = await new ActionSendMailV1Node(mailService).RunAsync(Context(items));
+
+            result.IsSuccess.Should().BeTrue();
+            var item = result.OutputItems.Should().ContainSingle().Subject;
+            item.Branch.Should().Be("source");
+            var output = item.Data.Output.AsBsonDocument;
+            output.Contains("error").Should().BeFalse("an error item carries error: true; this is the node's normal item");
+            output["Success"].AsBoolean.Should().BeFalse();
+            var errors = output["Errors"].AsBsonDocument;
+            errors["Code"].AsString.Should().Be(MailFailureCode.SendFailed);
+            errors["Send"].AsString.Should().StartWith("The mail was not sent (MAIL_SEND_FAILED). Mail id: ");
+            sender.Verify(s => s.SendAsync(It.IsAny<MailToBeSent>(), It.IsAny<MailBody>()), Times.Once);
         }
     }
 }

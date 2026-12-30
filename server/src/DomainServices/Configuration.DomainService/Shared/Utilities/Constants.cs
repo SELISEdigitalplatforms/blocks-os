@@ -67,6 +67,12 @@ namespace Configuration.DomainService.Shared.Utilities
         /// </summary>
         public const string EmailTemplateQueue = "blocks_os_email_template_listener";
 
+        /// <summary>
+        /// The os worker part's transfer jobs (story #258): mail templates and notification configurations import and
+        /// export. The worker is the only host that binds it (see <see cref="WithDataTransferQueue"/>).
+        /// </summary>
+        public const string DataTransferQueue = "blocks_os_data_transfer_listener";
+
         public const string OnlyRootTenantCanManageBuiltInNotificationConfiguration = "Only_Root_Tenant_Can_Manage_Built_In_Notification_Configuration";
         public const string BuiltInNotificationConfigurationIsReadOnly = "Built_In_Notification_Configuration_Is_Read_Only";
         public const string NotificationConfigurationPropagationNotQueued = "Notification_Configuration_Propagation_Not_Queued";
@@ -111,6 +117,24 @@ namespace Configuration.DomainService.Shared.Utilities
 
             return configuration;
         }
+        /// <summary>Adds the transfer job queue (story #258) to a worker's message configuration (Rabbit or Azure).</summary>
+        public static MessageConfiguration WithDataTransferQueue(MessageConfiguration configuration)
+        {
+            if (configuration.RabbitMqConfiguration is { } rabbit &&
+                !rabbit.ConsumerSubscriptions.Any(s => s.QueueName == DataTransferQueue))
+            {
+                rabbit.ConsumerSubscriptions.Add(ConsumerSubscription.BindToQueue(DataTransferQueue));
+            }
+
+            if (configuration.AzureServiceBusConfiguration is { } azure &&
+                !azure.Queues.Contains(DataTransferQueue))
+            {
+                azure.Queues = [.. azure.Queues, DataTransferQueue];
+            }
+
+            return configuration;
+        }
+
         /// <summary>Adds the email-template queue (organization copy jobs) to a worker's message configuration (Rabbit or Azure).</summary>
         public static MessageConfiguration WithEmailTemplateQueue(MessageConfiguration configuration)
         {

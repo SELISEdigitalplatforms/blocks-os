@@ -6,6 +6,7 @@ using Monitor.DomainService.Monitor.MonitorIncidentService;
 using System.Text.Json;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Shared.Models;
+using Monitor.DomainService.Shared.Utilities;
 using System.Globalization;
 
 namespace Monitor.DomainService.Monitor.Services
@@ -74,7 +75,7 @@ namespace Monitor.DomainService.Monitor.Services
 
                 var (response, httpResponse) =
                     await _httpHelperServices.MakeHttpRequest<object>(
-                        clientName: "MonitorClient",
+                        clientName: MonitorOutboundGuard.HttpClientName,
                         url: config.Url,
                         method: method,
                         payload: payload,
@@ -142,26 +143,27 @@ namespace Monitor.DomainService.Monitor.Services
 
                 if (endDateUtc < startDateUtc)
                 {
-                    _logger.LogWarning("End date is earlier than start date. MonitorId: {MonitorId}", monitorId);
+                    _logger.LogWarning("End date is earlier than start date. MonitorId: {MonitorId}", LogValue.Clean(monitorId));
                     return FailResponse("End date cannot be earlier than start date.");
                 }
 
                 var monitorConfig = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfig == null)
+                // Another project's monitor is answered exactly like a missing one.
+                if (monitorConfig == null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfig))
                 {
-                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
+                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", LogValue.Clean(monitorId));
                     return FailResponse($"Monitor configuration not found for MonitorId: {monitorId}");
                 }
 
                 // MonitorPingLogs has had no writer since ping logs were cut (MonitorPingAsync saves none), so the old
                 // range read could only find nothing: the answer is the one it gave for an empty range, without
                 // the read (design 9.2, Monitor.Worker: dead MonitorPingLogs read removed).
-                _logger.LogInformation("No ping logs found for MonitorId {MonitorId} in range {Start} - {End}", monitorId, startDateUtc, endDateUtc);
+                _logger.LogInformation("No ping logs found for MonitorId {MonitorId} in range {Start} - {End}", LogValue.Clean(monitorId), startDateUtc, endDateUtc);
                 return OkResponse("No ping logs found for the given date range.", new List<MonitorPingLogSummary>());
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching ping logs for MonitorId {MonitorId} between {StartDate} and {EndDate}", monitorId, startDateStr, endDateStr);
+                _logger.LogError(ex, "Error fetching ping logs for MonitorId {MonitorId} between {StartDate} and {EndDate}", LogValue.Clean(monitorId), LogValue.Clean(startDateStr), LogValue.Clean(endDateStr));
                 return FailResponse($"An error occurred while fetching ping logs: {ex.Message}");
             }
         }

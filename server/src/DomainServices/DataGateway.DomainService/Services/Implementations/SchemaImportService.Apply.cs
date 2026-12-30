@@ -90,7 +90,7 @@ public partial class SchemaImportService
             }
 
             var wasNew = row.Stored is null;
-            var wrote = await WriteSchemaAsync(analysis, row, item, decisions, indexes, changeLogs, result, tenantId);
+            var wrote = await WriteSchemaAsync(analysis, row, item, decisions, indexes, changeLogs, result, tenantId, importEvent.NeverDelete);
             (wrote ? wasNew ? result.Created : result.Updated : result.Unchanged).Add(row.SchemaName);
         }
 
@@ -129,9 +129,11 @@ public partial class SchemaImportService
     /// <summary>
     /// Writes one schema in order: IsUniqueData drops, schema, policies, validations, then indexes (file list: drops
     /// before creates; otherwise the IsUniqueData creates), then 2dsphere. Returns whether anything was written.
+    /// With <paramref name="neverDelete"/> (environment migration) no policy, validation row or index is deleted.
     /// </summary>
     private async Task<bool> WriteSchemaAsync(SchemaImportAnalysis analysis, SchemaImportAnalysisRow row, SchemaImportEventItem item,
-        Dictionary<string, PartDecision> decisions, ImportIndexScope indexes, List<SchemaChangeLog> changeLogs, SchemaImportResult result, string tenantId)
+        Dictionary<string, PartDecision> decisions, ImportIndexScope indexes, List<SchemaChangeLog> changeLogs, SchemaImportResult result, string tenantId,
+        bool neverDelete)
     {
         var wrote = false;
         var schemaId = row.Incoming.ItemId;
@@ -139,7 +141,7 @@ public partial class SchemaImportService
 
         // The planned operations are replayed, not recomputed from the flag: a run that crashed after the schema write
         // still finishes them. Each is skipped when already done.
-        foreach (var op in uniqueOps.Where(o => o.Op == UniqueIndexOp.Drop))
+        foreach (var op in uniqueOps.Where(o => o.Op == UniqueIndexOp.Drop && !neverDelete))
         {
             var auto = SchemaImportAnalyzer.AutoManagedIndex(row.CurrentIndexes, op.FieldName);
             if (auto is not null)
@@ -154,14 +156,14 @@ public partial class SchemaImportService
         }
 
         if (decisions.GetValueOrDefault("policies") == PartDecision.Write)
-            wrote |= await WritePoliciesAsync(row, changeLogs, tenantId);
+            wrote |= await WritePoliciesAsync(row, changeLogs, tenantId, neverDelete);
 
         if (decisions.GetValueOrDefault("validations") == PartDecision.Write)
-            wrote |= await WriteValidationsAsync(analysis, row, changeLogs, tenantId);
+            wrote |= await WriteValidationsAsync(analysis, row, changeLogs, tenantId, neverDelete);
 
         if (decisions.GetValueOrDefault("indexes") == PartDecision.Write)
         {
-            foreach (var index in row.IndexesToDrop)
+            foreach (var index in neverDelete ? [] : row.IndexesToDrop)
                 wrote |= await RunIndexCallAsync(row, index.Name, result, () => indexes.Service.DeleteIndexAsync(index.ItemId, tenantId, notify: false));
             foreach (var index in row.IndexesToCreate)
                 wrote |= await RunIndexCallAsync(row, index.Name, result, () => indexes.Service.CreateIndexAsync(new CreateSchemaIndexRequest
@@ -217,12 +219,12 @@ public partial class SchemaImportService
         return false;
     }
 
-    /// <summary>The policy diff of the review: removed deleted, added inserted, changed updated in place.</summary>
-    private async Task<bool> WritePoliciesAsync(SchemaImportAnalysisRow row, List<SchemaChangeLog> changeLogs, string tenantId)
+    /// <summary>The policy diff of the review: removed deleted (kept with <paramref name="neverDelete"/>), added inserted, changed updated in place.</summary>
+    private async Task<bool> WritePoliciesAsync(SchemaImportAnalysisRow row, List<SchemaChangeLog> changeLogs, string tenantId, bool neverDelete)
     {
         var diff = row.PolicyDiff;
         var schemaId = row.Incoming.ItemId;
-        var removed = diff.Removed.Select(i => (DataAccessPolicy)i.Value).ToList();
+        var removed = neverDelete ? [] : diff.Removed.Select(i => (DataAccessPolicy)i.Value).ToList();
         var added = diff.Added.Select(i => (DataAccessPolicy)i.Value).ToList();
         if (removed.Count > 0)
         {
@@ -260,9 +262,11 @@ public partial class SchemaImportService
 
     /// <summary>
     /// Validation rows of the file's fields get the file's rules (only rows that differ are written); with the option
-    /// in a version 2 file, rows with rules on other fields are deleted. A legacy file leaves other rows untouched.
+    /// in a version 2 file, rows with rules on other fields are deleted. A legacy file leaves other rows untouched, and
+    /// so does <paramref name="neverDelete"/>, which also keeps a field's extra rows.
     /// </summary>
-    private async Task<bool> WriteValidationsAsync(SchemaImportAnalysis analysis, SchemaImportAnalysisRow row, List<SchemaChangeLog> changeLogs, string tenantId)
+    private async Task<bool> WriteValidationsAsync(SchemaImportAnalysis analysis, SchemaImportAnalysisRow row, List<SchemaChangeLog> changeLogs, string tenantId,
+        bool neverDelete)
     {
         var schemaId = row.Incoming.ItemId;
         var rowsByField = row.CurrentValidations.GroupBy(v => v.FieldName, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -298,6 +302,8 @@ public partial class SchemaImportService
             await _dbRepository.UpdateManyAsync(toUpdate, tenantId);
         if (toInsert.Count > 0)
             await _dbRepository.InsertManyAsync(toInsert, tenantId);
+        if (neverDelete)
+            toDelete.Clear();
         if (toDelete.Count > 0)
             await _dbRepository.DeleteManyAsync(Builders<DataValidation>.Filter.In(v => v.ItemId, toDelete.Select(v => v.ItemId)), tenantId);
 

@@ -39,14 +39,12 @@ namespace Functions.DomainService.TenantApp.Tenants
 
         private readonly IFunctionAppTenantRepository _tenants;
         private readonly ISecretResolver _secrets;
-        private readonly IFunctionAppChangeSignals _signals;
         private readonly IFunctionAppAuditWriter _audit;
 
-        public FunctionAppConfigService(IFunctionAppTenantRepository tenants, ISecretResolver secrets, IFunctionAppChangeSignals signals, IFunctionAppAuditWriter audit)
+        public FunctionAppConfigService(IFunctionAppTenantRepository tenants, ISecretResolver secrets, IFunctionAppAuditWriter audit)
         {
             _tenants = tenants;
             _secrets = secrets;
-            _signals = signals;
             _audit = audit;
         }
 
@@ -114,7 +112,6 @@ namespace Functions.DomainService.TenantApp.Tenants
                 var saved = await _tenants.ReplaceConfigAsync(tenantId, config, tenant.Version, actor, cancellationToken);
                 if (saved is not null)
                 {
-                    await _signals.ConfigChangedAsync(tenantId, cancellationToken);
                     await _audit.WriteAsync(tenantId, "config.changed", actor, new Dictionary<string, string> { ["key"] = key }, cancellationToken);
                     return FunctionAppSettingsService.View(saved);
                 }

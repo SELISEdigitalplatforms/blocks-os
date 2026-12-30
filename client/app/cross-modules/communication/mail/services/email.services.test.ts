@@ -131,6 +131,28 @@ describe("EmailService", () => {
   });
 
   describe("fetchEmailTemplates", () => {
+    // Story #373 Phase 3 H6, H7, C8: the UI's 0-based page index goes out as the os route's 1-based page.
+    it.each([
+      [0, 1],
+      [1, 2],
+      [4, 5],
+    ])("sends UI page index %i as pageNumber=%i, never 0", async (index, sent) => {
+      vi.mocked(http.get).mockResolvedValue(mockEmailTemplatesResponse);
+
+      await service.fetchEmailTemplates({
+        pageNumber: index,
+        pageSize: 10,
+        searchKey: "",
+        sortProperty: "Name",
+        isDescending: false,
+        language: "",
+        mailConfigurationId: "",
+      });
+
+      const url = new URL(String(vi.mocked(http.get).mock.calls[0][0]), "http://host");
+      expect(url.searchParams.get("pageNumber")).toBe(String(sent));
+    });
+
     it("should call correct endpoint with all parameters", async () => {
       vi.mocked(http.get).mockResolvedValue(mockEmailTemplatesResponse);
 
@@ -145,7 +167,7 @@ describe("EmailService", () => {
       });
 
       expect(http.get).toHaveBeenCalledWith(
-        `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=1&pageSize=10&searchKey=welcome&sortProperty=Name&isDescending=false&language=en&mailConfigurationId=config-1`,
+        `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=2&pageSize=10&searchKey=welcome&sortProperty=Name&isDescending=false&language=en&mailConfigurationId=config-1`,
         ABSOLUTE_OPTIONS,
         ABSOLUTE_FLAGS,
       );
@@ -166,7 +188,7 @@ describe("EmailService", () => {
       });
 
       expect(http.get).toHaveBeenCalledWith(
-        `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=0&pageSize=10&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=`,
+        `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=1&pageSize=10&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=`,
         ABSOLUTE_OPTIONS,
         ABSOLUTE_FLAGS,
       );
@@ -186,7 +208,7 @@ describe("EmailService", () => {
       });
 
       expect(http.get).toHaveBeenCalledWith(
-        `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=0&pageSize=10&searchKey=&sortProperty=CreatedDate&isDescending=true&language=en&mailConfigurationId=`,
+        `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=1&pageSize=10&searchKey=&sortProperty=CreatedDate&isDescending=true&language=en&mailConfigurationId=`,
         ABSOLUTE_OPTIONS,
         ABSOLUTE_FLAGS,
       );
@@ -233,6 +255,20 @@ describe("EmailService", () => {
   });
 
   describe("getMailBoxMails", () => {
+    // Story #373 Phase 3 H6, H7, C8: the UI's 0-based page index goes out as the os route's 1-based page.
+    it.each([
+      [0, 1],
+      [1, 2],
+      [4, 5],
+    ])("sends UI page index %i as PageNumber=%i, never 0", async (index, sent) => {
+      vi.mocked(http.get).mockResolvedValue(mockEmailUsageResponse);
+
+      await service.getMailBoxMails(index, 10, true);
+
+      const url = new URL(String(vi.mocked(http.get).mock.calls[0][0]), "http://host");
+      expect(url.searchParams.get("PageNumber")).toBe(String(sent));
+    });
+
     it("should call correct endpoint with required params only", async () => {
       vi.mocked(http.get).mockResolvedValue(mockEmailUsageResponse);
 
@@ -244,7 +280,7 @@ describe("EmailService", () => {
         ABSOLUTE_FLAGS,
       );
       expect(http.get).toHaveBeenCalledWith(
-        expect.stringContaining("PageNumber=1"),
+        expect.stringContaining("PageNumber=2"),
         ABSOLUTE_OPTIONS,
         ABSOLUTE_FLAGS,
       );

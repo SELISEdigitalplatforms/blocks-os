@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import React from "react";
 import { FilterChangeHandler, FilterToolbar } from "@/components/filter-toolbar";
 import { Plus, ChevronDown } from "lucide-react";
@@ -9,6 +10,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui-kits/dropdown-menu/dropdown-menu";
 import { useT } from "@seliseblocks/genesis-os/i18n";
+import {
+  STORAGE_PROVIDER_FILTER_KEYS,
+  getStorageProviderLabel,
+} from "@/modules/data/storage/utils/storage-provider";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type FilterValues = {
   search: string;
@@ -22,6 +28,8 @@ type StorageFiltersToolbarProps = {
   onReset: () => void;
   onAddConfiguration: () => void;
   onConnectStorage: () => void;
+  /** Shown before the Add menu (Import and Export). */
+  actions?: ReactNode;
 };
 
 export function StorageFiltersToolbar({
@@ -29,9 +37,12 @@ export function StorageFiltersToolbar({
   onChange,
   onReset,
   onAddConfiguration,
+  actions,
   // onConnectStorage,
 }: StorageFiltersToolbarProps) {
   const { t } = useT("data.storage");
+  // Adding a storage configuration needs `storage::edit` (SPEC37 H13).
+  const canEdit = useCan()("storage", "edit");
   return (
     <div className="mb-6 flex items-center justify-between gap-3">
       <div className="flex-1">
@@ -43,12 +54,10 @@ export function StorageFiltersToolbar({
               type: "MultiSelect",
               label: t("STORAGE_FILTERS_TOOLBAR.PROVIDER"),
               props: {
-                options: [
-                  { label: "AWS", value: "Amazon" },
-                  { label: t("STORAGE_FILTERS_TOOLBAR.AZURE"), value: "Azure" },
-                  { label: "SFTP", value: "SftpStorage" },
-                  { label: t("STORAGE_FILTERS_TOOLBAR.AWS_S3_COMPATIBLE"), value: "S3Compatible" },
-                ],
+                options: STORAGE_PROVIDER_FILTER_KEYS.map((key) => ({
+                  label: getStorageProviderLabel(key),
+                  value: key,
+                })),
               },
             },
             // TODO: Implement Type filter later
@@ -70,24 +79,29 @@ export function StorageFiltersToolbar({
           onReset={onReset}
         />
       </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-2">
-            {t("common:ADD")}
-            <ChevronDown className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={onAddConfiguration}>
-            <Plus className="mr-2 h-4 w-4" />
-            {t("STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION")}
-          </DropdownMenuItem>
-          {/* <DropdownMenuItem onClick={onConnectStorage}>
+      <div className="flex items-center gap-2">
+        {actions}
+        {canEdit && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                {t("common:ADD")}
+                <ChevronDown className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={onAddConfiguration}>
+                <Plus className="mr-2 h-4 w-4" />
+                {t("STORAGE_FILTERS_TOOLBAR.ADD_CONFIGURATION")}
+              </DropdownMenuItem>
+              {/* <DropdownMenuItem onClick={onConnectStorage}>
             <Plus className="mr-2 h-4 w-4" />
             Connect to your storage
           </DropdownMenuItem> */}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
     </div>
   );
 }

@@ -197,12 +197,16 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
         }
         if (!string.IsNullOrWhiteSpace(filterJson) && filterJson != "{}")
         {
+            BsonDocument? doc = null;
             try
             {
-                var doc = BsonSerializer.Deserialize<BsonDocument>(filterJson) ?? new BsonDocument();
-                return SystemFieldHelper.ReplaceSystemFieldInFilter(doc);
+                doc = BsonSerializer.Deserialize<BsonDocument>(filterJson);
             }
             catch { /* fall through to default */ }
+
+            // Outside the catch: a refused filter must fail the request, not fall back to the empty filter.
+            if (doc != null)
+                return SystemFieldHelper.ReplaceSystemFieldInFilter(LegacyQueryGuard.EnsureFilter(doc, schema));
         }
         return new BsonDocument();
     }
@@ -216,7 +220,7 @@ public sealed partial class MongoGatewayDataEngine : IGatewayDataEngine
             if (converted != null && converted.ElementCount > 0)
                 return converted;
         }
-        return ParseSortDocument(sortJson);
+        return LegacyQueryGuard.EnsureSort(ParseSortDocument(sortJson), schema);
     }
 
     /// <summary>

@@ -43,7 +43,7 @@ export async function createDeleteSource(page: Page, names: DeleteFixtures) {
     page,
     api,
     "GET",
-    "GetTemplates?pageNumber=0&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
+    "GetTemplates?pageNumber=1&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
   );
   names.language = sample.json.templates?.[0]?.language ?? "en-US";
   names.ids.source = await saveTemplate(page, api, {

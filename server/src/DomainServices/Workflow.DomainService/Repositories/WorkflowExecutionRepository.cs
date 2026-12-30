@@ -44,6 +44,8 @@ namespace Workflow.DomainService.Repositories
 
         private readonly IBlocksDataAccess _dataAccess;
         private const string _itemCollectionName = "WorkflowItemExecutions";
+        private const string ItemNodeExecutionIndexName = "ix_wfitem_nodeexec_itemindex";
+        private readonly HashSet<string> _itemIndexedTenants = new(StringComparer.Ordinal);
 
         public WorkflowExecutionRepository(IDbContextProvider dbContextProvider, IBlocksDataAccess dataAccess)
         {
@@ -503,6 +505,42 @@ namespace Workflow.DomainService.Repositories
         }
 
         /// <summary>
+        /// Index for reading one node run's items in order (GetAllItemsByNodeExecutionIdAsync). The seed index
+        /// (WorkflowExecutionId, NodeId, Branch) does not cover a NodeExecutionId filter, so without this the read
+        /// scans the whole item collection, which holds all of the project's run history. Created once per tenant
+        /// per process; CreateOne is a no-op when the same index already exists.
+        /// </summary>
+        private async Task EnsureItemIndexesAsync(string tenantId)
+        {
+            lock (_indexGate)
+            {
+                if (!_itemIndexedTenants.Add(tenantId))
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                var keys = Builders<WorkflowItemExecutionEntity>.IndexKeys;
+                await _dbContextProvider.GetCollection<WorkflowItemExecutionEntity>(tenantId, _itemCollectionName).Indexes.CreateOneAsync(
+                    new CreateIndexModel<WorkflowItemExecutionEntity>(
+                        keys.Ascending(i => i.NodeExecutionId)
+                            .Ascending(i => i.ItemIndex),
+                        new CreateIndexOptions { Name = ItemNodeExecutionIndexName }));
+            }
+            catch
+            {
+                lock (_indexGate)
+                {
+                    _itemIndexedTenants.Remove(tenantId);
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>
         /// Add workflow item execution models to the database.
         /// These represent individual data items flowing through nodes.
         /// </summary>
@@ -513,6 +551,7 @@ namespace Workflow.DomainService.Repositories
                 throw new UnauthorizedAccessException("Workflow item execution create is not allowed by the data access policy.");
             foreach (var item in items)
                 await _dataAccess.PrepareWriteAsync(LogicSchemas.WorkflowItemExecutionEntity, item, isInsert: true, "WorkflowExecutionRepository.AddItems", tenantId);
+            await EnsureItemIndexesAsync(tenantId);
             var collection = _dbContextProvider.GetCollection<WorkflowItemExecutionEntity>(tenantId, _itemCollectionName);
             await collection.InsertManyAsync(items);
         }
@@ -566,6 +605,7 @@ namespace Workflow.DomainService.Repositories
 
         public async Task<List<WorkflowItemExecutionEntity>> GetAllItemsByNodeExecutionIdAsync(string nodeExecutionId, string tenantId)
         {
+            await EnsureItemIndexesAsync(tenantId);
             var collection = _dbContextProvider.GetCollection<WorkflowItemExecutionEntity>(tenantId, _itemCollectionName);
 
             var filter = Builders<WorkflowItemExecutionEntity>.Filter.Eq("NodeExecutionId", nodeExecutionId);

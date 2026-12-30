@@ -66,7 +66,8 @@ export async function applyScheduleImport(
   const answer = page.waitForResponse(isPost(/\/Scheduler\/ApplyScheduleImport$/), {
     timeout: 60_000,
   });
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  // Drift d9d7524d (PR #359): the confirm button reads "Import N schedule(s)" once the review has items to write.
+  await dialog.getByRole("button", { name: /^Import( \d+ schedules?)?$/ }).click();
   const response = await answer;
   expect(response.status(), "Scheduler/ApplyScheduleImport").toBe(200);
   const body = (await response.json()) as { jobId: string; status: string };

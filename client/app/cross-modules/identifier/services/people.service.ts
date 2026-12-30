@@ -28,6 +28,8 @@ export class PeopleService {
     filter: string;
     searchField: "name" | "email";
     projectGroupId: string;
+    /** Only this person's rows in the group. */
+    userId?: string;
   }): Promise<GetPeopleResponse> {
     return http.post<GetPeopleResponse>(PEOPLE_ENDPOINTS.GETS, payload);
   }

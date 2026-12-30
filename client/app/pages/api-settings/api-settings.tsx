@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui-kits/button/button";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
+import { ApiEndpointSettingsTransferActions } from "@blocks-idp/api-settings/components/api-endpoint-settings-transfer-actions";
 import { BulkActionBar } from "@blocks-idp/api-settings/components/bulk-action-bar";
 import { ServiceGroupCard } from "@blocks-idp/api-settings/components/service-group-card";
 import {
@@ -340,13 +341,20 @@ export default function ApiSettingsPage() {
   }, [endpoints, selectedArray, bulkUpdate, clearSelection, t]);
   return (
     <main className="flex flex-col gap-4 p-4 pb-24 sm:gap-6 sm:p-6">
-      <div>
-        <h1 className="text-lg font-semibold sm:text-xl md:text-2xl">
-          {t("API_SETTINGS.API_SETTINGS")}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t("API_SETTINGS.CONFIGURE_SECURITY_POLICIES_FOR")}
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-lg font-semibold sm:text-xl md:text-2xl">
+            {t("API_SETTINGS.API_SETTINGS")}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {t("API_SETTINGS.CONFIGURE_SECURITY_POLICIES_FOR")}
+          </p>
+        </div>
+        <ApiEndpointSettingsTransferActions
+          selectedIds={selectedArray}
+          canExport={!isLoading && endpoints.length > 0}
+          onExported={clearSelection}
+        />
       </div>
       {isLoading && (
         <div className="flex flex-col gap-4">

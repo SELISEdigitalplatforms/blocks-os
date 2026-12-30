@@ -26,6 +26,7 @@ namespace Api.Controllers.Logic
         /// <summary><c>POST</c> — a pre-signed URL the client uploads to directly.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::storage-file::manage")]
+        [RootConsoleApi]
         public async Task<GetPreSignedUrlForUploadResponse> GetPreSignedUrlForUpload(
             [FromBody] GetPreSignedUrlForUploadRequest request)
         {
@@ -40,6 +41,7 @@ namespace Api.Controllers.Logic
         /// </summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::storage-file::manage")]
+        [RootConsoleApi]
         public async Task<CompleteUploadResponse> CompleteUpload([FromBody] CompleteUploadRequest request)
         {
             return await _storageDriverService.CompleteUploadAsync(request);
@@ -48,6 +50,7 @@ namespace Api.Controllers.Logic
         /// <summary><c>GET</c> — a pre-signed download URL for one file.</summary>
         [HttpGet]
         [ProtectedEndPoint("blocks-logic::storage-file::read")]
+        [RootConsoleApi]
         public async Task<FileResponse?> GetFile(
             [FromQuery] GetFileRequest request)
         {

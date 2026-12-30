@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header/page-header";
+import { PlatformDataAccessTransferActions } from "./platform-data-access-transfer-actions";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import {
@@ -55,6 +56,7 @@ import {
   type RulesInspectorTarget,
 } from "./rules/rules-inspector";
 import { variableFieldsOf } from "./rules/variable-syntax";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.data-access";
 
@@ -282,6 +284,8 @@ function InspectorColumn({
  */
 export function DataAccessPage() {
   const { t } = useT(I18N_MODULE);
+  // Import, export and bulk rules change the data access set-up (SPEC37 H13).
+  const canManage = useCan()("data-access", "manage");
   const schemasQuery = useQuery({
     queryKey: ["platform-data-access-schemas"],
     queryFn: platformDataAccessService.getSchemas,
@@ -290,6 +294,9 @@ export function DataAccessPage() {
 
   const [queryParams, setQueryParams] = useDataAccessSearchParams();
   const [search, setSearch] = useState("");
+  // The schemas ticked for Export; a schema no longer listed drops out.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  const exportIds = schemas.filter((schema) => ticked.has(schema.id)).map((schema) => schema.id);
   const selectedSchemaId = queryParams.schemaId;
   const selectedSchema = schemas.find((schema) => schema.id === selectedSchemaId) ?? null;
   // Rules are switched on in this environment when some schema carries its allow-list.
@@ -363,18 +370,27 @@ export function DataAccessPage() {
         title={t("DATA_ACCESS_PAGE.TITLE")}
         description={t("DATA_ACCESS_PAGE.DESCRIPTION")}
         actions={
-          rulesEnabled ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="gap-2"
-              onClick={() => setIsBulkOpen(true)}
-            >
-              <Layers className="h-4 w-4" />
-              {t("DATA_ACCESS_PAGE.BULK_RULES")}
-            </Button>
-          ) : undefined
+          <div className="flex items-center gap-2">
+            {canManage && (
+              <PlatformDataAccessTransferActions
+                canExport={!schemasQuery.isLoading && schemas.length > 0}
+                selectedIds={exportIds}
+                onExported={() => setTicked(new Set())}
+              />
+            )}
+            {rulesEnabled && canManage ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => setIsBulkOpen(true)}
+              >
+                <Layers className="h-4 w-4" />
+                {t("DATA_ACCESS_PAGE.BULK_RULES")}
+              </Button>
+            ) : null}
+          </div>
         }
       />
       <Dialog open={isBulkOpen} onOpenChange={setIsBulkOpen}>
@@ -405,6 +421,8 @@ export function DataAccessPage() {
               onServiceChange={(service) => void setQueryParams({ service }, { history: "push" })}
               onSearchChange={setSearch}
               onSelectSchema={selectSchema}
+              selectedIds={new Set(exportIds)}
+              onSelectedIdsChange={setTicked}
             />
           </FadeLayer>
           <FadeLayer

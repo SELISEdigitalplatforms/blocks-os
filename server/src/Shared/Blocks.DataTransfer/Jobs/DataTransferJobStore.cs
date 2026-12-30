@@ -16,12 +16,6 @@ public interface IDataTransferJobStore
     /// <summary>The row when <paramref name="userId"/> owns it, else null.</summary>
     Task<DataTransferJob?> GetAsync(string jobId, string userId, CancellationToken ct);
 
-    /// <summary>Export rows past <paramref name="now"/> that are not yet <c>Expired</c> or still hold a file.</summary>
-    Task<IReadOnlyList<DataTransferJob>> GetExportsToExpireAsync(DateTime now, CancellationToken ct);
-
-    /// <summary>Deletes every import row created at or before <paramref name="cutoff"/>; returns the count.</summary>
-    Task<long> DeleteImportsCreatedBeforeAsync(DateTime cutoff, CancellationToken ct);
-
     /// <summary>One audit row of a job that reached an end status.</summary>
     Task InsertAuditAsync(BsonDocument audit, CancellationToken ct);
 }
@@ -56,8 +50,6 @@ public sealed class DataTransferJobStore(IDbContextProvider dbContextProvider) :
         return jobs.Indexes.CreateManyAsync(
         [
             new CreateIndexModel<DataTransferJob>(
-                keys.Ascending(j => j.Kind).Ascending(j => j.ExpiresAt), new CreateIndexOptions { Name = "Kind_ExpiresAt" }),
-            new CreateIndexModel<DataTransferJob>(
                 keys.Ascending(j => j.Kind).Ascending(j => j.CreatedAt), new CreateIndexOptions { Name = "Kind_CreatedAt" }),
         ], ct);
     }
@@ -79,22 +71,6 @@ public sealed class DataTransferJobStore(IDbContextProvider dbContextProvider) :
         var jobs = await JobsAsync(ct).ConfigureAwait(false);
         return await jobs.Find(j => j.JobId == jobId && j.TenantId == tenantId && j.UserId == userId)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-    }
-
-    public async Task<IReadOnlyList<DataTransferJob>> GetExportsToExpireAsync(DateTime now, CancellationToken ct)
-    {
-        var filter = Builders<DataTransferJob>.Filter;
-        var where = filter.Eq(j => j.Kind, TransferKinds.Export) & filter.Lte(j => j.ExpiresAt, now)
-            & (filter.Ne(j => j.Status, TransferStatuses.Expired) | filter.Ne(j => j.FileId, null));
-        var jobs = await JobsAsync(ct).ConfigureAwait(false);
-        return await jobs.Find(where).ToListAsync(ct).ConfigureAwait(false);
-    }
-
-    public async Task<long> DeleteImportsCreatedBeforeAsync(DateTime cutoff, CancellationToken ct)
-    {
-        var jobs = await JobsAsync(ct).ConfigureAwait(false);
-        var result = await jobs.DeleteManyAsync(j => j.Kind == TransferKinds.Import && j.CreatedAt <= cutoff, ct).ConfigureAwait(false);
-        return result.DeletedCount;
     }
 
     public Task InsertAuditAsync(BsonDocument audit, CancellationToken ct) =>

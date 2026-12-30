@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Scheduler.DomainService.Utils;
 
 namespace Functions.DomainService.TenantApp.Audit
 {
@@ -38,7 +39,7 @@ namespace Functions.DomainService.TenantApp.Audit
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Function app audit {Type} of tenant {TenantId} was not stored", type, tenantId);
+                logger.LogWarning(ex, "Function app audit {Type} of tenant {TenantId} was not stored", LogValue.Clean(type), LogValue.Clean(tenantId));
             }
         }
 

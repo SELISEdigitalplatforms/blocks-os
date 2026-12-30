@@ -126,6 +126,7 @@ export interface MoveDirectoryDto {
 
 export interface DeleteDirectoryDto {
   directoryId: string;
+  /** Omitted, the directory moves to the trash; true deletes it and everything in it for good. */
   permanent?: boolean;
 }
 

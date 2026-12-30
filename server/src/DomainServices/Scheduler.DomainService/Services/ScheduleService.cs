@@ -25,6 +25,7 @@ namespace Scheduler.DomainService.Services
         private readonly IBuiltInNotificationSender? _builtIn;
         private readonly TimeProvider _timeProvider;
         private readonly IOrganizationReader? _organizations;
+        private readonly ScheduleWebhookGuard _webhookGuard;
 
         /// <param name="organizationReader">Checks a non-default <c>OrganizationId</c> on create; without it such an id is refused.</param>
         public ScheduleService(IScheduleRepository scheduleRepository,
@@ -32,8 +33,10 @@ namespace Scheduler.DomainService.Services
                                ILogger<ScheduleService> logger,
                                IBuiltInNotificationSender? builtInNotifications = null,
                                TimeProvider? timeProvider = null,
-                               IOrganizationReader? organizationReader = null)
+                               IOrganizationReader? organizationReader = null,
+                               ScheduleWebhookGuard? webhookGuard = null)
         {
+            _webhookGuard = webhookGuard ?? new ScheduleWebhookGuard();
             _organizations = organizationReader;
             _builtIn = builtInNotifications;
             _timeProvider = timeProvider ?? TimeProvider.System;
@@ -62,6 +65,10 @@ namespace Scheduler.DomainService.Services
                 && (_organizations is null || !await _organizations.ExistsEnabledAsync(organizationId).ConfigureAwait(false)))
             {
                 return CreateMutationErrorResponse("organization_not_found", "Organization was not found");
+            }
+            if (!await IsWebhookAllowedAsync(request.Webhook).ConfigureAwait(false))
+            {
+                return CreateMutationErrorResponse(ValidationFailed, ScheduleWebhookGuard.NotAllowedMessage);
             }
             var schedule = new Schedule
             {
@@ -146,6 +153,13 @@ namespace Scheduler.DomainService.Services
                 return CreateMutationErrorResponse("internal_schedule", "Internal schedules cannot be modified via API");
             }
 
+            // A schedule saved before the rule can still be switched off with its URL unchanged.
+            var urlUnchanged = string.Equals(schedule.Webhook?.Url, request.Webhook?.Url, StringComparison.Ordinal);
+            if ((request.IsActive || !urlUnchanged) && !await IsWebhookAllowedAsync(request.Webhook).ConfigureAwait(false))
+            {
+                return CreateMutationErrorResponse(ValidationFailed, ScheduleWebhookGuard.NotAllowedMessage);
+            }
+
             schedule.Name = request.Name.Trim();
             schedule.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
             schedule.Payload = request.Payload;
@@ -190,6 +204,10 @@ namespace Scheduler.DomainService.Services
             return CreateMutationSuccessResponse(schedule.ItemId);
         }
 
+        // A schedule without a URL is saved as before; its fire is recorded as not configured.
+        private async Task<bool> IsWebhookAllowedAsync(WebhookConfiguration? webhook) =>
+            string.IsNullOrWhiteSpace(webhook?.Url) || await _webhookGuard.IsUrlAllowedAsync(webhook.Url).ConfigureAwait(false);
+
         public async Task<BaseResponse> DeleteScheduleAsync(DeleteScheduleRequestDto request)
         {
             var schedule = await _scheduleRepository.GetByIdAsync(request.ItemId);
@@ -213,7 +231,7 @@ namespace Scheduler.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to delete schedule {ItemId} in the repository.", request.ItemId);
+                _logger.LogError(ex, "Failed to delete schedule {ItemId} in the repository.", LogValue.Clean(request.ItemId));
                 return CreateErrorResponse("delete_failed", "Failed to delete schedule");
             }
 
@@ -223,7 +241,7 @@ namespace Scheduler.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to enqueue schedule {ItemId} for unregistration.", request.ItemId);
+                _logger.LogError(ex, "Failed to enqueue schedule {ItemId} for unregistration.", LogValue.Clean(request.ItemId));
                 return CreateErrorResponse("enqueue_failed", "Failed to unregister schedule");
             }
 
@@ -350,7 +368,7 @@ namespace Scheduler.DomainService.Services
             var tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
             if (string.IsNullOrEmpty(tenantId))
             {
-                _logger.LogWarning("Schedule {ItemId} delete event enqueued with an empty TenantId; recurring-job id will not match reseed ids.", itemId);
+                _logger.LogWarning("Schedule {ItemId} delete event enqueued with an empty TenantId; recurring-job id will not match reseed ids.", LogValue.Clean(itemId));
             }
 
             return _messageClient.SendToConsumerAsync(new ConsumerMessage<ScheduleJobDeletedEvent>

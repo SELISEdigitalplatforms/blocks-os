@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import { openSecretManagement } from "../../../support/os-helpers";
 
 export async function navigateToIdentityProvidersFlow(page: Page) {
@@ -276,4 +276,135 @@ export async function deleteIdentityProviderFlow(
   await expect(page.getByRole("heading", { name: "Delete identity provider" })).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(providerRow).toHaveCount(0, { timeout: 15000 });
+}
+
+// ---------------------------------------------------------------- #414 Part A: email domains
+
+/** The add/edit dialog's Domains chips field (social entries only, story #409). */
+export function domainsInput(page: Page) {
+  return page.getByRole("dialog").getByLabel("Domains", { exact: true });
+}
+
+/**
+ * The chips in the Domains field, read from their "Remove <domain>" buttons, in order. Only the
+ * field's own box (the input's parent) is read: the Scopes field has "Remove <scope>" buttons too.
+ */
+export async function domainChips(page: Page): Promise<string[]> {
+  const labels = await domainsInput(page)
+    .locator("xpath=..")
+    .getByRole("button", { name: /^Remove / })
+    .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label") ?? ""));
+  return labels.map((label) => label.replace(/^Remove /, ""));
+}
+
+/** Types a domain into the Domains field and presses Enter. */
+export async function addDomainChipFlow(page: Page, typed: string) {
+  const input = domainsInput(page);
+  await input.fill(typed);
+  await input.press("Enter");
+}
+
+/** The next POST or PUT the dialog sends to auth/identity-providers, with its JSON body. */
+export function nextIdentityProviderWrite(page: Page, method: "POST" | "PUT", timeout = 30_000) {
+  return page
+    .waitForRequest(
+      (req) =>
+        req.method() === method &&
+        /\/auth\/identity-providers(\/[^/?]+)?\/?(\?.*)?$/.test(req.url()) &&
+        !/\/status\/?(\?.*)?$/.test(req.url()),
+      { timeout },
+    )
+    .then((req) => req.postDataJSON() as { domains?: string[]; [key: string]: unknown });
+}
+
+/** The "Configured Microsoft providers" list row of the entry with that display name. */
+export function microsoftEntryRow(page: Page, displayName: string) {
+  return page
+    .getByRole("list", { name: "Configured Microsoft providers" })
+    .getByRole("listitem")
+    .filter({ hasText: displayName });
+}
+
+/** Opens "Add Microsoft" from the gallery and fills the credentials and the IAM login redirect URI. */
+export async function openMicrosoftAddDialogFlow(
+  page: Page,
+  {
+    displayName,
+    clientId,
+    clientSecret,
+  }: { displayName: string; clientId: string; clientSecret: string },
+) {
+  const addMicrosoft = page.getByRole("button", { name: "Add Microsoft", exact: true });
+  await expect(addMicrosoft).toBeVisible({ timeout: 30_000 });
+  await addMicrosoft.click();
+  await expect(page.getByRole("heading", { name: "Add Identity Provider" })).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#displayName").fill(displayName);
+  await dialog.getByPlaceholder("Enter client ID").fill(clientId);
+  await dialog.getByPlaceholder("Enter client secret").fill(clientSecret);
+  // The IAM login page's redirect URI for this provider: IAM accepts the start only when listed.
+  await dialog.getByRole("button", { name: "Add to list", exact: true }).click();
+  await expect(dialog.getByTestId("login-redirect-uri").getByText("Add to list")).toBeHidden();
+}
+
+/** Reloads the page and expands the entry's row; returns the row. */
+export async function reloadAndExpandMicrosoftEntryFlow(page: Page, displayName: string) {
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Identity Provider", exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  const row = microsoftEntryRow(page, displayName);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.getByText(displayName, { exact: true }).click();
+  await expect(row.getByText("Client Id", { exact: true })).toBeVisible({ timeout: 10_000 });
+  return row;
+}
+
+/** The value shown next to an expanded entry's "Domains" detail. */
+export function entryDomainsDetail(row: ReturnType<Page["getByRole"]>) {
+  return row.getByText("Domains", { exact: true }).locator("xpath=..");
+}
+
+/** Deletes the Microsoft entry with that display name when it is listed; never throws (cleanup). */
+export async function deleteMicrosoftEntryIfPresentFlow(page: Page, displayName: string) {
+  try {
+    await navigateToIdentityProvidersFlow(page);
+    const row = microsoftEntryRow(page, displayName);
+    if (!(await row.isVisible({ timeout: 10_000 }).catch(() => false))) return;
+    await row.getByRole("button", { name: "Delete provider" }).click();
+    await expect(page.getByRole("heading", { name: "Delete identity provider" })).toBeVisible();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
+  } catch (error) {
+    console.warn(`[identity-provider] cleanup of "${displayName}" failed: ${String(error)}`);
+  }
+}
+
+/** Add dialog with "Bring your own SSO (BYOS)" picked: no Domains field (story #409 rule 3); then Cancel. */
+export async function verifyByosHasNoDomainsFlow(page: Page) {
+  await openAddIdentityProviderDialogFlow(page);
+  const providerTypeSelect = page.getByRole("dialog").getByRole("combobox").first();
+  await providerTypeSelect.click();
+  await page.getByRole("option", { name: "Bring your own SSO (BYOS)" }).click();
+  await expect(page.getByPlaceholder("my-identity-provider")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Domains", { exact: true })).toHaveCount(0);
+  await closeDialogFlow(page);
+}
+
+/** Full-page screenshots at 1280×800 and 390×844, attached to the report; restores the viewport. */
+export async function snapAtBothWidths(page: Page, testInfo: TestInfo, name: string) {
+  const original = page.viewportSize();
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    const path = testInfo.outputPath(`${name}-${size.width}x${size.height}.png`);
+    await page.screenshot({ path, fullPage: true, animations: "disabled" });
+    await testInfo.attach(`${name}-${size.width}x${size.height}`, {
+      path,
+      contentType: "image/png",
+    });
+  }
+  if (original) await page.setViewportSize(original);
 }

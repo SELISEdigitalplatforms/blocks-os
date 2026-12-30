@@ -11,7 +11,7 @@ vi.mock("@/modules/logic/workflow/hooks/use-function-step-warnings", () => ({
 
 import { FunctionStepWarningBadge } from "@/modules/logic/workflow/components/workflow-editor-nodes/function-step-warning-badge";
 
-const NEEDS_USER = "This function needs a signed-in caller.";
+const NEEDS_USER = "This function is Private: the call needs a signed-in user's token.";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const cfg: any = { tenantId: "pk", workflowId: "wf", nodeId: "n1" };

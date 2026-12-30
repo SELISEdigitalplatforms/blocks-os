@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const presignedMutate = vi.fn();
 const uploadfileMutate = vi.fn();
 const completeUploadMutate = vi.fn();
+const uploadToSftpMutate = vi.fn();
 const showSuccessToast = vi.fn();
 const showErrorToast = vi.fn();
 
@@ -19,6 +20,7 @@ vi.mock("@/modules/data/storage/hooks/use-storage-file", () => ({
   useGetPreSignedUrlForUpload: () => ({ mutateAsync: presignedMutate }),
   useUploadFile: () => ({ mutateAsync: uploadfileMutate }),
   useCompleteUpload: () => ({ mutateAsync: completeUploadMutate }),
+  useUploadFileToLocalStorage: () => ({ mutateAsync: uploadToSftpMutate }),
 }));
 
 import { UploadDmsFileModal } from "@/modules/data/storage/components/upload-dms-file-modal/upload-dms-file-modal";
@@ -26,7 +28,6 @@ import { UploadDmsFileModal } from "@/modules/data/storage/components/upload-dms
 const baseProps = {
   open: true,
   onOpenChange: vi.fn(),
-  configurationName: "cfg",
   name: "cfg-name",
   parentId: "parent-1",
   dmsWorkspaceId: "ws-1",
@@ -56,6 +57,7 @@ beforeEach(() => {
   });
   uploadfileMutate.mockResolvedValue({});
   completeUploadMutate.mockResolvedValue({ verificationStatus: "Verified" });
+  uploadToSftpMutate.mockResolvedValue({ isSuccess: true, fileId: "file-1", fileVersion: 1 });
 });
 
 describe("UploadDmsFileModal", () => {
@@ -98,6 +100,8 @@ describe("UploadDmsFileModal", () => {
     expect(presignedMutate).toHaveBeenCalledWith(
       expect.objectContaining({ name: "doc.txt", projectKey: "tenant-1" }),
     );
+    // H13: the configuration is named by the `name` prop, the configuration's name.
+    expect(presignedMutate.mock.calls[0][0].configurationName).toBe("cfg-name");
     expect(showSuccessToast).toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onUploadSuccess).toHaveBeenCalled();
@@ -281,6 +285,64 @@ describe("UploadDmsFileModal", () => {
       ),
     );
   });
+  describe("SFTP configuration (#438)", () => {
+    async function uploadToSftp(props: { parentId?: string } = {}) {
+      render(<UploadDmsFileModal {...baseProps} {...props} storageStrategy="SftpStorage" />);
+      const file = addFile();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+      return file;
+    }
+
+    it("uploads through the server and never asks for a pre-signed URL", async () => {
+      const file = await uploadToSftp();
+
+      await waitFor(() => expect(showSuccessToast).toHaveBeenCalledTimes(1));
+      expect(uploadToSftpMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          File: file,
+          Name: "doc.txt",
+          ConfigurationName: "cfg-name",
+          ParentDirectoryId: "parent-1",
+          AccessModifier: "Private",
+        }),
+      );
+      expect(presignedMutate).not.toHaveBeenCalled();
+      expect(uploadfileMutate).not.toHaveBeenCalled();
+    });
+
+    it("sends an empty parent at the storage's root, for the server to use the default folder", async () => {
+      await uploadToSftp({ parentId: "" });
+      await waitFor(() => expect(uploadToSftpMutate).toHaveBeenCalled());
+      expect(uploadToSftpMutate.mock.calls[0][0].ParentDirectoryId).toBe("");
+    });
+
+    it.each([
+      [{ SftpStorage: "file_upload_to_sftp_failed" }, "doc.txt: The SFTP server did not accept the file."],
+      [{ File: "actual_size_exceeds_maximum_allowed" }, "doc.txt: File is larger than the 5 MB upload limit"],
+      [{ Name: "bad name" }, "doc.txt: bad name"],
+    ])("reports a refused upload %j and keeps the dialog open", async (errors, message) => {
+      uploadToSftpMutate.mockResolvedValue({ isSuccess: false, errors });
+      await uploadToSftp();
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledTimes(1));
+      expect((showErrorToast.mock.calls[0][0] as { errors: string }).errors).toContain(message);
+      expect(showSuccessToast).not.toHaveBeenCalled();
+      expect(baseProps.onOpenChange).not.toHaveBeenCalledWith(false);
+    });
+
+    it.each(["AWS", "Azure", "S3Compatible", undefined])("keeps the pre-signed upload for %s", async (storageStrategy) => {
+      render(<UploadDmsFileModal {...baseProps} storageStrategy={storageStrategy} />);
+      addFile();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+      await waitFor(() => expect(showSuccessToast).toHaveBeenCalled());
+      expect(presignedMutate).toHaveBeenCalledTimes(1);
+      expect(uploadToSftpMutate).not.toHaveBeenCalled();
+    });
+  });
+
   describe("upload size limit (blocks-data#441)", () => {
     const MB = 1024 * 1024;
 

@@ -1,11 +1,6 @@
 import { api } from "@/lib/http-client";
 import { WORKFLOW_ENDPOINTS } from "@/modules/logic/workflow/constants/endpoint.constant";
-import type {
-  ImportApplyRequest,
-  ImportPreview,
-  ImportPreviewRequest,
-  UnwrappedEnvelope,
-} from "@/components/import-review";
+import { createTransferImportApi } from "@/components/data-transfer";
 import {
   IGetWorkflowsPayload,
   IGetWorkflowsResponse,
@@ -209,24 +204,18 @@ export class WorkflowService {
     return this.LogicHttpClient.post(`${WORKFLOW_ENDPOINTS.EXPORT}`, selection);
   };
 
-  /** Reads an export file (v1 or a legacy v0 file); a refused file throws with `{ code, values }`. */
-  readImportFile = (file: File): Promise<UnwrappedEnvelope<WorkflowTransferItem>> => {
-    const form = new FormData();
-    form.append("file", file, file.name);
-    return this.LogicHttpClient.post(`${WORKFLOW_ENDPOINTS.IMPORT_READ}`, form);
-  };
-
-  /** The read-only preview: one row per item. */
-  previewImport = (request: ImportPreviewRequest<WorkflowTransferItem>): Promise<ImportPreview> => {
-    return this.LogicHttpClient.post(`${WORKFLOW_ENDPOINTS.IMPORT_PREVIEW}`, request);
-  };
-
-  /** Queues the import job with the user's row choices. */
-  applyImport = (
-    request: ImportApplyRequest<WorkflowTransferItem>,
-  ): Promise<WorkflowImportStarted> => {
-    return this.LogicHttpClient.post(`${WORKFLOW_ENDPOINTS.IMPORT_APPLY}`, request);
-  };
+  /**
+   * Import (v1 or a legacy v0 file): upload the file to project storage, preview the stored file, then queue the job
+   * with the user's row choices. A refused request throws with `{ code, values }`.
+   */
+  readonly imports = createTransferImportApi<WorkflowTransferItem, WorkflowImportStarted>(
+    this.LogicHttpClient,
+    {
+      uploadUrl: WORKFLOW_ENDPOINTS.IMPORT_UPLOAD_URL,
+      preview: WORKFLOW_ENDPOINTS.IMPORT_PREVIEW,
+      apply: WORKFLOW_ENDPOINTS.IMPORT_APPLY,
+    },
+  );
 }
 
 export const workflowService = new WorkflowService();

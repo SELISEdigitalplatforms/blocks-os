@@ -62,6 +62,10 @@ vi.mock("../hooks/use-push-runtime", () => ({
 vi.mock("@/hooks/use-toast", () => ({ toast: h.toast, showErrorToast: h.showErrorToast }));
 
 import { PushSettingsPage } from "./push-settings-page";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
+vi.mock("./push-settings-transfer-actions", () => ({
+  PushSettingsTransferActions: () => <div data-testid="push-settings-transfer" />,
+}));
 
 const keyFile = (text = KEY) => new File([text], "key.json", { type: "application/json" });
 const fileInput = () => screen.getByLabelText(PUSH_TEXT.upload) as HTMLInputElement;
@@ -450,5 +454,20 @@ describe("PushSettingsPage", () => {
       renderPage();
       expect(screen.getByRole("button", { name: TEST_ALL }).hasAttribute("disabled")).toBe(true);
     });
+  });
+});
+
+describe("PushSettingsPage access (SPEC37 H13)", () => {
+  beforeEach(() => {
+    h.settings = BASE;
+  });
+
+  it("view only: no Save", () => {
+    render(
+      <WithGrants grants={["notification::view"]}>
+        <PushSettingsPage onClose={vi.fn()} onViewDevices={vi.fn()} />
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: SAVE })).toBeNull();
   });
 });

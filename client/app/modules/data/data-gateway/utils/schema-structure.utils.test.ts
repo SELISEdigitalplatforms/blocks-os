@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { OPERATION_ACCESS_SCHEMA, findChildSchemaByType, getPreviewFieldType } from "@/modules/data/data-gateway/utils/schema-structure.utils";
+import {
+  BASE_ENTITY_ACCESS_FIELD_NAMES,
+  OPERATION_ACCESS_PREVIEW,
+  OPERATION_ACCESS_SCHEMA,
+  findChildSchemaByType,
+  getPreviewFieldType,
+  isBaseEntityAccessField,
+} from "@/modules/data/data-gateway/utils/schema-structure.utils";
 import type { ISchemaDetails } from "@/modules/data/data-gateway/models/data-service";
 
 const schema = (schemaName: string): ISchemaDetails =>
@@ -69,6 +76,33 @@ describe("schema-structure.utils", () => {
     it("lower-cases unknown types as a fallback", () => {
       expect(getPreviewFieldType("CustomType")).toBe("customtype");
       expect(getPreviewFieldType(" MyDto ")).toBe("mydto");
+    });
+  });
+
+  describe("OPERATION_ACCESS_PREVIEW (#144)", () => {
+    it("is the access lists' preview, with the same keys as OPERATION_ACCESS_SCHEMA", () => {
+      expect(OPERATION_ACCESS_PREVIEW).toEqual({ Roles: ["string"], UserIds: ["string"], Permissions: ["string"] });
+      expect(Object.keys(OPERATION_ACCESS_PREVIEW)).toEqual(OPERATION_ACCESS_SCHEMA.fields.map((f) => f.name));
+      expect(Object.isFrozen(OPERATION_ACCESS_PREVIEW)).toBe(true);
+    });
+  });
+
+  describe("isBaseEntityAccessField (#144)", () => {
+    it.each(BASE_ENTITY_ACCESS_FIELD_NAMES)("is true for %s typed OperationAccess, ignoring surrounding spaces", (name) => {
+      expect(isBaseEntityAccessField(name, "OperationAccess")).toBe(true);
+      expect(isBaseEntityAccessField(` ${name} `, " OperationAccess ")).toBe(true);
+    });
+
+    it.each([
+      ["a lower-case name", "create", "OperationAccess"],
+      ["another field", "Approvers", "OperationAccess"],
+      ["a lower-case type", "Create", "operationaccess"],
+      ["another type", "Create", "String"],
+      ["no type", "Create", undefined],
+      ["a null type", "Create", null],
+      ["no name", undefined, "OperationAccess"],
+    ])("is false for %s", (_label, name, type) => {
+      expect(isBaseEntityAccessField(name, type)).toBe(false);
     });
   });
 });

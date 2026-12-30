@@ -28,21 +28,38 @@ namespace DomainService.Configuration
 
     public sealed class StorageConfigurationProvider : IStorageConfigurationProvider
     {
+        private static readonly Action<ILogger, string?, string, string, Exception?> _logPlatformRowUnusable = LoggerMessage.Define<string?, string, string>(
+            LogLevel.Error, new EventId(0, "StoragePlatformRowUnusable"),
+            "[storage-config] platform-row-unusable tenant={TenantId} name={Name} reason={Reason}");
+
         private readonly IKeyValueStore _keyValueStore;
         private readonly IConfigurationRepository _legacy;
         private readonly IStorageSecretAccessor _secrets;
         private readonly ILogger<StorageConfigurationProvider> _logger;
+        private readonly IPlatformStorageSource? _platform;
 
+        /// <summary>Without a platform source: a platform-managed row cannot be resolved and reads as unusable.</summary>
         public StorageConfigurationProvider(
             IKeyValueStore keyValueStore,
             IConfigurationRepository legacy,
             IStorageSecretAccessor secrets,
             ILogger<StorageConfigurationProvider> logger)
+            : this(keyValueStore, legacy, secrets, logger, null)
+        {
+        }
+
+        public StorageConfigurationProvider(
+            IKeyValueStore keyValueStore,
+            IConfigurationRepository legacy,
+            IStorageSecretAccessor secrets,
+            ILogger<StorageConfigurationProvider> logger,
+            IPlatformStorageSource? platform)
         {
             _keyValueStore = keyValueStore;
             _legacy = legacy;
             _secrets = secrets;
             _logger = logger;
+            _platform = platform;
         }
 
         private IStorageSettingsRows Rows => StorageSettingsRows.For(StorageConfigScope.Current, _keyValueStore);
@@ -100,28 +117,84 @@ namespace DomainService.Configuration
 
         /// <summary>
         /// The row as a Genesis configuration with its secret values read now (one SecretStore read per secret, in the
-        /// tenant's own context). Missing, archived or locked secret = null; any other failure = exception.
+        /// tenant's own context). Missing, archived or locked secret = null; any other failure = exception. A
+        /// platform-managed row is resolved against the root tenant's row of the same name (<see cref="ResolvePlatformAsync"/>).
         /// </summary>
         private async Task<StorageConfiguration?> ResolveAsync(StorageSettings row, CancellationToken cancellationToken)
         {
             var tenantId = StorageConfigScope.Current.ResolveTenantId();
-            var configuration = row.ToConfiguration();
+            if (row.IsPlatformManaged && !string.Equals(tenantId, _platform?.RootTenantId, StringComparison.Ordinal))
+                return await ResolvePlatformAsync(row, tenantId, cancellationToken).ConfigureAwait(false);
+
+            return await ResolveSecretsAsync(row, row.ToConfiguration(), tenantId, tenantId, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// A project's platform-managed row: provider, address and secrets come from the root tenant's row of the same
+        /// name, read in the root tenant; only the expiry, size and upload-completion settings are the project's. Nothing
+        /// that decides where the root credential goes is taken from the project's row. No root tenant or no such root
+        /// row = null (logged), as for a row whose secret is missing.
+        /// </summary>
+        private async Task<StorageConfiguration?> ResolvePlatformAsync(StorageSettings row, string tenantId, CancellationToken cancellationToken)
+        {
+            var rootScope = _platform?.RootScope();
+            if (rootScope is null)
+            {
+                _logPlatformRowUnusable(_logger, tenantId, row.Name, "RootTenantIdNotConfigured", null);
+                return null;
+            }
+
+            var root = await StorageSettingsRows.For(rootScope, _keyValueStore).GetAsync(row.Name, cancellationToken).ConfigureAwait(false);
+            if (root is null || root.IsPlatformManaged)
+            {
+                _logPlatformRowUnusable(_logger, tenantId, row.Name, "NoRootRow", null);
+                return null;
+            }
+
+            var configuration = root.ToConfiguration();
+            configuration.ItemId = row.ItemId ?? string.Empty;
+            configuration.Name = row.Name;
+            configuration.UploadUrlExpirySeconds = row.UploadUrlExpirySeconds;
+            configuration.DownloadUrlExpirySeconds = row.DownloadUrlExpirySeconds;
+            configuration.MaxFileSizeInBytes = row.MaxFileSizeInBytes;
+            configuration.UploadCompletionRequiredFor = row.ToConfiguration().UploadCompletionRequiredFor;
+            configuration.CreatedDate = row.CreatedDate;
+            configuration.LastUpdatedDate = row.LastUpdatedDate;
+            configuration.CreatedBy = row.CreatedBy;
+            configuration.LastUpdatedBy = row.LastUpdatedBy;
+            configuration.OrganizationId = row.OrganizationId ?? "default";
+
+            return await ResolveSecretsAsync(root, configuration, rootScope.ResolveTenantId(), tenantId, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Reads the secrets of <paramref name="secretsRow"/> in <paramref name="secretTenantId"/> into
+        /// <paramref name="configuration"/>. <paramref name="tenantId"/> is the caller's tenant, for the log lines.
+        /// </summary>
+        private async Task<StorageConfiguration?> ResolveSecretsAsync(
+            StorageSettings secretsRow,
+            StorageConfiguration configuration,
+            string secretTenantId,
+            string tenantId,
+            CancellationToken cancellationToken)
+        {
+            var row = secretsRow;
             foreach (var field in StorageSecretFields.All)
             {
-                var secretId = field.GetSecretId(row);
+                var secretId = field.GetSecretId(secretsRow);
                 if (string.IsNullOrEmpty(secretId))
                     continue;
 
                 try
                 {
-                    var value = await _secrets.ExecuteAsync(tenantId, s => s.GetValueAsync(secretId, cancellationToken)).ConfigureAwait(false);
+                    var value = await _secrets.ExecuteAsync(secretTenantId, s => s.GetValueAsync(secretId, cancellationToken)).ConfigureAwait(false);
                     field.SetConfigurationValue(configuration, value);
                 }
                 catch (Exception ex) when (ex is SecretNotFoundException or SecretStateException)
                 {
                     _logger.LogWarning( // NOSONAR S6667 — type only: a secret exception message is not needed here
-                        "[storage-config] secret-unusable tenant={TenantId} name={Name} field={Field} secret={SecretId} error={ErrorType}",
-                        tenantId, row.Name, field.Name, secretId, ex.GetType().Name);
+                        "[storage-config] secret-unusable tenant={TenantId} secretTenant={SecretTenantId} name={Name} field={Field} secret={SecretId} error={ErrorType}",
+                        tenantId, secretTenantId, row.Name, field.Name, secretId, ex.GetType().Name);
                     return null;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)

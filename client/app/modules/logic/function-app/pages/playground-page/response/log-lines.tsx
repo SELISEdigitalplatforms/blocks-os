@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import type { IRunLogLine } from "@/modules/logic/function-app/types/function-app.types";
-import { formatTimeOfDay } from "@/modules/logic/functions/utils/format";
+import { formatTimeOfDay } from "@/modules/logic/lib/format";
 
 const LEVEL_CLASS: Record<string, string> = {
   info: "text-blue-700 dark:text-blue-300",

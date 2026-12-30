@@ -10,7 +10,7 @@ import { Sash } from "@/modules/logic/function-app/components/workbench/parts/sa
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { useLive } from "@/modules/logic/function-app/hooks/use-live";
 import { RUNS_KEY, useRunPages } from "@/modules/logic/function-app/hooks/use-monitor";
-import { formatDuration, formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatDuration, formatRelativeTime } from "@/modules/logic/lib/format";
 
 const PAGE_SIZE = 50;
 const LIST_WIDTH = { DEFAULT: 360, MIN: 240, DETAIL_MIN: 260 } as const;
@@ -78,6 +78,7 @@ export const RunsPanel = () => {
   const { data, isLoading, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunPages(statusParam(filter), PAGE_SIZE, { live });
   const rows = useMemo(() => filterRuns(toRunRows(data?.pages.flatMap((page) => page.runs) ?? []), filter), [data, filter]);
   const selected = rows.find((row) => row.requestId === selectedRequestId) ?? rows[0] ?? null;
+  const retentionDays = data?.pages[0]?.retentionDays;
 
   const drag = (delta: number) => {
     const total = root.current?.getBoundingClientRect().width ?? 0;
@@ -104,6 +105,7 @@ export const RunsPanel = () => {
             <span>{t("RUNS_PANEL.LIVE")}</span>
           </button>
         </div>
+        {retentionDays ? <p className="wbx-note">{t("RUNS_PANEL.RETENTION_NOTE", { days: retentionDays })}</p> : null}
         <div className="wbx-scroll">
           <RunsList rows={rows} state={state} selectedKey={selected?.key ?? null} onSelect={(row) => select(row.requestId)} />
           {hasNextPage && (

@@ -18,11 +18,9 @@ namespace Localization.DomainService.Services
         // Request validation and job failures.
         public const string NoDefaultLanguage = "NO_DEFAULT_LANGUAGE";
 
-        // Job failures.
-        public const string NoTargetLanguages = "NO_TARGET_LANGUAGES";
+        // Job failures. NO_TARGET_LANGUAGES and REFERENCE_LANGUAGE_COLLISION are retired (spec #416 A8, A11).
         public const string ReferenceFileNotFound = "REFERENCE_FILE_NOT_FOUND";
         public const string ReferenceFileInvalid = "REFERENCE_FILE_INVALID";
-        public const string ReferenceLanguageCollision = "REFERENCE_LANGUAGE_COLLISION";
         public const string XlsxCellTooLong = "XLSX_CELL_TOO_LONG";
         public const string UploadFailed = "UPLOAD_FAILED";
         public const string RecordFailed = "RECORD_FAILED";
@@ -39,7 +37,6 @@ namespace Localization.DomainService.Services
         private static readonly Dictionary<string, string> Messages = new(StringComparer.Ordinal)
         {
             [NoDefaultLanguage] = "The project has no default language. Set one in Configure and export again.",
-            [NoTargetLanguages] = "XLF needs at least one language besides the default language.",
             [ReferenceFileNotFound] = "The XLF reference file could not be read.",
             [ReferenceFileInvalid] = "The XLF reference file is not a valid XLIFF file.",
             [UploadFailed] = "The file could not be saved to storage. Try again.",
@@ -53,9 +50,6 @@ namespace Localization.DomainService.Services
         /// <summary>The fixed English message of <paramref name="code"/>; the internal-error text for a code without one.</summary>
         public static string MessageFor(string code) =>
             Messages.TryGetValue(code, out var message) ? message : Messages[InternalError];
-
-        public static string CollisionMessage(string first, string second, string shortCode) =>
-            Limit($"Languages {first} and {second} would both be written to messages.{shortCode}.xlf. Export them separately.");
 
         public static string CellTooLongMessage(string? module, string? keyName, string culture) =>
             Limit($"Key {module}/{keyName} has a {culture} value longer than Excel allows (32,767 characters). Export as CSV or JSON.");

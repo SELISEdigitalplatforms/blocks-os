@@ -146,7 +146,8 @@ class EmailService {
     const organizationQuery = organizationId
       ? `&organizationId=${encodeURIComponent(organizationId)}`
       : "";
-    const url = `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=${pageNumber}&pageSize=${pageSize}&searchKey=${encodeURIComponent(searchKey)}&sortProperty=${sortProperty}&isDescending=${isDescending}&language=${language}&mailConfigurationId=${mailConfigurationId}${organizationQuery}`;
+    // The UI's page index is 0-based; the os route pages from 1 (story #373).
+    const url = `${EMAIL_TEMPLATE_ENDPOINTS.GET_TEMPLATES}?pageNumber=${pageNumber + 1}&pageSize=${pageSize}&searchKey=${encodeURIComponent(searchKey)}&sortProperty=${sortProperty}&isDescending=${isDescending}&language=${language}&mailConfigurationId=${mailConfigurationId}${organizationQuery}`;
     return http.get(url, undefined, { absoluteUrl: true });
   };
 
@@ -166,8 +167,9 @@ class EmailService {
     endDate?: string,
     mailServerConfigurationId?: string,
   ): Promise<IEmailUsageResponse> => {
+    // The UI's page index is 0-based; the os route pages from 1 (story #373).
     const params = new URLSearchParams({
-      PageNumber: pageNumber.toString(),
+      PageNumber: (pageNumber + 1).toString(),
       PageSize: pageSize.toString(),
       IsInbound: isInbound.toString(),
     });

@@ -62,6 +62,11 @@ vi.mock("./push-settings-page", () => ({
 }));
 vi.mock("@/hooks/use-toast", () => ({ toast: h.toast }));
 
+import { createWrapper } from "@/test-utils/test-providers/query-client";
+import {
+  NotificationConfigTransferActions,
+  notificationConfigTransferApi,
+} from "./notification-config-transfer-actions";
 import NotificationConfigurationList, {
   NotificationConfigurationListPage,
 } from "./notification-configuration-list";
@@ -132,7 +137,8 @@ describe("NotificationConfigurationList", () => {
   it("shows recipients (merged audience and receivers), source and the channels", () => {
     render(<NotificationConfigurationList onEdit={h.onEdit} />, { wrapper });
     const headers = screen.getAllByRole("columnheader").map((c) => c.textContent);
-    expect(headers.slice(0, 6)).toEqual([
+    // The first column holds the export checkbox.
+    expect(headers.slice(1, 7)).toEqual([
       "Name",
       "Recipients",
       "Service",
@@ -444,5 +450,64 @@ describe("NotificationConfigurationList built-in metadata", () => {
         }),
       ),
     );
+  });
+});
+
+describe("NotificationConfigurationList export selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.importance = "";
+    h.sendTo = "";
+    h.receivers = "";
+    h.useGetNotificationConfigs.mockReturnValue({
+      data: { configurations, totalCount: 2 },
+      isLoading: false,
+      isFetching: false,
+    });
+  });
+
+  const renderWithHeader = () => {
+    const Query = createWrapper();
+    const Router = at(NOTIFICATION_PATH);
+    return render(
+      <Query>
+        <Router>
+          <>
+            <NotificationConfigTransferActions />
+            <NotificationConfigurationList onEdit={h.onEdit} />
+          </>
+        </Router>
+      </Query>,
+    );
+  };
+
+  const exportButton = () => screen.getByRole("button", { name: /^Export (all|selected)/ });
+
+  it("exports only the ticked configurations by itemId and clears the ticks after the export starts", async () => {
+    const user = userEvent.setup();
+    const start = vi
+      .spyOn(notificationConfigTransferApi, "startExport")
+      .mockResolvedValue({ jobId: "j1", status: "Queued" });
+    renderWithHeader();
+
+    await user.click(screen.getByRole("checkbox", { name: `Select ${REALTIME_ALERTS}` }));
+    expect(h.onEdit).not.toHaveBeenCalled();
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
+
+    await user.click(exportButton());
+
+    await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["c-1"] }));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
+  });
+
+  it("ticks and clears every shown configuration from the header checkbox", async () => {
+    const user = userEvent.setup();
+    renderWithHeader();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
+
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(exportButton().getAttribute("aria-label")).toBe("Export all");
   });
 });

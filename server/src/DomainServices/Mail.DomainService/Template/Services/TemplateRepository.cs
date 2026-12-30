@@ -37,9 +37,11 @@ namespace Mail.DomainService.Template.Services
 
             if (!string.IsNullOrWhiteSpace(request.SearchKey))
             {
+                // The key is matched as text; callers pass it as typed, never escaped.
+                var searchKey = System.Text.RegularExpressions.Regex.Escape(request.SearchKey);
                 var regexFilter = filterBuilder.Or(
-                    filterBuilder.Regex("Name", new BsonRegularExpression($".*{request.SearchKey}.*", "i")),
-                    filterBuilder.Regex("TemplateSubject", new BsonRegularExpression($".*{request.SearchKey}.*", "i"))
+                    filterBuilder.Regex("Name", new BsonRegularExpression($".*{searchKey}.*", "i")),
+                    filterBuilder.Regex("TemplateSubject", new BsonRegularExpression($".*{searchKey}.*", "i"))
                     );
                 filter = filterBuilder.And(filter, regexFilter);
             }

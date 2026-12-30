@@ -57,7 +57,7 @@ namespace Mail.DomainService.Tests
         {
             var result = await Client().SendAsync(AMail(), ABody());
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _session.ConnectedHost.Should().Be("smtp.office365.com");
             _session.ConnectedPort.Should().Be(587);
             _session.SocketOptions.Should().Be(SecureSocketOptions.StartTls);
@@ -96,7 +96,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Client().SendAsync(AMail(), ABody());
 
-            result.Should().BeTrue("the message was already accepted; a failed goodbye must not invite a resend");
+            result.Succeeded.Should().BeTrue("the message was already accepted; a failed goodbye must not invite a resend");
             _session.SendCount.Should().Be(1);
         }
 
@@ -107,7 +107,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Client().SendAsync(AMail(), ABody());
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _session.SendCount.Should().Be(0);
         }
 
@@ -118,7 +118,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Client().SendAsync(AMail(), ABody());
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _session.SendCount.Should().Be(1, "the one attempt was made; nothing retries it");
         }
 
@@ -129,7 +129,7 @@ namespace Mail.DomainService.Tests
 
         private ScriptedOffice365SmtpClient Scripted(Action<int, ScriptedSmtpSession> script) => new(_log, _time, script);
 
-        private async Task<bool> Run(Task<bool> send, params int[] waitSeconds)
+        private async Task<MailSendResult> Run(Task<MailSendResult> send, params int[] waitSeconds)
         {
             foreach (var seconds in waitSeconds)
             {
@@ -151,7 +151,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Run(client.SendAsync(AMail(), ABody()), 10);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             client.Sessions.Should().HaveCount(2).And.OnlyContain(s =>
                 s.Host == "smtp.office365.com" && s.Port == 587 && s.SocketOptions == SecureSocketOptions.StartTls);
             client.Sessions[0].Disposed.Should().BeTrue();
@@ -169,7 +169,7 @@ namespace Mail.DomainService.Tests
             // §1 / §10 step 6: every attempt logs its phase timings; for Office 365 that is an Information line after login.
             var client = Scripted((_, _) => { });
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeTrue();
 
             _log.Containing("SMTP (Office 365): authenticated for itemId=mail-1").Should().ContainSingle().Which.Should().Be(
                 "SMTP (Office 365): authenticated for itemId=mail-1 attempt=1/3 tcpMs=40 tlsToCertificateMs=150 certificateToReadyMs=60 authMs=200 attemptMs=450 chainStatus=NoError certificateAccepted=true");
@@ -181,7 +181,7 @@ namespace Mail.DomainService.Tests
         {
             var client = Scripted((_, s) => s.FailBeforeTcp = new IOException("reset"));
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10, 60)).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()), 10, 60)).Succeeded.Should().BeFalse();
 
             client.Sessions.Should().HaveCount(3).And.OnlyContain(s => s.SendCount == 0);
             _time.Waits.Should().Equal(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(60));
@@ -196,7 +196,7 @@ namespace Mail.DomainService.Tests
             // C9.
             var client = Scripted((_, s) => s.FailAuthenticate = new AuthenticationException("535"));
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeFalse();
 
             client.Sessions.Should().ContainSingle().Which.AuthenticateCount.Should().Be(1);
             _time.Waits.Should().BeEmpty();
@@ -210,7 +210,7 @@ namespace Mail.DomainService.Tests
             // C10: no retry and no resend.
             var client = Scripted((_, s) => s.FailDisconnect = new IOException("reset"));
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeTrue();
 
             client.Sessions.Should().ContainSingle().Which.SendCount.Should().Be(1);
             _log.Containing("SMTP (Office 365): disconnect failed after the message was accepted for itemId=mail-1").Should().ContainSingle();
@@ -222,7 +222,7 @@ namespace Mail.DomainService.Tests
             // C3 for Office 365.
             var client = Scripted((_, s) => s.FailSend = new IOException("reset"));
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeFalse();
 
             client.Sessions.Should().ContainSingle().Which.SendCount.Should().Be(1);
             _log.At(LogLevel.Warning).Should().BeEmpty();
@@ -237,7 +237,7 @@ namespace Mail.DomainService.Tests
                 if (n == 1) s.FailAuthenticate = new SmtpCommandException(SmtpErrorCode.UnexpectedStatusCode, (SmtpStatusCode)451, "later");
             });
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()), 10)).Succeeded.Should().BeTrue();
 
             _log.At(LogLevel.Warning).Single().Should().Contain("failed at authenticate").And.Contain("failureCode=O365_SMTP_FAILED");
         }
@@ -250,7 +250,7 @@ namespace Mail.DomainService.Tests
             mail.IsTestMail = true;
             var client = Scripted((_, s) => s.FailConnect = new IOException("reset"));
 
-            (await Run(client.SendAsync(mail, ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(mail, ABody()))).Succeeded.Should().BeFalse();
 
             client.Sessions.Should().ContainSingle();
             _log.Containing("attempt=1/1").Should().ContainSingle();
@@ -267,7 +267,7 @@ namespace Mail.DomainService.Tests
                 if (n == 1) s.FailConnect = new SmtpProtocolException("provider says: mailbox support@contoso.com is busy");
             });
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()), 10)).Succeeded.Should().BeTrue();
 
             _log.At(LogLevel.Warning).Single().Should().NotContain("provider says").And.NotContain("support@contoso.com");
         }
@@ -311,6 +311,54 @@ namespace Mail.DomainService.Tests
             var ambiguous = new SmtpCommandException(
                 SmtpErrorCode.SenderNotAccepted, SmtpStatusCode.TransactionFailed, "nope");
             Office365SmtpClient.Classify(ambiguous).Should().Be(Office365FailureCode.SmtpFailed);
+        }
+
+        public static TheoryData<string, Exception, string> SmtpFailures() => new()
+        {
+            { "authenticate", new AuthenticationException("535"), Office365FailureCode.AuthenticationFailed },
+            { "authenticate", new SslHandshakeException("handshake"), Office365FailureCode.TlsFailed },
+            { "authenticate", new System.Security.Authentication.AuthenticationException("tls"), Office365FailureCode.TlsFailed },
+            { "send", new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "no"), Office365FailureCode.RecipientRejected },
+            { "send", new SmtpCommandException(SmtpErrorCode.SenderNotAccepted, SmtpStatusCode.MailboxUnavailable, "no"), Office365FailureCode.SendAsDenied },
+            { "send", new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.InsufficientStorage, "busy"), Office365FailureCode.Throttled },
+            { "send", new SmtpProtocolException("broken"), Office365FailureCode.SmtpFailed }
+        };
+
+        [Theory]
+        [MemberData(nameof(SmtpFailures))]
+        public async Task EverySmtpFailure_ReturnsTheCodeItsLogLineCarries_AsATransportFailure(string stage, Exception failure, string expected)
+        {
+            // #377 H2, E9: returned code = logged code; it is an SMTP transport failure.
+            var client = Scripted((_, s) =>
+            {
+                if (stage == "send") s.FailSend = failure;
+                else s.FailAuthenticate = failure;
+            });
+
+            // A test mail: one attempt, so a transient TLS failure is not retried here.
+            var mail = AMail();
+            mail.IsTestMail = true;
+
+            var result = await Run(client.SendAsync(mail, ABody()));
+
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(expected);
+            result.IsSmtpTransportFailure.Should().BeTrue();
+            _log.At(LogLevel.Error).Single().Should().StartWith($"MAIL FAILED (Office 365): FailureCode={expected} ");
+        }
+
+        [Fact]
+        public async Task AllAttemptsFail_ReturnTheLastAttemptsCode()
+        {
+            // #377 C8 for Office 365: three attempts, the code of the last one.
+            var client = Scripted((n, s) => s.FailBeforeTcp = n < 3
+                ? new IOException("reset")
+                : new SmtpCommandException(SmtpErrorCode.UnexpectedStatusCode, (SmtpStatusCode)421, "busy"));
+
+            var result = await Run(client.SendAsync(AMail(), ABody()), 10, 60);
+
+            client.Sessions.Should().HaveCount(3);
+            result.FailureCode.Should().Be(Office365FailureCode.Throttled);
         }
 
         /// <summary>A sender whose socket is a recorder.</summary>

@@ -42,6 +42,12 @@ export interface IdentityProvider {
   language?: string | null;
   organizationId?: string;
   tags?: string[];
+  /**
+   * Social entries only: the email domains whose people are sent to this entry (story #409).
+   * Reads return the stored, normalised list (absent or null on older IAM versions means none).
+   * A social save sends the whole list; other types never send the key.
+   */
+  domains?: string[] | null;
 }
 
 export interface UpdateStatusRequest {

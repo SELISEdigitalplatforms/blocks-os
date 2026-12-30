@@ -24,3 +24,12 @@ export {
   transferReasonText,
   transferWarningText,
 } from "@/components/import-review/transfer-error-text";
+export {
+  ImportReviewList,
+  ImportActionSelect,
+  ImportChangeLegend,
+  defaultImportAction,
+  includeAction,
+  shownValue,
+  type ImportAction,
+} from "@/components/import-review/import-review-list";

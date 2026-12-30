@@ -9,7 +9,7 @@ import {
   verifyEnvironmentsTableFlow,
   verifyGeneralInformationFlow,
   verifyNameValidationFlow,
-  verifyNotDeployedBadgeFlow,
+  verifyEnvironmentDomainFlow,
   verifyRenamedProjectVisibleFlow,
 } from "../../pages/project-settings/project-settings";
 
@@ -67,8 +67,9 @@ test.describe("flows", () => {
       await copyEnvironmentKeyFlow(page);
     });
 
-    await test.step("Domain column shows 'Not deployed' for an undeployed environment", async () => {
-      await verifyNotDeployedBadgeFlow(page);
+    // Drift 449d9f23 (PR #459): the Domain column has no "Not deployed" state any more.
+    await test.step("Domain column shows the environment's domain as a link", async () => {
+      await verifyEnvironmentDomainFlow(page);
     });
 
     projectName = renamedProject;

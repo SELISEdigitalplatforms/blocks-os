@@ -28,6 +28,7 @@ public static class GatewayValidation
                 // Introspection is refused unless the request is marked as allowed below.
                 rules.Rules.Add(new IntrospectionRule());
                 rules.Rules.Add(new MaxRootFieldsRule(GraphQlConstant.MaxRootFieldsPerOperation));
+                rules.Rules.Add(new MaxSelectionsRule(GraphQlConstant.MaxFieldsPerOperation, GraphQlConstant.MaxSelectionDepth));
             }));
 
         // A logged-in user may read their own tenant's schema (the console's playground relies on

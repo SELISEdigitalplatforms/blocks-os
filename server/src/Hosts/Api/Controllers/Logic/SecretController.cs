@@ -1,5 +1,6 @@
 using Blocks.Genesis;
 using Api.Composition.Logic;
+using Identifier.DomainService.PlatformAdmin.Access;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,9 +15,14 @@ namespace Api.Controllers.Logic
     /// <c>SeliseBlocks.Secrets.OS</c> is an in-process library with no HTTP surface of its own, so this is the
     /// only route the console has onto <c>ISecretService</c>. A secret VALUE is never returned here &mdash; it
     /// is resolved server-side at execution time by the owning module and never reaches a client.
+    /// <para>
+    /// Names and ids only, but of the root tenant's own secrets too: so the same root tenant guard as os Secrets
+    /// (<see cref="RootTenantGuardAttribute"/>) applies.
+    /// </para>
     /// </remarks>
     [ApiController]
     [Route("[controller]/[action]")]
+    [RootTenantGuard]
     public sealed class SecretController : ControllerBase
     {
         private readonly ILogicSecretCatalog _secretCatalog;

@@ -69,6 +69,7 @@ namespace Api.Controllers.Localization
             return await GetLanguagesForCurrentTenant();
         }
         [HttpGet]
+        [RootConsoleApi]
         public async Task<List<Language>> Gets()
         {
             return await _languageManagementService.GetLanguagesAsync();

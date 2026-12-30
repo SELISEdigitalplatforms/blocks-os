@@ -72,7 +72,7 @@ async function configurationIdNamed(page: Page, api: MailApi, name: string) {
 
 async function templatesNamedWithPrefix(page: Page, api: MailApi, prefix: string) {
   const query = new URLSearchParams({
-    pageNumber: "0",
+    pageNumber: "1",
     pageSize: "50",
     searchKey: prefix,
     sortProperty: "Name",
@@ -100,7 +100,7 @@ export async function createAssignFixtures(page: Page, api: MailApi, names: Assi
     page,
     api,
     "GET",
-    "GetTemplates?pageNumber=0&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
+    "GetTemplates?pageNumber=1&pageSize=1&searchKey=&sortProperty=Name&isDescending=false&language=&mailConfigurationId=",
   );
   const language = sample.json.templates?.[0]?.language ?? "en-US";
   for (const name of names.templates) {

@@ -23,14 +23,21 @@ namespace Storage.DomainService.Services
     /// literally rather than running as a pattern. Full-text search is Phase 2.
     ///
     /// Both reads filter through the access resolver, so a match the caller may not view
-    /// never reaches them. Pages are assembled after filtering, which means a page can
-    /// come back shorter than the limit while more results remain; callers follow
-    /// <c>NextCursor</c> rather than assuming a full page means more.
+    /// never reaches them. Pages are assembled after filtering, so reading goes on until the
+    /// page is full or nothing is left, up to a fixed number of reads. After the last allowed
+    /// read a page can come back shorter than the limit, or empty, while more results remain;
+    /// callers follow <c>NextCursor</c> rather than assuming a full page means more. Whenever
+    /// <c>HasMore</c> is set there is a cursor.
     /// </remarks>
     public class ObjectDiscoveryService : IObjectDiscoveryService
     {
         private const string RestoreAuditAction = "Restore";
         private const string DeleteAuditAction = "Delete";
+        private const string ObjectItemCollection = "ObjectItems";
+        private const int MaxLimit = 200;
+
+        // Bounds the work done for a page whose rows are mostly filtered out, as in ObjectListingService.
+        private const int MaxRoundsPerPage = 20;
 
         private readonly IDbContextProvider _dbContextProvider;
         private readonly IObjectAccessResolver _resolver;
@@ -117,7 +124,7 @@ namespace Storage.DomainService.Services
                 throw new InvalidOperationException("ObjectItem repository is required for object discovery.");
             }
 
-            limit = Math.Clamp(limit, 1, 200);
+            limit = Math.Clamp(limit, 1, MaxLimit);
             if (!string.IsNullOrWhiteSpace(parentDirectoryId))
             {
                 var parent = await Directories.Find(Builders<FileDirectory>.Filter.Eq(d => d.ItemId, parentDirectoryId)
@@ -126,47 +133,92 @@ namespace Storage.DomainService.Services
                     return new VisibleChildrenPage();
             }
 
-            var rows = await _objectItems.FindPageAsync(new ObjectItemQuery
-            {
-                ParentDirectoryId = parentDirectoryId,
-                FilterByParent = filterByParent,
-                DirectoryId = directoryId,
-                Type = type,
-                Search = search,
-                IsArchived = archived,
-                Cursor = ObjectCursor.Decode(cursor),
-                Take = limit + 1,
-                OrganizationId = organizationId
-            }, cancellationToken);
-
-            var descriptors = rows.ToDictionary(i => i.ObjectReferenceId, Describe, StringComparer.Ordinal);
-            var sharedIds = sharedOnly
-                ? await GetMatchingShareResourceIdsAsync(descriptors.Values, cancellationToken)
-                : null;
+            var position = await RestorePositionAsync(ObjectCursor.Decode(cursor), cancellationToken);
             var visible = new List<VisibleChildItem>();
-            foreach (var row in rows)
-            {
-                var descriptor = descriptors[row.ObjectReferenceId];
-                if (sharedOnly && (string.Equals(row.CreatedBy, UserId, StringComparison.Ordinal)
-                    || !HasMatchingShare(descriptor, sharedIds!))) continue;
+            var exhausted = false;
 
-                var flags = await _resolver.ResolveFlagsAsync(descriptor, cancellationToken);
+            for (var round = 0; round < MaxRoundsPerPage && visible.Count <= limit && !exhausted; round++)
+            {
+                // One extra row tells whether anything follows this page without a second query. When the
+                // first read did not fill the page, most rows are filtered out, so the next ones read more.
+                var take = (round == 0 ? limit : MaxLimit) + 1;
+                var rows = await _objectItems.FindPageAsync(new ObjectItemQuery
+                {
+                    ParentDirectoryId = parentDirectoryId,
+                    FilterByParent = filterByParent,
+                    DirectoryId = directoryId,
+                    Type = type,
+                    Search = search,
+                    IsArchived = archived,
+                    Cursor = position,
+                    Take = take,
+                    OrganizationId = organizationId
+                }, cancellationToken);
+
+                exhausted = rows.Count < take;
+                if (rows.Count == 0) break;
+                position = new ObjectCursor { Type = rows[^1].Type, Name = rows[^1].Name, ItemId = rows[^1].ObjectReferenceId };
+
+                await AddVisibleAsync(visible, rows, limit, sharedOnly, cancellationToken);
+            }
+
+            string? nextCursor = null;
+            if (visible.Count > limit)
+            {
+                visible.RemoveAt(visible.Count - 1);
+                var last = visible[^1];
+                nextCursor = new ObjectCursor { Type = last.Type, Name = last.Name, ItemId = last.ItemId }.Encode();
+            }
+            else if (!exhausted)
+            {
+                // The next page starts after the last row read. The caller may not be allowed to see that row,
+                // so its name stays out of the cursor; RestorePositionAsync looks it up again.
+                nextCursor = new ObjectCursor { Type = position!.Type, ItemId = position.ItemId }.Encode();
+            }
+
+            return new VisibleChildrenPage
+            {
+                Items = visible,
+                HasMore = nextCursor is not null,
+                NextCursor = nextCursor,
+                TotalChildCount = visible.Count,
+            };
+        }
+
+        /// <summary>Adds the rows the caller may view, up to one more than the page holds.</summary>
+        private async Task AddVisibleAsync(
+            List<VisibleChildItem> visible, List<ObjectItem> rows, int limit, bool sharedOnly, CancellationToken cancellationToken)
+        {
+            var descriptors = rows.ToDictionary(i => i.ObjectReferenceId, Describe, StringComparer.Ordinal);
+            var candidates = descriptors.Values.ToList();
+            if (sharedOnly)
+            {
+                var sharedIds = await GetMatchingShareResourceIdsAsync(candidates, cancellationToken);
+                candidates = candidates
+                    .Where(d => !string.Equals(d.CreatedBy, UserId, StringComparison.Ordinal) && HasMatchingShare(d, sharedIds))
+                    .ToList();
+            }
+
+            var permitted = await _resolver.FilterPermittedAsync(candidates, ObjectPermission.View, cancellationToken);
+            var permittedIds = permitted.Select(d => d.ResourceId).ToHashSet(StringComparer.Ordinal);
+            foreach (var row in rows.Where(r => permittedIds.Contains(r.ObjectReferenceId)))
+            {
+                var flags = await _resolver.ResolveFlagsAsync(descriptors[row.ObjectReferenceId], cancellationToken);
                 if (!flags.CanView) continue;
                 visible.Add(ToVisibleItem(row, flags));
                 if (visible.Count > limit) break;
             }
+        }
 
-            var hasMore = visible.Count > limit || rows.Count > limit;
-            if (visible.Count > limit) visible.RemoveAt(visible.Count - 1);
-            var last = visible.LastOrDefault();
-            return new VisibleChildrenPage
-            {
-                Items = visible,
-                HasMore = hasMore,
-                NextCursor = hasMore && last is not null
-                    ? new ObjectCursor { Type = last.Type, Name = last.Name, ItemId = last.ItemId }.Encode() : null,
-                TotalChildCount = visible.Count,
-            };
+        /// <summary>Puts back the name of the row a cursor without a name points at.</summary>
+        private async Task<ObjectCursor?> RestorePositionAsync(ObjectCursor? cursor, CancellationToken cancellationToken)
+        {
+            if (cursor is null || cursor.Name.Length > 0) return cursor;
+
+            var row = await _dbContextProvider.GetCollection<ObjectItem>(ObjectItemCollection)
+                .Find(Builders<ObjectItem>.Filter.Eq(i => i.ObjectReferenceId, cursor.ItemId))
+                .FirstOrDefaultAsync(cancellationToken);
+            return row is null ? cursor : new ObjectCursor { Type = cursor.Type, Name = row.Name, ItemId = cursor.ItemId };
         }
 
         private static ObjectResourceDescriptor Describe(ObjectItem item) => new()
@@ -200,6 +252,13 @@ namespace Storage.DomainService.Services
             var directory = await FindArchivedDirectoryAsync(resourceId, cancellationToken);
             if (directory is not null)
             {
+                // The caller's right to the directory itself comes first: a refused restore must change nothing.
+                if (await _resolver.ResolveAsync(Describe(directory), ObjectPermission.Delete, cancellationToken)
+                    && !await RestoreArchivedAncestorsAsync(resourceId, ObjectResourceType.Directory, directory.AncestorIds, cancellationToken))
+                {
+                    return TrashOperationResult.Failure(TrashOperationStatus.NotPermitted);
+                }
+
                 var restore = await _fileDirectoryManagementService.RestoreDirectoryAsync(resourceId, cancellationToken);
                 return restore.Status switch
                 {
@@ -221,6 +280,13 @@ namespace Storage.DomainService.Services
                 return TrashOperationResult.Failure(TrashOperationStatus.NotPermitted);
             }
 
+            // As the directory delete finds files: by the ancestor list or by the directory id, which older files may have alone.
+            List<string> above = [.. file.AncestorIds ?? [], .. string.IsNullOrEmpty(file.DirectoryId) ? Array.Empty<string>() : [file.DirectoryId]];
+            if (!await RestoreArchivedAncestorsAsync(resourceId, ObjectResourceType.File, above, cancellationToken))
+            {
+                return TrashOperationResult.Failure(TrashOperationStatus.NotPermitted);
+            }
+
             file.IsArchived = false;
             file.LastUpdatedBy = UserId;
             file.LastUpdatedDate = DateTime.UtcNow;
@@ -238,6 +304,50 @@ namespace Storage.DomainService.Services
             return TrashOperationResult.Success();
         }
 
+        /// <summary>
+        /// Takes the directories above a restored item out of the trash too. Otherwise the item would be in no listing at
+        /// all, and deleting its directory from the trash would delete the restored item with it. Only the directories
+        /// themselves come back; whatever else is in them stays in the trash. False = the caller may not restore one of
+        /// them, and nothing was changed.
+        /// </summary>
+        private async Task<bool> RestoreArchivedAncestorsAsync(
+            string resourceId, ObjectResourceType resourceType, List<string>? ancestorIds, CancellationToken cancellationToken)
+        {
+            if (ancestorIds is not { Count: > 0 }) return true;
+
+            var archived = await (await Directories.FindAsync(
+                    Builders<FileDirectory>.Filter.In(d => d.ItemId, ancestorIds)
+                    & Builders<FileDirectory>.Filter.Eq(d => d.IsArchived, true),
+                    cancellationToken: cancellationToken))
+                .ToListAsync(cancellationToken);
+            if (archived.Count == 0) return true;
+
+            foreach (var ancestor in archived)
+            {
+                if (await _resolver.ResolveAsync(Describe(ancestor), ObjectPermission.Delete, cancellationToken)) continue;
+                await AuditAsync(resourceId, resourceType, RestoreAuditAction, false, "its directory is in the trash", cancellationToken);
+                return false;
+            }
+
+            foreach (var ancestor in archived)
+            {
+                ancestor.IsArchived = false;
+                ancestor.LastUpdatedBy = UserId;
+                ancestor.LastUpdatedDate = DateTime.UtcNow;
+                await Directories.UpdateOneAsync(
+                    Builders<FileDirectory>.Filter.Eq(d => d.ItemId, ancestor.ItemId),
+                    Builders<FileDirectory>.Update
+                        .Set(d => d.IsArchived, false)
+                        .Set(d => d.LastUpdatedBy, ancestor.LastUpdatedBy)
+                        .Set(d => d.LastUpdatedDate, ancestor.LastUpdatedDate),
+                    cancellationToken: cancellationToken);
+                if (_objectItemWriter is not null) await _objectItemWriter.UpsertAsync(ancestor, cancellationToken);
+                await AuditAsync(ancestor.ItemId, ObjectResourceType.Directory, RestoreAuditAction, true, "with an item in it", cancellationToken);
+            }
+
+            return true;
+        }
+
         public async Task<TrashOperationResult> DeleteFromTrashAsync(string resourceId, CancellationToken cancellationToken = default)
         {
             var directory = await FindArchivedDirectoryAsync(resourceId, cancellationToken);
@@ -248,6 +358,7 @@ namespace Storage.DomainService.Services
                 return directoryDeletion.Status switch
                 {
                     DirectoryOperationStatus.Succeeded => TrashOperationResult.Success(),
+                    DirectoryOperationStatus.StorageDeleteFailed => TrashOperationResult.Failure(TrashOperationStatus.StorageDeleteFailed),
                     DirectoryOperationStatus.NotPermitted => TrashOperationResult.Failure(TrashOperationStatus.NotPermitted),
                     _ => TrashOperationResult.Failure(TrashOperationStatus.NotFound),
                 };
@@ -271,6 +382,11 @@ namespace Storage.DomainService.Services
                 ConfigurationName = file.ConfigurationName,
                 Permanent = true,
             });
+            if (FileManagementService.IsStorageDeleteFailure(deletion))
+            {
+                await AuditAsync(resourceId, ObjectResourceType.File, DeleteAuditAction, false, "storage delete failed", cancellationToken);
+                return TrashOperationResult.Failure(TrashOperationStatus.StorageDeleteFailed);
+            }
             if (!deletion.IsSuccess)
             {
                 return TrashOperationResult.Failure(TrashOperationStatus.NotFound);

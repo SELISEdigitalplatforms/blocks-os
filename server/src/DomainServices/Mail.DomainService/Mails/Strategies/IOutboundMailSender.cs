@@ -16,7 +16,8 @@ namespace Mail.DomainService.Mails.Strategies
     {
         MailServiceProvider Provider { get; }
 
-        Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody);
+        /// <summary>Sends the mail. A failure comes back as a result with its <see cref="MailFailureCode"/>.</summary>
+        Task<MailSendResult> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody);
 
         /// <summary>
         /// Whether this sender already logs a classified error of its own when a send fails.

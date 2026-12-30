@@ -19,6 +19,7 @@ namespace Mail.DomainService.Services
         private const string TemplateRankField = "_organizationRank";
         private const string IdentityConfigurationsCollection = "IdentityConfigurations";
         private const string DefaultLanguageField = "DefaultLanguage";
+        private const string OrganizationsCollection = "Organizations";
         private readonly IDbContextProvider _dbContextProvider;
 
         private readonly IBlocksDataAccess _dataAccess;
@@ -79,7 +80,7 @@ namespace Mail.DomainService.Services
 
             return filesCollection.Find(filter).AnyAsync();
         }
-        public async Task<List<string>> GetEmailAdressOfUsers(IEnumerable<string> emails)
+        public async Task<List<string>> GetRecipientsOfUsers(IEnumerable<string> emails)
         {
             if (emails == null || !emails.Any())
             {
@@ -96,7 +97,7 @@ namespace Mail.DomainService.Services
 
             return results.Select(doc => doc[EmailField].AsString).Distinct().ToList();
         }
-        public async Task<List<string>> GetPhoneEmailAddressesOfUsers(IEnumerable<string> addresses)
+        public async Task<List<string>> GetPhoneRecipientsOfUsers(IEnumerable<string> addresses)
         {
             var found = new List<string>();
             var collection = GetCollectionByName<BsonDocument>("Users");
@@ -201,6 +202,15 @@ namespace Mail.DomainService.Services
                 && !string.IsNullOrWhiteSpace(value.AsString)
                     ? value.AsString.Trim()
                     : null;
+        }
+
+        public Task<bool> OrganizationExistsEnabledAsync(string organizationId)
+        {
+            // IAM owns the document. IsDisabled != true: an organization written without the flag counts as enabled.
+            var filter = Builders<BsonDocument>.Filter.Eq("_id", organizationId)
+                & Builders<BsonDocument>.Filter.Ne("IsDisabled", true);
+
+            return GetCollectionByName<BsonDocument>(OrganizationsCollection).Find(filter).AnyAsync();
         }
 
         public async Task<EmailTemplate?> GetEmailTemplateByIdAsync(string templateId)
@@ -341,10 +351,11 @@ namespace Mail.DomainService.Services
 
             if (!string.IsNullOrEmpty(request.SearchText))
             {
+                var searchText = new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(request.SearchText), "i");
                 var searchFilter = builder.Or(
-                    builder.Regex(x => x.Subject, new BsonRegularExpression(request.SearchText, "i")),
-                    builder.Regex(x => x.From, new BsonRegularExpression(request.SearchText, "i")),
-                    builder.Regex(x => x.To, new BsonRegularExpression(request.SearchText, "i"))
+                    builder.Regex(x => x.Subject, searchText),
+                    builder.Regex(x => x.From, searchText),
+                    builder.Regex(x => x.To, searchText)
                 );
                 filter &= searchFilter;
             }
@@ -370,9 +381,18 @@ namespace Mail.DomainService.Services
             var dbContext = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId);
             var collection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
 
+            // A mail groups on its mail id when its rows have one (attempt row, SES rows with X-Blocks-Mail-Id),
+            // otherwise on its message id as before. Its attempt row (id = mail id) sorts first, so $last never
+            // gives its status when the mail has SES rows; between rows of one date a Sent row sorts first.
+            const string attemptRank = "_attemptRank";
+            const string statusRank = "_statusRank";
+            var mailGroupKey = new BsonDocument("$ifNull", new BsonArray { $"${nameof(MailBoxEntity.MailId)}", $"${nameof(MailBoxEntity.MessageId)}" });
+            var isAttemptRow = new BsonDocument("$eq", new BsonArray { "$_id", $"${nameof(MailBoxEntity.MailId)}" });
+            var isSentRow = new BsonDocument("$eq", new BsonArray { $"${nameof(MailBoxEntity.Status)}", nameof(MailStatus.Sent) });
+
             var groupBy = new BsonDocument
                                         {
-                                            { "_id", $"${nameof(MailBoxEntity.MessageId)}" },
+                                            { "_id", mailGroupKey },
                                             { nameof(MailBoxEntityResponse.Timeline),new BsonDocument{
                                                                 { "$push",new BsonDocument{
                                                                     { nameof(MailBoxEntityResponse.Status),$"${nameof(MailBoxEntity.Status)}"},
@@ -432,11 +452,12 @@ namespace Mail.DomainService.Services
 
             if (!string.IsNullOrEmpty(request.SearchText))
             {
+                var searchText = new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(request.SearchText), "i");
                 var orConditions = new BsonArray
                         {
-                            new BsonDocument(nameof(MailBoxEntityResponse.Subject), new BsonRegularExpression(request.SearchText, "i")),
-                            new BsonDocument(nameof(MailBoxEntityResponse.From), new BsonRegularExpression(request.SearchText, "i")),
-                            new BsonDocument(nameof(MailBoxEntityResponse.To), new BsonRegularExpression(request.SearchText, "i"))
+                            new BsonDocument(nameof(MailBoxEntityResponse.Subject), searchText),
+                            new BsonDocument(nameof(MailBoxEntityResponse.From), searchText),
+                            new BsonDocument(nameof(MailBoxEntityResponse.To), searchText)
                         };
                 match.Add("$or", orConditions);
             }
@@ -449,7 +470,12 @@ namespace Mail.DomainService.Services
             var baseAggregate = collection.Aggregate()
                 .Match(scope.Filter)
                 .Match(typeMatch)
-                .Sort(Builders<MailBoxEntity>.Sort.Ascending(x => x.Date)) 
+                .AppendStage<MailBoxEntity>(new BsonDocument("$addFields", new BsonDocument
+                {
+                    { attemptRank, new BsonDocument("$cond", new BsonArray { isAttemptRow, 0, 1 }) },
+                    { statusRank, new BsonDocument("$cond", new BsonArray { isSentRow, 0, 1 }) },
+                }))
+                .Sort(new BsonDocument { { attemptRank, 1 }, { nameof(MailBoxEntity.Date), 1 }, { statusRank, 1 } })
                 .Group(groupBy)
                 .Match(match)
                 .Sort(new BsonDocument(nameof(MailBoxEntityResponse.Date), -1));
@@ -470,7 +496,9 @@ namespace Mail.DomainService.Services
         {
             var dbContext = _dbContextProvider.GetDatabase(tenantId);
             var collection = dbContext.GetCollection<MailBoxEntity>($"{nameof(MailBoxEntity)}s");
-            var filter = Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId);
+            var filter = Builders<MailBoxEntity>.Filter.Or(
+                Builders<MailBoxEntity>.Filter.Eq(x => x.MessageId, messageId),
+                Builders<MailBoxEntity>.Filter.Eq(x => x.MailId, messageId));
 
             var scope = await _dataAccess.ReadAsync(LogicSchemas.MailBoxEntity, filter, "Mail.MailRepository.GetMailBoxMail", tenantId);
             if (!scope.Granted) return null;
@@ -481,8 +509,10 @@ namespace Mail.DomainService.Services
                 return null;
             }
 
+            // The attempt row only when the mail has no other row, so it never hides an SES status.
             var latestEntity = entities
-                .OrderByDescending(x => x.Date)
+                .OrderByDescending(x => string.IsNullOrEmpty(x.MailId) || x.ItemId != x.MailId)
+                .ThenByDescending(x => x.Date)
                 .ThenByDescending(x => x.Status != MailStatus.Sent)
                 .First();
 

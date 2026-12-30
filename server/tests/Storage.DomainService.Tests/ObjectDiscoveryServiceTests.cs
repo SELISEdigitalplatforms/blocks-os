@@ -380,6 +380,98 @@ public class ObjectDiscoveryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Shared_objects_behind_a_page_of_unshared_ones_are_found_546()
+    {
+        for (var i = 0; i < 5; i++) await SeedFile($"file-{i}", $"a-{i}.pdf", createdBy: "someone-else");
+        await SeedFile("shared-1", "y.pdf", createdBy: "someone-else");
+        await SeedFile("shared-2", "z.pdf", createdBy: "someone-else");
+        await GrantViewToTheCallerAsync("shared-1");
+        await GrantViewToTheCallerAsync("shared-2");
+
+        var first = await _discovery.GetSharedAsync(limit: 1);
+
+        first.Items.Select(item => item.ItemId).Should().Equal("shared-1");
+        first.HasMore.Should().BeTrue();
+        first.NextCursor.Should().NotBeNull();
+
+        var second = await _discovery.GetSharedAsync(cursor: first.NextCursor, limit: 1);
+
+        second.Items.Select(item => item.ItemId).Should().Equal("shared-2");
+        second.HasMore.Should().BeFalse();
+        second.NextCursor.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_shared_page_whose_reads_run_out_is_empty_but_can_be_followed_546()
+    {
+        // More unshared rows than one page may read (20 reads, at most 201 rows each).
+        await _db.GetCollection<ObjectItem>("ObjectItems").InsertManyAsync(Enumerable.Range(0, 4100).Select(i => ObjectItem.From(new File
+        {
+            ItemId = $"file-{i:D4}",
+            TenantId = "tenant-1",
+            OrganizationId = "org-1",
+            Name = $"secret-{i:D4}.pdf",
+            Type = StructureType.File,
+            AncestorIds = new List<string>(),
+            InheritsParentAccess = true,
+            CreatedBy = "someone-else",
+            CreatedDate = DateTime.UtcNow,
+        })));
+        await SeedFile("shared", "z.pdf", createdBy: "someone-else");
+        await GrantViewToTheCallerAsync("shared");
+
+        var first = await _discovery.GetSharedAsync(limit: 10);
+
+        first.Items.Should().BeEmpty();
+        first.HasMore.Should().BeTrue();
+        first.NextCursor.Should().NotBeNull();
+        ObjectCursor.Decode(first.NextCursor)!.Name.Should().BeEmpty("the caller may not see the last row read");
+
+        var second = await _discovery.GetSharedAsync(cursor: first.NextCursor, limit: 10);
+
+        second.Items.Select(item => item.ItemId).Should().Equal("shared");
+        second.HasMore.Should().BeFalse();
+        second.NextCursor.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("children")]
+    [InlineData("trash")]
+    public async Task Objects_behind_a_page_of_hidden_ones_are_found_546(string mode)
+    {
+        var archived = mode == "trash";
+        for (var i = 0; i < 5; i++)
+        {
+            await SeedFile($"hidden-{i}", $"doc-a-{i}.pdf", createdBy: "someone-else", archived: archived, objectAccessLevel: ObjectAccessLevel.Creator);
+        }
+        await SeedFile("visible", "doc-z.pdf", archived: archived);
+
+        var page = mode switch
+        {
+            "search" => await _discovery.SearchAsync("doc", limit: 2),
+            "children" => await _discovery.GetObjectAsync(null, limit: 2),
+            _ => await _discovery.GetTrashAsync(limit: 2),
+        };
+
+        page.Items.Select(item => item.ItemId).Should().Equal("visible");
+        page.HasMore.Should().BeFalse();
+        page.NextCursor.Should().BeNull();
+    }
+
+    private Task GrantViewToTheCallerAsync(string resourceId) => _accessRepository.GrantAsync(new ObjectAccessPolicy
+    {
+        ItemId = $"policy-{resourceId}",
+        TenantId = "tenant-1",
+        ResourceId = resourceId,
+        ResourceType = ObjectResourceType.File,
+        PrincipalType = ObjectPrincipalType.User,
+        PrincipalId = "user-1",
+        Permission = ObjectPermission.View,
+        Effect = ObjectEffect.Allow,
+    });
+
+    [Fact]
     public async Task Shared_objects_include_an_everyone_grant()
     {
         // Regression: ObjectDiscoveryService.MatchesSharePrincipal's switch was missing a case for
@@ -539,6 +631,40 @@ public class ObjectDiscoveryServiceTests : IDisposable
         (await Directories.Find(d => d.ItemId == "dir-1").FirstAsync()).IsArchived.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("file-1")]
+    [InlineData("dir-2")]
+    public async Task Restoring_one_item_from_a_deleted_directory_brings_the_directories_above_it_back(string restoredId)
+    {
+        await SeedDirectory("dir-1", "Reports", archived: true);
+        await SeedDirectory("dir-2", "2026", archived: true, ancestorIds: new List<string> { "dir-1" });
+        await SeedFile("file-1", "report.pdf", archived: true, ancestorIds: new List<string> { "dir-1", "dir-2" });
+        await SeedFile("sibling", "other.pdf", archived: true, ancestorIds: new List<string> { "dir-1" });
+
+        (await _discovery.RestoreAsync(restoredId)).IsSuccess.Should().BeTrue();
+
+        (await Directories.Find(d => d.ItemId == "dir-1").FirstAsync()).IsArchived.Should().BeFalse();
+        (await Directories.Find(d => d.ItemId == "dir-2").FirstAsync()).IsArchived.Should().BeFalse();
+        (await Files.Find(f => f.ItemId == "file-1").FirstAsync()).IsArchived.Should().BeFalse();
+        (await Files.Find(f => f.ItemId == "sibling").FirstAsync()).IsArchived.Should().BeTrue("only what was asked for is restored");
+    }
+
+    [Theory]
+    [InlineData("file-1")]
+    [InlineData("dir-2")]
+    public async Task Restoring_an_item_whose_directory_the_caller_cannot_restore_is_refused_and_changes_nothing(string restoredId)
+    {
+        await SeedDirectory("theirs", "Reports", createdBy: "someone-else", archived: true);
+        await GrantViewToAnotherUserAsync("theirs");
+        await SeedDirectory("dir-2", "2026", archived: true, ancestorIds: new List<string> { "theirs" });
+        await SeedFile("file-1", "report.pdf", archived: true, ancestorIds: new List<string> { "theirs" });
+
+        (await _discovery.RestoreAsync(restoredId)).Status.Should().Be(TrashOperationStatus.NotPermitted);
+
+        (await Directories.CountDocumentsAsync(d => !d.IsArchived)).Should().Be(0);
+        (await Files.CountDocumentsAsync(f => !f.IsArchived)).Should().Be(0);
+    }
+
     [Fact]
     public async Task Restoring_something_that_is_not_in_the_trash_reports_not_found()
     {
@@ -582,6 +708,32 @@ public class ObjectDiscoveryServiceTests : IDisposable
         (await _accessRepository.GetByResourceAsync("file-1")).Should().BeEmpty();
         _fileManagement.Verify(f => f.DeleteFileAsync(It.Is<DeleteFileRequest>(request =>
             request.FileId == "file-1" && request.Permanent)), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("SftpStorage", TrashOperationStatus.StorageDeleteFailed)]
+    [InlineData("Configuration", TrashOperationStatus.NotFound)]
+    public async Task Emptying_a_file_reports_when_the_storage_server_did_not_delete_it(string field, TrashOperationStatus expected)
+    {
+        await SeedFile("file-1", "report.pdf", archived: true);
+        _fileManagement
+            .Setup(f => f.DeleteFileAsync(It.IsAny<DeleteFileRequest>()))
+            .ReturnsAsync(new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { [field] = "failed" } });
+
+        (await _discovery.DeleteFromTrashAsync("file-1")).Status.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Emptying_a_directory_reports_when_the_storage_server_did_not_delete_a_file()
+    {
+        await SeedDirectory("dir-1", "Reports", archived: true);
+        await SeedFile("file-1", "report.pdf", archived: true, ancestorIds: new List<string> { "dir-1" });
+        _fileManagement
+            .Setup(f => f.DeleteFileForDirectoryCascadeAsync(It.IsAny<DeleteFileRequest>()))
+            .ReturnsAsync(new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { ["SftpStorage"] = "failed" } });
+
+        (await _discovery.DeleteFromTrashAsync("dir-1")).Status.Should().Be(TrashOperationStatus.StorageDeleteFailed);
+        (await Directories.CountDocumentsAsync(d => d.ItemId == "dir-1")).Should().Be(1);
     }
 
     [Fact]

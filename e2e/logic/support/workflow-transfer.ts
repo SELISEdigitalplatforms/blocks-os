@@ -82,13 +82,20 @@ export async function expectReview(dialog: Locator): Promise<void> {
   await expect(dialog.getByTestId("workflow-import-review")).toBeVisible({ timeout: 60_000 });
 }
 
+/**
+ * The dialog's confirm button. Drift d9d7524d ("Data transfer: update existing items on import, new review screens",
+ * PR #359): it reads "Import N workflow(s)" once the review has items to write, and plain "Import" otherwise.
+ */
+export const importConfirmButton = (dialog: Locator): Locator =>
+  dialog.getByRole("button", { name: /^Import( \d+ workflows?)?$/ });
+
 /** Clicks Import, waits for the queued answer, and expects the dialog to close. */
 export async function applyImport(
   page: Page,
   dialog: Locator,
 ): Promise<{ importId: string; api: TransferApi }> {
   const answer = page.waitForResponse(isPost(/\/Workflow\/ImportApply$/), { timeout: 60_000 });
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await importConfirmButton(dialog).click();
   const response = await answer;
   expect(response.status(), "Workflow/ImportApply").toBe(200);
   const body = (await response.json()) as { importId: string; status: string };
@@ -160,4 +167,34 @@ export async function expectFinishedToastOrBlocked(
     });
   }
   return seen;
+}
+
+/**
+ * Start recording whether a toast with `text` is shown, from now on, however briefly. The console keeps one toast
+ * at a time (client use-toast TOAST_LIMIT 1), and a fast import job's "Your import finished" toast replaces
+ * "Import started" within about half a second (diag-sched-import-r1 2026-12-11), too fast for a polling
+ * toBeVisible. Resolve the returned check with expect.poll.
+ */
+export async function recordToast(page: Page, text: string): Promise<() => Promise<boolean>> {
+  const flag = `__e2eToastSeen_${text.replace(/\W+/g, "_")}`;
+  await page.evaluate(
+    ({ flag, text }) => {
+      const w = window as unknown as Record<string, boolean>;
+      w[flag] = false;
+      const seen = () =>
+        Array.from(document.querySelectorAll("ol li")).some((toast) =>
+          (toast.textContent ?? "").includes(text),
+        );
+      const observer = new MutationObserver(() => {
+        if (seen()) {
+          w[flag] = true;
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    },
+    { flag, text },
+  );
+  return () =>
+    page.evaluate((flag) => (window as unknown as Record<string, boolean>)[flag] === true, flag);
 }

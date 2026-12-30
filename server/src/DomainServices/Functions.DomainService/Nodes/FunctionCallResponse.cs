@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using Workflow.DomainService.Utils;
 
@@ -12,10 +13,14 @@ namespace Functions.DomainService.Nodes
     /// Turns a function's answer into the step's output <c>{ status, headers, body }</c> (body = parsed JSON or text), or,
     /// for a non-2xx answer, into a plain error message built from the function's error body <c>{ code, message, fix }</c>.
     /// </summary>
-    public static class FunctionCallResponse
+    public static partial class FunctionCallResponse
     {
         public const int MaxShownTextChars = 500;
         public const string TimeoutCode = "FN_TIMEOUT";
+        public const string AccessChangedCode = "FN_ACCESS_CHANGED";
+        public const string WakingCode = "FN_WAKING";
+
+        public const string AccessChanged = "The user's access changed; the step can't run as that user any more.";
 
         /// <summary>Headers copied to the output; everything else (cookies, internal headers) is left out.</summary>
         public static readonly IReadOnlySet<string> SafeHeaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -36,7 +41,29 @@ namespace Functions.DomainService.Nodes
             $"The function did not answer within {seconds.ToString(CultureInfo.InvariantCulture)} s. "
             + "For longer work, start it in the function with ctx.queue.add(...) and answer at once.";
 
+        /// <summary>The function stopped the call at its own time limit (its answer 504 FN_TIMEOUT), not the step's wait. N comes from the answer when it names it.</summary>
+        public static string FunctionLimit(string? message)
+        {
+            var seconds = message is null ? null : LimitSeconds(message);
+            return (seconds is null ? "The function stopped after its own time limit. " : $"The function stopped after its own limit ({seconds} s). ")
+                + "For longer work, start it in the function with ctx.queue.add(...) and answer at once.";
+        }
+
         public static bool IsSuccess(int status) => status is >= 200 and < 300;
+
+        /// <summary>401 with code FN_ACCESS_CHANGED: the token's user lost access after the token was issued.</summary>
+        public static bool IsAccessChanged(FunctionCallAnswer answer)
+        {
+            ArgumentNullException.ThrowIfNull(answer);
+            return answer.Status == 401 && ErrorBody.Parse(answer.Body).Code == AccessChangedCode;
+        }
+
+        /// <summary>A short outage worth another try: 429, 502, 503, or 504 only from a waking function. Never a function's own 4xx, never FN_TIMEOUT (the work may have run).</summary>
+        public static bool IsRetryable(FunctionCallAnswer answer)
+        {
+            ArgumentNullException.ThrowIfNull(answer);
+            return answer.Status is 429 or 502 or 503 || (answer.Status == 504 && ErrorBody.Parse(answer.Body).Code == WakingCode);
+        }
 
         /// <summary>The output of a 2xx answer.</summary>
         public static BsonDocument Output(FunctionCallAnswer answer)
@@ -54,11 +81,12 @@ namespace Functions.DomainService.Nodes
         }
 
         /// <summary>The plain error message of a non-2xx answer. <paramref name="sentToken"/>: a user token went with the call.</summary>
-        public static string ErrorMessage(FunctionCallAnswer answer, bool sentToken, int timeoutSeconds)
+        public static string ErrorMessage(FunctionCallAnswer answer, bool sentToken)
         {
             ArgumentNullException.ThrowIfNull(answer);
             var error = ErrorBody.Parse(answer.Body);
-            if (answer.Status == 504 && error.Code == TimeoutCode) return Timeout(timeoutSeconds);
+            if (answer.Status == 504 && error.Code == TimeoutCode) return FunctionLimit(error.Message);
+            if (sentToken && answer.Status == 401 && error.Code == AccessChangedCode) return AccessChanged;
             if (!sentToken && answer.Status is 401 or 403) return NeedsSignedInCaller(answer.Status);
 
             var detail = error.Describe() ?? Shorten(answer.Body);
@@ -66,6 +94,22 @@ namespace Functions.DomainService.Nodes
                 ? MissingAccess
                 : $"The function answered {answer.Status.ToString(CultureInfo.InvariantCulture)}.";
             return string.IsNullOrEmpty(detail) ? head : $"{head} {detail}";
+        }
+
+        [GeneratedRegex(@"within (\d{1,6}) s\b", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+        private static partial Regex WithinSeconds();
+
+        private static string? LimitSeconds(string message)
+        {
+            try
+            {
+                var match = WithinSeconds().Match(message);
+                return match.Success ? match.Groups[1].Value : null;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return null;
+            }
         }
 
         private static BsonValue BodyOf(string body)

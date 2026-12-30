@@ -34,7 +34,6 @@ public class DataTransferOptionsTests
         var options = provider.GetRequiredService<IOptions<DataTransferOptions>>().Value;
 
         options.MaxImportFileBytes.Should().Be(5242880);
-        options.MaxImportItems.Should().Be(200);
     }
 
     [Fact]
@@ -43,21 +42,17 @@ public class DataTransferOptionsTests
         using var provider = Build(new()
         {
             ["DataTransfer:MaxImportFileBytes"] = "1024",
-            ["DataTransfer:MaxImportItems"] = "7",
         });
 
         using var scope = provider.CreateScope();
         var helper = scope.ServiceProvider.GetRequiredService<IDataTransferHelper>();
 
         helper.Limits.MaxImportFileBytes.Should().Be(1024);
-        helper.Limits.MaxImportItems.Should().Be(7);
     }
 
     [Theory]
     [InlineData("DataTransfer:MaxImportFileBytes", "0")]
     [InlineData("DataTransfer:MaxImportFileBytes", "-1")]
-    [InlineData("DataTransfer:MaxImportItems", "0")]
-    [InlineData("DataTransfer:MaxImportItems", "-5")]
     public void ZeroOrNegative_IsRefused(string key, string value)
     {
         using var provider = Build(new() { [key] = value });
@@ -70,7 +65,7 @@ public class DataTransferOptionsTests
     [Fact]
     public void ValidateOnStart_IsRegistered()
     {
-        using var provider = Build(new() { ["DataTransfer:MaxImportItems"] = "0" });
+        using var provider = Build(new() { ["DataTransfer:MaxImportFileBytes"] = "0" });
 
         var validators = provider.GetServices<IStartupValidator>().ToList();
 

@@ -53,7 +53,7 @@ const FindingLink = ({ finding, onClose }: Readonly<Pick<IFindingRowProps, "find
   );
 };
 
-const FindingRow = ({ finding, tone, onClose }: Readonly<IFindingRowProps>) => {
+export const FindingRow = ({ finding, tone, onClose }: Readonly<IFindingRowProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const Icon = tone === "error" ? XCircle : AlertTriangle;
   return (
@@ -80,6 +80,28 @@ const MoreNote = ({ count }: Readonly<{ count: number }>) => {
   return count > 0 ? <li className="text-xs">{t("SCM.MORE_PROBLEMS", { count })}</li> : null;
 };
 
+/**
+ * What the service noted about a deploy that goes on (or went live): for example workflow steps that call a function this
+ * version changes. Warnings only; a failed deploy lists them under its errors.
+ */
+export const DeployWarnings = ({ record, onClose }: Readonly<{ record: IDeployRecord | null; onClose: () => void }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const warnings = (record?.warnings ?? []).map((item) => ({ code: item.code, where: "", message: item.message, fix: item.fix }));
+  if (warnings.length === 0) return null;
+  const { shown, hidden } = shownFindings(warnings, MAX_SHOWN_PROBLEMS);
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800" data-testid="deploy-warnings">
+      <h4 className="text-xs font-semibold uppercase">{t("SCM.WARNINGS", { count: warnings.length })}</h4>
+      <ul className="flex flex-col gap-2.5">
+        {shown.map((finding) => (
+          <FindingRow key={finding.key} finding={finding} tone="warning" onClose={onClose} />
+        ))}
+        <MoreNote count={hidden} />
+      </ul>
+    </div>
+  );
+};
+
 /** Every error of a failed deploy, grouped by the step it belongs to, then its warnings. */
 export const DeployProblems = ({ record, onClose }: Readonly<{ record: IDeployRecord | null; onClose: () => void }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -90,26 +112,28 @@ export const DeployProblems = ({ record, onClose }: Readonly<{ record: IDeployRe
   const capped = cappedGroups(groups, MAX_SHOWN_PROBLEMS);
   const shownWarnings = shownFindings(warnings, MAX_SHOWN_PROBLEMS);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex shrink-0 flex-col gap-3">
       <div className="flex flex-col gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
         <p className="font-semibold">{t(titleKey)}</p>
         {total > 1 && <p className="text-xs">{t("SCM.PROBLEM_COUNT", { count: total })}</p>}
-        {capped.map((group) => (
-          <section key={group.step ?? "other"} className="flex flex-col gap-2">
-            {group.step && <h4 className="text-xs font-semibold uppercase">{t(STEP_KEYS[group.step])}</h4>}
-            <ul className="flex flex-col gap-2.5">
-              {group.shown.map((finding) => (
-                <FindingRow key={finding.key} finding={finding} tone="error" onClose={onClose} />
-              ))}
-              <MoreNote count={group.hidden} />
-            </ul>
-          </section>
-        ))}
+        <div className="flex max-h-48 flex-col gap-3 overflow-y-auto pr-1" data-testid="deploy-problems-list">
+          {capped.map((group) => (
+            <section key={group.step ?? "other"} className="flex flex-col gap-2">
+              {group.step && <h4 className="text-xs font-semibold uppercase">{t(STEP_KEYS[group.step])}</h4>}
+              <ul className="flex flex-col gap-2.5">
+                {group.shown.map((finding) => (
+                  <FindingRow key={finding.key} finding={finding} tone="error" onClose={onClose} />
+                ))}
+                <MoreNote count={group.hidden} />
+              </ul>
+            </section>
+          ))}
+        </div>
       </div>
       {warnings.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
+        <div className="flex shrink-0 flex-col gap-2 rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
           <h4 className="text-xs font-semibold uppercase">{t("SCM.WARNINGS", { count: warnings.length })}</h4>
-          <ul className="flex flex-col gap-2.5">
+          <ul className="flex max-h-40 flex-col gap-2.5 overflow-y-auto pr-1">
             {shownWarnings.shown.map((finding) => (
               <FindingRow key={finding.key} finding={finding} tone="warning" onClose={onClose} />
             ))}

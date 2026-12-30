@@ -12,5 +12,9 @@ namespace Localization.DomainService.Shared.Events
         /// <summary>The user who started the review; the only one notified.</summary>
         public string? CreatedBy { get; set; }
         public string? MessageCoRelationId { get; set; }
+        /// <summary>An XLF review's settings (spec #416 §6.2); null for other formats. The review document holds the same.</summary>
+        public string? XlfLanguage { get; set; }
+        public string? XlfModuleId { get; set; }
+        public string? XlfNewModuleName { get; set; }
     }
 }

@@ -30,6 +30,7 @@ import { functionAppService } from "@/modules/logic/function-app/services/functi
 import { actionTypesOf } from "@/modules/logic/function-app/utils/action-types";
 import { blockedImports, missingPackageImports } from "@/modules/logic/function-app/utils/code-scan";
 import type { IBuildFinding } from "@/modules/logic/function-app/types/function-app.types";
+import { pickLatestVersion } from "@/modules/logic/function-app/utils/package-version";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
 const notInstalled = (name: string) => tStatic(FUNCTION_APP_MODULE, "RUNS_PANEL.PROBLEMS_NOT_INSTALLED", { name });
@@ -122,8 +123,7 @@ export const useProblemsRuntime = () => {
   useEffect(() => {
     const addLatest = async (name: string): Promise<boolean> => {
       try {
-        const versions = await functionAppService.getPackageVersions(name);
-        const version = versions.latest ?? versions.versions.at(-1);
+        const version = pickLatestVersion(await functionAppService.getPackageVersions(name));
         if (!version) {
           showErrorToast({ errors: tStatic(FUNCTION_APP_MODULE, "RUNS_PANEL.PROBLEMS_NO_VERSION", { name }) });
           return false;

@@ -5,10 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const svc = vi.hoisted(() => ({
   startExport: vi.fn(),
-  readImportFile: vi.fn(),
-  previewImport: vi.fn(),
-  applyImport: vi.fn(),
+  imports: { upload: vi.fn(), preview: vi.fn(), apply: vi.fn() },
 }));
+const imp = svc.imports;
 vi.mock("@/modules/logic/workflow/services/workflow.service", () => ({ workflowService: svc }));
 
 const toast = vi.hoisted(() => vi.fn());
@@ -82,15 +81,11 @@ describe("useWorkflowExport", () => {
       description: "Some selected workflows were not found. Refresh the list and try again.",
     });
 
-    svc.startExport.mockRejectedValueOnce(
-      refused("EXPORT_TOO_MANY_ITEMS", { count: 201, max: 200 }),
-    );
+    svc.startExport.mockRejectedValueOnce(refused("EXPORT_NO_ITEMS"));
     await act(async () => {
       await result.current.startExport({ all: true });
     });
-    expect(lastToast().description).toBe(
-      "201 items were selected; at most 200 can be exported at once.",
-    );
+    expect(lastToast().description).toBe("There is nothing to export.");
 
     svc.startExport.mockRejectedValueOnce(new Error("offline"));
     await act(async () => {
@@ -102,42 +97,29 @@ describe("useWorkflowExport", () => {
 });
 
 describe("useWorkflowImport", () => {
-  it("previews the read file's items, masked values and version (0 for a legacy file)", async () => {
-    const envelope = {
-      format: "blocks.logic.workflow-export",
-      schemaVersion: 0,
-      isLegacy: true,
-      items: [{ name: "A" }],
-      secretNames: [],
-      maskedValues: [{ itemKey: "0", field: "description", kind: "masked" }],
-    };
-    svc.readImportFile.mockResolvedValue(envelope);
-    svc.previewImport.mockResolvedValue({ rows: [], secrets: {} });
+  it("puts the file in storage, then previews the stored file", async () => {
+    imp.upload.mockResolvedValue({ fileId: "f1", fileVersionId: "v1" });
+    imp.preview.mockResolvedValue({ fileId: "f1", contentHash: "h1", rows: [], secrets: {} });
     const { result } = renderHook(() => useWorkflowImport(), { wrapper });
     const file = new File(["{}"], "a.json");
 
     await act(async () => {
-      const read = await result.current.read.mutateAsync(file);
-      await result.current.preview.mutateAsync(read as never);
+      const stored = await result.current.read.mutateAsync(file);
+      await result.current.preview.mutateAsync(stored);
     });
 
-    expect(svc.readImportFile.mock.calls[0][0]).toBe(file);
-    expect(svc.previewImport.mock.calls[0][0]).toEqual({
-      items: envelope.items,
-      maskedValues: envelope.maskedValues,
-      sourceVersion: 0,
-    });
+    expect(imp.upload.mock.calls[0][0]).toBe(file);
+    expect(imp.preview.mock.calls[0][0]).toEqual({ fileId: "f1", fileVersionId: "v1" });
   });
 
   it("H6: a queued apply says Import started", async () => {
-    svc.applyImport.mockResolvedValue({ importId: "i9", status: "Queued", itemCount: 1 });
+    imp.apply.mockResolvedValue({ jobId: "i9", status: "Queued" });
     const { result } = renderHook(() => useWorkflowImport(), { wrapper });
 
     await act(async () => {
       await result.current.apply.mutateAsync({
-        items: [{}],
-        maskedValues: [],
-        sourceVersion: 1,
+        fileId: "f1",
+        contentHash: "h1",
         rows: [{ key: "0", action: "create" }],
       });
     });
@@ -146,15 +128,14 @@ describe("useWorkflowImport", () => {
   });
 
   it("C16: a refused apply shows no toast and rejects, so the dialog keeps its state", async () => {
-    svc.applyImport.mockRejectedValue(refused("INVALID_CHOICES", { key: "3" }));
+    imp.apply.mockRejectedValue(refused("INVALID_CHOICES", { key: "3" }));
     const { result } = renderHook(() => useWorkflowImport(), { wrapper });
 
     await act(async () => {
       await expect(
         result.current.apply.mutateAsync({
-          items: [],
-          maskedValues: [],
-          sourceVersion: 1,
+          fileId: "f1",
+          contentHash: "h1",
           rows: [],
         }),
       ).rejects.toBeTruthy();

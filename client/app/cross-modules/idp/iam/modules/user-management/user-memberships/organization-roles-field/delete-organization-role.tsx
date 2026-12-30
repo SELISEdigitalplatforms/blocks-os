@@ -12,6 +12,7 @@ import { IRole } from "@blocks-idp/iam/models/role";
 import { X } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type DeleteOrganizationRoleProps = {
   role: IRole;
@@ -21,8 +22,11 @@ type DeleteOrganizationRoleProps = {
 
 export const DeleteOrganizationRole = ({ role, onDelete, onSave }: DeleteOrganizationRoleProps) => {
   const { t } = useT("os.idp.users");
+  // Changing a person's roles or permissions needs `users::roles` (SPEC37 H13, Appendix B).
+  const canChangeRoles = useCan()("users", "roles");
   const [open, setOpen] = useState<boolean>(false);
 
+  if (!canChangeRoles) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

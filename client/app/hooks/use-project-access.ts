@@ -1,13 +1,20 @@
 import { projectAccessService } from "@blocks-identifier/services/project-access.service";
 import {
+  IAccessHistoryQuery,
   IMenuGrant,
   ISaveAccessPolicyPayload,
+  ISaveProjectAccessPayload,
   VIEW_ACTION,
 } from "@blocks-identifier/models/project-access.model";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 const ACCESS_KEY = ["identifier", "project-access"] as const;
+
+/** Everything about project access: the caller's own access, the feature list, the history. */
+export const PROJECT_ACCESS_KEY = ACCESS_KEY;
+/** The project's access history (SPEC38); refreshed by every People action that writes an entry. */
+export const PROJECT_ACCESS_HISTORY_KEY = [...ACCESS_KEY, "history"] as const;
 
 /**
  * The caller's own grants for a project group.
@@ -74,3 +81,43 @@ export const useSaveAccessPolicy = () => {
     },
   });
 };
+
+/** What an owner can grant per environment (SPEC36 `ProjectAccess/Features`). Owner only. */
+export const useProjectFeatures = (projectGroupId?: string, enabled = true) =>
+  useQuery({
+    queryKey: [...ACCESS_KEY, "features", projectGroupId],
+    queryFn: () => projectAccessService.getFeatures(projectGroupId as string),
+    enabled: enabled && Boolean(projectGroupId),
+    // The list changes only when a service's list document does.
+    staleTime: 5 * 60 * 1000,
+  });
+
+/** Saves a person's access from the owner's screen; refreshes people and access as before. */
+export const useSaveProjectAccess = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: [...ACCESS_KEY, "save-project-access"],
+    mutationFn: (payload: ISaveProjectAccessPayload) =>
+      projectAccessService.saveProjectAccess(payload),
+    // Returned, so mutateAsync resolves only once the person's rows are fresh: an edit right after the save starts
+    // from the saved state, not from the list before it. A failed refetch does not reject (throwOnError is off).
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ACCESS_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["people"] }),
+      ]),
+  });
+};
+
+/**
+ * One page of the project's access history (SPEC38). Owner only, and only while the tab is open:
+ * the People page sends no history request before that (§5).
+ */
+export const useProjectAccessHistory = (query: IAccessHistoryQuery, enabled: boolean) =>
+  useQuery({
+    queryKey: [...PROJECT_ACCESS_HISTORY_KEY, query],
+    queryFn: () => projectAccessService.getHistory(query),
+    enabled: enabled && Boolean(query.projectGroupId),
+    placeholderData: keepPreviousData,
+  });

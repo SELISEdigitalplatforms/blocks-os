@@ -4,6 +4,8 @@
   </PropertyGroup>
 	<ItemGroup>
     <ProjectReference Include="..\..\Shared\Blocks.DataAccess\Blocks.DataAccess.csproj" />
+    <!-- Mail template and notification configuration import and export (story #258). -->
+    <ProjectReference Include="..\..\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,6 +31,8 @@
 		<!-- Platform policies on system schemas run the Data Gateway's cross-schema rule checks
 		     (CrossSchemaPolicyChecks). DataGateway.DomainService references only Shared projects. -->
 		<ProjectReference Include="..\DataGateway.DomainService\DataGateway.DomainService.csproj" />
+		<!-- API endpoint settings import (story #258): the transfer area uses the Cloud endpoint settings service. -->
+		<ProjectReference Include="..\Cloud.DomainService\Cloud.DomainService.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

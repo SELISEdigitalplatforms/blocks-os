@@ -140,6 +140,12 @@ export const OS_FEATURES = [
     spec: "os/tests/03-email-management/email-management-flow.spec.ts",
   },
   {
+    id: "email-failure-code",
+    name: "Email Management — a failed send returns a safe failure code (#373)",
+    enabled: true,
+    spec: "os/tests/03-email-management/mail-failure-code-373.spec.ts",
+  },
+  {
     id: "mail-template-subject",
     name: "Email Management — template subject required (#726)",
     enabled: true,
@@ -170,6 +176,12 @@ export const OS_FEATURES = [
     name: "Identity & Access — Settings",
     enabled: true,
     spec: "os/tests/04-identity-and-access/01-settings-flow.spec.ts",
+  },
+  {
+    id: "email-domain-sso",
+    name: "Secrets & Configs — Email-domain SSO routing, story AC16 (#409)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/19-email-domain-sso-409.spec.ts",
   },
   {
     id: "users",
@@ -280,10 +292,46 @@ export const OS_FEATURES = [
     spec: "os/tests/06-project-settings/04-people-flow.spec.ts",
   },
   {
+    id: "project-access-api",
+    name: "Project Settings — Project access API (#542)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/07-project-access-api.spec.ts",
+  },
+  {
+    id: "project-access-screen",
+    name: "Project Settings — Project access screen and member console (#543)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/08-project-access-flow.spec.ts",
+  },
+  {
+    id: "project-access-history",
+    name: "Project Settings — Access history, confirmation and sensitive actions (#575)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/09-project-access-history.spec.ts",
+  },
+  {
     id: "migration",
     name: "Project Settings — Start migration",
     enabled: true,
     spec: "os/tests/06-project-settings/05-migration-flow.spec.ts",
+  },
+  {
+    id: "platform-banners",
+    name: "Platform Admin — banners",
+    enabled: true,
+    spec: "os/tests/07-platform-admin/platform-banners.spec.ts",
+  },
+  {
+    id: "platform-banners-display",
+    name: "Platform banners — shown in the OS console",
+    enabled: true,
+    spec: "os/tests/07-platform-admin/platform-banners-display.spec.ts",
+  },
+  {
+    id: "instance-discovery",
+    name: "Instance discovery — /.well-known/blocks.json (#394)",
+    enabled: true,
+    spec: "os/tests/08-instance-discovery/instance-discovery-394.spec.ts",
   },
 ];
 

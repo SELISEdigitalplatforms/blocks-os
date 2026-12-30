@@ -112,7 +112,29 @@ namespace Api.Tests.Localization.Controllers
             status.Should().Be(200);
             body.IsSuccess.Should().BeTrue();
             _keys.Verify(k => k.SendUilmImportEvent(request), Times.Once);
+            // #416 §6.5: only the file's name is checked (an .xlf needs the review); nothing else of the review service.
+            _review.Verify(r => r.RefuseDirectImportAsync("f1", It.IsAny<CancellationToken>()), Times.Once);
             _review.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task C9_a_direct_xlf_import_is_refused_with_xlf_review_required_and_queues_nothing()
+        {
+            var request = new UilmImportRequest { FileId = " f1 ", MessageCoRelationId = "c1" };
+            var refusal = new UilmImportRefusalResponse
+            {
+                IsSuccess = false,
+                Errors = new Dictionary<string, string> { ["FileId"] = "XLF_REVIEW_REQUIRED" },
+                Message = "XLF files must be imported through the import review. Start with Key/UilmImportPreview.",
+            };
+            _review.Setup(r => r.RefuseDirectImportAsync("f1", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new UilmImportMutationOutcome<UilmImportRefusalResponse>(400, refusal));
+
+            var (status, body) = Unwrap<UilmImportRefusalResponse>(await _controller.UilmImport(request));
+
+            status.Should().Be(400);
+            body.Should().BeSameAs(refusal);
+            _keys.Verify(k => k.SendUilmImportEvent(It.IsAny<UilmImportRequest>()), Times.Never);
         }
 
         [Theory]

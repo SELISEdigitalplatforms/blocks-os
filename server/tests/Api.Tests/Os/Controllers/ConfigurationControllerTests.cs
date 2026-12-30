@@ -22,9 +22,11 @@ using DomainService.Configuration;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Blocks.Genesis.Entities.Data;
 using Blocks.Genesis.Entities.Os;
+using Blocks.TestSupport;
 
 namespace Api.Tests.Os.Controllers
 {
@@ -302,7 +304,60 @@ namespace Api.Tests.Os.Controllers
 
             var result = await FullController().GetTemplates(new GetAllMailTemplatesRequest());
 
-            result.Should().BeSameAs(response);
+            result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(response);
+        }
+
+        [Theory] // story #373 Phase 3 C1, §6.2: refused before the service, so no database call
+        [InlineData(0)]
+        [InlineData(-1)]
+        [InlineData(int.MinValue)]
+        public async Task GetTemplates_PageBelowOne_ReturnsBadRequestWithoutCallingTheService(int pageNumber)
+        {
+            var result = await FullController().GetTemplates(new GetAllMailTemplatesRequest { PageNumber = pageNumber });
+
+            var body = result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<BaseMutationResponse>().Subject;
+            body.IsSuccess.Should().BeFalse();
+            body.Errors.Should().Equal(new Dictionary<string, string> { ["PageNumber"] = "PageNumber must be 1 or greater." });
+            _templateService.Verify(s => s.GetAllTemplatesAsync(It.IsAny<GetAllMailTemplatesRequest>()), Times.Never);
+        }
+
+        [Fact] // story #373 Phase 3 H1, H2: the default page (1) and a later page reach the service unchanged
+        public async Task GetTemplates_TheDefaultPageAndALaterPage_ReachTheService()
+        {
+            _templateService.Setup(s => s.GetAllTemplatesAsync(It.IsAny<GetAllMailTemplatesRequest>()))
+                            .ReturnsAsync(new GetAllMailTemplatesResponse());
+
+            (await FullController().GetTemplates(new GetAllMailTemplatesRequest())).Should().BeOfType<OkObjectResult>();
+            (await FullController().GetTemplates(new GetAllMailTemplatesRequest { PageNumber = 3 })).Should().BeOfType<OkObjectResult>();
+
+            _templateService.Verify(s => s.GetAllTemplatesAsync(It.Is<GetAllMailTemplatesRequest>(q => q.PageNumber == 1)), Times.Once);
+            _templateService.Verify(s => s.GetAllTemplatesAsync(It.Is<GetAllMailTemplatesRequest>(q => q.PageNumber == 3)), Times.Once);
+        }
+
+        [Fact] // story #373 Phase 3 C13: Swagger keeps the 200 schema and documents the 400 body
+        public void GetTemplates_DocumentsItsResponses()
+        {
+            var produces = typeof(MailController).GetMethod(nameof(MailController.GetTemplates))!
+                .GetCustomAttributes(typeof(ProducesResponseTypeAttribute), false)
+                .Cast<ProducesResponseTypeAttribute>()
+                .ToDictionary(a => a.StatusCode, a => a.Type);
+
+            produces.Should().Equal(new Dictionary<int, Type>
+            {
+                [StatusCodes.Status200OK] = typeof(GetAllMailTemplatesResponse),
+                [StatusCodes.Status400BadRequest] = typeof(BaseMutationResponse)
+            });
+        }
+
+        [Theory] // story #373 Phase 3 C11: the permissions of both list actions are unchanged
+        [InlineData(nameof(MailController.GetTemplates), "blocks-os::mail-template::gets")]
+        [InlineData(nameof(MailController.GetMailBoxMails), "blocks-os::mailbox::gets")]
+        public void ListActions_KeepTheirPermission(string action, string permission)
+        {
+            var attribute = (ProtectedEndPointAttribute?)Attribute.GetCustomAttribute(
+                typeof(MailController).GetMethod(action)!, typeof(ProtectedEndPointAttribute));
+
+            attribute!.ResourceName.Should().Be(permission);
         }
 
         [Fact]
@@ -378,6 +433,22 @@ namespace Api.Tests.Os.Controllers
             var result = await FullController().GetMailBoxMails(new GetMailBoxMailsRequest());
 
             result.Should().BeOfType<BadRequestObjectResult>();
+        }
+
+        [Fact] // story #373 Phase 3 C2, §6.2: the service's page error reaches the caller as the 400 body
+        public async Task GetMailBoxMails_PageZero_ReturnsTheServicesErrorsAsBadRequest()
+        {
+            var response = new GetMailBoxMailsResponse
+            {
+                IsSuccess = false,
+                Errors = new Dictionary<string, string> { ["PageNumber"] = MailboxService.PageNumberError }
+            };
+            _mailboxService.Setup(s => s.GetMailBoxMailsAsync(It.Is<GetMailBoxMailsRequest>(q => q.PageNumber == 0)))
+                           .ReturnsAsync(response);
+
+            var result = await FullController().GetMailBoxMails(new GetMailBoxMailsRequest { PageNumber = 0 });
+
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeSameAs(response);
         }
 
         [Fact]
@@ -535,6 +606,32 @@ namespace Api.Tests.Os.Controllers
             var response = await Controller().Gets(new GetNotificationConfigurationsRequest());
 
             response.Should().BeSameAs(expected);
+        }
+
+        [Theory]
+        [InlineData(MemberAccessMode.Audit, true)]
+        [InlineData(MemberAccessMode.Enforce, false)]
+        public async Task Gets_554_ALimitedMemberGetsTheWholeAnswerOnlyWhileTheCheckIsAudit(MemberAccessMode mode, bool whole)
+        {
+            var expected = new GetNotificationConfigurationsResponse
+            {
+                IsSuccess = true,
+                TotalCount = 1,
+                Configurations = [new NotificationConfiguration { ItemId = "n1", Name = "order-shipped", NotifyMethod = "order" }],
+            };
+            _service.Setup(s => s.GetNotificationConfigurationsAsync(It.IsAny<GetNotificationConfigurationsRequest>()))
+                    .ReturnsAsync(expected);
+            using var services = new ServiceCollection().AddSingleton(new MemberAccessSettings(mode, MemberAccessSettings.EnvironmentSource)).BuildServiceProvider();
+            var controller = Controller();
+            controller.ControllerContext.HttpContext = new DefaultHttpContext { RequestServices = services }
+                .WithMemberAccess(MemberAccessTestSupport.Member("secrets::view"));
+
+            var response = await controller.Gets(new GetNotificationConfigurationsRequest());
+
+            response.TotalCount.Should().Be(1);
+            var row = response.Configurations.Should().ContainSingle().Subject;
+            row.NotifyMethod.Should().Be("order");
+            row.Name.Should().Be(whole ? "order-shipped" : null);
         }
 
         [Fact]

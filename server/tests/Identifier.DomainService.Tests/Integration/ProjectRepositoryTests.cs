@@ -60,7 +60,8 @@ namespace Identifier.DomainService.Tests.Integration
         private static string UserOf(string tenant) => "user-" + tenant;
 
         private static Tenant NewTenant(string itemId, string group, string createdBy,
-            string? tenantId = null, string? domain = null, string name = "Proj")
+            string? tenantId = null, string? domain = null, string name = "Proj",
+            bool verified = false, DomainType domainType = DomainType.Unspecified)
             => new()
             {
                 ItemId = itemId,
@@ -78,7 +79,7 @@ namespace Identifier.DomainService.Tests.Integration
                 },
                 Applications = domain == null
                     ? new List<Applications>()
-                    : new List<Applications> { new() { Domain = domain } }
+                    : new List<Applications> { new() { Domain = domain, IsDomainVerified = verified, DomainType = domainType } }
             };
 
         private Task InsertTenantsAsync(params Tenant[] tenants)
@@ -170,17 +171,90 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task IsDomainUsedByAnotherProjectAsync_MatchesEveryStoredForm_ButNotTheSameProject()
+        public async Task IsCustomDomainVerifiedByAnotherProjectAsync_MatchesEveryStoredForm_ButNotTheSameProject()
         {
             var tenant = MongoIntegrationFixture.NewTenantId();
             var host = "app-" + tenant + ".example.com";
             using var _ = new IntegrationContext(tenant);
             var repo = NewRepository();
-            await repo.InsertProjectAsync(NewTenant("s-" + tenant, "grp-" + tenant, UserOf(tenant), domain: "HTTPS://" + host.ToUpperInvariant() + "/"));
+            await repo.InsertProjectAsync(NewTenant("s-" + tenant, "grp-" + tenant, UserOf(tenant), domain: "HTTPS://" + host.ToUpperInvariant() + "/", verified: true));
 
-            (await repo.IsDomainUsedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeTrue();
-            (await repo.IsDomainUsedByAnotherProjectAsync(host, "s-" + tenant)).Should().BeFalse();
-            (await repo.IsDomainUsedByAnotherProjectAsync("x" + host, "other-" + tenant)).Should().BeFalse();
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeTrue();
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "s-" + tenant)).Should().BeFalse();
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync("x" + host, "other-" + tenant)).Should().BeFalse();
+        }
+
+        // Adding a domain is only a claim; verifying it is what takes it.
+        [Fact]
+        public async Task IsCustomDomainVerifiedByAnotherProjectAsync_IgnoresADomainThatIsOnlyAdded()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var host = "app-" + tenant + ".example.com";
+            using var _ = new IntegrationContext(tenant);
+            var repo = NewRepository();
+            // A verified domain beside it must not make the unverified one count.
+            var claiming = NewTenant("claim-" + tenant, "grp-" + tenant, UserOf(tenant), domain: "https://" + host, domainType: DomainType.Custom);
+            claiming.Applications.Add(new Applications { Domain = "https://other-" + host, IsDomainVerified = true, DomainType = DomainType.Custom });
+            await InsertTenantsAsync(claiming);
+
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeFalse();
+
+            await InsertTenantsAsync(NewTenant("owner-" + tenant, "grp2-" + tenant, UserOf(tenant), domain: "https://" + host, verified: true, domainType: DomainType.Custom));
+
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeTrue();
+        }
+
+        // Platform hosts are not checked, whether the host or the stored type says so.
+        [Theory]
+        [InlineData(".dev.slsblx.com", DomainType.PlatformSubdomain)]
+        [InlineData(".seliseblocks.com", DomainType.Unspecified)]
+        [InlineData(".example.com", DomainType.PlatformSubdomain)]
+        [InlineData(".example.com", DomainType.PlatformDefault)]
+        public async Task IsCustomDomainVerifiedByAnotherProjectAsync_IgnoresPlatformHosts(string suffix, DomainType storedType)
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var host = "app-" + tenant + suffix;
+            using var _ = new IntegrationContext(tenant);
+            var repo = NewRepository();
+            await InsertTenantsAsync(NewTenant("p-" + tenant, "grp-" + tenant, UserOf(tenant), domain: "https://" + host, verified: true, domainType: storedType));
+
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeFalse();
+        }
+
+        // A disabled project has given its hosts up, so only a live one holds a domain.
+        [Fact]
+        public async Task IsCustomDomainVerifiedByAnotherProjectAsync_IgnoresDisabledProjects()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var host = "app-" + tenant + ".example.com";
+            using var _ = new IntegrationContext(tenant);
+            var repo = NewRepository();
+            var disabled = NewTenant("off-" + tenant, "grp-" + tenant, UserOf(tenant), domain: "https://" + host, verified: true);
+            disabled.IsDisabled = true;
+            await InsertTenantsAsync(disabled);
+
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeFalse();
+
+            await InsertTenantsAsync(NewTenant("on-" + tenant, "grp2-" + tenant, UserOf(tenant), domain: host, verified: true));
+
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeTrue();
+        }
+
+        // Older rows have no IsDisabled field at all; they are live and still hold their domain.
+        [Fact]
+        public async Task IsCustomDomainVerifiedByAnotherProjectAsync_CountsAProjectWithoutTheDisabledFlag()
+        {
+            var tenant = MongoIntegrationFixture.NewTenantId();
+            var host = "app-" + tenant + ".example.com";
+            using var _ = new IntegrationContext(tenant);
+            var repo = NewRepository();
+            await InsertTenantsAsync(NewTenant("legacy-" + tenant, "grp-" + tenant, UserOf(tenant), domain: host, verified: true));
+            var unset = await _fixture.Collection<BsonDocument>("Tenants").UpdateOneAsync(
+                Builders<BsonDocument>.Filter.Eq("TenantId", "legacy-" + tenant),
+                Builders<BsonDocument>.Update.Unset("IsDisabled"));
+            unset.ModifiedCount.Should().Be(1);
+
+            (await repo.IsCustomDomainVerifiedByAnotherProjectAsync(host, "other-" + tenant)).Should().BeTrue();
         }
 
         [Fact]

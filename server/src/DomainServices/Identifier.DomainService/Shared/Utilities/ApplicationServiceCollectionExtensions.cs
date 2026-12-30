@@ -3,6 +3,7 @@ using Blocks.DataAccess;
 using Blocks.Extension.DependencyInjection;
 using Blocks.Genesis;
 using Identifier.DomainService.Access;
+using Identifier.DomainService.Access.History;
 using Identifier.DomainService.Access.Services;
 using Identifier.DomainService.Certificate;
 using Identifier.DomainService.ManagedService;
@@ -14,6 +15,7 @@ using Identifier.DomainService.People;
 using Identifier.DomainService.Preference;
 using Identifier.DomainService.Preference.Services;
 using Identifier.DomainService.Projects;
+using Identifier.DomainService.Shared.Certificates;
 using Identifier.DomainService.Shared.Services;
 using Identifier.DomainService.Shared.Utilities;
 using Identifier.DomainService.Subscription.Services;
@@ -41,6 +43,10 @@ namespace Identifier.DomainService.Shared
 
    // Register services
             services.AddSingleton<IProjectManagementService, ProjectManagementService>();
+            services.AddSingleton(_ => new ProviderLinkGuard());
+            services.AddHttpClient(ProviderLinkGuard.HttpClientName, client =>
+                    client.MaxResponseContentBufferSize = ProviderLinkGuard.MaxCertificateBytes)
+                .ConfigurePrimaryHttpMessageHandler(provider => provider.GetRequiredService<ProviderLinkGuard>().CreateHandler());
             // The domain delete guard's lookup. The Api registers its Release adapter before calling this; a host
             // without the Release driver (the Worker, which never updates a project) keeps the no-op.
             services.TryAddSingleton<IRepositoryDomainUsage, NoRepositoryDomainUsage>();
@@ -53,6 +59,7 @@ namespace Identifier.DomainService.Shared
             services.AddSingleton<IProjectRepository, ProjectRepository>();
 
             services.AddSingleton<IDomainManagementService, DomainManagementService>();
+            services.AddSingleton<ICustomDomainCertificateService, CustomDomainCertificateService>();
             services.AddSingleton<ICertificateManager, CertificateManager>();
             services.AddSingleton<ICertificateStorageFactory, CertificateStorageFactory>();
             services.AddSingleton<IEncodingService, EncodingService>();
@@ -67,6 +74,8 @@ namespace Identifier.DomainService.Shared
             services.AddSingleton<IPeopleService, PeopleService>();
             services.AddSingleton<IPeopleInvitationMessenger, PeopleInvitationMessenger>();
             services.AddSingleton<IPeopleRepository, PeopleRepository>();
+            // The access history of every project (SPEC38), written after each access change.
+            services.AddSingleton<IProjectAccessHistory, ProjectAccessHistory>();
             // Built-in notifications to project owner + caller
 
             // User preferences (the caller's own settings, in the root key-value store)

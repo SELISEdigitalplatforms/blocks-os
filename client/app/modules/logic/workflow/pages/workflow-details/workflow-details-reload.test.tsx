@@ -13,6 +13,8 @@ import {
 } from "@/modules/logic/workflow/store";
 
 vi.mock("@/hooks/use-toast", () => ({
+  // The query provider, which some node forms load, imports the access-denied toast (SPEC37).
+  showAccessDeniedToast: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
   showInfoToast: vi.fn(),

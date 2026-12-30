@@ -16,14 +16,21 @@ describe("transferJobReasonText", () => {
     expect(transferJobReasonText("EXPORT_TOO_LARGE")).toBe(
       "The export file is too large. Export fewer items.",
     );
-    expect(transferJobReasonText("EXPORT_TOO_MANY_ITEMS")).toBe(
-      "Too many items were selected. Export fewer items.",
+    expect(transferJobReasonText("FILE_CHANGED")).toBe(
+      "The file changed after the review. Import the file again.",
     );
   });
 
   it("falls back to the S1 wording for other codes", () => {
     expect(transferJobReasonText("EXPORT_NO_ITEMS")).toBe("There is nothing to export.");
     expect(transferJobReasonText("REFERENCE_MISSING")).not.toBe("REFERENCE_MISSING");
+  });
+
+  it("names the item when a reason carries one and has a named wording", () => {
+    expect(transferJobReasonText("AMBIGUOUS_MATCH", { kind: "role", name: "sales" })).toBe(
+      "More than one role here is called sales.",
+    );
+    expect(transferJobReasonText("AMBIGUOUS_MATCH")).toBe("More than one item here has this name.");
   });
 
   it("gives the S1 unknown text for an unknown or missing code", () => {
@@ -34,10 +41,17 @@ describe("transferJobReasonText", () => {
 
   it("has every area and 6.9 code worded", () => {
     const keys = Object.keys(texts);
-    for (const area of ["workflow", "scheduler", "logs", "traces"]) {
+    for (const area of ["workflow", "scheduler"]) {
       expect(keys).toContain(`AREA.${area}`);
     }
-    for (const code of ["QUEUE_FAILED", "HANDLER_MISSING", "STORAGE_FAILED", "INTERNAL_ERROR"]) {
+    for (const code of [
+      "QUEUE_FAILED",
+      "HANDLER_MISSING",
+      "STORAGE_FAILED",
+      "INTERNAL_ERROR",
+      "FILE_CHANGED",
+      "FILE_NOT_FOUND",
+    ]) {
       expect(keys).toContain(`REASON.${code}`);
     }
   });

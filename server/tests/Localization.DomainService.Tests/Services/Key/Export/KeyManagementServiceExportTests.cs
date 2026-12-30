@@ -510,27 +510,59 @@ namespace Localization.DomainService.Tests.Services.Key.Export
 
         // ---- C6: XLF failures ----
 
+        /// <summary>English codes only: <c>c1</c> is a placeholder code with a short code of its own.</summary>
+        private void ArrangeXlfLanguages(params string[] others) =>
+            _repo.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>())).ReturnsAsync(() =>
+                new List<BlocksLanguage> { new() { LanguageCode = "en-US", IsDefault = true } }
+                    .Concat(others.Select(code => new BlocksLanguage { LanguageCode = code })).ToList());
+
+        private List<string> ZipEntries()
+        {
+            using var zip = new ZipArchive(new MemoryStream(_http.Bodies.Single()));
+            return zip.Entries.Select(e => e.Name).ToList();
+        }
+
+        private string ZipEntry(string name)
+        {
+            using var zip = new ZipArchive(new MemoryStream(_http.Bodies.Single()));
+            using var reader = new StreamReader(zip.GetEntry(name)!.Open());
+            return reader.ReadToEnd();
+        }
+
         [Fact]
-        public async Task C6_xlf_with_only_the_default_language_fails_with_no_target_languages()
+        public async Task H2_xlf_with_only_the_default_language_writes_one_file_and_no_error()
         {
             ArrangeRecord("InProgress");
 
             var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-US"]));
 
-            outcome.ErrorCode.Should().Be("NO_TARGET_LANGUAGES");
-            _presigns.Should().BeEmpty();
+            outcome.Status.Should().Be("Ready");
+            ZipEntries().Should().Equal("messages.en.xlf");
         }
 
         [Fact]
-        public async Task C6_xlf_without_a_template_zips_one_file_per_target_language()
+        public async Task H2_xlf_without_a_template_zips_one_messages_file_per_selected_language()
         {
+            ArrangeXlfLanguages("c1");
             ArrangeRecord("InProgress");
 
-            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-US", "de-DE"]));
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-US", "c1"]));
 
             outcome.Status.Should().Be("Ready");
-            using var zip = new ZipArchive(new MemoryStream(_http.Bodies.Single()));
-            zip.Entries.Select(e => e.Name).Should().Equal("de-DE.xlf");
+            ZipEntries().Should().BeEquivalentTo("messages.en.xlf", "messages.c1.xlf");
+            ZipEntry("messages.en.xlf").Should().Contain("<trans-unit id=\"SAVE\" resname=\"SAVE\">").And.Contain("<trans-unit id=\"EMPTY\" resname=\"EMPTY\">");
+        }
+
+        [Fact]
+        public async Task C13_generated_xlf_names_languages_sharing_a_short_code_by_their_full_codes()
+        {
+            ArrangeXlfLanguages("en-GB", "c1");
+            ArrangeRecord("InProgress");
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-GB", "en-US", "c1"]));
+
+            outcome.Status.Should().Be("Ready");
+            ZipEntries().Should().BeEquivalentTo("messages.en-GB.xlf", "messages.en-US.xlf", "messages.c1.xlf");
         }
 
         [Fact]
@@ -585,20 +617,64 @@ namespace Localization.DomainService.Tests.Services.Key.Export
         }
 
         [Fact]
-        public async Task Example5_two_languages_with_one_short_code_fail_with_a_collision()
+        public async Task C13_a_template_export_names_languages_sharing_a_short_code_by_their_full_codes()
         {
-            _repo.Setup(r => r.GetAllLanguagesAsync(It.IsAny<string>())).ReturnsAsync(
-            [
-                new() { LanguageCode = "en-US", IsDefault = true }, new() { LanguageCode = "en-GB" }, new() { LanguageCode = "de-DE" },
-            ]);
+            ArrangeXlfLanguages("en-GB", "c1");
             ArrangeRecord("InProgress");
             ArrangeTemplate(Template);
 
-            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-GB", "en-US", "de-DE"], referenceFileId: "ref-1"));
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-GB", "en-US", "c1"], referenceFileId: "ref-1"));
 
-            outcome.Status.Should().Be("Failed");
-            outcome.ErrorCode.Should().Be("REFERENCE_LANGUAGE_COLLISION");
-            outcome.ErrorMessage.Should().Be("Languages en-GB and en-US would both be written to messages.en.xlf. Export them separately.");
+            outcome.Status.Should().Be("Ready");
+            ZipEntries().Should().BeEquivalentTo("messages.en-GB.xlf", "messages.en-US.xlf", "messages.c1.xlf");
+        }
+
+        private const string IdTemplate = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+              <file source-language="en-US" original="ng2.template"><body>
+                <group id="g">
+                  <trans-unit id="SAVE"><source>Store</source></trans-unit>
+                </group>
+                <trans-unit id="Other"><source>Other</source><target state="new">Kept as it is</target></trans-unit>
+                <trans-unit id="EMPTY"><source>Empty</source></trans-unit>
+              </body></file>
+            </xliff>
+            """;
+
+        [Fact]
+        public async Task H15_a_template_unit_takes_the_value_of_the_key_named_by_its_id_and_unmatched_units_stay()
+        {
+            _repo.Setup(r => r.GetUilmResourceKeysForExportAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>()))
+                .ReturnsAsync(() =>
+                [
+                    new() { ItemId = "k2", ModuleId = "m1", KeyName = "SAVE", Resources = [new Resource { Culture = "en-US", Value = "Save <x id=\"A\"/>" }] },
+                    new() { ItemId = "k3", ModuleId = "m1", KeyName = "Store", Resources = [new Resource { Culture = "en-US", Value = "matched by source" }] },
+                    new() { ItemId = "k1", ModuleId = "m1", KeyName = "EMPTY", Resources = null },
+                ]);
+            ArrangeRecord("InProgress");
+            ArrangeTemplate(IdTemplate);
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-US"], referenceFileId: "ref-1"));
+
+            outcome.Status.Should().Be("Ready");
+            var file = ZipEntry("messages.en.xlf");
+            file.Should().Contain("<trans-unit id=\"SAVE\"><source>Store</source><target>Save <x id=\"A\" /></target></trans-unit>");
+            file.Should().Contain("<target state=\"new\">Kept as it is</target>");
+            file.Should().Contain("<trans-unit id=\"EMPTY\"><source>Empty</source></trans-unit>");
+            file.Should().NotContain("matched by source");
+            file.Should().Contain("target-language=\"en-US\"");
+        }
+
+        [Fact]
+        public async Task H15_a_template_with_a_doctype_is_refused_as_invalid_and_no_entity_is_expanded()
+        {
+            ArrangeRecord("InProgress");
+            ArrangeTemplate("<?xml version=\"1.0\"?><!DOCTYPE xliff [<!ENTITY e \"expanded\">]><xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\"><file><body><trans-unit id=\"SAVE\"><source>&e;</source></trans-unit></body></file></xliff>");
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["en-US"], referenceFileId: "ref-1"));
+
+            outcome.ErrorCode.Should().Be("REFERENCE_FILE_INVALID");
             _presigns.Should().BeEmpty();
         }
 

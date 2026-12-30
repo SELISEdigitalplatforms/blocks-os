@@ -1,6 +1,7 @@
 ﻿using Mail.DomainService.Entities;
 using Mail.DomainService.Mails;
 using Mail.DomainService.Mails.Office365;
+using Mail.DomainService.Mails.Recording;
 using Mail.DomainService.Mails.Strategies;
 using Mail.DomainService.Services;
 using FluentValidation;
@@ -49,6 +50,11 @@ namespace Mail.DomainService.Shared.Utilities
             services.AddTransient<MailKitSmtpClient>();
             services.AddTransient<MicrosoftSmtpClient>();
             services.AddSingleton<ISendMailService, SendMailService>();
+            // Every send attempt's mailbox row and the indexes its reads use. TryAdd: this method runs
+            // more than once per host, and SendMailService takes the recorder as an optional
+            // parameter, so a missing registration would silently record nothing.
+            services.TryAddSingleton<IMailAttemptIndex, MailAttemptIndex>();
+            services.TryAddSingleton<IMailAttemptRecorder, MailAttemptRecorder>();
             // SendMailService's attachment and password lookups, taken as one dependency.
             services.TryAddSingleton<MailSendResolvers>();
 
@@ -87,6 +93,9 @@ namespace Mail.DomainService.Shared.Utilities
             // per-call scope and tenant context. Here rather than in a method of its own because
             // every host with a password send or IMAP connect already calls this one.
             services.TryAddSingleton<IMailPasswordResolver, MailPasswordResolver>();
+
+            // The platform record's transport and credential, read from the root tenant at send time.
+            services.TryAddSingleton<IPlatformMailConfigurationSource, PlatformMailConfigurationSource>();
             return services;
         }
     }

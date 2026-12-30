@@ -111,7 +111,7 @@ public class MutationAdapterCommandTests : IDisposable
     {
         var ctx = Context("insertManyPerson", Literal("[{ Name: \"Ann\" }, { Name: \"Bob\" }]"));
 
-        var command = MutationService.BuildInsertManyCommand(ctx.Object, InsertInput);
+        var command = MutationService.BuildInsertManyCommand(ctx.Object, InsertInput, maxItems: 2);
 
         command.OperationName.Should().Be("insertManyPerson");
         command.Records.IsValueCreated.Should().BeFalse();

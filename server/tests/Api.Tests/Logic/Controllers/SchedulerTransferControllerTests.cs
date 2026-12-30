@@ -1,9 +1,8 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Api.Controllers.Logic;
 using Blocks.DataTransfer;
-using Blocks.DataTransfer.Contracts;
+using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Jobs;
 using Blocks.DataTransfer.Mvc;
 using Blocks.Genesis;
@@ -77,7 +76,7 @@ public sealed class SchedulerTransferControllerTests : IDisposable
     public async Task StartScheduleExportAnswersTheJobAsync()
     {
         var schedule = new Blocks.Genesis.Entities.Logic.Schedule { ItemId = "s1", Name = "A" };
-        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>(), 200)).ReturnsAsync(new ScheduleExportRead([schedule], [schedule]));
+        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>())).ReturnsAsync(new ScheduleExportRead([schedule], [schedule]));
         _jobs.Setup(j => j.StartExportAsync(It.Is<StartExportJob>(s => s.Area == TransferAreas.Scheduler), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DataTransferJobStarted("job-1", TransferStatuses.Queued));
 
@@ -89,7 +88,7 @@ public sealed class SchedulerTransferControllerTests : IDisposable
     [Fact]
     public async Task StartScheduleExportOfAMissingIdIs400ScheduleNotFoundAsync()
     {
-        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>(), 200)).ReturnsAsync(new ScheduleExportRead([], []));
+        _repo.Setup(r => r.GetApplicationForExportAsync(It.IsAny<IReadOnlyCollection<string>?>())).ReturnsAsync(new ScheduleExportRead([], []));
 
         var act = () => _controller.StartScheduleExport(new StartScheduleExportRequestDto { ItemIds = ["gone"] }, Service(), CancellationToken.None);
 
@@ -98,63 +97,40 @@ public sealed class SchedulerTransferControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task ApplyScheduleImportUnknownKeyIsInvalidChoicesAndStartsNoJobAsync()
+    public async Task TheImportActionsCallTheSharedServiceWithTheSchedulerAreaAsync()
     {
-        var act = () => _controller.ApplyScheduleImport(
-            new ImportApplyRequest<JsonObject> { Items = [Item()], Rows = [new ImportRowChoice { Key = "5", Action = ImportRowChoice.ActionCreate }] },
-            Service(),
-            CancellationToken.None);
-
-        Filter((await act.Should().ThrowAsync<DataTransferException>()).Which).Should().Be((400, DataTransferCodes.InvalidChoices));
-        _jobs.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ApplyScheduleImportStartsOneImportJobWithoutReadingSchedulesAsync()
-    {
-        _jobs.Setup(j => j.StartImportAsync(It.Is<StartImportJob>(s => s.Area == TransferAreas.Scheduler && s.Items.Count == 1), It.IsAny<CancellationToken>()))
+        var imports = new Mock<ITransferImportService>(MockBehavior.Strict);
+        imports.Setup(i => i.CreateUploadAsync(TransferAreas.Scheduler, It.IsAny<TransferUploadRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TransferUpload { FileId = "f1", UploadUrl = "https://u" });
+        imports.Setup(i => i.PreviewAsync(TransferAreas.Scheduler, It.Is<TransferPreviewRequest>(r => r.FileId == "f1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TransferImportPreview { FileId = "f1", ContentHash = "h" });
+        imports.Setup(i => i.StartApplyAsync(TransferAreas.Scheduler, It.Is<TransferApplyRequest>(r => r.ContentHash == "h"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DataTransferJobStarted("job-2", TransferStatuses.Queued));
 
-        var result = await _controller.ApplyScheduleImport(
-            new ImportApplyRequest<JsonObject> { Items = [Item()], Rows = [new ImportRowChoice { Key = "0", Action = ImportRowChoice.ActionCreate }] },
-            Service(),
-            CancellationToken.None);
-
-        Json(result).Should().Be("{\"jobId\":\"job-2\",\"status\":\"Queued\"}");
-        _jobs.Verify(j => j.StartImportAsync(It.IsAny<StartImportJob>(), It.IsAny<CancellationToken>()), Times.Once);
-        _repo.VerifyNoOtherCalls();
-        _organizations.VerifyNoOtherCalls();
+        Json(await _controller.ScheduleImportUploadUrl(new TransferUploadRequest { FileName = "s.json", Size = 10 }, imports.Object, CancellationToken.None))
+            .Should().Contain("\"fileId\":\"f1\"");
+        Json(await _controller.PreviewScheduleImport(new TransferPreviewRequest { FileId = "f1" }, imports.Object, CancellationToken.None))
+            .Should().Contain("\"contentHash\":\"h\"");
+        Json(await _controller.ApplyScheduleImport(new TransferApplyRequest { FileId = "f1", ContentHash = "h" }, imports.Object, CancellationToken.None))
+            .Should().Be("{\"jobId\":\"job-2\",\"status\":\"Queued\"}");
     }
 
     [Fact]
-    public async Task ReadScheduleImportFileTooLargeIs413Async()
+    public void TheRetiredFileReadIsPreviewRequired()
     {
-        var bytes = Encoding.UTF8.GetBytes(new string(' ', 2048));
-        var file = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", "s.json");
+        var act = () => _controller.ReadScheduleImportFile();
 
-        var act = () => _controller.ReadScheduleImportFile(file, Service(), CancellationToken.None);
-
-        Filter((await act.Should().ThrowAsync<DataTransferException>()).Which).Should().Be((413, DataTransferCodes.FileTooLarge));
-    }
-
-    [Fact]
-    public async Task PreviewScheduleImportWithoutItemsIsNoItemsAsync()
-    {
-        var act = () => _controller.PreviewScheduleImport(new ImportPreviewRequest<JsonObject>(), Service(), CancellationToken.None);
-
-        Filter((await act.Should().ThrowAsync<DataTransferException>()).Which).Should().Be((400, DataTransferCodes.NoItems));
-        _repo.VerifyNoOtherCalls();
+        Filter(act.Should().Throw<DataTransferException>().Which).Should().Be((400, ScheduleTransferCodes.PreviewRequired));
     }
 
     [Fact]
     public void TheTransferActionsHaveTheS1FilterAndBodyLimits()
     {
-        foreach (var action in new[] { "StartScheduleExport", "ReadScheduleImportFile", "PreviewScheduleImport", "ApplyScheduleImport" })
+        foreach (var action in new[] { "StartScheduleExport", "ScheduleImportUploadUrl", "PreviewScheduleImport", "ApplyScheduleImport" })
         {
             var method = typeof(SchedulerController).GetMethod(action)!;
             method.GetCustomAttributes(typeof(DataTransferErrorFilterAttribute), false).Should().ContainSingle();
-            var limit = method.GetCustomAttributes(typeof(DataTransferRequestSizeLimitAttribute), false).Should().ContainSingle().Subject.As<DataTransferRequestSizeLimitAttribute>();
-            limit.Multipart.Should().Be(action == "ReadScheduleImportFile");
+            method.GetCustomAttributes(typeof(DataTransferRequestSizeLimitAttribute), false).Should().ContainSingle();
         }
     }
 

@@ -4,6 +4,7 @@ import {
   getHexColorMessage,
   getHexOrRgbaColorMessage,
   getPageFields,
+  getLongTextMessage,
   getPageOptions,
   getTextMessage,
   getThemeFields,
@@ -112,12 +113,14 @@ describe("validateOidcUiTemplate", () => {
 
   it("requires every page field except the nullable copy fields", () => {
     for (const { key: pageKey } of getPageOptions()) {
-      for (const { key, optional } of getPageFields()[pageKey]) {
+      for (const { key, optional, maxLength } of getPageFields()[pageKey]) {
         const draft = template();
         const page = draft.pages[pageKey] as unknown as Record<string, string | null>;
         page[key] = optional ? null : "";
         const error = validateOidcUiTemplate(draft)[`pages.${pageKey}.${key}`];
-        expect(error).toBe(optional ? undefined : getTextMessage());
+        // #414: the email step's two 500-character texts name their own limit.
+        const required = maxLength === 500 ? getLongTextMessage() : getTextMessage();
+        expect(error).toBe(optional ? undefined : required);
       }
     }
   });
@@ -234,5 +237,136 @@ describe("labelOidcTemplateErrors", () => {
     expect(normalizeTemplateErrorKey("Pages.Signup.EmailSentSubtitle")).toBe(
       normalizeTemplateErrorKey("pages.signup.emailSentSubtitle"),
     );
+  });
+
+  // #414 §6.3, C11-C12, C14.
+  describe("Email first page (#414)", () => {
+    it("H10: Email first is the third of 8 page choices, after Login", () => {
+      expect(getPageOptions().map(({ key, label }) => [key, label])).toEqual([
+        ["signup", "Signup"],
+        ["login", "Login"],
+        ["emailFirst", "Email first"],
+        ["forgotPassword", "Forgot Password"],
+        ["resetPassword", "Reset Password"],
+        ["activation", "Activation"],
+        ["mfa", "MFA"],
+        ["accountSelector", "Account Selector"],
+      ]);
+    });
+
+    it("H11: has the 8 fields in order, the two messages multiline with 500 and a hint", () => {
+      expect(
+        getPageFields().emailFirst.map(({ key, label, multiline, maxLength, hint }) => ({
+          key,
+          label,
+          multiline: !!multiline,
+          maxLength: maxLength ?? 200,
+          hint,
+        })),
+      ).toEqual([
+        { key: "heading", label: "Heading", multiline: false, maxLength: 200, hint: undefined },
+        {
+          key: "emailLabel",
+          label: "Email label",
+          multiline: false,
+          maxLength: 200,
+          hint: undefined,
+        },
+        {
+          key: "continueButton",
+          label: "Continue button",
+          multiline: false,
+          maxLength: 200,
+          hint: undefined,
+        },
+        {
+          key: "providerChoiceHeading",
+          label: "Provider choice heading",
+          multiline: false,
+          maxLength: 200,
+          hint: undefined,
+        },
+        {
+          key: "redirectingMessage",
+          label: "Redirecting message",
+          multiline: true,
+          maxLength: 500,
+          hint: "{provider} is replaced with the provider's name.",
+        },
+        {
+          key: "signInAnotherWayLink",
+          label: "Sign in another way link",
+          multiline: false,
+          maxLength: 200,
+          hint: undefined,
+        },
+        {
+          key: "useDifferentEmailLink",
+          label: "Use a different email link",
+          multiline: false,
+          maxLength: 200,
+          hint: undefined,
+        },
+        {
+          key: "noMatchMessage",
+          label: "No match message",
+          multiline: true,
+          maxLength: 500,
+          hint: undefined,
+        },
+      ]);
+    });
+
+    it("C11: the two messages accept 500 characters and refuse 501 with the 500 message", () => {
+      const draft = template();
+      draft.pages.emailFirst.redirectingMessage = "x".repeat(500);
+      draft.pages.emailFirst.noMatchMessage = "x".repeat(500);
+      expect(validateOidcUiTemplate(draft)).toEqual({});
+      draft.pages.emailFirst.redirectingMessage = "x".repeat(501);
+      draft.pages.emailFirst.noMatchMessage = "x".repeat(501);
+      expect(validateOidcUiTemplate(draft)).toEqual({
+        "pages.emailFirst.redirectingMessage": "must be between 1 and 500 characters",
+        "pages.emailFirst.noMatchMessage": "must be between 1 and 500 characters",
+      });
+    });
+
+    it("C11: the other six take 200 and refuse 201, blank and whitespace-only", () => {
+      const short = getPageFields().emailFirst.filter(({ maxLength }) => !maxLength);
+      expect(short).toHaveLength(6);
+      for (const { key } of short) {
+        for (const [value, valid] of [
+          ["x".repeat(200), true],
+          ["x".repeat(201), false],
+          ["", false],
+          ["   ", false],
+        ] as const) {
+          const draft = template();
+          (draft.pages.emailFirst as Record<string, string>)[key] = value;
+          expect(
+            validateOidcUiTemplate(draft)[`pages.emailFirst.${key}`],
+            `${key}=${value.length}`,
+          ).toBe(valid ? undefined : getTextMessage());
+        }
+      }
+    });
+
+    it("C14: every other page keeps the 200 limit", () => {
+      for (const { key: pageKey } of getPageOptions().filter(({ key }) => key !== "emailFirst")) {
+        expect(getPageFields()[pageKey].every(({ maxLength }) => maxLength === undefined)).toBe(
+          true,
+        );
+      }
+    });
+
+    it("C12: labels Pages.EmailFirst.RedirectingMessage with the page and field", () => {
+      expect(
+        labelOidcTemplateErrors({
+          "Pages.EmailFirst.RedirectingMessage": "must be between 1 and 500 characters",
+        }),
+      ).toEqual({
+        "Pages.EmailFirst.RedirectingMessage":
+          "Email first · Redirecting message: must be between 1 and 500 characters",
+      });
+    });
   });
 });

@@ -49,7 +49,10 @@ namespace Workflow.DomainService.Utils
         public const string DataTriggerQueue = "blocks_logic_workflow_data_trigger_listener";
         /// <summary>Actions with the Workflow switch on (Genesis <see cref="ActionConstants"/>).</summary>
         public const string ActionWorkflowQueue = ActionConstants.WorkflowQueue;
-        /// <summary>Actions with the Function switch on (Genesis <see cref="ActionConstants"/>).</summary>
+        /// <summary>
+        /// Actions with the Function switch on (Genesis <see cref="ActionConstants"/>): consumed by the blocks-functions
+        /// service; the OS worker only declares it (<c>LogicWorkerPart.DeclareOnlyQueues</c>).
+        /// </summary>
         public const string ActionFunctionQueue = ActionConstants.FunctionQueue;
         /// <summary>
         /// Node type of the Action trigger, on the client and in <c>PublishedMeta.TriggerNodes</c>. The value is the old
@@ -115,7 +118,8 @@ namespace Workflow.DomainService.Utils
                     // Genesis and made one-at-a-time per queue by NodeQueueLanes in the consumer.
                     ConsumerSubscriptions = [ConsumerSubscription.BindToQueue(EmailTriggerQueue),
                                              ConsumerSubscription.BindToQueue(DataTriggerQueue,10),
-                                             // Both action queues carry BlocksAction; the Worker's one BlocksActionConsumer takes both.
+                                             // Both action queues carry BlocksAction; the Worker consumes the workflow one, the function one
+                                             // is declared only there (the blocks-functions service consumes it).
                                              ConsumerSubscription.BindToQueue(ActionWorkflowQueue,10),
                                              ConsumerSubscription.BindToQueue(ActionFunctionQueue,10),
                                              ConsumerSubscription.BindToQueue(SchedulerTriggerQueue,10),

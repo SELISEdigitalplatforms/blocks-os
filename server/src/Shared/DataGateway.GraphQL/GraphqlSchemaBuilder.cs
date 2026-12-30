@@ -64,7 +64,7 @@ public class GraphqlSchemaBuilder
             var schemas = Assemble(source);
             if (schemas.Count == 0)
             {
-                _logger.LogDebug("Tenant {TenantId} has no schema definitions; building the empty schema", tenantId);
+                _logger.LogDebug("Tenant {TenantId} has no schema definitions; building the empty schema", LogMasking.OneLine(tenantId));
                 schemaBuilder.AddQueryType(BuildEmptyQueryType());
                 return false;
             }
@@ -74,7 +74,7 @@ public class GraphqlSchemaBuilder
                 schemas = schemas.DistinctBy(x => x.SchemaName).ToList();
             }
 
-            _logger.LogDebug("Building GraphQL types for {Count} schema definitions of tenant {TenantId}", schemas.Count, tenantId);
+            _logger.LogDebug("Building GraphQL types for {Count} schema definitions of tenant {TenantId}", schemas.Count, LogMasking.OneLine(tenantId));
             var dbSchemas = schemas.Where(x => x.SchemaType == SchemaType.Entity).ToArray();
             var customSchemas = schemas.Where(x => x.SchemaType == SchemaType.Dto).ToArray();
             var dbSchemaTypes = schemas.ToDictionary(s => s.GetSchemaNameForProject(), s => s);
@@ -127,7 +127,7 @@ public class GraphqlSchemaBuilder
                 schemaBuilder.AddMutationType(BuildMutationType(dbSchemas, insertInputTypes, updateInputTypes, deleteInputTypes, entityFilterInputTypes, references, lookupTargets));
             }
 
-            _logger.LogDebug("GraphQL types built for tenant {TenantId}", tenantId);
+            _logger.LogDebug("GraphQL types built for tenant {TenantId}", LogMasking.OneLine(tenantId));
             return true;
         }
         catch (Exception ex)
@@ -135,7 +135,7 @@ public class GraphqlSchemaBuilder
             // Rethrow so a failed rebuild keeps the executor that is already serving, instead of
             // replacing it with a half-configured schema. The caller logs it once, with what it
             // was building (a publish's test build, or a pod's rebuild of a published version).
-            _logger.LogDebug(ex, "Building GraphQL types failed for tenant {TenantId}", tenantId);
+            _logger.LogDebug(ex, "Building GraphQL types failed for tenant {TenantId}", LogMasking.OneLine(tenantId));
             throw;
         }
 

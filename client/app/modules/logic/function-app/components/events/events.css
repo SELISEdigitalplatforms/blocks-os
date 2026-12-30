@@ -1,0 +1,142 @@
+/* EVENTS tab of the bottom panel. Same look as the runs panel (`--vs-*` variables). */
+.wbx-ev-error {
+  margin: 0;
+  padding: 4px 12px;
+  color: var(--vs-err, var(--vs-ui));
+}
+.wbx-ev-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  color: var(--vs-ui2);
+}
+.wbx-ev-steps {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wbx-ev-step {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+  color: var(--vs-ui);
+}
+.wbx-ev-step[data-kind="failed"],
+.wbx-ev-step[data-status="error"] {
+  color: var(--vs-err);
+}
+.wbx-ev-time {
+  flex: none;
+  color: var(--vs-ui2);
+  font-variant-numeric: tabular-nums;
+}
+.wbx-ev-message {
+  display: block;
+  color: var(--vs-ui2);
+  overflow-wrap: anywhere;
+}
+
+/* Summary row and lists of the Inbox (waiting, retrying, parked, dead sends). */
+.wbx-ev-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.wbx-ev-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.wbx-ev-body > .wbx-split {
+  flex: 1;
+  height: auto;
+}
+.wbx-inbox {
+  flex: none;
+  border-bottom: 1px solid var(--vs-border);
+}
+.wbx-inbox-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 2px;
+}
+.wbx-inbox-tile {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--vs-border);
+  border-radius: 5px;
+  background: none;
+  color: var(--vs-ui2);
+  cursor: pointer;
+}
+.wbx-inbox-tile:hover {
+  background: var(--vs-hover);
+}
+.wbx-inbox-tile[aria-pressed="true"] {
+  background: var(--vs-sel);
+  border-color: var(--vs-input-b);
+  color: var(--vs-ui);
+}
+.wbx-inbox-count {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--vs-ui);
+}
+.wbx-inbox-tile[data-attention="bad"] .wbx-inbox-count {
+  color: var(--vs-err);
+}
+.wbx-inbox-tile[data-attention="warn"] .wbx-inbox-count {
+  color: var(--vs-warn);
+}
+.wbx-inbox-oldest {
+  margin-left: auto;
+  color: var(--vs-ui2);
+}
+.wbx-inbox-notice {
+  display: block;
+  margin: 2px 12px;
+  padding: 4px 8px;
+  border: 1px solid var(--vs-warn);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--vs-warn) 12%, transparent);
+  color: var(--vs-ui);
+}
+.wbx-inbox-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.wbx-inbox-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wbx-inbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 12px;
+  white-space: nowrap;
+}
+.wbx-inbox-row:hover {
+  background: var(--vs-hover);
+}
+.wbx-inbox-meta {
+  flex: none;
+  color: var(--vs-ui2);
+}
+.wbx-inbox-buttons {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+}

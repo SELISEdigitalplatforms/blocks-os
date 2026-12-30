@@ -60,7 +60,7 @@ namespace Mail.DomainService.Tests
         };
 
         /// <summary>Drives the waits the sender starts, in order, then returns its result.</summary>
-        private async Task<bool> Run(Task<bool> send, params int[] waitSeconds)
+        private async Task<MailSendResult> Run(Task<MailSendResult> send, params int[] waitSeconds)
         {
             foreach (var seconds in waitSeconds)
             {
@@ -88,7 +88,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Run(client.SendAsync(AMail(), ABody()));
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             var session = client.Sessions.Should().ContainSingle().Subject;
             session.ConnectCount.Should().Be(1);
             session.AuthenticateCount.Should().Be(1);
@@ -115,7 +115,7 @@ namespace Mail.DomainService.Tests
             client.Sessions[0].Disposed.Should().BeTrue("the failed session is disposed before the wait");
             var result = await Run(send, 10);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             client.Sessions.Should().HaveCount(2);
             client.Sessions[0].Should().NotBeSameAs(client.Sessions[1]);
             var failedAt = client.Sessions[0].DisposedAt!.Value;
@@ -142,7 +142,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Run(client.SendAsync(AMail(), ABody()), 10, 60);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             _time.Waits.Should().Equal(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(60));
             client.Sessions.Select(s => s.ConnectStartedAt).Should().Equal(
                 TimeSpan.Zero, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(70));
@@ -162,19 +162,19 @@ namespace Mail.DomainService.Tests
                 .Build();
             var client = Client((n, s) => { if (n == 1) s.FailAuthenticate = new SmtpProtocolException("unexpected disconnect"); }, configuration);
 
-            Task<bool> send;
+            Task<MailSendResult> send;
             using (InTenant("tenant-a"))
             {
                 send = client.SendAsync(AMail(sesHeaders: true), ABody());
             }
 
-            bool result;
+            MailSendResult result;
             using (InTenant("tenant-b"))
             {
                 result = await Run(send, 10);
             }
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             var sent = client.Sessions.Single(s => s.Sent is not null).Sent!;
             sent.Headers.Where(h => h.Field == "X-SES-CONFIGURATION-SET").Select(h => h.Value).Should().Equal("ses-config");
             sent.Headers.Where(h => h.Field == "X-Tenant-Id").Select(h => h.Value).Should().Equal("tenant-a");
@@ -190,7 +190,7 @@ namespace Mail.DomainService.Tests
             // H10.
             var client = Client((n, s) => { if (n == 1) s.FailConnect = new TimeoutException(); });
 
-            (await Run(client.SendAsync(AMail(enableSsl), ABody()), 10)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(enableSsl), ABody()), 10)).Succeeded.Should().BeTrue();
 
             client.Sessions.Select(s => s.SocketOptions).Should().Equal(expected, expected);
             client.Sessions.Should().OnlyContain(s => s.Host == "email-smtp.example.com" && s.Port == 465);
@@ -203,7 +203,7 @@ namespace Mail.DomainService.Tests
             using var chain = SelfSignedChain();
             var client = Client((_, s) => s.Chain = chain);
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeTrue();
 
             Authenticated.Single().Should().Contain("chainStatus=UntrustedRoot").And.EndWith("certificateAccepted=true");
         }
@@ -218,7 +218,7 @@ namespace Mail.DomainService.Tests
             // H12.
             var client = Client((n, s) => { if (n == 1) s.FailConnect = Reply(status); });
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()), 10)).Succeeded.Should().BeTrue();
 
             client.Sessions.Should().HaveCount(2);
             Warnings.Should().ContainSingle().Which.Should().Contain("SmtpCommandException");
@@ -232,8 +232,11 @@ namespace Mail.DomainService.Tests
             mail.IsTestMail = true;
             var client = Client((_, s) => s.FailConnect = DecryptFailure());
 
-            (await Run(client.SendAsync(mail, ABody()))).Should().BeFalse();
+            var result = await Run(client.SendAsync(mail, ABody()));
 
+            // #377 C7: the test mail gets its code from its one attempt.
+            result.FailureCode.Should().Be(MailFailureCode.SmtpConnectFailed);
+            result.IsSmtpTransportFailure.Should().BeTrue();
             client.Sessions.Should().ContainSingle();
             _time.Waits.Should().BeEmpty();
             Warnings.Should().BeEmpty();
@@ -247,7 +250,7 @@ namespace Mail.DomainService.Tests
             var mail = AMail();
             mail.IsTestMail = true;
 
-            (await Run(Client().SendAsync(mail, ABody()))).Should().BeTrue();
+            (await Run(Client().SendAsync(mail, ABody()))).Succeeded.Should().BeTrue();
 
             Authenticated.Single().Should().EndWith("attempt=1/1 " + AllTimingsOfAFullAttempt);
         }
@@ -262,7 +265,7 @@ namespace Mail.DomainService.Tests
             var send = client.SendAsync(mail, ABody());
             await _time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
             mail.MailServerConfiguration.AccountPassword = "rotated";
-            (await Run(send, 10)).Should().BeTrue();
+            (await Run(send, 10)).Succeeded.Should().BeTrue();
 
             client.Sessions.Select(s => s.Credentials).Should().Equal(("smtp-user", Password), ("smtp-user", "rotated"));
         }
@@ -277,11 +280,30 @@ namespace Mail.DomainService.Tests
 
             var result = await Run(client.SendAsync(AMail(), ABody()), 10, 60);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(MailFailureCode.SmtpConnectFailed);
             client.Sessions.Should().HaveCount(3).And.OnlyContain(s => s.SendCount == 0 && s.Disposed);
             Warnings.Should().HaveCount(2);
             Errors.Should().ContainSingle().Which.Should().StartWith(
                 "SMTP (MailKit) FAILED for itemId=mail-1 host=email-smtp.example.com:465: IOException: The decryption operation failed, see inner exception. attempts=3 stage=connect tcpMs=40");
+        }
+
+        [Fact]
+        public async Task AllAttemptsFail_ReturnTheLastAttemptsCode()
+        {
+            // #377 C8: three attempts as before; the code is the last attempt's (454 at login).
+            var client = Client((n, s) =>
+            {
+                if (n < 3) s.FailBeforeTcp = new SocketException((int)SocketError.ConnectionRefused);
+                else s.FailAuthenticate = Reply(454);
+            });
+
+            var result = await Run(client.SendAsync(AMail(), ABody()), 10, 60);
+
+            client.Sessions.Should().HaveCount(3);
+            _time.Waits.Should().Equal(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(60));
+            result.FailureCode.Should().Be(MailFailureCode.SmtpThrottled);
+            result.IsSmtpTransportFailure.Should().BeTrue();
         }
 
         [Fact]
@@ -290,7 +312,7 @@ namespace Mail.DomainService.Tests
             // E4, C1.
             var client = Client((_, s) => s.FailAuthenticate = new AuthenticationException("535 5.7.8 Authentication credentials invalid"));
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()))).FailureCode.Should().Be(MailFailureCode.SmtpAuthenticationFailed);
 
             var session = client.Sessions.Should().ContainSingle().Subject;
             session.ConnectCount.Should().Be(1);
@@ -310,7 +332,7 @@ namespace Mail.DomainService.Tests
             // C2.
             var client = Client((_, s) => s.FailAuthenticate = Reply(status));
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeFalse();
 
             client.Sessions.Should().ContainSingle();
             Warnings.Should().BeEmpty();
@@ -323,7 +345,7 @@ namespace Mail.DomainService.Tests
             // E5, C3.
             var client = Client((_, s) => s.FailSend = new IOException("connection reset during DATA"));
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()))).FailureCode.Should().Be(MailFailureCode.SmtpFailed);
 
             client.Sessions.Should().ContainSingle().Which.SendCount.Should().Be(1);
             _time.Waits.Should().BeEmpty();
@@ -337,7 +359,8 @@ namespace Mail.DomainService.Tests
             // C3 (and the unchanged MailKit result for a failed goodbye, §11).
             var client = Client((_, s) => s.FailDisconnect = new IOException("reset"));
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            // #377 C13: still a failure, now with its code.
+            (await Run(client.SendAsync(AMail(), ABody()))).FailureCode.Should().Be(MailFailureCode.SmtpFailed);
 
             client.Sessions.Should().ContainSingle().Which.SendCount.Should().Be(1);
             Errors.Single().Should().Contain(" attempts=1 stage=disconnect ");
@@ -351,7 +374,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Run(client.SendAsync(AMail(), ABody()), 10);
 
-            result.Should().BeTrue();
+            result.Succeeded.Should().BeTrue();
             client.Sessions[0].DisposedAt.Should().Be(TimeSpan.FromSeconds(30));
             client.Sessions[1].ConnectStartedAt.Should().Be(TimeSpan.FromSeconds(40));
             Warnings.Should().ContainSingle().Which.Should()
@@ -370,7 +393,7 @@ namespace Mail.DomainService.Tests
 
             var result = await Run(client.SendAsync(AMail(), ABody()), 10, 60);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
             _time.Elapsed.Should().Be(TimeSpan.FromSeconds(160)).And.BeLessThanOrEqualTo(TimeSpan.FromSeconds(165));
             Errors.Single().Should().Contain("attempts=3 stage=connect");
         }
@@ -381,7 +404,7 @@ namespace Mail.DomainService.Tests
             // C5: the deadline covers connect and login together.
             var client = Client((n, s) => s.StallAuthenticate = n == 1);
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()), 10)).Succeeded.Should().BeTrue();
 
             client.Sessions[0].DisposedAt.Should().Be(TimeSpan.FromSeconds(30));
             Warnings.Single().Should()
@@ -396,7 +419,7 @@ namespace Mail.DomainService.Tests
             // §6: only the attempt deadline makes a cancellation transient.
             var client = Client((_, s) => s.FailAuthenticate = new OperationCanceledException());
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeFalse();
 
             client.Sessions.Should().ContainSingle();
             Errors.Single().Should().Contain("OperationCanceledException").And.Contain("stage=authenticate");
@@ -413,7 +436,7 @@ namespace Mail.DomainService.Tests
                 s.CertificateErrors = SslPolicyErrors.RemoteCertificateChainErrors;
             });
 
-            (await Run(client.SendAsync(AMail(), ABody()))).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()))).Succeeded.Should().BeFalse();
 
             client.Sessions.Should().ContainSingle();
             Warnings.Should().BeEmpty();
@@ -430,7 +453,7 @@ namespace Mail.DomainService.Tests
             // §6: SslHandshakeException is transient when the check accepted the certificate.
             var client = Client((n, s) => { if (n == 1) s.FailConnect = new SslHandshakeException("handshake reset"); });
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()), 10)).Succeeded.Should().BeTrue();
 
             Warnings.Single().Should().Contain("SslHandshakeException").And.EndWith("certificateAccepted=true");
         }
@@ -446,7 +469,7 @@ namespace Mail.DomainService.Tests
                 s.FailConnect = new SslHandshakeException("handshake reset");
             });
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()), 10)).Succeeded.Should().BeTrue();
 
             Warnings.Single().Should().Contain("chainStatus=n/a certificateAccepted=n/a");
         }
@@ -463,7 +486,7 @@ namespace Mail.DomainService.Tests
                 else s.FailSend = new IOException("reset");
             });
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10, 60)).Should().BeFalse();
+            (await Run(client.SendAsync(AMail(), ABody()), 10, 60)).Succeeded.Should().BeFalse();
 
             var all = _log.All;
             all.Should().NotContain(Password);
@@ -492,13 +515,13 @@ namespace Mail.DomainService.Tests
             var waiting = client.SendAsync(down, ABody());
             await _time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
 
-            (await client.SendAsync(healthy, ABody()).WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
+            (await client.SendAsync(healthy, ABody()).WaitAsync(TimeSpan.FromSeconds(10))).Succeeded.Should().BeTrue();
             waiting.IsCompleted.Should().BeFalse("the first mail is still waiting for its second attempt");
             _log.Containing("authenticated as smtp-user for itemId=mail-ok attempt=1/3 ").Should().ContainSingle()
                 .Which.Should().Contain("attemptMs=450");
 
             _time.Advance(TimeSpan.FromSeconds(10));
-            (await Run(waiting, 60)).Should().BeFalse();
+            (await Run(waiting, 60)).Succeeded.Should().BeFalse();
             client.Sessions.Count(s => s.Host == "down.example.com").Should().Be(3);
         }
 
@@ -513,7 +536,7 @@ namespace Mail.DomainService.Tests
                 if (n == 2) s.FailBeforeTcp = new SocketException((int)SocketError.TimedOut);
             });
 
-            (await Run(client.SendAsync(AMail(), ABody()), 10, 60)).Should().BeTrue();
+            (await Run(client.SendAsync(AMail(), ABody()), 10, 60)).Succeeded.Should().BeTrue();
 
             Warnings[0].Should().EndWith("tcpMs=40 tlsToCertificateMs=150 certificateToReadyMs=n/a authMs=n/a attemptMs=190 chainStatus=NoError certificateAccepted=true");
             Warnings[1].Should().EndWith(NoPhaseReached);

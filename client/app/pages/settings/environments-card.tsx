@@ -21,10 +21,7 @@ import { MaskedText } from "@/components/masked-text";
 import { environmentOptions } from "@/constants/environment-options";
 import { formatDate } from "@/lib/utils";
 import { IProject } from "@/models/project.model";
-import { useGetEnvRepositories } from "@/hooks/use-project";
 import { useT } from "@seliseblocks/genesis-os";
-
-const DEFAULT_LAST_DEPLOYMENT = "0001-01-01T00:00:00";
 
 // Environments are listed in the same order the "Select environments" step
 // offers them (dev → test → stg → … → prod); anything unrecognized sinks to
@@ -35,9 +32,6 @@ export const getEnvironmentOrder = (environment: string): number =>
 
 const getEnvironmentLabel = (environment: string): string =>
   environmentOptions.find((option) => option.value === environment)?.label || environment || "-";
-
-const isDeployed = (lastDeploymentDate?: string) =>
-  !!lastDeploymentDate && lastDeploymentDate !== DEFAULT_LAST_DEPLOYMENT;
 
 const EnvironmentBadge = ({ environment }: { environment: string }) => (
   <Badge
@@ -52,39 +46,20 @@ const EnvironmentBadge = ({ environment }: { environment: string }) => (
   </Badge>
 );
 
-const EnvironmentDomain = ({
-  project,
-  hasDeployment,
-}: {
-  project: IProject;
-  hasDeployment: boolean;
-}) => {
-  const { t } = useT("os.settings");
+const EnvironmentDomain = ({ project }: { project: IProject }) => {
   const [primary, ...rest] = project.applications ?? [];
   if (!primary) return <span className="text-muted-foreground">-</span>;
   return (
     <div className="flex items-center gap-2">
-      {hasDeployment ? (
-        <a
-          href={primary.domain}
-          target="_blank"
-          rel="noreferrer"
-          className="flex max-w-[220px] items-center gap-1 truncate text-primary hover:underline"
-        >
-          <span className="truncate">{primary.domain.replace(/^https?:\/\//, "")}</span>
-          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-        </a>
-      ) : (
-        <span
-          className="flex max-w-[220px] items-center gap-2 truncate text-muted-foreground"
-          title={t("ENVIRONMENTS_CARD.NO_REPOSITORY_HAS_BEEN_DEPLOYED")}
-        >
-          <span className="truncate">{primary.domain.replace(/^https?:\/\//, "")}</span>
-          <Badge variant="outline" className="w-fit shrink-0 text-[10px]">
-            {t("ENVIRONMENTS_CARD.NOT_DEPLOYED")}
-          </Badge>
-        </span>
-      )}
+      <a
+        href={primary.domain}
+        target="_blank"
+        rel="noreferrer"
+        className="flex max-w-[220px] items-center gap-1 truncate text-primary hover:underline"
+      >
+        <span className="truncate">{primary.domain.replace(/^https?:\/\//, "")}</span>
+        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+      </a>
       {rest.length > 0 && (
         <Badge variant="secondary" className="w-fit text-xs">
           +{rest.length}
@@ -117,19 +92,9 @@ type EnvironmentsCardProps = {
 
 export const EnvironmentsCard = ({ environments, isLoading = false }: EnvironmentsCardProps) => {
   const { t } = useT("os.settings");
-  const firstTenantId = environments[0]?.tenantId || "";
-  const {
-    data: envRepositories,
-    isLoading: isLoadingRepos,
-    isFetching: isFetchingRepos,
-  } = useGetEnvRepositories(firstTenantId);
-
-  const isRepoDataLoading = isLoadingRepos || isFetchingRepos;
-  const hasAnyDeployment = !!envRepositories?.data?.some((repo) =>
-    isDeployed(repo.lastDeploymentDate),
-  );
-
-  const showRowLoading = isLoading || (isRepoDataLoading && !envRepositories?.data);
+  // No repository list here: it answers for the caller's sign-in, which on these pages is the console's own (root),
+  // not this project's environments.
+  const showRowLoading = isLoading;
 
   return (
     <Card>
@@ -186,7 +151,7 @@ export const EnvironmentsCard = ({ environments, isLoading = false }: Environmen
                       </div>
                     </TableCell>
                     <TableCell>
-                      <EnvironmentDomain project={environment} hasDeployment={hasAnyDeployment} />
+                      <EnvironmentDomain project={environment} />
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-medium-emphasis">
                       {environment.createdDate

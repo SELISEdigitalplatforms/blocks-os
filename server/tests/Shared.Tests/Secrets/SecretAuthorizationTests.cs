@@ -235,5 +235,18 @@ namespace Shared.Tests.Secrets
 
             result!.CanReadValue.Should().BeFalse();
         }
+
+        [Theory]
+        [InlineData(SecretTypes.Service, false)]
+        [InlineData(SecretTypes.Both, true)]
+        public async Task CanReadValue_IsNeverOfferedForAServiceSecret(string type, bool expected)
+        {
+            SecretTestContext.SignIn(userId: "any-user");
+            _context.GivenSecret(type: type);
+
+            var result = await _context.Service.GetAsync("secret-1");
+
+            result!.CanReadValue.Should().Be(expected);
+        }
     }
 }

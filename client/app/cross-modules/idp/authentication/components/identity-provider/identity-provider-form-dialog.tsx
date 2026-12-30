@@ -43,6 +43,9 @@ import {
   toPermissionStubs,
   toRoleStubs,
   buildIdentityProviderPayload,
+  domainError,
+  normalizeEmailDomain,
+  splitDomainServerErrors,
   getSocialLoginRedirectUri,
   hasRedirectUri,
   addRedirectUriToList,
@@ -56,6 +59,7 @@ import { getBlocksIamBaseUrl } from "@blocks-idp/settings/utils/auth-config-form
 import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { getBlocksOidcWellKnownUrl } from "@/lib/get-api-path";
 import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button";
+import { ChipsInput, ChipsInputField, ChipsInputList } from "@/components/chip-input/chips-input";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 
 const PROVIDER_SOCIAL = "social";
@@ -257,6 +261,11 @@ export function IdentityProviderFormDialog({
   const [scopes, setScopes] = useState<string[]>(["openid"]);
   const [requirePkce, setRequirePkce] = useState(false);
   const [redirectUrisError, setRedirectUrisError] = useState<string | null>(null);
+  // Email domains (social entries only, story #409): the chips, the text not yet added with
+  // Enter, and the messages shown under the field (the Save-time reminder, IAM's errors).
+  const [domains, setDomains] = useState<string[]>([]);
+  const [domainInput, setDomainInput] = useState("");
+  const [domainMessages, setDomainMessages] = useState<string[]>([]);
   // Whether "Change" has been clicked on the pre-fill banner for the current open dialog
   // session - reset every time the dialog freshly opens in add mode (see the effect below).
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -319,6 +328,9 @@ export function IdentityProviderFormDialog({
       setScopes(["openid"]);
       setRequirePkce(false);
       setRedirectUrisError(null);
+      setDomains([]);
+      setDomainInput("");
+      setDomainMessages([]);
       setBannerDismissed(false);
       setIsFormReady(true);
       return;
@@ -346,6 +358,9 @@ export function IdentityProviderFormDialog({
     setScopes(parseScopes(editedProvider.scope));
     setRequirePkce(!!editedProvider.requirePkce);
     setRedirectUrisError(null);
+    setDomains(editedProvider.domains ?? []);
+    setDomainInput("");
+    setDomainMessages([]);
     setIsFormReady(true);
   }, [
     open,
@@ -456,13 +471,70 @@ export function IdentityProviderFormDialog({
   const isPending = isCreating || isUpdating;
   const submitLabel = t(submitLabelKey(isPending, isEditing));
 
+  const validateDomain = (domain: string, current: string[]) => {
+    switch (domainError(domain, current)) {
+      case "invalid":
+        return t("IDENTITY_PROVIDER_FORM_DIALOG.DOMAINS_INVALID");
+      case "duplicate":
+        return t("IDENTITY_PROVIDER_FORM_DIALOG.DOMAINS_DUPLICATE", { domain });
+      case "limit":
+        return t("IDENTITY_PROVIDER_FORM_DIALOG.DOMAINS_LIMIT");
+      default:
+        return null;
+    }
+  };
+
+  const changeDomains = (next: string[]) => {
+    setDomains(next);
+    setDomainMessages([]);
+  };
+
+  const changeDomainInput = (value: string) => {
+    setDomainInput(value);
+    setDomainMessages([]);
+  };
+
+  /**
+   * Shows IAM's domain errors under the field (`Domains[i]` names the i-th domain sent) and
+   * toasts the rest as before. Returns false when the body had no domain errors at all.
+   */
+  const showDomainServerErrors = (
+    errors: Record<string, string | string[]>,
+    sentDomains: string[],
+  ): boolean => {
+    const { domainErrors, others } = splitDomainServerErrors(errors);
+    if (!domainErrors.length) return false;
+    setDomainMessages(
+      domainErrors.map(({ index, message }) =>
+        index === null
+          ? message
+          : t("IDENTITY_PROVIDER_FORM_DIALOG.DOMAINS_SERVER_ERROR", {
+              domain: sentDomains[index] ?? "",
+              error: message,
+            }),
+      ),
+    );
+    if (others) showErrorToast({ errors: others });
+    return true;
+  };
+
   const onSubmit = async (values: FormValues) => {
+    // A typed domain is never dropped silently: it has to be added with Enter or cleared.
+    const pendingDomain = isSocialType ? domainInput.trim() : "";
+    if (pendingDomain) {
+      setDomainMessages([
+        t("IDENTITY_PROVIDER_FORM_DIALOG.DOMAINS_PENDING", { domain: pendingDomain }),
+      ]);
+      return;
+    }
     const cleanedUris = redirectUris.map((u) => u.trim()).filter(Boolean);
     if (cleanedUris.length === 0) {
       setRedirectUrisError(t("IDENTITY_PROVIDER_FORM_DIALOG.REDIRECT_URI_REQUIRED"));
       return;
     }
     setRedirectUrisError(null);
+    // Which domains this save sent: IAM's `Domains[i]` errors are indexed into this list.
+    let sentDomains: string[] = [];
     try {
       const payload = buildIdentityProviderPayload({
         values,
@@ -475,13 +547,18 @@ export function IdentityProviderFormDialog({
         editedProvider,
         editId,
         isEditing,
+        domains,
       });
+      sentDomains = payload.domains ?? [];
 
       const res = isEditing
         ? await update({ id: editId!, provider: payload })
         : await create(payload);
 
-      if (!res.isSuccess) return showErrorToast({ errors: res.errors });
+      if (!res.isSuccess) {
+        if (res.errors && showDomainServerErrors(res.errors, sentDomains)) return;
+        return showErrorToast({ errors: res.errors });
+      }
 
       showSuccessToast({
         description: isEditing
@@ -490,7 +567,10 @@ export function IdentityProviderFormDialog({
       });
       onOpenChange(false);
     } catch (err) {
-      if (isErrorWithErrors(err)) return showErrorToast({ errors: err.errors });
+      if (isErrorWithErrors(err)) {
+        if (showDomainServerErrors(err.errors, sentDomains)) return;
+        return showErrorToast({ errors: err.errors });
+      }
       showErrorToast({ errors: t("IDENTITY_PROVIDER_FORM_DIALOG.ERROR_GENERIC") });
     }
   };
@@ -670,6 +750,31 @@ export function IdentityProviderFormDialog({
                   {errors.tenant && (
                     <p className="text-xs text-destructive">{errors.tenant.message}</p>
                   )}
+                </div>
+              )}
+
+              {/* Email domains: social entries only (story #409) */}
+              {isSocialType && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="domains">{t("IDENTITY_PROVIDER_FORM_DIALOG.DOMAINS")}</Label>
+                  <ChipsInput
+                    value={domains}
+                    onChange={changeDomains}
+                    normalize={normalizeEmailDomain}
+                    validate={validateDomain}
+                    onInputValueChange={changeDomainInput}
+                  >
+                    <ChipsInputList />
+                    <ChipsInputField id="domains" />
+                  </ChipsInput>
+                  <p className="text-xs text-muted-foreground">
+                    {t("IDENTITY_PROVIDER_FORM_DIALOG.DOMAINS_HINT")}
+                  </p>
+                  {domainMessages.map((message) => (
+                    <p key={message} className="text-xs text-destructive" role="alert">
+                      {message}
+                    </p>
+                  ))}
                 </div>
               )}
 

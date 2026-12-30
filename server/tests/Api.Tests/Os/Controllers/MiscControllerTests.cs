@@ -18,6 +18,7 @@ using Moq;
 using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Authorization;
+using Identifier.DomainService.PlatformAdmin.Access;
 
 namespace Api.Tests.Os.Controllers
 {
@@ -86,7 +87,7 @@ namespace Api.Tests.Os.Controllers
     public class DomainControllerTests
     {
         private readonly Mock<IDomainManagementService> _service = new();
-        private DomainController Controller() => new(_service.Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<DomainController>.Instance);
+        private DomainController Controller() => new(_service.Object, Mock.Of<Identifier.DomainService.Shared.Certificates.ICustomDomainCertificateService>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DomainController>.Instance);
 
         [Fact]
         public async Task Configure_EmptyDomain_ReturnsError()
@@ -231,6 +232,8 @@ namespace Api.Tests.Os.Controllers
         [InlineData(typeof(DomainController), nameof(DomainController.Configure), "blocks-os::project::mutate-domain")]
         [InlineData(typeof(DomainController), nameof(DomainController.SetupGuide), "blocks-os::project::domain")]
         [InlineData(typeof(DomainController), nameof(DomainController.ConfigureStream), "blocks-os::project::mutate-domain")]
+        [InlineData(typeof(DomainController), nameof(DomainController.Certificates), "blocks-os::project::domain")]
+        [InlineData(typeof(DomainController), nameof(DomainController.RecheckCertificates), "blocks-os::project::domain")]
         [InlineData(typeof(LogAndTraceRestoreController), nameof(LogAndTraceRestoreController.StartColdRestoreProcess), "blocks-os::lmt-restore::start-cold")]
         [InlineData(typeof(LogAndTraceRestoreController), nameof(LogAndTraceRestoreController.StartArchiveRestoreProcess), "blocks-os::lmt-restore::start-archive")]
         [InlineData(typeof(LogAndTraceRestoreController), nameof(LogAndTraceRestoreController.Status), "blocks-os::lmt-restore::status")]
@@ -253,8 +256,13 @@ namespace Api.Tests.Os.Controllers
         [InlineData(typeof(MigrationController), nameof(MigrationController.Migrate), "blocks-os::migration::migrate")]
         [InlineData(typeof(MigrationController), nameof(MigrationController.Verify), "blocks-os::migration::migrate")]
         [InlineData(typeof(MigrationController), nameof(MigrationController.GetMigrationStatus), "blocks-os::migration::gets")]
+        [InlineData(typeof(MigrationController), nameof(MigrationController.Review), "blocks-os::migration::migrate")]
+        [InlineData(typeof(MigrationController), nameof(MigrationController.GetMigrations), "blocks-os::migration::gets")]
         [InlineData(typeof(MigrationController), nameof(MigrationController.DataCleanup), "blocks-os::migration::data-cleanup")]
         [InlineData(typeof(PeopleController), nameof(PeopleController.SaveAccessPolicy), "blocks-os::people::save-access-policy")]
+        // SPEC36: the environment grants reuse the permission of SaveAccessPolicy.
+        [InlineData(typeof(ProjectAccessController), nameof(ProjectAccessController.Features), "blocks-os::people::save-access-policy")]
+        [InlineData(typeof(ProjectAccessController), nameof(ProjectAccessController.Save), "blocks-os::people::save-access-policy")]
         [InlineData(typeof(ProjectController), nameof(ProjectController.GetProjectStatus), "blocks-os::project::projects")]
         [InlineData(typeof(ReleaseController), nameof(ReleaseController.IsAuthorized), "blocks-release::auth::authorization-status")]
         [InlineData(typeof(ReleaseController), nameof(ReleaseController.AccessToken), "blocks-release::auth::access-token")]
@@ -279,7 +287,9 @@ namespace Api.Tests.Os.Controllers
 
             method.GetCustomAttributes<ProtectedEndPointAttribute>().Select(a => a.ResourceName)
                 .Should().ContainSingle().Which.Should().Be(expectedResource);
-            method.GetCustomAttributes<AuthorizeAttribute>().Where(a => a is not ProtectedEndPointAttribute)
+            // [RootTenantGuard] is an [Authorize] policy of its own (root tenant access), not the plain [Authorize].
+            method.GetCustomAttributes<AuthorizeAttribute>()
+                .Where(a => a is not ProtectedEndPointAttribute and not RootTenantGuardAttribute)
                 .Should().BeEmpty("the named permission replaces the plain [Authorize]");
             method.GetCustomAttribute<AllowAnonymousAttribute>().Should().BeNull();
         }

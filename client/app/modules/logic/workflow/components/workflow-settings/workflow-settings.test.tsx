@@ -112,6 +112,15 @@ describe("WorkflowSettings", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
+  it("sends the picker's search as typed: the server matches it as text", async () => {
+    renderModal({ alert: { isEnabled: true, mode: WorkflowAlertMode.Workflow, workflowId: null } });
+    fireEvent.click(screen.getByRole("combobox"));
+    fireEvent.change(await screen.findByPlaceholderText("Search workflows"), { target: { value: "Sync v1.2 (EU)" } });
+    await waitFor(() =>
+      expect(api.getWorkflows).toHaveBeenLastCalledWith(expect.objectContaining({ search: "Sync v1.2 (EU)" })),
+    );
+  });
+
   it("C16: a deleted target shows as unavailable", () => {
     renderModal({ alert: { isEnabled: true, mode: WorkflowAlertMode.Workflow, workflowId: "wf-gone" } });
     expect(screen.getByRole("combobox").textContent).toContain("Unavailable workflow");

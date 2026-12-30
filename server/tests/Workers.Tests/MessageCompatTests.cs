@@ -31,6 +31,8 @@ public class MessageCompatTests
         typeof(UpdateResourceUsageCommand_Identifier), typeof(CreateUserByEmailPostEvent), typeof(MigrationCompletionEvent),
         typeof(BuiltInNotificationConfigurationChangedEvent), typeof(EmailTemplateCopyCommand), typeof(EmailTemplateDeleteCommand),
         typeof(BlocksAction), typeof(WebhookFanOutRetry), typeof(WebhookDeliveryJob),
+        // Story #258: the os part's transfer jobs (the Api sends the job id only).
+        typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage),
     }.ToDictionary(t => t.Name);
 
     private static readonly Dictionary<string, Type> LocalizationMessages = new[]
@@ -39,6 +41,8 @@ public class MessageCompatTests
         typeof(LocalizationEvents.TranslateBlocksLanguageKeysEvent), typeof(LocalizationEvents.UilmImportEvent), typeof(LocalizationEvents.UilmExportEvent),
         typeof(LocalizationEvents.EnvironmentDataMigrationEvent), typeof(LocalizationEvents.RecheckGlossaryViolationsEvent), typeof(PublishScheduleCommand),
         typeof(LocalizationEvents.UilmImportAnalysisEvent),
+        // Story #258: the localization part's transfer jobs (the Api sends the job id only).
+        typeof(Blocks.DataTransfer.Jobs.DataTransferJobMessage),
     }.ToDictionary(t => t.Name);
 
     private static Type MessageType(string name) =>
@@ -50,9 +54,11 @@ public class MessageCompatTests
 
     /// <summary>
     /// Localization.Worker's 10 messages (JSON written by the cut-off types; the review analysis event as the Api sends it, #305), the body from before ForceUpload existed, the export
-    /// body from before FileName and RequestedAt existed (SPEC23) and the import body from before ReviewId and ContentHash existed (SPEC20).
+    /// body from before FileName and RequestedAt existed (SPEC23), the import body from before ReviewId and ContentHash existed (SPEC20)
+    /// and the review analysis body from before the XLF settings existed (#416).
     /// </summary>
-    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy", "UilmExportEvent.legacy", "UilmImportEvent.legacy"]);
+    public static TheoryData<string> Localization => new([.. LocalizationMessages.Keys, "GenerateUilmFilesEvent.legacy", "UilmExportEvent.legacy", "UilmImportEvent.legacy",
+        "UilmImportAnalysisEvent.legacy"]);
 
     private static string TypeName(string key) => key.Split('.')[0];
 
@@ -112,6 +118,7 @@ public class MessageCompatTests
         fixtures.Should().Contain("GenerateUilmFilesEvent.legacy");
         fixtures.Should().Contain("UilmExportEvent.legacy");
         fixtures.Should().Contain("UilmImportEvent.legacy");
+        fixtures.Should().Contain("UilmImportAnalysisEvent.legacy");
     }
 
     [Fact]
@@ -161,6 +168,28 @@ public class MessageCompatTests
         {
             ReviewId = "value-ReviewId", FileId = "value-FileId", ProjectKey = "value-ProjectKey",
             CreatedBy = "value-CreatedBy", MessageCoRelationId = "value-MessageCoRelationId",
+            XlfLanguage = "value-XlfLanguage", XlfModuleId = "value-XlfModuleId", XlfNewModuleName = "value-XlfNewModuleName",
+        });
+    }
+
+    [Fact]
+    public async Task Issue416_an_analysis_event_queued_before_the_xlf_settings_has_none()
+    {
+        var legacy = (LocalizationEvents.UilmImportAnalysisEvent)await DeliverAsync("UilmImportAnalysisEvent.legacy");
+
+        legacy.ReviewId.Should().Be("value-ReviewId");
+        (legacy.XlfLanguage, legacy.XlfModuleId, legacy.XlfNewModuleName).Should().Be((null, null, null));
+    }
+
+    [Fact]
+    public async Task Issue555_a_refused_invitation_names_the_address_and_the_inviter()
+    {
+        var refused = (CreateUserByEmailPostEvent)await DeliverAsync("CreateUserByEmailPostEvent.refused");
+
+        refused.Should().BeEquivalentTo(new CreateUserByEmailPostEvent
+        {
+            Key = "", UserId = "", EventType = "ProjectInvitation", TenantId = "tenant-1;tenant-2",
+            Success = false, FailureReason = "email_not_allowed", Email = "invitee@example.test", RequestedByUserId = "user-1",
         });
     }
 
@@ -171,6 +200,7 @@ public class MessageCompatTests
         user.Success.Should().BeNull();
         user.FailureReason.Should().BeNull();
         user.KeyExpiresAtUtc.Should().BeNull();
+        (user.Email, user.RequestedByUserId).Should().Be((null, null));
 
         var copy = (EmailTemplateCopyCommand)await DeliverAsync("EmailTemplateCopyCommand.legacy");
         copy.Existing.Should().Be(EmailTemplateCopyExisting.Keep);

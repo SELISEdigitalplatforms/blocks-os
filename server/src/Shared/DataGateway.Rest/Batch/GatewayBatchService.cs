@@ -11,7 +11,8 @@ namespace DataGateway.Rest.Batch;
 
 /// <summary>
 /// <c>POST /api/data/gateway:batch</c> (data gateway batch spec §6). The checks run before anything is written, the
-/// first failure answering: the caller and tenant (the problem shape, as the single routes), the structure
+/// first failure answering: the caller, tenant and rate limit (the problem shape, as the single routes; the batch counts
+/// as one request), the structure
 /// (<see cref="BatchRequestReader"/>, 400 <c>INVALID_BATCH</c>), the <c>$ref</c>s (<see cref="BatchReferences"/>, 400
 /// <c>INVALID_REF</c>), each distinct schema loaded once (404 <c>NOT_FOUND</c>, 401 when anonymous), and for an
 /// all-or-nothing batch the data source's support for transactions (501 <c>ATOMIC_NOT_SUPPORTED</c>). The operations
@@ -299,7 +300,7 @@ public sealed class GatewayBatchService : IGatewayBatchService
         return results is null ? GatewayBatchOutcome.Refused : GatewayBatchOutcome.Partial;
     }
 
-    /// <summary>A refusal before the batch is read (no blocks key, no tenant): the single routes' problem answer.</summary>
+    /// <summary>A refusal before the batch is read (no blocks key, no tenant, over the rate limit): the single routes' problem answer.</summary>
     private RestResult PipelineRefused(HttpContext http, Exception ex, BatchRequestLog log)
     {
         var result = GatewayProblemMapper.Map(ex, http);

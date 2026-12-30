@@ -57,9 +57,23 @@ describe("explorer tree", () => {
     expect((conflicted[2] as IExplorerFolder).mark).toBe("C");
   });
 
-  it("DeletedFiles_StayListedWithD", () => {
+  it("DeletedFiles_AreNotListed", () => {
     const lib = buildExplorerTree(WORKSPACE)[2] as IExplorerFolder;
-    expect(lib.children[0]).toMatchObject({ name: "db.ts", mark: "D", deleted: true });
+    expect(lib.children).toEqual([]);
+    expect(lib.mark).toBeNull();
+  });
+
+  it("ARenamedFile_ShowsR_AndItsOldPathIsNotListed", () => {
+    const renamed: IWorkingCopy = {
+      ...copy([]),
+      files: [
+        { path: "functions/old-name.ts", hash: "same", size: 1, status: "deleted" },
+        { path: "functions/new-name.ts", hash: "same", size: 1, status: "added" },
+      ],
+    };
+    const functions = buildExplorerTree(renamed)[0] as IExplorerFolder;
+    expect(functions.children).toEqual([expect.objectContaining({ name: "new-name.ts", mark: "R" })]);
+    expect(functions.mark).toBe("R");
   });
 
   it("CollapsedFolders_HideTheirChildren", () => {

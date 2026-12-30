@@ -66,7 +66,7 @@ public class BlocksDataAccessTests : IDisposable
         _resolver.Setup(r => r.ResolveReadAsync("EmailTemplate", It.IsAny<BsonDocument>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(OsReflect.Read(Result(true), resolverFilter, projection));
 
-        var scope = await _sut.ReadAsync(OsSchemas.EmailTemplate, UserFilter, "test");
+        var scope = await _sut.ReadAsync(OsSchemas.MailTemplate, UserFilter, "test");
 
         scope.Granted.Should().BeTrue();
         Render(scope.Filter).ToJson().Should().Be(resolverFilter.ToJson());
@@ -81,7 +81,7 @@ public class BlocksDataAccessTests : IDisposable
         _resolver.Setup(r => r.ResolveReadAsync(It.IsAny<string>(), It.IsAny<BsonDocument>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(OsReflect.Read(Result(true), new BsonDocument("a", 1), new BsonDocument("a", 1)));
 
-        var scope = await _sut.ReadAsync(OsSchemas.EmailTemplate, UserFilter, "test", useProjection: false);
+        var scope = await _sut.ReadAsync(OsSchemas.MailTemplate, UserFilter, "test", useProjection: false);
 
         scope.Granted.Should().BeTrue();
         scope.Projection.Should().BeNull();
@@ -93,7 +93,7 @@ public class BlocksDataAccessTests : IDisposable
         _resolver.Setup(r => r.ResolveReadAsync(It.IsAny<string>(), It.IsAny<BsonDocument>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(OsReflect.Read(Result(false), null, null));
 
-        (await _sut.ReadAsync(OsSchemas.EmailTemplate, UserFilter, "test")).Granted.Should().BeFalse();
+        (await _sut.ReadAsync(OsSchemas.MailTemplate, UserFilter, "test")).Granted.Should().BeFalse();
     }
 
     [Fact]
@@ -103,12 +103,12 @@ public class BlocksDataAccessTests : IDisposable
         _resolver.Setup(r => r.ResolveMutationFilterAsync("EmailTemplate", PolicyOperation.EDIT, It.IsAny<BsonDocument>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolvedFilter(Result(true), resolverFilter));
 
-        var filter = await _sut.EditFilterAsync(OsSchemas.EmailTemplate, UserFilter, "test");
+        var filter = await _sut.EditFilterAsync(OsSchemas.MailTemplate, UserFilter, "test");
         Render(filter!).ToJson().Should().Be(resolverFilter.ToJson());
 
         _resolver.Setup(r => r.ResolveMutationFilterAsync("EmailTemplate", PolicyOperation.EDIT, It.IsAny<BsonDocument>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolvedFilter(Result(false), null));
-        (await _sut.EditFilterAsync(OsSchemas.EmailTemplate, UserFilter, "test")).Should().BeNull();
+        (await _sut.EditFilterAsync(OsSchemas.MailTemplate, UserFilter, "test")).Should().BeNull();
     }
 
     [Fact]
@@ -117,11 +117,11 @@ public class BlocksDataAccessTests : IDisposable
         var resolverFilter = new BsonDocument("ItemId", "scoped");
         _resolver.Setup(r => r.ResolveDeleteAsync("EmailTemplate", It.IsAny<BsonDocument>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolvedFilter(Result(true), resolverFilter));
-        Render((await _sut.DeleteFilterAsync(OsSchemas.EmailTemplate, UserFilter, "test"))!).ToJson().Should().Be(resolverFilter.ToJson());
+        Render((await _sut.DeleteFilterAsync(OsSchemas.MailTemplate, UserFilter, "test"))!).ToJson().Should().Be(resolverFilter.ToJson());
 
         _resolver.Setup(r => r.ResolveDeleteAsync("EmailTemplate", It.IsAny<BsonDocument>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolvedFilter(Result(false), null));
-        (await _sut.DeleteFilterAsync(OsSchemas.EmailTemplate, UserFilter, "test")).Should().BeNull();
+        (await _sut.DeleteFilterAsync(OsSchemas.MailTemplate, UserFilter, "test")).Should().BeNull();
     }
 
     [Fact]
@@ -146,12 +146,12 @@ public class BlocksDataAccessTests : IDisposable
         _resolver.Setup(r => r.ResolveInsertAsync(It.IsAny<string>(), It.IsAny<IDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new KeyNotFoundException());
 
-        var scope = await _sut.ReadAsync(OsSchemas.EmailTemplate, UserFilter, "test");
+        var scope = await _sut.ReadAsync(OsSchemas.MailTemplate, UserFilter, "test");
         scope.Granted.Should().BeTrue();
         scope.Filter.Should().BeSameAs(UserFilter);
         scope.Projection.Should().BeNull();
-        (await _sut.EditFilterAsync(OsSchemas.EmailTemplate, UserFilter, "test")).Should().BeSameAs(UserFilter);
-        (await _sut.InsertAllowedAsync(OsSchemas.EmailTemplate, "test")).Should().BeTrue();
+        (await _sut.EditFilterAsync(OsSchemas.MailTemplate, UserFilter, "test")).Should().BeSameAs(UserFilter);
+        (await _sut.InsertAllowedAsync(OsSchemas.MailTemplate, "test")).Should().BeTrue();
         VerifyLogged(LogLevel.Warning, "EmailTemplate");
     }
 
@@ -162,11 +162,11 @@ public class BlocksDataAccessTests : IDisposable
     {
         SetContext("t1", authenticated);
 
-        var scope = await _sut.ReadAsync(OsSchemas.EmailTemplate, UserFilter, "site", targetTenant);
-        await _sut.ReadAsync(OsSchemas.EmailTemplate, UserFilter, "site", targetTenant);
-        (await _sut.EditFilterAsync(OsSchemas.EmailTemplate, UserFilter, "site2", targetTenant)).Should().BeSameAs(UserFilter);
-        (await _sut.DeleteFilterAsync(OsSchemas.EmailTemplate, UserFilter, "site3", targetTenant)).Should().BeSameAs(UserFilter);
-        (await _sut.InsertAllowedAsync(OsSchemas.EmailTemplate, "site4", targetTenant)).Should().BeTrue();
+        var scope = await _sut.ReadAsync(OsSchemas.MailTemplate, UserFilter, "site", targetTenant);
+        await _sut.ReadAsync(OsSchemas.MailTemplate, UserFilter, "site", targetTenant);
+        (await _sut.EditFilterAsync(OsSchemas.MailTemplate, UserFilter, "site2", targetTenant)).Should().BeSameAs(UserFilter);
+        (await _sut.DeleteFilterAsync(OsSchemas.MailTemplate, UserFilter, "site3", targetTenant)).Should().BeSameAs(UserFilter);
+        (await _sut.InsertAllowedAsync(OsSchemas.MailTemplate, "site4", targetTenant)).Should().BeTrue();
 
         scope.Granted.Should().BeTrue();
         scope.Filter.Should().BeSameAs(UserFilter);
@@ -181,7 +181,7 @@ public class BlocksDataAccessTests : IDisposable
     public async Task NoContextAtAll_SkipsResolver()
     {
         BlocksContext.SetContext(null);
-        (await _sut.EditFilterAsync(OsSchemas.EmailTemplate, UserFilter, "test")).Should().BeSameAs(UserFilter);
+        (await _sut.EditFilterAsync(OsSchemas.MailTemplate, UserFilter, "test")).Should().BeSameAs(UserFilter);
         _resolver.VerifyNoOtherCalls();
     }
 
@@ -190,7 +190,7 @@ public class BlocksDataAccessTests : IDisposable
     {
         _resolver.Setup(r => r.ResolveMutationFilterAsync(It.IsAny<string>(), PolicyOperation.EDIT, It.IsAny<BsonDocument>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolvedFilter(Result(true), new BsonDocument("x", 1)));
-        await _sut.EditFilterAsync(OsSchemas.EmailTemplate, UserFilter, "test", "T1");
+        await _sut.EditFilterAsync(OsSchemas.MailTemplate, UserFilter, "test", "T1");
         _resolver.Verify(r => r.ResolveMutationFilterAsync("EmailTemplate", PolicyOperation.EDIT, It.IsAny<BsonDocument>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

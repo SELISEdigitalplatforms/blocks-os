@@ -5,7 +5,8 @@ vi.mock("@/modules/logic/function-app/services/fn-service.client", () => fn);
 const scm = vi.hoisted(() => ({ getDiff: vi.fn() }));
 vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({ scmService: scm }));
 
-import { changedCodeFiles, runScan, securityScanService, MAX_SCAN_FILES } from "@/modules/logic/function-app/services/security-scan.service";
+import { fnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import { changedCodeFiles, runScan, securityScanService } from "@/modules/logic/function-app/services/security-scan.service";
 import type { IWorkspaceDiffEntry } from "@/modules/logic/function-app/types/function-app.types";
 
 const A_TS = "functions/a.ts";
@@ -63,8 +64,9 @@ describe("security scans against the Function BE", () => {
     ]);
     expect(files.map((file) => file.path)).toEqual([A_TS, "functions/b.ts"]);
 
-    const many = Array.from({ length: MAX_SCAN_FILES + 5 }, (_, i) => entry(`functions/f${String(i).padStart(3, "0")}.ts`));
-    expect(changedCodeFiles(many)).toHaveLength(MAX_SCAN_FILES);
+    const maxFiles = fnRules().earlyScan.maxFiles;
+    const many = Array.from({ length: maxFiles + 5 }, (_, i) => entry(`functions/f${String(i).padStart(3, "0")}.ts`));
+    expect(changedCodeFiles(many)).toHaveLength(maxFiles);
   });
 
   it("CodeCheck_OfAVersion_ComparesWithItsParent_AndSkipsTheCallWithoutChangedCode", async () => {

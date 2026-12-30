@@ -386,7 +386,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
 
         [Theory]
         [InlineData("notes.txt")]
-        [InlineData("messages.de.xlf")]
+        [InlineData("keys.xliff")] // #416: .xlf is a format now; XLIFF under another extension is not.
         [InlineData("keys")]
         public void C7_other_extensions_are_unsupported(string fileName)
         {

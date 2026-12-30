@@ -2,20 +2,37 @@ import { useState } from "react";
 import { Zap } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui-kits/dialog/dialog";
 import { Input } from "@/components/ui-kits/input/input";
 import { Label } from "@/components/ui-kits/label/label";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
-import { showErrorToast } from "@/hooks/use-toast";
-import { FUNCTION_APP_MODULE, FUNCTION_ID_PATTERN } from "@/modules/logic/function-app/constants/function-app.constant";
-import { FUNCTION_TEMPLATES, type FunctionTemplateId } from "@/modules/logic/function-app/constants/templates";
+import { showErrorToast, showInfoToast } from "@/hooks/use-toast";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import {
+  FUNCTION_TEMPLATES,
+  type FunctionTemplateId,
+} from "@/modules/logic/function-app/constants/templates";
 import { ChoiceCards } from "@/modules/logic/function-app/components/choice-cards/choice-cards";
 import { ChangeMark } from "@/modules/logic/function-app/components/change-mark/change-mark";
 import { useSaveFiles, useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { serializeSettings } from "@/modules/logic/function-app/utils/settings-files";
-import { functionFile, functionIds, functionSettingsFile } from "@/modules/logic/function-app/utils/workspace";
+import { newFunctionSettings } from "@/modules/logic/function-app/utils/new-function-settings";
+import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
+import {
+  functionFile,
+  functionIds,
+  functionSettingsFile,
+} from "@/modules/logic/function-app/utils/workspace";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 import { withCode } from "@/modules/logic/function-app/utils/rich";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 interface INewFunctionDialogProps {
   open: boolean;
@@ -25,7 +42,8 @@ interface INewFunctionDialogProps {
 
 /** The code of a new function: the description (if any) as a comment, then the starter. */
 export const newFunctionCode = (templateId: FunctionTemplateId, description: string) => {
-  const template = FUNCTION_TEMPLATES.find((item) => item.id === templateId) ?? FUNCTION_TEMPLATES[0];
+  const template =
+    FUNCTION_TEMPLATES.find((item) => item.id === templateId) ?? FUNCTION_TEMPLATES[0];
   const lines = description
     .trim()
     .split("\n")
@@ -41,15 +59,20 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
   const { t } = useT(FUNCTION_APP_MODULE);
   const { data: workspace } = useWorkspace();
   const saveFiles = useSaveFiles();
+  // A function's permission is created through the permissions' API: `permissions::manage` too (SPEC37 Appendix B).
+  const canManagePermissions = useCan()("permissions", "manage");
+  const canCreatePermission = useSystemOnlyReason() === undefined && canManagePermissions;
   const [name, setName] = useState("");
   const [templateId, setTemplateId] = useState<FunctionTemplateId>("minimal");
   const [description, setDescription] = useState("");
   const [touched, setTouched] = useState(false);
 
+  const rules = useFnRules();
   const id = name.trim();
-  const taken = functionIds(workspace).includes(id);
+  // A reserved name (`manage`) reads as taken: the platform uses it.
+  const taken = functionIds(workspace).includes(id) || rules.reservedNames.includes(id);
   let problem: string | null = null;
-  if (!FUNCTION_ID_PATTERN.test(id)) problem = t("NEW_FUNCTION.NAME_RULE");
+  if (!new RegExp(rules.functionId.pattern).test(id)) problem = t("NEW_FUNCTION.NAME_RULE");
   else if (taken) problem = t("NEW_FUNCTION.NAME_TAKEN");
 
   const close = (next: boolean) => {
@@ -66,13 +89,15 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
     setTouched(true);
     if (problem || !workspace) return;
     try {
+      const { settings, noRights } = await newFunctionSettings(id, canCreatePermission);
       await saveFiles.mutateAsync({
         expectedVersion: workspace.version,
         files: [
           { path: functionFile(id), content: newFunctionCode(templateId, description) },
-          { path: functionSettingsFile(id), content: serializeSettings({ triggers: ["http"], visibility: "private" }) },
+          { path: functionSettingsFile(id), content: serializeSettings(settings) },
         ],
       });
+      if (noRights) showInfoToast({ description: t("WHO_CAN_CALL.NO_RIGHTS") });
       close(false);
       onCreated(id);
     } catch (error) {
@@ -141,11 +166,27 @@ export const NewFunctionDialog = ({ open, onOpenChange, onCreated }: INewFunctio
             <span>{t("NEW_FUNCTION.UNTIL_COMMIT")}</span>
           </p>
 
+          {!canCreatePermission && (
+            <p className="text-xs text-warning-800" data-testid="new-function-no-rights">
+              {t("WHO_CAN_CALL.NO_RIGHTS")}
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => close(false)} disabled={saveFiles.isPending}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => close(false)}
+              disabled={saveFiles.isPending}
+            >
               {t("common:CANCEL")}
             </Button>
-            <Button type="button" onClick={() => create()} disabled={saveFiles.isPending || !workspace} className="min-w-28">
+            <Button
+              type="button"
+              onClick={() => create()}
+              disabled={saveFiles.isPending || !workspace}
+              className="min-w-28"
+            >
               {saveFiles.isPending ? t("NEW_FUNCTION.CREATING") : t("NEW_FUNCTION.CREATE")}
             </Button>
           </div>

@@ -1,15 +1,22 @@
+import type { Page, TestInfo } from "@playwright/test";
 import { test, expect } from "../../../support/test-base";
+import { setConsoleThemeFlow } from "../../pages/secrets-and-configs/oidc";
 import {
   MAX_FILE_SIZE_CEILING_MESSAGE,
   MAX_FILE_SIZE_LABEL,
   STORAGE_SAVE_URL,
+  clearStorageFiltersFlow,
   fillAwsFixtureFlow,
   navigateToStorageFlow,
   openAddStorageDialogFlow,
   openEditStorageConfigurationFlow,
+  openStorageDetailsDrawerByNameFlow,
   recordStorageSaveRequests,
   selectProviderFlow,
+  selectStorageProviderFilterFlow,
   setMaxFileSizeFlow,
+  storageCardByName,
+  storageDetailBreadcrumb,
   storageDialogSaveButton,
   trackStorageConfigurationsForCleanup,
 } from "../../pages/secrets-and-configs/storage";
@@ -17,6 +24,20 @@ import {
 // #217 / spec blocks-os-net-react#221 §10: the Maximum File Size ceiling of a storage configuration
 // is 100 MB (104,857,600 bytes). Form boundary only (D6): no file upload and no direct API call; the
 // API boundary is unit-tested. Criteria: H1, H2, H5, C1, C2.
+// #397 (story #243) spec §10 (steps 8-14): the same AWS configuration shows its name as
+// the card heading with "AWS" under it, in the provider filter, search, details drawer and detail
+// page. Criteria: H1, H2, H3, H5, H7, H8. Create directory (H11, H12) is unit-tested only.
+
+const VIEWPORTS = [
+  { width: 1440, height: 900 },
+  { width: 768, height: 1024 },
+];
+
+async function shot(page: Page, info: TestInfo, name: string) {
+  const file = info.outputPath(`${name}.png`);
+  await page.screenshot({ path: file, fullPage: true });
+  await info.attach(name, { path: file, contentType: "image/png" });
+}
 
 const ADD_HEADING = "Add Storage Configuration";
 const EDIT_HEADING = "Edit Storage Configuration";
@@ -41,8 +62,9 @@ test.describe("flows", () => {
 
   test("#217 Storage Maximum File Size: 101 and 100.000001 MB are refused in the form, 100 MB saves on add and edit", async ({
     page,
-  }) => {
-    test.setTimeout(180_000);
+  }, testInfo) => {
+    // 180 s for the #217 steps, plus the #397 steps: four theme and viewport rounds of screenshots.
+    test.setTimeout(420_000);
     const saveRequests = recordStorageSaveRequests(page);
     const name = `E2E Max Size ${Date.now()}`;
     storageCleanup = trackStorageConfigurationsForCleanup(page);
@@ -149,6 +171,92 @@ test.describe("flows", () => {
         `H2: update refused with ${JSON.stringify(result.errors ?? {})}`,
       ).toBe(true);
       await expect(page.getByText("Configuration updated successfully").first()).toBeVisible();
+    });
+
+    const card = storageCardByName(page, name);
+    const cardHeading = card.getByRole("heading", { level: 3, name, exact: true });
+
+    await test.step("8. #397 H1/H2/H3: the card's heading is the name, with AWS (not SFTP) under it", async () => {
+      await expect(page.getByRole("heading", { name: EDIT_HEADING })).toBeHidden({
+        timeout: 15000,
+      });
+      await clearStorageFiltersFlow(page);
+      await expect(card).toHaveCount(1, { timeout: 15000 });
+      await expect(cardHeading).toBeVisible();
+      await expect(card.getByText("AWS", { exact: true }), "H3: provider label").toBeVisible();
+      await expect(card.getByText("SFTP", { exact: true }), "H3: never SFTP").toHaveCount(0);
+    });
+
+    await test.step("9. #397 H1: the card heading holds the full name in title", async () => {
+      await expect(cardHeading).toHaveAttribute("title", name);
+    });
+
+    await test.step("10. #397 H5: Provider filter AWS keeps the card", async () => {
+      await selectStorageProviderFilterFlow(page, "AWS");
+      await expect(card).toBeVisible({ timeout: 10000 });
+      await clearStorageFiltersFlow(page);
+    });
+
+    await test.step("11. #397 H7: search AWS finds the card; search by name finds exactly one card", async () => {
+      const search = page.getByPlaceholder("Search...").first();
+      await search.fill("AWS");
+      await expect(card).toBeVisible({ timeout: 10000 });
+      await search.fill(name);
+      await expect(card).toHaveCount(1, { timeout: 10000 });
+      await expect(page.getByRole("heading", { level: 3, name, exact: true })).toHaveCount(1);
+      await expect(card).toBeVisible();
+      await clearStorageFiltersFlow(page);
+    });
+
+    await test.step("12. #397 H3: View Details shows the name and the provider AWS", async () => {
+      const drawer = await openStorageDetailsDrawerByNameFlow(page, name);
+      await expect(drawer.getByText(name, { exact: true })).toBeVisible();
+      await expect(drawer.getByText("AWS", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(drawer).toBeHidden();
+    });
+
+    await test.step("13. #397 H8: the detail page title and breadcrumb show the name", async () => {
+      await cardHeading.click();
+      await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible({
+        timeout: 15000,
+      });
+      const breadcrumb = storageDetailBreadcrumb(page, name);
+      await expect(breadcrumb.getByText("Storage", { exact: true })).toBeVisible();
+      await expect(breadcrumb.getByText(name, { exact: true })).toBeVisible();
+      await breadcrumb.getByText("Storage", { exact: true }).click();
+      await expect(card).toBeVisible({ timeout: 15000 });
+    });
+
+    await test.step("14. #397 §4.4: screenshots of the list, drawer and detail header", async () => {
+      try {
+        for (const theme of ["light", "dark"] as const) {
+          await setConsoleThemeFlow(page, theme);
+          for (const viewport of VIEWPORTS) {
+            const tag = `${theme}-${viewport.width}x${viewport.height}`;
+            await page.setViewportSize(viewport);
+            await page.getByPlaceholder("Search...").first().fill(name);
+            await expect(card).toBeVisible({ timeout: 10000 });
+            await shot(page, testInfo, `397-list-${tag}`);
+            const drawer = await openStorageDetailsDrawerByNameFlow(page, name);
+            await shot(page, testInfo, `397-drawer-${tag}`);
+            await page.keyboard.press("Escape");
+            await expect(drawer).toBeHidden();
+            await cardHeading.click();
+            await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible({
+              timeout: 15000,
+            });
+            await shot(page, testInfo, `397-detail-${tag}`);
+            await storageDetailBreadcrumb(page, name).getByText("Storage", { exact: true }).click();
+            await expect(page.getByPlaceholder("Search...").first()).toBeVisible({
+              timeout: 15000,
+            });
+          }
+        }
+      } finally {
+        await page.setViewportSize(VIEWPORTS[0]);
+        await setConsoleThemeFlow(page, "system").catch(() => {});
+      }
     });
   });
 });

@@ -40,7 +40,7 @@ internal static partial class JsonDiff
     {
         null => null,
         JsonNode node => node,
-        _ => JsonSerializer.SerializeToNode(value, value.GetType(), DataTransferJson.Options),
+        _ => DataTransferJson.ToNode(value, value.GetType()),
     };
 
     private static List<object> Parse(string path)

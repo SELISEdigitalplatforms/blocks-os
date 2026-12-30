@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
 import { createWrapper } from "@/test-utils/test-providers/query-client";
 import { IRole } from "@blocks-idp/iam/models/role";
 
@@ -42,9 +45,9 @@ vi.mock("@blocks-idp/iam/hooks/use-roles", () => ({
   },
 }));
 
-
 import { AddOrganizationRole } from "./add-organization-role";
 import { OrganizationRolesField } from "./organization-roles-field";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const openDialog = () => {
   fireEvent.click(screen.getByRole("button", { name: /manage roles/i }));
@@ -57,10 +60,9 @@ beforeEach(() => {
 
 describe("AddOrganizationRole", () => {
   it("shows the minimum-role requirement beside the modal title", async () => {
-    render(
-      <AddOrganizationRole roles={[h.roles[0]]} onChange={vi.fn()} />,
-      { wrapper: createWrapper() },
-    );
+    render(<AddOrganizationRole roles={[h.roles[0]]} onChange={vi.fn()} />, {
+      wrapper: createWrapper(),
+    });
 
     openDialog();
     expect(await screen.findByPlaceholderText("Search by role name")).toBeTruthy();
@@ -84,27 +86,28 @@ describe("AddOrganizationRole", () => {
     const onChange = vi.fn();
     const onSave = vi.fn();
 
-    render(
-      <AddOrganizationRole
-        roles={[h.roles[0]]}
-        onChange={onChange}
-        onSave={onSave}
-      />,
-      { wrapper: createWrapper() },
-    );
+    render(<AddOrganizationRole roles={[h.roles[0]]} onChange={onChange} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
 
     openDialog();
-    expect((await screen.findByLabelText("1 role selected") as HTMLElement).textContent).toBe("1 selected");
+    expect(((await screen.findByLabelText("1 role selected")) as HTMLElement).textContent).toBe(
+      "1 selected",
+    );
 
     fireEvent.click(screen.getByRole("checkbox", { name: /deselect system user/i }));
 
     await waitFor(() => {
-      expect((screen.getByLabelText("1 role selected") as HTMLElement).textContent).toBe("1 selected");
+      expect((screen.getByLabelText("1 role selected") as HTMLElement).textContent).toBe(
+        "1 selected",
+      );
       expect(h.showErrorToast).toHaveBeenCalledWith({
         errors: "At least one role must remain assigned to this user to access resources.",
       });
     });
-    expect((screen.getByRole("button", { name: /^add$/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^add$/i }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
     expect(onChange).not.toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();
   });
@@ -113,14 +116,9 @@ describe("AddOrganizationRole", () => {
     const onChange = vi.fn();
     const onSave = vi.fn();
 
-    render(
-      <AddOrganizationRole
-        roles={[h.roles[0]]}
-        onChange={onChange}
-        onSave={onSave}
-      />,
-      { wrapper: createWrapper() },
-    );
+    render(<AddOrganizationRole roles={[h.roles[0]]} onChange={onChange} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
 
     openDialog();
     fireEvent.click(await screen.findByRole("checkbox", { name: /deselect system user/i }));
@@ -134,14 +132,9 @@ describe("AddOrganizationRole", () => {
     const onChange = vi.fn();
     const onSave = vi.fn();
 
-    render(
-      <AddOrganizationRole
-        roles={[h.roles[0]]}
-        onChange={onChange}
-        onSave={onSave}
-      />,
-      { wrapper: createWrapper() },
-    );
+    render(<AddOrganizationRole roles={[h.roles[0]]} onChange={onChange} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
 
     openDialog();
     fireEvent.click(await screen.findByRole("checkbox", { name: /deselect system user/i }));
@@ -162,14 +155,9 @@ describe("AddOrganizationRole", () => {
     const onChange = vi.fn();
     const onSave = vi.fn();
 
-    render(
-      <AddOrganizationRole
-        roles={[h.roles[0]]}
-        onChange={onChange}
-        onSave={onSave}
-      />,
-      { wrapper: createWrapper() },
-    );
+    render(<AddOrganizationRole roles={[h.roles[0]]} onChange={onChange} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
 
     openDialog();
     fireEvent.click(await screen.findByRole("checkbox", { name: /select test/i }));
@@ -195,10 +183,9 @@ describe("AddOrganizationRole", () => {
     const onChange = vi.fn();
     const onSave = vi.fn();
 
-    render(
-      <AddOrganizationRole roles={[many[0]]} onChange={onChange} onSave={onSave} />,
-      { wrapper: createWrapper() },
-    );
+    render(<AddOrganizationRole roles={[many[0]]} onChange={onChange} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
 
     openDialog();
     for (const role of many.slice(1)) {
@@ -207,7 +194,9 @@ describe("AddOrganizationRole", () => {
       fireEvent.click(box);
     }
 
-    expect((await screen.findByLabelText("7 roles selected") as HTMLElement).textContent).toBe("7 selected");
+    expect(((await screen.findByLabelText("7 roles selected")) as HTMLElement).textContent).toBe(
+      "7 selected",
+    );
     // No copy presents a role maximum any more.
     expect(document.body.textContent).not.toMatch(/maximum|out of 5|\/5 selected/i);
     fireEvent.click(screen.getByRole("button", { name: /^add$/i }));
@@ -218,7 +207,12 @@ describe("AddOrganizationRole", () => {
 
   it("requests the picker's roles only while the dialog is open, 10 per page for the given organization", async () => {
     render(
-      <AddOrganizationRole roles={[h.roles[0]]} onChange={vi.fn()} onSave={vi.fn()} organizationId="org-1" />,
+      <AddOrganizationRole
+        roles={[h.roles[0]]}
+        onChange={vi.fn()}
+        onSave={vi.fn()}
+        organizationId="org-1"
+      />,
       { wrapper: createWrapper() },
     );
 
@@ -230,7 +224,12 @@ describe("AddOrganizationRole", () => {
     openDialog();
     await screen.findByRole("checkbox", { name: "Select Test" });
     expect(h.roleQuery).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 0, pageSize: 10, projectKey: "org-1", organizationId: "org-1" }),
+      expect.objectContaining({
+        page: 0,
+        pageSize: 10,
+        projectKey: "org-1",
+        organizationId: "org-1",
+      }),
       { enabled: true },
     );
   });
@@ -238,10 +237,9 @@ describe("AddOrganizationRole", () => {
 
 describe("OrganizationRolesField", () => {
   it("shows the minimum-role requirement beside the Roles title", async () => {
-    render(
-      <OrganizationRolesField roles={[h.roles[0]]} onChange={vi.fn()} />,
-      { wrapper: createWrapper() },
-    );
+    render(<OrganizationRolesField roles={[h.roles[0]]} onChange={vi.fn()} />, {
+      wrapper: createWrapper(),
+    });
 
     const infoButton = screen.getByRole("button", {
       name: /role assignment requirement/i,
@@ -258,14 +256,9 @@ describe("OrganizationRolesField", () => {
     const onChange = vi.fn();
     const onSave = vi.fn();
 
-    render(
-      <OrganizationRolesField
-        roles={[h.roles[0]]}
-        onChange={onChange}
-        onSave={onSave}
-      />,
-      { wrapper: createWrapper() },
-    );
+    render(<OrganizationRolesField roles={[h.roles[0]]} onChange={onChange} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
 
     fireEvent.click(screen.getByRole("button", { name: /remove system user/i }));
     fireEvent.click(await screen.findByRole("button", { name: /^yes$/i }));
@@ -281,14 +274,9 @@ describe("OrganizationRolesField", () => {
     const onChange = vi.fn();
     const onSave = vi.fn();
 
-    render(
-      <OrganizationRolesField
-        roles={h.roles}
-        onChange={onChange}
-        onSave={onSave}
-      />,
-      { wrapper: createWrapper() },
-    );
+    render(<OrganizationRolesField roles={h.roles} onChange={onChange} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
 
     fireEvent.click(screen.getByRole("button", { name: /remove system user/i }));
     fireEvent.click(await screen.findByRole("button", { name: /^yes$/i }));
@@ -297,5 +285,28 @@ describe("OrganizationRolesField", () => {
     expect(updateRoles(h.roles)).toEqual([h.roles[1]]);
     expect(h.showErrorToast).not.toHaveBeenCalled();
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+  });
+});
+
+describe("OrganizationRolesField access (SPEC37 H13, Appendix B)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <OrganizationRolesField roles={h.roles} onChange={vi.fn()} />
+      </WithGrants>,
+      { wrapper: createWrapper() },
+    );
+
+  it("without users::roles: the roles show, without Manage roles or Remove", () => {
+    renderAs(["users::view"]);
+    expect(screen.getByText("System User")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /manage roles/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+  });
+
+  it("users::roles brings them", () => {
+    renderAs(["users::view", "users::roles"]);
+    expect(screen.getByRole("button", { name: /manage roles/i })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Remove/ }).length).toBeGreaterThan(0);
   });
 });

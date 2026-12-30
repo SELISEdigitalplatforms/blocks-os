@@ -14,6 +14,7 @@ using DataGateway.DomainService.Services.RegexAssistant;
 using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;
+using Identifier.DomainService.Shared.Certificates;
 using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
 using Localization.DomainService.Services;
@@ -144,7 +145,8 @@ public sealed class BillingGuardCallSiteTests : IDisposable
         Billing(BillingOperations.AiUse, allowed);
         var assistant = new Mock<IAssistantService>();
         assistant.Setup(a => a.SuggestTranslation(It.IsAny<SuggestLanguageRequest>())).ReturnsAsync(new SuggestionResult());
-        var controller = new AssistantController(assistant.Object, Mock.Of<IModuleManagementService>());
+        var controller = new AssistantController(assistant.Object, Mock.Of<IModuleManagementService>(),
+            Mock.Of<ILocalizationAiSettingsService>(), Mock.Of<Microsoft.AspNetCore.Authorization.IAuthorizationService>(), NullLogger<AssistantController>.Instance);
 
         var result = await RunAsync(controller, nameof(AssistantController.GetTranslationSuggestion), BillingOperations.AiUse,
             new SuggestLanguageRequest { SourceText = "Hello" });
@@ -179,7 +181,7 @@ public sealed class BillingGuardCallSiteTests : IDisposable
         Billing(BillingOperations.DomainConfigure, allowed);
         var domains = new Mock<IDomainManagementService>();
         domains.Setup(d => d.ConfigureDomainAsync(It.IsAny<ConfigureDomainRequest>())).ReturnsAsync(new BaseResponse { IsSuccess = true });
-        var controller = new DomainController(domains.Object, NullLogger<DomainController>.Instance);
+        var controller = new DomainController(domains.Object, Mock.Of<ICustomDomainCertificateService>(), NullLogger<DomainController>.Instance);
 
         var result = await RunAsync(controller, nameof(DomainController.Configure), BillingOperations.DomainConfigure,
             new ConfigureDomainRequest { CookieDomain = "example.com" });
@@ -270,6 +272,35 @@ public sealed class BillingGuardCallSiteTests : IDisposable
             Calls++;
             return Task.FromResult(new SuggestionResult { Content = answer });
         }
+        public Task<BatchSuggestionResult> SuggestTranslations(IReadOnlyList<SuggestLanguageRequest> queries)
+        {
+            Calls += queries.Count;
+            return Task.FromResult(new BatchSuggestionResult { Results = [.. queries.Select(_ => new SuggestionResult { Content = answer })] });
+        }
+        public Task<IAsyncDisposable> BeginModelScopeAsync() => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(true, "plan_limit", 98, 3)]
+    [InlineData(false, "plan_limit", 98, 2)]
+    [InlineData(false, "plan_limit", 100, 0)]
+    [InlineData(false, "subscription_inactive", 0, 0)]
+    public async Task ABatchTranslatesWhatThePlanHasCreditsForAsync(bool allowed, string reason, int used, int translated)
+    {
+        var decision = new BillingGuardDecision(allowed, reason, BillingOperations.AiUse, Limit: 100, Used: used, Requested: 3);
+        _guard.Setup(g => g.CheckTenantAsync(_tenant, BillingOperations.AiUse, 3, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(allowed ? GuardOutcome.Allow(decision) : GuardOutcome.Deny(decision));
+        var translator = new Translator("Hallo");
+        using var services = new ServiceCollection()
+            .AddSingleton(_guard.Object).AddSingleton(_usage.Object).AddSingleton<IAssistantService>(translator)
+            .MeterAssistant(checkFirst: true).BuildServiceProvider();
+
+        var result = await services.GetRequiredService<IAssistantService>()
+            .SuggestTranslations([.. Enumerable.Range(0, 3).Select(i => new SuggestLanguageRequest { SourceText = $"Hello {i}" })]);
+
+        translator.Calls.Should().Be(translated);
+        result.Results.Select(r => r.Content is not null).Should().Equal(Enumerable.Range(0, 3).Select(i => i < translated));
+        _usage.Verify(u => u.ReportAiUseAsync(_tenant, translated, It.IsAny<string>()), translated > 0 ? Times.Once() : Times.Never());
     }
 
     [Theory]

@@ -1,6 +1,7 @@
 using Blocks.DataAccess;
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Logic;
+using Mail.DomainService.Mails.Recording;
 using MongoDB.Driver;
 
 namespace Mail.DomainService.Ses
@@ -25,6 +26,8 @@ namespace Mail.DomainService.Ses
             if (sesEvent?.Mail?.MessageId == null)
                 return;
 
+            var mailId = MailIdOf(sesEvent.Mail);
+            var date = EventDate(sesEvent);
             foreach (var recipient in sesEvent.Mail.Destination ?? [])
             {
                 var subject = sesEvent.Mail.Headers?.FirstOrDefault(h => h.Name?.Equals("Subject", StringComparison.OrdinalIgnoreCase) == true)?.Value;
@@ -36,12 +39,13 @@ namespace Mail.DomainService.Ses
                     MessageId = sesEvent.Mail.MessageId,
                     From = sesEvent.Mail.Source,
                     To = recipient,
-                    Date = sesEvent.Mail.Timestamp,
+                    Date = date,
                     Status = MapStatus(sesEvent),
                     Error = ExtractError(sesEvent),
                     Subject = subject,
                     Body = body,
-                    IsInbound = false
+                    IsInbound = false,
+                    MailId = mailId
                 };
 
                 await InsertAsync(entity, tenantId).ConfigureAwait(false);
@@ -55,6 +59,33 @@ namespace Mail.DomainService.Ses
                 throw new UnauthorizedAccessException("Mailbox mail create is not allowed by the data access policy.");
             await dataAccess.PrepareWriteAsync(LogicSchemas.MailBoxEntity, mail, isInsert: true, CallSite, tenantId).ConfigureAwait(false);
             await mailCollection.InsertOneAsync(mail).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The mail id the send put in <c>X-Blocks-Mail-Id</c>, so this row joins the mail's attempt row. Only a GUID
+        /// is taken (mail ids are GUIDs); anything else leaves the row grouped by its SES message id, as before.
+        /// </summary>
+        private static string? MailIdOf(SesMail mail)
+        {
+            var value = mail.Headers?.FirstOrDefault(h => h.Name?.Equals(MailAttemptRecorder.MailIdHeader, StringComparison.OrdinalIgnoreCase) == true)?.Value;
+            return Guid.TryParse(value, out _) ? value : null;
+        }
+
+        /// <summary>
+        /// When the event itself happened: the delivery, bounce or complaint time, so a mail's rows order by event.
+        /// Send, Reject and any other event, and an event without its own time, keep the SES accept time.
+        /// </summary>
+        private static DateTime EventDate(SesEventNotification ses)
+        {
+            DateTime? own = ses.EventType switch
+            {
+                "Delivery" => ses.Delivery?.Timestamp,
+                "Bounce" => ses.Bounce?.Timestamp,
+                "Complaint" => ses.Complaint?.Timestamp,
+                _ => null
+            };
+
+            return own is { } value && value != DateTime.MinValue ? value : ses.Mail.Timestamp;
         }
 
         private static MailStatus MapStatus(SesEventNotification ses)

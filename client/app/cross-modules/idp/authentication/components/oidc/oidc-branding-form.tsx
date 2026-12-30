@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import {
   Brush,
   FileText,
@@ -43,8 +44,10 @@ import {
 import { storageService } from "@blocks-storage/services/storage.service";
 import { tStatic, useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { OidcTemplatePreview } from "./oidc-template-preview";
+import { toSupportLinkText, toSupportLinkUrl } from "./oidc-support-link";
 import { DEFAULT_OIDC_UI_TEMPLATE, normalizeOidcUiTemplate } from "./oidc-template-defaults";
 import {
+  DEFAULT_PAGE_FIELD_MAX_LENGTH,
   getPageFields,
   getPageOptions,
   getThemeFields,
@@ -282,6 +285,8 @@ const LogoUploadField = ({
   onRemove: () => void;
 }) => {
   const { t } = useT(I18N_MODULE);
+  // Uploading or removing the logo edits the branding: `oidc::manage` (SPEC37 Appendix B).
+  const canManage = useCan()("oidc", "manage");
   return (
     <div className="space-y-2">
       <Label htmlFor={inputId}>{label}</Label>
@@ -301,7 +306,7 @@ const LogoUploadField = ({
           event.preventDefault();
           onDragOverChange(false);
           const file = event.dataTransfer.files?.[0];
-          if (file) onFile(file);
+          if (file && canManage) onFile(file);
         }}
       >
         <div className="flex flex-col items-center gap-3">
@@ -337,33 +342,35 @@ const LogoUploadField = ({
                 if (file) onFile(file);
               }}
             />
-            <div className="mt-2.5 flex flex-wrap justify-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isBusy}
-                className="gap-1.5 shadow-none"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                {previewUrl
-                  ? t("OIDC_BRANDING_FORM.LOGO_REPLACE")
-                  : t("OIDC_BRANDING_FORM.LOGO_BROWSE")}
-              </Button>
-              {previewUrl && (
+            {canManage && (
+              <div className="mt-2.5 flex flex-wrap justify-center gap-2">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="xs"
-                  onClick={onRemove}
+                  onClick={() => fileInputRef.current?.click()}
                   disabled={isBusy}
-                  className="gap-1.5 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="gap-1.5 shadow-none"
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> {t("OIDC_BRANDING_FORM.LOGO_REMOVE")}
+                  <Upload className="h-3.5 w-3.5" />
+                  {previewUrl
+                    ? t("OIDC_BRANDING_FORM.LOGO_REPLACE")
+                    : t("OIDC_BRANDING_FORM.LOGO_BROWSE")}
                 </Button>
-              )}
-            </div>
+                {previewUrl && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={onRemove}
+                    disabled={isBusy}
+                    className="gap-1.5 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {t("OIDC_BRANDING_FORM.LOGO_REMOVE")}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -512,6 +519,15 @@ export const OidcBrandingForm = () => {
       } as IOidcUiTemplate;
     });
     clearServerFieldError(`pages.${selectedPage}.${field}`);
+  };
+
+  const updateSupportLink = (text: string) => {
+    setDraft((current) => {
+      if (!current) return current;
+      const shared = { ...current.pages.shared, supportLinkUrl: toSupportLinkUrl(text) };
+      return { ...current, pages: { ...current.pages, shared } };
+    });
+    clearServerFieldError("pages.shared.supportLinkUrl");
   };
 
   const applyLogoFile = (mode: OidcPreviewTheme, file: File) => {
@@ -832,7 +848,8 @@ export const OidcBrandingForm = () => {
   const sharedFields = [
     { key: "helpPrompt", label: t("OIDC_BRANDING_FORM.SHARED_HELP_PROMPT") },
     { key: "supportLinkText", label: t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_TEXT") },
-  ];
+  ] as const;
+  const supportLinkError = fieldError("pages.shared.supportLinkUrl");
 
   return (
     <Card className="overflow-hidden rounded-xl bg-card p-0 shadow-xs">
@@ -1106,41 +1123,47 @@ export const OidcBrandingForm = () => {
                     </div>
                   </div>
                   <div className="grid min-w-0 grid-cols-1 gap-4">
-                    {selectedPageFields.map(({ key, label, optional, multiline, placeholder }) => {
-                      const error = fieldError(`pages.${selectedPage}.${key}`);
-                      const controlProps = {
-                        id: `page-${selectedPage}-${key}`,
-                        value: selectedPageValues[key] ?? "",
-                        maxLength: 200,
-                        placeholder,
-                        "aria-invalid": !!error,
-                        onChange: (
-                          event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-                        ) =>
-                          updatePage(
-                            key,
-                            optional && !event.target.value ? null : event.target.value,
-                          ),
-                      };
-                      return (
-                        <div key={key} className="min-w-0 space-y-1.5">
-                          <Label htmlFor={controlProps.id} className="text-xs">
-                            {label}
-                            {!optional && <span className="text-destructive"> *</span>}
-                          </Label>
-                          {multiline ? (
-                            <Textarea {...controlProps} className="min-h-24 resize-y shadow-none" />
-                          ) : (
-                            <Input {...controlProps} className="shadow-none" />
-                          )}
-                          {error && (
-                            <p className="text-xs text-destructive" role="alert">
-                              {t(KEY_FIELD_ERROR, { label, error })}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                    {selectedPageFields.map(
+                      ({ key, label, optional, multiline, placeholder, maxLength, hint }) => {
+                        const error = fieldError(`pages.${selectedPage}.${key}`);
+                        const controlProps = {
+                          id: `page-${selectedPage}-${key}`,
+                          value: selectedPageValues[key] ?? "",
+                          maxLength: maxLength ?? DEFAULT_PAGE_FIELD_MAX_LENGTH,
+                          placeholder,
+                          "aria-invalid": !!error,
+                          onChange: (
+                            event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+                          ) =>
+                            updatePage(
+                              key,
+                              optional && !event.target.value ? null : event.target.value,
+                            ),
+                        };
+                        return (
+                          <div key={key} className="min-w-0 space-y-1.5">
+                            <Label htmlFor={controlProps.id} className="text-xs">
+                              {label}
+                              {!optional && <span className="text-destructive"> *</span>}
+                            </Label>
+                            {multiline ? (
+                              <Textarea
+                                {...controlProps}
+                                className="min-h-24 resize-y shadow-none"
+                              />
+                            ) : (
+                              <Input {...controlProps} className="shadow-none" />
+                            )}
+                            {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+                            {error && (
+                              <p className="text-xs text-destructive" role="alert">
+                                {t(KEY_FIELD_ERROR, { label, error })}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      },
+                    )}
                   </div>
                   <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-3">
                     <div className="space-y-1.5">
@@ -1189,7 +1212,7 @@ export const OidcBrandingForm = () => {
                         </Label>
                         <Input
                           id={`page-shared-${key}`}
-                          value={draft.pages.shared[key as keyof typeof draft.pages.shared]}
+                          value={draft.pages.shared[key]}
                           maxLength={200}
                           onChange={(event) => {
                             setDraft((current) =>
@@ -1221,6 +1244,35 @@ export const OidcBrandingForm = () => {
                         )}
                       </div>
                     ))}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="page-shared-supportLinkUrl" className="text-xs">
+                        {t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL")}
+                      </Label>
+                      <Input
+                        id="page-shared-supportLinkUrl"
+                        value={toSupportLinkText(draft.pages.shared.supportLinkUrl)}
+                        maxLength={DEFAULT_PAGE_FIELD_MAX_LENGTH}
+                        placeholder={t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL_PLACEHOLDER")}
+                        onChange={(event) => updateSupportLink(event.target.value)}
+                        aria-invalid={!!supportLinkError}
+                        aria-describedby="page-shared-supportLinkUrl-hint"
+                        className="bg-background shadow-none"
+                      />
+                      <p
+                        id="page-shared-supportLinkUrl-hint"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL_HINT")}
+                      </p>
+                      {supportLinkError && (
+                        <p className="text-xs text-destructive" role="alert">
+                          {t(KEY_FIELD_ERROR, {
+                            label: t("OIDC_BRANDING_FORM.SHARED_SUPPORT_LINK_URL"),
+                            error: supportLinkError,
+                          })}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </TabsContent>
 

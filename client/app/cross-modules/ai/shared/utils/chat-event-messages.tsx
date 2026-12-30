@@ -250,14 +250,22 @@ export const AnimatedDots = () => {
 };
 
 export const ChatEventMessage: React.FC<ChatEventMessageProps> = ({ message }) => {
-  // Keyed on the message so each new message remounts and replays the entrance animation.
+  // <output> is a polite status live region. It stays mounted while the text changes, so screen
+  // readers announce each new status; the text is keyed so its entrance animation replays. An
+  // empty message keeps the region but shows nothing.
   return (
-    <div
-      key={message}
-      className="flex items-center gap-2 duration-500 animate-in fade-in slide-in-from-left-2"
-    >
-      <p className="text-sm italic text-medium-emphasis">{message}</p>
-      <AnimatedDots />
-    </div>
+    <output className="flex min-w-0 max-w-full items-center gap-2">
+      {message && (
+        <span
+          key={message}
+          className="flex min-w-0 max-w-full items-center gap-2 duration-500 animate-in fade-in slide-in-from-left-2"
+        >
+          <span className="block min-w-0 truncate text-sm italic text-medium-emphasis">
+            {message}
+          </span>
+          <AnimatedDots />
+        </span>
+      )}
+    </output>
   );
 };

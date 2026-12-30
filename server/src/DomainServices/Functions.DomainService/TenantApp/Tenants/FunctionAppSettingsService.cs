@@ -3,19 +3,22 @@ using Functions.DomainService.TenantApp.Audit;
 
 namespace Functions.DomainService.TenantApp.Tenants
 {
-    /// <summary>The Function App settings of a project as the UI shows them (names only, never values).</summary>
+    /// <summary>The Function App settings of a project as the UI shows them (names only, never values, no platform names).</summary>
     public sealed record FunctionAppSettingsView(
-        string TenantId, string Namespace, long Version,
+        string TenantId, long Version,
         IReadOnlyDictionary<string, string> Config, IReadOnlyList<string> SecretNames, IReadOnlyList<string> PausedFunctions,
         string? DeployedCommitId, string? PreviousCommitId,
         bool WebSocketsEnabled = true, bool WorkflowStepEnabled = true, string? LiveDeployId = null);
 
     /// <summary>
-    /// ctx.config, the secrets functions may read, paused functions and the project switches. Every change raises the version and sends a change signal, so running pods read their settings again.
+    /// ctx.config, the secrets functions may read, paused functions and the project switches. Every change raises the
+    /// version; the blocks-functions service sees the new version and tells the running pods to read their settings
+    /// again (OS writes nothing to the functions Redis).
     /// </summary>
     public interface IFunctionAppSettingsService
     {
         Task<FunctionAppSettingsView> GetAsync(string tenantId, CancellationToken cancellationToken = default);
+        /// <summary>Applies a change; with <see cref="FunctionAppSettingsChange.ExpectedVersion"/> a newer stored version answers 409 FN_CONFLICT and nothing is written.</summary>
         Task<FunctionAppSettingsView> UpdateAsync(string tenantId, FunctionAppSettingsChange change, string? actor, CancellationToken cancellationToken = default);
     }
 
@@ -27,13 +30,11 @@ namespace Functions.DomainService.TenantApp.Tenants
         private const int MaxNames = 200;
 
         private readonly IFunctionAppTenantRepository _tenants;
-        private readonly IFunctionAppChangeSignals _signals;
         private readonly IFunctionAppAuditWriter _audit;
 
-        public FunctionAppSettingsService(IFunctionAppTenantRepository tenants, IFunctionAppChangeSignals signals, IFunctionAppAuditWriter audit)
+        public FunctionAppSettingsService(IFunctionAppTenantRepository tenants, IFunctionAppAuditWriter audit)
         {
             _tenants = tenants;
-            _signals = signals;
             _audit = audit;
         }
 
@@ -55,8 +56,8 @@ namespace Functions.DomainService.TenantApp.Tenants
             CheckNames(change.SecretNames, "secretNames");
             CheckNames(change.PausedFunctions, "pausedFunctions");
 
-            var tenant = await _tenants.UpdateSettingsAsync(tenantId, change, actor, cancellationToken);
-            await _signals.ConfigChangedAsync(tenantId, cancellationToken);
+            var tenant = await _tenants.UpdateSettingsAsync(tenantId, change, actor, cancellationToken)
+                ?? throw FunctionAppException.Conflict("The settings changed since you loaded them; reload and try again.");
             await _audit.WriteAsync(tenantId, "settings.changed", actor, new Dictionary<string, string>
             {
                 ["config"] = (change.Config is not null).ToString(),
@@ -100,7 +101,7 @@ namespace Functions.DomainService.TenantApp.Tenants
 
         /// <summary>What users see (names and config, never secret values).</summary>
         internal static FunctionAppSettingsView View(FunctionAppTenantEntity t) => new(
-            t.TenantId, t.Namespace, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId,
+            t.TenantId, t.Version, t.Config, t.SecretNames, t.PausedFunctions, t.DeployedCommitId, t.PreviousCommitId,
             t.WebSocketsEnabled, t.WorkflowStepEnabled, t.LiveDeployIds.LastOrDefault());
     }
 }

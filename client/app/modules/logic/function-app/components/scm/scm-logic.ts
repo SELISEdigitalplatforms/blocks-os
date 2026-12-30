@@ -1,6 +1,7 @@
 import { isStaleVersion } from "@/modules/logic/function-app/utils/errors";
 import type { IWorkspaceCommit } from "@/modules/logic/function-app/types/function-app.types";
-import { DRAFT, type IConfigStatus, type IMissingValue } from "@/modules/logic/function-app/components/scm/scm.types";
+import { DRAFT, type IMissingValue } from "@/modules/logic/function-app/components/scm/scm.types";
+import type { IConfigStatus } from "@/modules/logic/function-app/types/function-app.types";
 
 /* ------------------------------------------------------------------ version labels */
 

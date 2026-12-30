@@ -28,6 +28,7 @@ namespace Api.Controllers.Os
         [ProtectedEndPoint("blocks-os::people::invite")]
         [ProjectPolicy("people::invite")]
         [BillingGuard(BillingOperations.MemberAdd, TenantGroupFrom = nameof(InviteRequest.GroupId))]
+        [RootConsoleApi]
         public async Task<IActionResult> Invite([FromBody] InviteRequest requests)
         {
             if (requests.Invitations.Count == 0) return BadRequest(new InviteResponse());
@@ -40,6 +41,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::people::remove-access")]
         [ProjectPolicy("people::remove")]
+        [RootConsoleApi]
         public async Task<IActionResult> RemoveAccess([FromBody] RemoveAccessRequest command)
         {
             var result = await _peopleService.RemoveAccessFromProjectAsync(command);
@@ -50,6 +52,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::people::gets")]
         [ProjectPolicy("people::view")]
+        [RootConsoleApi]
         public async Task<GetPeoplesResponse> Gets([FromBody] GetPeoplesRequest command)
         {
             return await _peopleService.GetPeoplesAsync(command);
@@ -58,6 +61,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::people::resend")]
         [ProjectPolicy("people::invite")]
+        [RootConsoleApi]
         public async Task<IActionResult> ResendInvitation([FromBody] ResendInvitationRequest command)
         {
             var result = await _peopleService.ResendInvitationAsync(command);
@@ -78,6 +82,7 @@ namespace Api.Controllers.Os
         [ProtectedEndPoint("blocks-os::people::transfer-owner")]
         [ProjectPolicy(OwnerOnly = true)]
         [BillingGuard(BillingOperations.MemberAdd, TenantGroupFrom = nameof(TransferOwnershipRequest.TenantGroupId))]
+        [RootConsoleApi]
         public async Task<IActionResult> TransferOwnerShip([FromBody] TransferOwnershipRequest request)
         {
             var result = await _peopleService.TransferOwnershipAsync(request);
@@ -99,6 +104,7 @@ namespace Api.Controllers.Os
         /// </remarks>
         [HttpGet]
         [Authorize]
+        [RootConsoleApi]
         public async Task<GetMyAccessResponse> GetMyAccess([FromQuery] GetMyAccessRequest request)
         {
             return await _accessService.GetMyAccessAsync(request.ProjectGroupId, HttpContext.RequestAborted);
@@ -108,6 +114,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::people::save-access-policy")]
         [ProjectPolicy(OwnerOnly = true)]
+        [RootConsoleApi]
         public async Task<IActionResult> SaveAccessPolicy([FromBody] SaveAccessPolicyRequest request)
         {
             var result = await _accessService.SaveAccessPolicyAsync(request, HttpContext.RequestAborted);

@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { FileIcon } from "@/modules/logic/function-app/components/workbench/parts/file-icon";
@@ -5,7 +6,7 @@ import { useEditorStore } from "@/modules/logic/function-app/components/workbenc
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 import { markOf } from "@/modules/logic/function-app/utils/workspace";
 import { authorName, decodeDiffTarget, versionBadge, versionNumbers } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { openDiff } from "@/modules/logic/function-app/components/scm/scm-open";
@@ -24,7 +25,7 @@ const useFocusedFile = () =>
     return null;
   });
 
-/** The TIMELINE panel tab: the versions that changed one file (plus its draft); a click shows that change. */
+/** The file history: the versions that changed one file (plus its draft); a click shows that change. */
 export const FileTimeline = () => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const chosen = useScmStore((state) => state.timelinePath);
@@ -103,5 +104,26 @@ export const FileTimeline = () => {
       </div>
       {body()}
     </div>
+  );
+};
+
+/**
+ * "File history" at the bottom of Changes: the history of the file in focus (or the one picked with "Show file
+ * history"). Closed by default; it reads the versions only while open.
+ */
+export const FileHistorySection = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const open = useScmStore((state) => state.historyOpen);
+  const setOpen = useScmStore((state) => state.setHistoryOpen);
+  return (
+    <section aria-label={t("SCM.FILE_HISTORY")}>
+      <div className="wb-section-head">
+        <button type="button" className="scm-section-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          <span>{t("SCM.FILE_HISTORY")}</span>
+        </button>
+      </div>
+      {open && <FileTimeline />}
+    </section>
   );
 };

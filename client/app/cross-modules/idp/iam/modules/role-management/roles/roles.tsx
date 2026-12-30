@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Card, CardContent } from "@/components/ui-kits/card/card";
+import { clearIamTransferSelection } from "@blocks-idp/iam/components/iam-transfer-actions";
 import { RolesList } from "./roles-list";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { useGetRoles } from "@blocks-idp/iam/hooks/use-roles";
@@ -11,6 +13,8 @@ import {
 } from "./roles-filter-toolbar";
 export const Roles = () => {
   const { queryParams, setQueryParams } = useRolesFilterQueryParams();
+  // The roles ticked for Export are this list's: leaving it clears them.
+  useEffect(() => clearIamTransferSelection, []);
   // Marking a role as default-derived only says something in a multi-organization tenant; with a
   // single organization every role is local and the badge would sit on every row.
   const tenantId = useProjectStore().selectedProject?.tenantId || "";

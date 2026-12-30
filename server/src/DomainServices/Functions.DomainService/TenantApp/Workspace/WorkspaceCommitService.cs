@@ -49,8 +49,8 @@ namespace Functions.DomainService.TenantApp.Workspace
             WorkspaceService.RequireUser(userId);
             var text = MessageOf(message);
 
-            var copy = await _copies.GetAsync(tenantId, userId, cancellationToken)
-                ?? throw FunctionAppException.BadRequest("There is nothing to commit.");
+            // Same loader as the editor: a user with no stored copy sees (and may commit) the default files or the head.
+            var copy = await _drafts.LoadAsync(tenantId, userId, cancellationToken);
             if (copy.Version != expectedVersion) throw FunctionAppException.Conflict("The working copy changed since you loaded it; reload and try again.");
             await _merge.RequireResolvedAsync(tenantId, copy, cancellationToken);
 
@@ -108,7 +108,7 @@ namespace Functions.DomainService.TenantApp.Workspace
                 return ([.. items.Select(c => View(c))], total);
             }
 
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var touching = TouchingPath(await _commits.GetWithPathAsync(tenantId, path, MaxPathHistoryScan, cancellationToken));
             return ([.. touching.Skip(page * size).Take(size).Select(c => View(c))], touching.Count);
         }
@@ -192,6 +192,6 @@ namespace Functions.DomainService.TenantApp.Workspace
         };
 
         private static WorkspaceCommitView View(WorkspaceCommitEntity c)
-            => new(c.Id, c.ParentId, c.MergeBaseId, c.AuthorId, c.AuthorEmail, c.Message, c.CreatedAt, c.Files.Count);
+            => new(c.Id, c.ParentId, c.MergeBaseId, c.AuthorId, c.AuthorEmail, c.Message, c.CreatedAt, c.FileCount ?? c.Files.Count);
     }
 }

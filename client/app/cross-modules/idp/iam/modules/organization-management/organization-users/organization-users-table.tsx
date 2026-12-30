@@ -15,7 +15,7 @@ import {
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { User } from "@blocks-idp/iam/models/user";
 import { useRevokeAccess } from "@blocks-idp/iam/hooks/use-user";
-import { checkValidDate, formatDate, parseDateString } from "@/lib/utils";
+import { checkValidDate, cn, formatDate, parseDateString } from "@/lib/utils";
 import { getUserDisplayName, getUserInitials } from "@blocks-idp/iam/utils/user-display-name";
 import { UserMinus, Users as UsersIcon } from "lucide-react";
 import { useOrganizationUsersSortQueryParams } from "./organization-users-filter-toolbar";
@@ -23,6 +23,8 @@ import { FilterControls } from "@/components/filter-toolbar";
 import { useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { NotifyUserCheckbox } from "@blocks-idp/iam/components/notify-user-checkbox";
+import { useCan } from "@/lib/feature-access/feature-access-context";
+import { canOpenUserDetails, openableRowProps } from "@/lib/feature-access/page-operations";
 
 const KEY_REVOKE_ARIA = "ORGANIZATION_USERS_TABLE.REVOKE_ARIA";
 
@@ -95,6 +97,11 @@ export const OrganizationUsersTable = ({
   organizationId,
 }: OrganizationUsersTableProps) => {
   const { t } = useT("os.idp.organizations");
+  // Removing a member's access needs `users::revoke` (SPEC37 Appendix B).
+  const can = useCan();
+  const canRevoke = can("users", "revoke");
+  // A row opens the user only for a member who may open user details (SPEC38 §6.5, C15).
+  const opensUser = canOpenUserDetails(can);
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { sortQueryParams, setSortQueryParams } = useOrganizationUsersSortQueryParams();
@@ -210,13 +217,11 @@ export const OrganizationUsersTable = ({
               return (
                 <div
                   key={user.itemId}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleRowClick(user.itemId)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") handleRowClick(user.itemId);
-                  }}
-                  className="group flex cursor-pointer flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:border-primary/30 md:grid md:grid-cols-[220px_minmax(0,1fr)_90px_140px_40px] md:items-center md:gap-2 md:p-2"
+                  {...openableRowProps(opensUser, () => handleRowClick(user.itemId))}
+                  className={cn(
+                    "group flex flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors md:grid md:grid-cols-[220px_minmax(0,1fr)_90px_140px_40px] md:items-center md:gap-2 md:p-2",
+                    opensUser ? "cursor-pointer hover:border-primary/30" : "cursor-default",
+                  )}
                 >
                   {/* Avatar + name (+ inline revoke action on mobile) */}
                   <div className="flex min-w-0 items-center gap-2">
@@ -237,22 +242,24 @@ export const OrganizationUsersTable = ({
                         </div>
                       )}
                     </div>
-                    <div
-                      className="shrink-0 md:hidden"
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
-                    >
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t(KEY_REVOKE_ARIA)}
-                        title={t(KEY_REVOKE_ARIA)}
-                        className="h-7 w-7 text-destructive hover:bg-destructive/10"
-                        onClick={() => setConfirmRevoke(user)}
+                    {canRevoke && (
+                      <div
+                        className="shrink-0 md:hidden"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
                       >
-                        <UserMinus className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={t(KEY_REVOKE_ARIA)}
+                          title={t(KEY_REVOKE_ARIA)}
+                          className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                          onClick={() => setConfirmRevoke(user)}
+                        >
+                          <UserMinus className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Email, desktop only. The cell itself always renders:
@@ -294,22 +301,24 @@ export const OrganizationUsersTable = ({
                   </div>
 
                   {/* Revoke, desktop only (mobile has its own copy inline with the name) */}
-                  <div
-                    className="hidden md:block md:shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  >
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t(KEY_REVOKE_ARIA)}
-                      title={t(KEY_REVOKE_ARIA)}
-                      className="h-6 w-6 text-destructive hover:bg-destructive/10"
-                      onClick={() => setConfirmRevoke(user)}
+                  {canRevoke && (
+                    <div
+                      className="hidden md:block md:shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
                     >
-                      <UserMinus className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={t(KEY_REVOKE_ARIA)}
+                        title={t(KEY_REVOKE_ARIA)}
+                        className="h-6 w-6 text-destructive hover:bg-destructive/10"
+                        onClick={() => setConfirmRevoke(user)}
+                      >
+                        <UserMinus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               );
             })}

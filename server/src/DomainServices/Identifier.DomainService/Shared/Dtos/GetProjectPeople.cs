@@ -17,6 +17,9 @@ namespace Identifier.DomainService.Dtos
         /// <summary>The grants stored on this row. Unioned per person by the service.</summary>
         public List<string> AccessPolicies { get; set; } = [];
 
+        /// <summary>The environment grants stored on this row; <c>null</c> when the row does not have the field.</summary>
+        public List<string>? FeatureGrants { get; set; }
+
         public PeopleDetails peopleDetails { get; set; }
     }
 
@@ -36,5 +39,11 @@ namespace Identifier.DomainService.Dtos
         /// is not shown as deactivated.
         /// </summary>
         public bool IsActive { get; set; } = true;
+
+        /// <summary>The account's last sign-in. Null when it has never signed in or was not found.</summary>
+        public DateTime? LastLoggedInTime { get; set; }
+
+        /// <summary>When the account was created. Null when it was not found.</summary>
+        public DateTime? CreatedDate { get; set; }
     }
 }

@@ -2,14 +2,19 @@ import { api } from "@/lib/http-client";
 import { FUNCTION_APP_ENDPOINTS as E, FUNCTION_CALL_PREFIX } from "@/modules/logic/function-app/constants/function-app.constant";
 import type {
   IPlaygroundRunAnswer,
-  ISavedExample,
   ISavedFolder,
   ISavedRequest,
   ISavedRequestInput,
   ISavedRequests,
 } from "@/modules/logic/function-app/types/playground.types";
 import type { ICallSpec } from "@/modules/logic/function-app/utils/playground/build-call";
+import { fnRequest } from "@/modules/logic/function-app/services/fn-service.client";
 import { withTenantKey } from "@/modules/logic/function-app/utils/tenant-key";
+import { answerHeaders } from "@/modules/logic/function-app/utils/answer-headers";
+
+/** blocks-functions Playground routes (under `/api/fn/manage`): they put one item in the project's inbox. */
+const PLAYGROUND_ACTION = "/playground/action";
+const PLAYGROUND_SCHEDULE = "/playground/schedule";
 
 /** What came back from one Playground call. */
 export interface IPlaygroundAnswer {
@@ -28,7 +33,7 @@ export interface IPlaygroundAnswer {
 
 /** The call never got an answer (network, timeout, stopped): nothing ran. */
 export class PlaygroundCallFailed extends Error {
-  constructor(readonly reason: "network" | "timeout" | "stopped") {
+  constructor(readonly reason: "network" | "stopped") {
     super(reason);
     this.name = "PlaygroundCallFailed";
   }
@@ -40,14 +45,6 @@ const sameOrigin = () => {
 };
 
 const isStream = (type: string | null) => !!type && (type.includes("text/event-stream") || type.includes("application/x-ndjson"));
-
-const headersOf = (response: Response) => {
-  const headers: Record<string, string> = {};
-  response.headers.forEach((value, name) => {
-    headers[name] = value;
-  });
-  return headers;
-};
 
 /** Reads a streamed answer chunk by chunk, telling the caller the text so far. */
 const readStream = async (response: Response, onChunk: (text: string) => void) => {
@@ -64,8 +61,7 @@ const readStream = async (response: Response, onChunk: (text: string) => void) =
   return text + decoder.decode();
 };
 
-const failureOf = (error: unknown, timedOut: boolean, stopSignal?: AbortSignal) => {
-  if (timedOut) return new PlaygroundCallFailed("timeout");
+const failureOf = (error: unknown, stopSignal?: AbortSignal) => {
   if (stopSignal?.aborted) return new PlaygroundCallFailed("stopped");
   return error instanceof DOMException && error.name === "AbortError" ? new PlaygroundCallFailed("stopped") : new PlaygroundCallFailed("network");
 };
@@ -74,20 +70,14 @@ export class PlaygroundService {
   private readonly http = api.logic;
 
   /**
-   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). Cookies go only in
-   * "Signed in as me" mode (`spec.withCookies`). Every HTTP answer is a result (errors included); only "no answer"
+   * One real call through the Gateway on the console's own host (`/api/fn` + `x-blocks-key`). No cookies are ever sent
+   * (`credentials: "omit"`): functions take only `Authorization: Bearer`. Every HTTP answer is a result (errors included); only "no answer"
    * throws {@link PlaygroundCallFailed}.
    */
   send = async (spec: ICallSpec, tenantKey: string, options: { signal?: AbortSignal; onChunk?: (text: string) => void } = {}): Promise<IPlaygroundAnswer> => {
     if (!tenantKey) throw new PlaygroundCallFailed("network");
-    const timeout = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      timeout.abort();
-    }, spec.timeoutMs);
-    options.signal?.addEventListener("abort", () => timeout.abort(), { once: true });
-    const signal = timeout.signal;
+    // No time limit: the call waits for the answer until Stop.
+    const signal = options.signal;
     const started = performance.now();
     try {
       const response = await fetch(`${sameOrigin()}${FUNCTION_CALL_PREFIX}${spec.path}`, {
@@ -95,7 +85,7 @@ export class PlaygroundService {
         headers: withTenantKey(spec.headers, tenantKey),
         body: spec.body,
         redirect: spec.followRedirects ? "follow" : "manual",
-        credentials: spec.withCookies ? "include" : "omit",
+        credentials: "omit",
         signal,
       });
       const streamed = isStream(response.headers.get("content-type"));
@@ -106,15 +96,13 @@ export class PlaygroundService {
         durationMs: Math.round(performance.now() - started),
         bytes: new TextEncoder().encode(body).length,
         body,
-        headers: headersOf(response),
+        headers: answerHeaders(response),
         requestId: response.headers.get("x-request-id"),
         coldStart: response.headers.get("x-fn-cold-start") === "true",
         streamed,
       };
     } catch (error) {
-      throw failureOf(error, timedOut, options.signal);
-    } finally {
-      clearTimeout(timer);
+      throw failureOf(error, options.signal);
     }
   };
 
@@ -137,14 +125,12 @@ export class PlaygroundService {
   deleteRequest = (requestId: string, expectedVersion: number): Promise<void> =>
     this.http.delete(`${E.PLAYGROUND_SAVED}/requests/${encodeURIComponent(requestId)}?expectedVersion=${expectedVersion}`);
 
-  addExample = (requestId: string, example: ISavedExample, expectedVersion: number): Promise<ISavedRequest> =>
-    this.http.post(`${E.PLAYGROUND_SAVED}/requests/${encodeURIComponent(requestId)}/examples`, { example, expectedVersion });
-
-  // Runs without HTTP: through the project's inbox, to one function only
+  // Runs without HTTP: through the project's inbox, to one function only (blocks-functions routes, manage right)
   sendAction = (functionId: string, action: string, payload: string): Promise<IPlaygroundRunAnswer> =>
-    this.http.post(E.PLAYGROUND_ACTION, { functionId, action, payload });
+    fnRequest(PLAYGROUND_ACTION, { method: "POST", body: { functionId, action, payload } });
 
-  runSchedule = (functionId: string, index: number): Promise<IPlaygroundRunAnswer> => this.http.post(E.PLAYGROUND_SCHEDULE, { functionId, index });
+  runSchedule = (functionId: string, index: number): Promise<IPlaygroundRunAnswer> =>
+    fnRequest(PLAYGROUND_SCHEDULE, { method: "POST", body: { functionId, index } });
 }
 
 export const playgroundService = new PlaygroundService();

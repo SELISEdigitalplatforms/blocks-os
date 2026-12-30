@@ -4,6 +4,7 @@ using ReleaseDriver;
 using Devops.DomainService.Deployment.Models.Request;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Identifier.DomainService.PlatformAdmin.Access;
 
 namespace Api.Controllers.Logic
 {
@@ -49,6 +50,7 @@ namespace Api.Controllers.Logic
         }
 
         /// <summary><c>GET</c> — every repository the authorization can see.</summary>
+        [RootTenantGuard]
         [HttpGet]
         [ProtectedEndPoint("blocks-release::build::repos-list")]
         public async Task<BaseApiResponse> GetReposList()
@@ -81,6 +83,7 @@ namespace Api.Controllers.Logic
         }
 
         /// <summary><c>GET</c> — whether the expected branch exists on the given GitHub repository.</summary>
+        [RootTenantGuard]
         [HttpGet]
         [ProtectedEndPoint("blocks-release::github::branch-exists")]
         public async Task<BaseApiResponse> GithubBranchExists([FromQuery] string repoId)
@@ -89,6 +92,7 @@ namespace Api.Controllers.Logic
         }
 
         /// <summary><c>POST</c> — points a repository at a different deployment domain.</summary>
+        [RootTenantGuard]
         [HttpPost]
         [ProtectedEndPoint("blocks-release::build::repo-domain-update")]
         public async Task<BaseApiResponse> UpdateRepoDomain([FromBody] RepoDomainUpdateRequest request)

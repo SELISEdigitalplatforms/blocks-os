@@ -88,6 +88,53 @@ namespace Shared.Tests.Lmt.Utilities
         }
 
         [Fact]
+        public void RedactAttributes_GatewayHeaders_AreMaskedAndTheOthersKept()
+        {
+            var attributes = new Dictionary<string, object?>
+            {
+                ["http.headers"] =
+                    "{\"Host\":\"app.test\",\"x-blocks-key\":\"tenant-1\",\"x-envoy-peer-metadata\":\"Q2x1c\\\"3Rlcg\"," +
+                    "\"X-Envoy-External-Address\":\"10.0.0.5\",\"X-Original-For\":\"10.0.0.6:54352\",\"x-azure-fdid\":\"fd-1\"," +
+                    "\"x-original-url\":\"/cb?state=1\\u0026code=hNO1j7\",\"x-request-id\":\"r-1\"}"
+            };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes["http.headers"].Should().Be(
+                "{\"Host\":\"app.test\",\"x-blocks-key\":\"tenant-1\",\"x-envoy-peer-metadata\":\"" + Placeholder + "\"," +
+                "\"X-Envoy-External-Address\":\"" + Placeholder + "\",\"X-Original-For\":\"" + Placeholder + "\",\"x-azure-fdid\":\"" + Placeholder + "\"," +
+                "\"x-original-url\":\"/cb?state=1\\u0026code=" + Placeholder + "\",\"x-request-id\":\"r-1\"}");
+        }
+
+        [Theory]
+        [InlineData("http.request.header.x-envoy-peer-metadata")]
+        [InlineData("http.request.header.x_original_for")]
+        [InlineData("http.request.header.x-azure-ref")]
+        public void RedactAttributes_GatewayHeaderAsItsOwnAttribute_IsMasked(string key)
+        {
+            var attributes = new Dictionary<string, object?> { [key] = "internal" };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes[key].Should().Be(Placeholder);
+        }
+
+        [Fact]
+        public void RedactAttributes_SignInCodeInTheQueryAttribute_IsMasked()
+        {
+            var attributes = new Dictionary<string, object?>
+            {
+                ["http.query"] = "{\"code\":\"hNO1j7\",\"state\":\"st1\"}",
+                ["error.body"] = "{\"code\":\"invalid_request\"}"
+            };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes["http.query"].Should().Be("{\"code\":\"" + Placeholder + "\",\"state\":\"st1\"}");
+            attributes["error.body"].Should().Be("{\"code\":\"invalid_request\"}");
+        }
+
+        [Fact]
         public void RedactAttributes_NonSensitiveNumericAndBooleanValues_AreUnchanged()
         {
             var attributes = new Dictionary<string, object?>
@@ -167,6 +214,45 @@ namespace Shared.Tests.Lmt.Utilities
             };
 
             act.Should().NotThrow();
+        }
+
+        // The Genesis Redis client tags every cache span with the full key. The session checks every service runs on
+        // each request put the IdP session id (the user's session cookie value) in it; IAM keys a refresh token by
+        // the token itself. Test values are made up.
+        [Theory]
+        [InlineData("Key", "revoked_session:0a1b2c3d4e5f60718293a4b5c6d7e8f9", "revoked_session:" + Placeholder)]
+        [InlineData("Key", "org_switched:c2Vzc2lvbi1pZC1mb3ItdGVzdHMtb25seQ==", "org_switched:" + Placeholder)]
+        [InlineData("key", "revoked_session:0a1b2c3d4e5f60718293a4b5c6d7e8f9", "revoked_session:" + Placeholder)]
+        [InlineData("Key", "iam:tenant-1:authcode:ab12", "iam:tenant-1:authcode:" + Placeholder)]
+        [InlineData("Key", "0a1b2c3d4e5f60718293a4b5c6d7e8f9", Placeholder)]
+        public void RedactAttributes_CacheKey_KeepsThePrefixAndMasksTheRest(string key, string value, string expected)
+        {
+            var attributes = new Dictionary<string, object?> { [key] = value };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes[key].Should().Be(expected);
+        }
+
+        [Fact]
+        public void RedactAttributes_CacheKey_EmptyOrNullStaysAsIs()
+        {
+            var attributes = new Dictionary<string, object?> { ["Key"] = string.Empty, ["key"] = null };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes["Key"].Should().Be(string.Empty);
+            attributes["key"].Should().BeNull();
+        }
+
+        [Fact]
+        public void RedactAttributes_OtherKeysContainingKey_AreNotTreatedAsCacheKeys()
+        {
+            var attributes = new Dictionary<string, object?> { ["cache.key.prefix"] = "revoked_session:" };
+
+            TraceRedactor.RedactAttributes(attributes);
+
+            attributes["cache.key.prefix"].Should().Be("revoked_session:");
         }
 
         [Fact]

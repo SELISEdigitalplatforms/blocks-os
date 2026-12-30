@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { OLD_SDK_PACKAGE, SDK_PACKAGE, isBlockedModule } from "@/modules/logic/function-app/constants/blocked-modules";
+import { OLD_SDK_PACKAGE, SDK_PACKAGE } from "@/modules/logic/function-app/constants/sdk-types";
+import { isBlockedModule } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import { serveRules } from "@/modules/logic/function-app/test-utils/fn-rules";
 import { replacePackage } from "@/modules/logic/function-app/utils/package-json";
 
 describe("replacePackage", () => {
@@ -13,8 +15,15 @@ describe("replacePackage", () => {
 });
 
 describe("isBlockedModule", () => {
-  it("MatchesLintAndBundleLists_WithAndWithoutNodePrefix", () => {
-    ["http", "node:https", "dns/promises", "node:child_process", "v8", "node:trace_events", "inspector/promises"].forEach((name) => expect(isBlockedModule(name)).toBe(true));
+  it("BuiltInDefault_WhileTheServiceIsUnreachable_BlocksNetworkAndProcessModules", () => {
+    ["http", "node:https", "node:child_process", "v8"].forEach((name) => expect(isBlockedModule(name)).toBe(true));
     ["fs", "node:fs", "zod", "http-proxy"].forEach((name) => expect(isBlockedModule(name)).toBe(false));
+  });
+
+  it("TheServicesList_Wins", () => {
+    const restore = serveRules((rules) => ({ ...rules, blockedModules: [{ name: "fs", message: "no" }] }));
+    expect(isBlockedModule("fs")).toBe(true);
+    expect(isBlockedModule("http")).toBe(false);
+    restore();
   });
 });

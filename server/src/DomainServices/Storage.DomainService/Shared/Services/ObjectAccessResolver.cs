@@ -111,6 +111,21 @@ namespace Storage.DomainService.Services
             return visible;
         }
 
+        public async Task<List<ObjectResourceDescriptor>> FilterPermittedAsync(IReadOnlyList<ObjectResourceDescriptor> resources, ObjectPermission operation, CancellationToken cancellationToken = default)
+        {
+            if (resources is null || resources.Count == 0) return new List<ObjectResourceDescriptor>();
+
+            if (IsImpersonated()) return resources.ToList();
+
+            var userId = BlocksContext.GetContext()?.UserId;
+            var policiesById = await FetchPoliciesAsync(
+                resources.Where(r => !IsOwnerByCreation(r, userId)).SelectMany(RelevantResourceIds), cancellationToken).ConfigureAwait(false);
+
+            return resources
+                .Where(r => IsOwnerByCreation(r, userId) || Decide(BuildCandidates(r, policiesById), operation, r))
+                .ToList();
+        }
+
         /// <summary>
         /// Ordered nearest first: the resource itself, then its ancestors from immediate
         /// parent outwards. Nearest wins during de-duplication, so order is significant.

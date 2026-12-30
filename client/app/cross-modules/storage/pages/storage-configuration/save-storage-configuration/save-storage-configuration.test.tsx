@@ -119,7 +119,7 @@ describe("SaveStorageConfiguration", () => {
 
     expect(screen.getByText("Edit Storage Configuration")).toBeTruthy();
     expect(
-      screen.getByText("Only the upload and verification settings below can be changed."),
+      screen.getByText("Only the settings below can be changed."),
     ).toBeTruthy();
 
     // Only the Phase 1 upload/verification fields may change once a configuration exists - the
@@ -153,6 +153,69 @@ describe("SaveStorageConfiguration", () => {
     expect(payload.maxFileSizeInBytes).toBe(10_485_760);
     expect(h.showSuccessToast).toHaveBeenCalledWith({
       description: "Configuration updated successfully",
+    });
+  });
+
+  describe("SFTP host key fingerprint", () => {
+    const FINGERPRINT = `SHA256:${"a".repeat(43)}`;
+    const LABEL = "Host Key Fingerprint (optional)";
+    const sftp = {
+      itemId: "cfg-7",
+      name: "Files",
+      storageStrategy: "SftpStorage",
+      cloudStorageRegionEndPoint: null,
+      host: "sftp.example.com",
+      port: "22",
+      userName: "user",
+      remoteBasePath: "/data",
+      hostKeyFingerprint: FINGERPRINT,
+    } as unknown as IStorageConfiguration;
+
+    it("is sent when an SFTP configuration is created", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      expect(screen.queryByLabelText(LABEL)).toBeNull();
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "SFTP" }));
+
+      await user.type(screen.getByPlaceholderText("Enter name"), "Files");
+      await user.type(screen.getByPlaceholderText("Enter remote base path"), "/data");
+      await user.type(screen.getByPlaceholderText("Enter host"), "sftp.example.com");
+      await user.type(screen.getByPlaceholderText("Enter port"), "22");
+      await user.type(screen.getByPlaceholderText("Enter username"), "user");
+      await user.type(screen.getByPlaceholderText("Enter password"), "secret");
+      await user.type(screen.getByLabelText(LABEL), FINGERPRINT);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].hostKeyFingerprint).toBe(FINGERPRINT);
+    });
+
+    it("can be changed and removed later, and a wrong value is refused", async () => {
+      const user = userEvent.setup();
+      renderModal({ configuration: sftp });
+      const input = screen.getByLabelText(LABEL);
+      expect(input).toHaveValue(FINGERPRINT);
+
+      await user.clear(input);
+      await user.type(input, "aa:bb:cc");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(
+        await screen.findByText(
+          "Enter SHA-256 fingerprints that start with SHA256:, separated by commas",
+        ),
+      ).toBeTruthy();
+      expect(h.mutateAsync).not.toHaveBeenCalled();
+
+      await user.clear(input);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].hostKeyFingerprint).toBe("");
+    });
+
+    it("is not offered for the platform's own configuration", () => {
+      renderModal({ configuration: { ...sftp, isPlatformManaged: true } });
+      expect(screen.queryByLabelText(LABEL)).toBeNull();
     });
   });
 

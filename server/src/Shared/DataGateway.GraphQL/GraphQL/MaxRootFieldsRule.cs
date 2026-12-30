@@ -40,7 +40,25 @@ public sealed class MaxRootFieldsRule : IDocumentValidatorRule
 
         foreach (var operation in document.Definitions.OfType<OperationDefinitionNode>())
         {
-            var rootFields = CountRootFields(operation.SelectionSet, fragments, new HashSet<string>(StringComparer.Ordinal));
+            int rootFields;
+            try
+            {
+                rootFields = CountRootFields(operation.SelectionSet, fragments, new HashSet<string>(StringComparer.Ordinal), recursionDepth: 1);
+            }
+            catch (SelectionDepthExceededException)
+            {
+                // The walk hit the stack-safety cap (a fragment chain or similarly pathological nesting).
+                // Reject the operation as too deep rather than let the recursion overflow the stack.
+                context.ReportError(ErrorBuilder.New()
+                    .SetMessage(
+                        "The {0} nests selections too deeply; at most {1} levels are allowed.",
+                        operation.Operation.ToString().ToLowerInvariant(), GraphQlConstant.MaxSelectionDepth)
+                    .SetCode(GraphQlConstant.SelectionTooDeepErrorCode)
+                    .AddLocation(operation)
+                    .Build());
+                continue;
+            }
+
             if (rootFields > _maxRootFields)
             {
                 context.ReportError(ErrorBuilder.New()
@@ -57,8 +75,16 @@ public sealed class MaxRootFieldsRule : IDocumentValidatorRule
     private static int CountRootFields(
         SelectionSetNode selectionSet,
         IReadOnlyDictionary<string, FragmentDefinitionNode> fragments,
-        HashSet<string> visitedFragments)
+        HashSet<string> visitedFragments,
+        int recursionDepth)
     {
+        // Stack-safety cap: a fragment chain recurses once per link here (fragment spreads and inline
+        // fragments), with no bound of its own. Reject past the cap rather than overflow the stack.
+        if (recursionDepth > GraphQlConstant.MaxValidationRecursionDepth)
+        {
+            throw new SelectionDepthExceededException();
+        }
+
         var count = 0;
         foreach (var selection in selectionSet.Selections)
         {
@@ -70,13 +96,13 @@ public sealed class MaxRootFieldsRule : IDocumentValidatorRule
                     break;
 
                 case InlineFragmentNode inlineFragment:
-                    count += CountRootFields(inlineFragment.SelectionSet, fragments, visitedFragments);
+                    count += CountRootFields(inlineFragment.SelectionSet, fragments, visitedFragments, recursionDepth + 1);
                     break;
 
                 case FragmentSpreadNode spread:
                     // Each fragment is counted once; a cycle is reported by HotChocolate's own rule.
                     if (visitedFragments.Add(spread.Name.Value) && fragments.TryGetValue(spread.Name.Value, out var fragment))
-                        count += CountRootFields(fragment.SelectionSet, fragments, visitedFragments);
+                        count += CountRootFields(fragment.SelectionSet, fragments, visitedFragments, recursionDepth + 1);
                     break;
             }
         }

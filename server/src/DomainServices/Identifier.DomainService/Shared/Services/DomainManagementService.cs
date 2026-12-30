@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using Renci.SshNet;
+using Identifier.DomainService.Shared.Utilities;
 
 namespace Identifier.DomainService.Shared
 {
@@ -52,7 +53,7 @@ namespace Identifier.DomainService.Shared
         public async Task<BaseResponse> ConfigureDomainAsync(ConfigureDomainRequest request)
         {
             var tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
-            _logger.LogInformation("Processing request {RequestId} for domain {Domain}", tenantId, request.CookieDomain);
+            _logger.LogInformation("Processing request {RequestId} for domain {Domain}", tenantId, LogValue.Clean(request.CookieDomain));
             // Despite the field name, callers send the site host here — the vhost
             // this run provisions ("app.example.com", or a bare "example.com" when
             // the application is served from the apex).
@@ -60,7 +61,7 @@ namespace Identifier.DomainService.Shared
 
             if (!IsValidHostname(domain))
             {
-                _logger.LogWarning("Rejected invalid domain {Domain}", request.CookieDomain);
+                _logger.LogWarning("Rejected invalid domain {Domain}", LogValue.Clean(request.CookieDomain));
                 return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "invalid_domain", $"{request.CookieDomain} is not a valid domain name." } } };
             }
 
@@ -83,6 +84,11 @@ namespace Identifier.DomainService.Shared
             {
                 _logger.LogInformation("Domain {Domain} is already verified; skipping configuration", domain);
                 return new BaseResponse { IsSuccess = true };
+            }
+
+            if (await _projectRepository.IsCustomDomainVerifiedByAnotherProjectAsync(domain, tenantId).ConfigureAwait(false))
+            {
+                return DomainInUseError(domain, tenantId);
             }
 
             var (verifySuccess, verifyMessage) = await VerifyDomainAsync(domain);
@@ -109,15 +115,27 @@ namespace Identifier.DomainService.Shared
                 return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "nginx_configuration_failed", nginxMessage } } };
             }
 
-            _logger.LogInformation("Successfully configured domain {Domain}", request.CookieDomain);
+            _logger.LogInformation("Successfully configured domain {Domain}", LogValue.Clean(request.CookieDomain));
             await UpdateDomainValidationStatusAsync(tenantId, domain, true);
 
             return new BaseResponse { IsSuccess = true };
         }
 
+        // Several projects may add the same custom domain, but only one may verify it. The proxy cannot
+        // tell them apart: once the first project's vhost and certificate are in place, a run for any
+        // other project would find the host configured and pass.
+        private BaseResponse DomainInUseError(string domain, string tenantId)
+        {
+            LogDomainInUse(LogValue.Clean(domain), tenantId);
+            return new BaseResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "domain_in_use", $"The domain {domain} is already used by another project" } } };
+        }
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Domain {Domain} is already verified by another project; setup refused for tenant {TenantId}")]
+        private partial void LogDomainInUse(string domain, string tenantId);
+
         // Domains are stored inconsistently ("https://x", "x", trailing slash,
         // mixed case) — normalize before comparing
-        private static string NormalizeDomain(string? domain) =>
+        internal static string NormalizeDomain(string? domain) =>
             (domain ?? string.Empty)
                 .Trim()
                 .Replace("https://", string.Empty, StringComparison.OrdinalIgnoreCase)
@@ -125,7 +143,7 @@ namespace Identifier.DomainService.Shared
                 .TrimEnd('/')
                 .ToLowerInvariant();
 
-        private static bool IsValidHostname(string domain) =>
+        internal static bool IsValidHostname(string domain) =>
             !string.IsNullOrWhiteSpace(domain)
             && domain.Length <= 253
             && HostnameRegex.IsMatch(domain);
@@ -493,7 +511,7 @@ namespace Identifier.DomainService.Shared
                    // copy. --keep-until-expiring makes a non-interactive re-run reinstall
                    // an existing, unexpired cert rather than erroring on the
                    // reinstall/renew prompt it cannot answer.
-                   $"sudo certbot --webroot -w {IdentifierConstants.CertbotWebrootPath} --installer nginx -d '{domain}' --cert-name '{domain}' --email {IdentifierConstants.CertbotEmail} --agree-tos --keep-until-expiring --redirect --non-interactive -v",
+                   $"sudo certbot --webroot -w {IdentifierConstants.CertbotWebrootPath} --installer nginx -d '{domain}' --cert-name '{domain}' --email {IdentifierConstants.CertbotContact} --agree-tos --keep-until-expiring --redirect --non-interactive -v",
             };
         }
 

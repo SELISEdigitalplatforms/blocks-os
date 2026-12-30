@@ -195,8 +195,11 @@ export class WorkflowListPage {
     }
   }
 
+  /** The first row's name: its first cell without the selection checkbox (column added in 4300f126, #284). */
   async firstRowName(): Promise<string> {
-    return (await this.firstDataRow.locator("td").first().innerText()).trim();
+    return (
+      await this.firstDataRow.locator("td:not(:has([role='checkbox']))").first().innerText()
+    ).trim();
   }
 
   async hasFirstRow(): Promise<boolean> {

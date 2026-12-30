@@ -127,6 +127,7 @@ namespace Api.Controllers.Os
         /// </summary>
         [HttpGet]
         [Authorize]
+        [RootConsoleApi]
         public async Task<ActionResult<GetIntegrationRequestResponse>> GetRequest([FromQuery] string requestId, CancellationToken cancellationToken)
         {
             var (response, errors) = await _connectService.GetRequestAsync(requestId, cancellationToken);
@@ -139,6 +140,7 @@ namespace Api.Controllers.Os
         /// </summary>
         [HttpPost]
         [Authorize]
+        [RootConsoleApi]
         public async Task<ActionResult<CancelIntegrationRequestResponse>> Cancel([FromBody] CancelIntegrationRequest request, CancellationToken cancellationToken)
         {
             var (response, errors) = await _connectService.CancelRequestAsync(request, cancellationToken);

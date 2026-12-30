@@ -670,12 +670,17 @@ namespace Api.Tests.Monitor.Controllers
             // H3 package pin
             var propsPath = LocateDirectoryPackagesProps();
             var props = File.ReadAllText(propsPath);
-            // One version per package (design 6.4): ReleaseDriver.OS 4.0.6 and Genesis.OS 4.7.0, the highest in use
+            // One version per package (design 6.4): ReleaseDriver.OS 4.0.8 and Genesis.OS 4.7.3, the highest in use
             // (monitor was on 4.0.3 / 4.5.7 at the cut-off; Genesis.OS 4.6.6 -> 4.6.7 in 129a9bc3, 4.6.7 -> 4.6.8 in #225;
             // #330 moved both up for several custom domains per repository: Repo.CustomDeploymentUrls and the
-            // driver's GetCustomDomainUsageAsync).
-            props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.6\"");
-            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.0\"");
+            // driver's GetCustomDomainUsageAsync; ReleaseDriver.OS 4.0.6 -> 4.0.7 in 460c2e7e so custom domains save;
+            // 4.0.7 -> 4.0.8 so GetBranches accepts only a full repository name, owner/name;
+            // Genesis.OS 4.7.0 -> 4.7.1 in #378 for the mail attempt fields of MailBoxEntity and MailStatus.Failed;
+            // 4.7.1 -> 4.7.2 for the root tenant guard middleware, Audit by default; 4.7.2 -> 4.7.3 so the guard
+            // fails closed when the tenant lookup finds no tenant; 4.7.3 -> 4.7.5 for the member access check;
+            // 4.7.5 -> 4.7.6 to stay on the version of blocks-iam; 4.7.6 -> 4.7.7 for the callable user rate limit).
+            props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.8\"");
+            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.7\"");
         }
 
         private static string LocateDirectoryPackagesProps()

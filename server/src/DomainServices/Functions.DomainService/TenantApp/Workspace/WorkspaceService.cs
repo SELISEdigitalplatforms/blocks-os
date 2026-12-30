@@ -1,4 +1,3 @@
-using Functions.DomainService.TenantApp.Access;
 using Microsoft.Extensions.Logging;
 
 namespace Functions.DomainService.TenantApp.Workspace
@@ -44,21 +43,16 @@ namespace Functions.DomainService.TenantApp.Workspace
         public const string DraftId = "draft";
 
         private readonly IWorkspaceBlobRepository _blobs;
-        private readonly IWorkspaceCommitRepository _commits;
         private readonly IWorkingCopyRepository _copies;
         private readonly IWorkspaceFileChecker _checker;
         private readonly WorkspaceDrafts _drafts;
-        private readonly IFunctionPermissionService? _permissions;
 
-        /// <param name="permissions">Registers the IAM permission of a function's <c>access.resource</c> on save; null = none (tests).</param>
         /// <param name="logger">Warns when a head or draft names a missing commit; null = none (tests).</param>
-        public WorkspaceService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker, IFunctionPermissionService? permissions = null, ILogger<WorkspaceService>? logger = null)
+        public WorkspaceService(IWorkspaceBlobRepository blobs, IWorkspaceCommitRepository commits, IWorkingCopyRepository copies, IWorkspaceFileChecker checker, ILogger<WorkspaceService>? logger = null)
         {
             _blobs = blobs;
-            _commits = commits;
             _copies = copies;
             _checker = checker;
-            _permissions = permissions;
             _drafts = new WorkspaceDrafts(blobs, commits, copies, logger);
         }
 
@@ -77,7 +71,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         public async Task<WorkspaceFileContent> GetFileAsync(string tenantId, string userId, string path, string? commitId, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             IReadOnlyList<WorkspaceFileRef> files = string.IsNullOrEmpty(commitId)
                 ? (await _drafts.LoadAsync(tenantId, userId, cancellationToken)).Files
                 : await _drafts.FilesOfAsync(tenantId, commitId, cancellationToken, required: true);
@@ -92,12 +86,11 @@ namespace Functions.DomainService.TenantApp.Workspace
             WorkspacePathRules.Require(path);
             content ??= string.Empty;
             var size = WorkspacePathRules.SizeOf(content);
-            if (size > WorkspacePathRules.MaxFileBytes) throw new FunctionAppException(413, FunctionAppCodes.TooLarge, "A file is at most 512 KiB.");
+            if (size > WorkspacePathRules.MaxFileBytes) throw new FunctionAppException(413, FunctionAppCodes.TooLarge, WorkspacePathRules.FileTooLargeMessage);
             var settingsProblem = WorkspaceSettings.Problem(path, content);
             if (settingsProblem is not null) throw FunctionAppException.BadRequest(settingsProblem);
 
             var copy = await _drafts.LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
-            await RegisterPermissionAsync(tenantId, userId, path, content, copy, cancellationToken);
             var hash = await _blobs.PutAsync(tenantId, content, cancellationToken);
             copy.Files.RemoveAll(f => f.Path == path);
             copy.Files.Add(new WorkspaceFileRef { Path = path, Hash = hash, Size = size });
@@ -108,25 +101,10 @@ namespace Functions.DomainService.TenantApp.Workspace
             return new WorkspaceSaveResult(copy.Version, hash, findings);
         }
 
-        /// <summary>
-        /// Before a function settings file with <c>access.resource</c> is stored: its IAM permission exists (a failure
-        /// refuses the save, so a retry does both). A save that then loses to a newer version leaves an unused permission
-        /// with no roles, which the next deploy archives.
-        /// </summary>
-        private async Task RegisterPermissionAsync(string tenantId, string userId, string path, string content, WorkingCopyEntity copy, CancellationToken cancellationToken)
-        {
-            if (_permissions is null || WorkspaceAccessRules.ResourceOf(content) is null) return;
-            var functionId = FunctionResourceUsage.FunctionIdOfSettings(path);
-            if (functionId is null) return;
-            var old = copy.Files.FirstOrDefault(f => f.Path == path);
-            var oldContent = old is null ? null : (await _blobs.GetManyAsync(tenantId, [old.Hash], cancellationToken)).GetValueOrDefault(old.Hash);
-            await _permissions.RegisterAsync(new FunctionSettingsSave(tenantId, userId, functionId, oldContent, content), cancellationToken);
-        }
-
         public async Task<long> DeleteFileAsync(string tenantId, string userId, string path, long expectedVersion, CancellationToken cancellationToken = default)
         {
             RequireUser(userId);
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var copy = await _drafts.LoadForChangeAsync(tenantId, userId, expectedVersion, cancellationToken);
             if (copy.Files.RemoveAll(f => f.Path == path) == 0) throw FunctionAppException.NotFound("No such file.");
             WorkspaceConflictState.Drop(copy, path);
@@ -151,7 +129,7 @@ namespace Functions.DomainService.TenantApp.Workspace
 
         private async Task<long> DiscardFileAsync(string tenantId, string userId, string path, long? expectedVersion, CancellationToken cancellationToken)
         {
-            WorkspacePathRules.Require(path);
+            WorkspacePathRules.RequireExisting(path);
             var copy = expectedVersion is { } version
                 ? await _drafts.LoadForChangeAsync(tenantId, userId, version, cancellationToken)
                 : await _drafts.LoadAsync(tenantId, userId, cancellationToken);
@@ -186,7 +164,7 @@ namespace Functions.DomainService.TenantApp.Workspace
         {
             RequireUser(userId);
             ArgumentNullException.ThrowIfNull(query);
-            if (!string.IsNullOrEmpty(query.Path)) WorkspacePathRules.Require(query.Path);
+            if (!string.IsNullOrEmpty(query.Path)) WorkspacePathRules.RequireExisting(query.Path);
             IReadOnlyList<WorkspaceFileRef> from, to;
             if (string.IsNullOrEmpty(query.From) && string.IsNullOrEmpty(query.To))
             {
@@ -221,7 +199,7 @@ namespace Functions.DomainService.TenantApp.Workspace
             }
             else
             {
-                WorkspacePathRules.Require(path);
+                WorkspacePathRules.RequireExisting(path);
                 copy.Files.RemoveAll(f => f.Path == path);
                 var file = source.FirstOrDefault(f => f.Path == path);
                 if (file is not null) copy.Files.Add(WorkspaceSnapshots.Copy(file));

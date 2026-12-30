@@ -5,6 +5,7 @@ import {
   openNodeLibraryButton,
   openWorkflowList,
   pollRowHasWorkflow,
+  workflowRowOpenCell,
 } from "../../support/workflow-helpers";
 import {
   ConfirmationModalComponent,
@@ -115,7 +116,8 @@ test.describe("workflow", () => {
       ]);
 
       if (await pollRowHasWorkflow(firstRow)) {
-        await firstRow.locator("td").first().click();
+        // Drift from 4300f126 (#284): the first cell is now the row-selection checkbox, which does not open the row.
+        await workflowRowOpenCell(firstRow).click();
         await expect(page).toHaveURL(/\/workflow\/[^/]+$/, { timeout: 15_000 });
         await expect(editor.editorTab).toBeVisible();
 

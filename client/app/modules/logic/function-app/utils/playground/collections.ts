@@ -1,3 +1,5 @@
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import type { Snapshot } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import type { IFunctionSchedule } from "@/modules/logic/function-app/types/settings.types";
 import { parseFunctionSettings, toFunctionEntry } from "@/modules/logic/function-app/utils/settings-files";
@@ -19,6 +21,8 @@ export interface ICollectionEntry {
 export interface IDeployedFunction {
   id: string;
   name: string;
+  /** From the function's settings; no settings file = private. */
+  visibility: "public" | "signed-in" | "private";
   entries: ICollectionEntry[];
   /** The input check (JSON Schema) of the function, if its settings have one. */
   schema: unknown;
@@ -26,12 +30,19 @@ export interface IDeployedFunction {
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
+/** A route from a settings file may miss its path or method (the file is user-edited): path falls back to "/", method to GET. */
+const routePath = (route: { path?: unknown } | null | undefined) => (typeof route?.path === "string" && route.path !== "" ? route.path : "/");
+const routeMethod = (route: { method?: unknown } | null | undefined) => (typeof route?.method === "string" && route.method.trim() !== "" ? route.method.trim() : "GET");
+
 const httpEntries = (id: string, routes: { method: string; path: string }[]): ICollectionEntry[] => {
   if (routes.length === 0) return [{ key: `${id}:http`, kind: "http", label: "POST", method: "POST", path: `/${id}`, actionName: null, scheduleIndex: null }];
-  return routes.map((route, index) => ({ key: `${id}:http:${index}`, kind: "http", label: route.method, method: route.method, path: route.path, actionName: null, scheduleIndex: null }));
+  return routes.map((route, index) => {
+    const method = routeMethod(route);
+    return { key: `${id}:http:${index}`, kind: "http", label: method, method, path: routePath(route), actionName: null, scheduleIndex: null };
+  });
 };
 
-const entriesOf = (id: string, content: string | undefined): { name: string; entries: ICollectionEntry[]; schema: unknown } => {
+const entriesOf = (id: string, content: string | undefined): Omit<IDeployedFunction, "id"> => {
   const settings = parseFunctionSettings(content);
   const fn = toFunctionEntry(id, settings);
   const entries: ICollectionEntry[] = [];
@@ -48,10 +59,10 @@ const entriesOf = (id: string, content: string | undefined): { name: string; ent
     );
   }
   if (fn.triggers.includes("websocket")) {
-    const path = fn.routes[0]?.path ?? `/${id}`;
+    const path = typeof fn.routes[0]?.path === "string" && fn.routes[0].path !== "" ? fn.routes[0].path : `/${id}`;
     entries.push({ key: `${id}:ws`, kind: "websocket", label: path, method: "GET", path, actionName: null, scheduleIndex: null });
   }
-  return { name: fn.name, entries, schema: settings.schema };
+  return { name: fn.name, visibility: fn.visibility, entries, schema: settings.schema };
 };
 
 /** The functions of the live version, sorted, each with what can be started (from its settings file). */
@@ -61,10 +72,14 @@ export const deployedFunctions = (snapshot: Snapshot | null): IDeployedFunction[
   return ids.map((id) => ({ id, ...entriesOf(id, snapshot.get(functionSettingsFile(id))) }));
 };
 
-/** A new tab for one entry of a function. */
+/**
+ * A new tab for one entry of a function. Auth starts as the function needs it: Key only for a public function, a
+ * Bearer token for a private one.
+ */
 export const draftOfEntry = (fn: IDeployedFunction, entry: ICollectionEntry): IRequestDraft => {
   const withBody = entry.kind === "action" || (entry.kind === "http" && hasBody(entry.method));
   return newDraft({
+    authMode: fn.visibility === "public" ? "none" : "bearer",
     kind: entry.kind,
     functionId: fn.id,
     method: entry.method,
@@ -82,7 +97,7 @@ const schemaOf = (value: unknown): JsonSchema | null => (value && typeof value =
 
 const typeText = (schema: JsonSchema) => {
   const type = Array.isArray(schema.type) ? schema.type.join(" | ") : String(schema.type ?? "any");
-  return typeof schema.minItems === "number" ? `${type} (at least ${schema.minItems})` : type;
+  return typeof schema.minItems === "number" ? tStatic(FUNCTION_APP_MODULE, "PG.SCHEMA_AT_LEAST", { type, min: schema.minItems }) : type;
 };
 
 /** "Expected input": `name: type` lines from the function's JSON Schema, nested by two spaces; empty without schema. */

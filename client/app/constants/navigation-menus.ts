@@ -22,6 +22,7 @@ import {
   Link2,
   Lock,
   Mail,
+  Megaphone,
   Network,
   Package,
   Plug,
@@ -131,6 +132,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.SECRET");
         },
         path: "/app/secret-management/secret",
+        feature: "secrets",
         icon: KeyRound,
         get desc() {
           return navText("NAVIGATION_MENUS.SECURELY_MANAGE_API_AND_SERVICE");
@@ -143,6 +145,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.MY_SERVICES");
         },
         path: "/app/secret-management/my-services",
+        feature: "services",
         icon: Layers,
         get desc() {
           return navText("NAVIGATION_MENUS.SERVICE_LEVEL_SECRETS_AND_CONFIGURATIONS");
@@ -155,6 +158,7 @@ export const navigationMenus: Menu[] = [
         },
         type: "menu",
         path: "/app/secret-management/oidc",
+        feature: "oidc",
         icon: ShieldCheck,
         get desc() {
           return navText("NAVIGATION_MENUS.OPENID_CONNECT_CONFIGURATIONS_AND_CLIENTS");
@@ -166,6 +170,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.CLIENT_CREDENTIALS");
         },
         path: "/app/secret-management/client-credentials",
+        feature: "client-credentials",
         icon: Fingerprint,
         get desc() {
           return navText("NAVIGATION_MENUS.MANAGE_CLIENT_CREDENTIALS_AND_ACCESS");
@@ -178,6 +183,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.IDENTITY_PROVIDER");
         },
         path: "/app/secret-management/identity-providers",
+        feature: "identity-providers",
         icon: Building2,
         get desc() {
           return navText("NAVIGATION_MENUS.CONFIGURE_IDENTITY_PROVIDERS_AND_FEDERATION");
@@ -191,6 +197,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.EXTERNAL_IDP");
         },
         path: "/app/secret-management/external-idp",
+        feature: "external-idp",
         icon: Globe,
         get desc() {
           return navText("NAVIGATION_MENUS.EXTERNAL_IDENTITY_PROVIDERS_CERTIFICATES");
@@ -203,6 +210,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.CAPTCHA");
         },
         path: "/app/secret-management/captcha",
+        feature: "captcha",
         icon: ShieldAlert,
         get desc() {
           return navText("NAVIGATION_MENUS.BOT_PROTECTION_CONFIGURATION");
@@ -215,6 +223,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.MFA");
         },
         path: "/app/secret-management/mfa",
+        feature: "mfa",
         icon: Smartphone,
         get desc() {
           return navText("NAVIGATION_MENUS.MULTI_FACTOR_AUTHENTICATION_SETTINGS");
@@ -241,6 +250,7 @@ export const navigationMenus: Menu[] = [
           return navText("common:EMAIL");
         },
         path: "/app/secret-management/email",
+        feature: "email",
         icon: Mail,
         get desc() {
           return navText("NAVIGATION_MENUS.EMAIL_PROVIDER_CONFIGURATION");
@@ -253,6 +263,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.NOTIFICATION");
         },
         path: "/app/secret-management/notification",
+        feature: "notification",
         icon: Bell,
         get desc() {
           return navText("NAVIGATION_MENUS.PUSH_NOTIFICATION_SETTINGS");
@@ -265,6 +276,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.ACTIONS");
         },
         path: "/app/secret-management/actions",
+        feature: "actions",
         icon: Zap,
         get desc() {
           return navText("NAVIGATION_MENUS.CHOOSE_WHAT_RUNS_WHEN_SOMETHING_HAPPENS");
@@ -277,6 +289,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.WEBHOOKS");
         },
         path: "/app/secret-management/webhooks",
+        feature: "webhooks",
         icon: Webhook,
         get desc() {
           return navText("NAVIGATION_MENUS.SEND_ACTIONS_TO_YOUR_OWN_SYSTEMS");
@@ -302,6 +315,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.INTEGRATIONS");
         },
         path: "/app/secret-management/integration",
+        feature: "integrations",
         icon: Plug,
         get desc() {
           return navText("NAVIGATION_MENUS.SET_UP_THIS_PROJECTS_BLOCKS");
@@ -338,6 +352,7 @@ export const navigationMenus: Menu[] = [
           return navText("common:SETTINGS");
         },
         path: "/app/iam/settings",
+        feature: "iam-settings",
         icon: SlidersHorizontal,
         get desc() {
           return navText("NAVIGATION_MENUS.TENANT_IAM_AUTH_ORGANIZATION");
@@ -354,6 +369,7 @@ export const navigationMenus: Menu[] = [
         // pathname.startsWith(menu.path), and detail pages live at
         // "/iam/user-detail/:id" which does not start with "/iam/users".
         path: "/app/iam/user",
+        feature: "users",
         icon: Users,
         get desc() {
           return navText("NAVIGATION_MENUS.MANAGE_USERS");
@@ -369,6 +385,7 @@ export const navigationMenus: Menu[] = [
         // pathname.startsWith(menu.path), and detail pages live at
         // "/iam/organization-detail/:orgId" which does not start with "/iam/organizations".
         path: "/app/iam/organization",
+        feature: "organizations",
         icon: Building2,
         get desc() {
           return navText("NAVIGATION_MENUS.MANAGE_ORGANIZATIONS");
@@ -384,6 +401,7 @@ export const navigationMenus: Menu[] = [
         // pathname.startsWith(menu.path), and detail pages live at
         // "/iam/role-detail/:id" which does not start with "/iam/roles".
         path: "/app/iam/role",
+        feature: "roles",
         icon: ShieldCheck,
         get desc() {
           return navText("NAVIGATION_MENUS.MANAGE_ROLES");
@@ -399,6 +417,7 @@ export const navigationMenus: Menu[] = [
         // pathname.startsWith(menu.path), and detail pages live at
         // "/iam/permission-detail/:id" which does not start with "/iam/permissions".
         path: "/app/iam/permission",
+        feature: "permissions",
         icon: Lock,
         get desc() {
           return navText("NAVIGATION_MENUS.MANAGE_PERMISSIONS");
@@ -411,6 +430,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.DATA_ACCESS");
         },
         path: "/app/iam/data-access",
+        feature: "data-access",
         icon: Database,
         get desc() {
           return navText("NAVIGATION_MENUS.MANAGE_UPDATE_ACCESS_FOR_PLATFORM");
@@ -427,6 +447,7 @@ export const navigationMenus: Menu[] = [
         // It shares the "/app/iam/signup-link" prefix with the hidden activity route below,
         // but neither path is a prefix of the other, so expansion highlights exactly one.
         path: "/app/iam/signup-link-configurations",
+        feature: "signup-links",
         icon: Ticket,
         get desc() {
           return navText("NAVIGATION_MENUS.MANAGE_CONFIGURATIONS_THAT_ONE_CLICK");
@@ -462,6 +483,7 @@ export const navigationMenus: Menu[] = [
       {
         id: "data-console__data-gateway",
         type: "menu",
+        feature: "data-gateway",
         get name() {
           return navText("NAVIGATION_MENUS.DATA_GATEWAY");
         },
@@ -478,6 +500,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.STORAGE");
         },
         path: "/app/storage",
+        feature: "storage",
         icon: Layers,
         get desc() {
           return navText("NAVIGATION_MENUS.FILE_AND_OBJECT_STORAGE");
@@ -497,6 +520,7 @@ export const navigationMenus: Menu[] = [
       return navText("NAVIGATION_MENUS.EMAIL_MANAGEMENT");
     },
     path: "/app/email-management",
+    feature: "email-management",
     icon: Mail,
     get desc() {
       return navText("NAVIGATION_MENUS.MANAGE_EMAIL_TEMPLATES_AND_MAILBOX");
@@ -520,6 +544,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.USAGE");
         },
         path: "/app/lmt/usage",
+        feature: "traces",
         icon: BarChart3,
         get desc() {
           return navText("NAVIGATION_MENUS.MONITOR_API_CALL_METRICS");
@@ -532,6 +557,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.TRACING");
         },
         path: "/app/lmt/tracing",
+        feature: "traces",
         icon: GitBranch,
         get desc() {
           return navText("NAVIGATION_MENUS.TRACE_REQUESTS_ACROSS_SERVICES");
@@ -544,6 +570,7 @@ export const navigationMenus: Menu[] = [
           return navText("NAVIGATION_MENUS.LOGS");
         },
         path: "/app/lmt/logs",
+        feature: "logs",
         icon: ScrollText,
         get desc() {
           return navText("NAVIGATION_MENUS.SEARCH_AND_VIEW_APPLICATION_LOGS");
@@ -567,37 +594,72 @@ export const navigationMenus: Menu[] = [
   },
 ];
 
+const platformAdminTenantsMenu: Menu = {
+  id: "platform-admin-tenants",
+  type: "menu",
+  get name() {
+    return navText("NAVIGATION_MENUS.ALL_TENANTS");
+  },
+  path: "/app/platform-admin/tenants",
+  feature: "tenants",
+  icon: Building2,
+  get desc() {
+    return navText("NAVIGATION_MENUS.EVERY_TENANT_ON_THE_PLATFORM");
+  },
+};
+
+const platformAdminBannersMenu: Menu = {
+  id: "platform-admin-banners",
+  type: "menu",
+  get name() {
+    return navText("NAVIGATION_MENUS.BANNERS");
+  },
+  path: "/app/platform-admin/banners",
+  feature: "banners",
+  icon: Megaphone,
+  get desc() {
+    return navText("NAVIGATION_MENUS.NOTICES_AT_THE_TOP_OF_EVERY_BLOCKS_APP");
+  },
+};
+
+/** A fresh parent menu each time, so its name and description stay getters (read when the sidebar renders). */
+const platformAdminMenu = (children: Menu[]): Menu => ({
+  id: "platform-admin",
+  type: "menu",
+  get name() {
+    return navText("NAVIGATION_MENUS.PLATFORM_ADMIN");
+  },
+  path: "/app/platform-admin",
+  icon: ShieldCheck,
+  get desc() {
+    return navText("NAVIGATION_MENUS.MANAGE_THE_WHOLE_PLATFORM");
+  },
+  children,
+});
+
 /**
- * The platform admin's menus. Kept out of {@link navigationMenus} on purpose: only the
- * environment sidebar (`ScopedDashboardRoute`) adds them, and only after the server has said the
- * caller is a platform admin, so no other consumer of the menu list can ever show them.
+ * The platform admin's menus, with every page. Kept out of {@link navigationMenus} on purpose:
+ * only the environment sidebar (`ScopedDashboardRoute`) adds them, through
+ * {@link platformAdminMenusFor}, and only after the server has said the caller is a platform
+ * admin, so no other consumer of the menu list can ever show them.
  */
 export const platformAdminMenus: Menu[] = [
   { type: "separator", id: "separator-platform-admin" },
-  {
-    id: "platform-admin",
-    type: "menu",
-    get name() {
-      return navText("NAVIGATION_MENUS.PLATFORM_ADMIN");
-    },
-    path: "/app/platform-admin",
-    icon: ShieldCheck,
-    get desc() {
-      return navText("NAVIGATION_MENUS.MANAGE_THE_WHOLE_PLATFORM");
-    },
-    children: [
-      {
-        id: "platform-admin-tenants",
-        type: "menu",
-        get name() {
-          return navText("NAVIGATION_MENUS.ALL_TENANTS");
-        },
-        path: "/app/platform-admin/tenants",
-        icon: Building2,
-        get desc() {
-          return navText("NAVIGATION_MENUS.EVERY_TENANT_ON_THE_PLATFORM");
-        },
-      },
-    ],
-  },
+  platformAdminMenu([platformAdminTenantsMenu, platformAdminBannersMenu]),
 ];
+
+/**
+ * The platform admin's menus for what the server granted: All tenants with read-tenants, Banners
+ * with manage-banners, and nothing without either.
+ */
+export const platformAdminMenusFor = (access: {
+  canReadTenants: boolean;
+  canManageBanners: boolean;
+}): Menu[] => {
+  const children = [
+    ...(access.canReadTenants ? [platformAdminTenantsMenu] : []),
+    ...(access.canManageBanners ? [platformAdminBannersMenu] : []),
+  ];
+  if (children.length === 0) return [];
+  return [{ type: "separator", id: "separator-platform-admin" }, platformAdminMenu(children)];
+};

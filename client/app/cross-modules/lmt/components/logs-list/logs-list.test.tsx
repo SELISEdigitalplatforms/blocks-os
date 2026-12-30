@@ -1,10 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   initialLogs: [] as unknown[],
   isLoading: false,
+  hasError: false,
+  retry: vi.fn(),
   hasTopMore: false,
   fetchOldLogs: vi.fn(),
   fetchNewLogs: vi.fn(),
@@ -19,6 +21,8 @@ vi.mock("../../hooks/use-logs", () => ({
     return {
       initialLogs: h.initialLogs,
       isLoading: h.isLoading,
+      hasError: h.hasError,
+      retry: h.retry,
       hasTopMore: h.hasTopMore,
       fetchOldLogs: h.fetchOldLogs,
       fetchNewLogs: h.fetchNewLogs,
@@ -89,6 +93,7 @@ describe("LogsList", () => {
     vi.clearAllMocks();
     h.initialLogs = [];
     h.isLoading = false;
+    h.hasError = false;
     h.hasTopMore = false;
     h.serviceNames = [];
     h.scrollMounts = 0;
@@ -151,6 +156,16 @@ describe("LogsList", () => {
     const { container } = renderWithContext({});
     expect(container.querySelectorAll("[class*='rounded-lg']").length).toBeGreaterThan(0);
     expect(screen.queryByTestId("infinite-scroll")).toBeNull();
+  });
+
+  it("shows an error with a retry, not an empty list, when the logs fail to load", () => {
+    h.hasError = true;
+    renderWithContext({});
+    expect(screen.getByText("Couldn't load the logs.")).toBeTruthy();
+    expect(screen.queryByTestId("infinite-scroll")).toBeNull();
+
+    fireEvent.click(screen.getByText("Try again"));
+    expect(h.retry).toHaveBeenCalledTimes(1);
   });
 
   it("renders the infinite scroll list when logs are ready", () => {

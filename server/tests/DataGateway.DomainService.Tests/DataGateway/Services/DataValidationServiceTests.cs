@@ -279,6 +279,16 @@ public class DataValidationServiceTests
         filter[nameof(DataValidation.FieldName)].AsBsonRegularExpression.Pattern.Should().Be("kw");
     }
 
+    [Theory]
+    [InlineData("[", @"\[")]
+    [InlineData(".*", @"\.\*")]
+    public void GetFilter_Keyword_IsMatchedAsText(string typed, string pattern)
+    {
+        var filter = InvokeGetFilter(new GetDataValidationListRequest { Keyword = typed });
+
+        filter[nameof(DataValidation.FieldName)].AsBsonRegularExpression.Should().Be(new BsonRegularExpression(pattern, "i"));
+    }
+
     [Fact]
     public void GetFilter_FieldNameAndKeyword_ExactMatchWins_NoDuplicate()
     {

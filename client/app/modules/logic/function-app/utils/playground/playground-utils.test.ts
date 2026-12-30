@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { runTests } from "@/modules/logic/function-app/utils/playground/assertions";
 import { buildCall } from "@/modules/logic/function-app/utils/playground/build-call";
-import { deployedFunctions, schemaLines } from "@/modules/logic/function-app/utils/playground/collections";
+import { deployedFunctions, draftOfEntry, schemaLines } from "@/modules/logic/function-app/utils/playground/collections";
 import { addHistory, loadHistory, saveHistory, type IHistoryEntry } from "@/modules/logic/function-app/utils/playground/history";
-import { addressOf, changesData, defaultAuthMode, isSameFunctionHost, newDraft, routeParams, splitAddress, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
-import { toSavedInput } from "@/modules/logic/function-app/utils/playground/saved";
+import { fillPath, routeParamList, addressOf, changesData, newDraft, normalizeAuthMode, routeParams, splitAddress, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
+import { draftOfSaved, toSavedInput } from "@/modules/logic/function-app/utils/playground/saved";
 import { hideToken, snippetFor, SNIPPET_LANGUAGES } from "@/modules/logic/function-app/utils/playground/snippets";
 import { missingVariables, substitute, variableValues } from "@/modules/logic/function-app/utils/playground/variables";
 
@@ -12,16 +12,18 @@ const SECRET = "secret-token-123";
 const ORDERS = "/orders/:id";
 const row = (name: string, value: string, enabled = true): IKeyValue => ({ id: name, name, value, enabled });
 const values = variableValues([
-  { id: "1", name: "orderId", initial: "o-1", current: "" },
-  { id: "2", name: "include", initial: "items", current: "items,totals" },
+  { id: "1", name: "orderId", value: "o-1" },
+  { id: "2", name: "include", value: "items,totals" },
 ]);
 
 describe("variables", () => {
-  it("fills {{name}} with the current value, else the starting value, and leaves unknown names", () => {
+  it("fills {{name}} with its value and leaves unknown names", () => {
     expect(substitute("/o/{{orderId}}?i={{ include }}&x={{nope}}", values)).toBe("/o/o-1?i=items,totals&x={{nope}}");
     expect(missingVariables(["{{nope}} {{orderId}}"], values)).toEqual(["nope"]);
   });
 });
+
+const OPTIONAL_PATH = "/start/:id?";
 
 describe("request model", () => {
   it("finds route params once and splits a typed query into rows", () => {
@@ -30,6 +32,22 @@ describe("request model", () => {
     expect(path).toBe("/orders");
     expect(params?.map((item) => [item.name, item.value])).toEqual([["limit", "5"], ["q", "a b"]]);
     expect(addressOf({ path: "/orders", params: [row("a", "1"), row("b", "2", false)] })).toBe("/orders?a=1");
+  });
+
+  it("optional :name? params: listed as optional, dropped from the URL when empty, kept apart from the query", () => {
+    expect(routeParamList(OPTIONAL_PATH)).toEqual([{ name: "id", optional: true }]);
+    expect(routeParamList("/a/:b/:c?")).toEqual([{ name: "b", optional: false }, { name: "c", optional: true }]);
+    expect(routeParams("/start/:id?x=1")).toEqual(["id"]);
+    expect(fillPath(OPTIONAL_PATH, {})).toBe("/start");
+    expect(fillPath(OPTIONAL_PATH, { id: "4 2" })).toBe("/start/4%202");
+    expect(fillPath("/a/:b?/:c?", { c: "2" })).toBe("/a");
+    expect(fillPath("/a/:b?/:c?", { b: "1", c: "2" })).toBe("/a/1/2");
+    expect(fillPath("/a/:b", {})).toBe("/a/:b");
+    const typed = splitAddress(OPTIONAL_PATH);
+    expect(typed.path).toBe(OPTIONAL_PATH);
+    expect(typed.params).toBeNull();
+    expect(splitAddress("/start/:id??x=1").path).toBe(OPTIONAL_PATH);
+    expect(splitAddress("/start/:id?x=1").path).toBe("/start/:id");
   });
 
   it("bulk edit reads name: value lines and // turns a row off", () => {
@@ -47,6 +65,12 @@ describe("request model", () => {
 });
 
 describe("buildCall", () => {
+  it("leaves out an optional path param that has no value, and fills it when set", () => {
+    const base = { method: "GET" as const, path: OPTIONAL_PATH, authMode: "none" as const };
+    expect(buildCall(newDraft(base), values).path).toBe("/start");
+    expect(buildCall(newDraft({ ...base, pathValues: { id: "42" } }), values).path).toBe("/start/42");
+  });
+
   it("fills path params and variables, keeps only enabled params, and sets JSON content type", () => {
     const spec = buildCall(
       newDraft({
@@ -71,22 +95,13 @@ describe("buildCall", () => {
     expect(buildCall(newDraft({ authMode: "none", token: SECRET }), values).headers.Authorization).toBeUndefined();
   });
 
-  it("Signed in as me sends cookies and no Authorization; the other modes send no cookies", () => {
-    const cookie = buildCall(newDraft({ authMode: "cookie", token: SECRET }), values);
-    expect(cookie.withCookies).toBe(true);
-    expect(cookie.headers.Authorization).toBeUndefined();
-    expect(buildCall(newDraft({ authMode: "none" }), values).withCookies).toBe(false);
-    expect(buildCall(newDraft({ authMode: "bearer", token: SECRET }), values).withCookies).toBe(false);
-  });
-
-  it("cookie sign-in is the default only on the host that serves /api/fn", () => {
-    const consoleHost = "https://console.example.com";
-    expect(isSameFunctionHost("", consoleHost)).toBe(true);
-    expect(isSameFunctionHost("https://app.example.com", "https://app.example.com")).toBe(true);
-    expect(isSameFunctionHost("https://blocksapi.example.com", consoleHost)).toBe(false);
-    expect(isSameFunctionHost("not a url", consoleHost)).toBe(false);
-    expect(defaultAuthMode(true)).toBe("cookie");
-    expect(defaultAuthMode(false)).toBe("none");
+  it("an old saved or history request in the removed cookie mode opens as Bearer token", () => {
+    expect(newDraft().authMode).toBe("bearer");
+    expect(newDraft({ authMode: "cookie" as never }).authMode).toBe("bearer");
+    expect(newDraft({ authMode: "none" }).authMode).toBe("none");
+    expect(normalizeAuthMode("cookie")).toBe("bearer");
+    expect(normalizeAuthMode(undefined)).toBe("bearer");
+    expect(draftOfSaved({ ...toSavedInput(newDraft(), "Old", null), authMode: "cookie" as never, id: "s1", version: 1 } as never).authMode).toBe("bearer");
   });
 
   it("sends form fields as url-encoded text", () => {
@@ -166,6 +181,21 @@ describe("history and saved requests keep no sign-in data", () => {
     expect(input.authMode).toBe("bearer");
     expect(JSON.stringify(input)).not.toContain(SECRET);
   });
+
+  it("a saved request holds only the request: no tests, settings, token or answer", () => {
+    const withExtras = { ...sent, tests: [{ id: "t", kind: "status" as const, path: "", value: "200" }], settings: { timeoutMs: 5000, followRedirects: false } };
+    const input = toSavedInput(withExtras, "Order", "f1");
+    expect(Object.keys(input).sort((a, b) => a.localeCompare(b))).toEqual(
+      ["actionName", "authMode", "body", "bodyMode", "folderId", "formFields", "functionId", "headers", "kind", "method", "name", "params", "path", "scheduleIndex"].sort((a, b) => a.localeCompare(b)),
+    );
+  });
+
+  it("an old saved request with tests, settings and examples still opens", () => {
+    const old = { id: "s1", version: 3, name: "n", folderId: null, kind: "http", functionId: null, method: "GET", path: "/x", params: [], headers: [], bodyMode: "none", body: "", formFields: [], authMode: "none", tests: [{ kind: "status" }], settings: { timeoutMs: 1, followRedirects: false }, examples: [{ name: "e" }] };
+    const draft = draftOfSaved(old as unknown as Parameters<typeof draftOfSaved>[0]);
+    expect(draft.path).toBe("/x");
+    expect(draft.tests).toEqual([]);
+  });
 });
 
 describe("collections", () => {
@@ -181,5 +211,24 @@ describe("collections", () => {
     expect(schemaLines(create.schema)).toEqual(["qty: number"]);
     expect(signup.entries.map((entry) => entry.kind)).toEqual(["action", "schedule", "websocket"]);
     expect(deployedFunctions(null)).toEqual([]);
+  });
+
+  it("a new tab starts with Key only for a public function and a Bearer token for a private one (or no settings)", () => {
+    const snapshot = new Map([
+      ["functions/hello.ts", "x"],
+      [".blocks/functions/hello.json", JSON.stringify({ visibility: "public" })],
+      ["functions/orders.ts", "x"],
+      [".blocks/functions/orders.json", JSON.stringify({ visibility: "private" })],
+      ["functions/plain.ts", "x"],
+    ]);
+    const [hello, orders, plain] = deployedFunctions(snapshot);
+    expect(draftOfEntry(hello, hello.entries[0]).authMode).toBe("none");
+    expect(draftOfEntry(orders, orders.entries[0]).authMode).toBe("bearer");
+    expect(draftOfEntry(plain, plain.entries[0]).authMode).toBe("bearer");
+  });
+
+  it("a saved request keeps its stored auth mode", () => {
+    const saved = { id: "s1", version: 1, name: "n", folderId: null, kind: "http", functionId: "hello", method: "GET", path: "/hello", params: [], headers: [], bodyMode: "none", body: "", formFields: [], authMode: "bearer", tests: [] };
+    expect(draftOfSaved(saved as unknown as Parameters<typeof draftOfSaved>[0]).authMode).toBe("bearer");
   });
 });

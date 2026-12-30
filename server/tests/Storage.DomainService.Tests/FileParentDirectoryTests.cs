@@ -90,11 +90,17 @@ public sealed class FileParentDirectoryTests : IDisposable
         FileParentDirectory.Resolve(directoryId, legacy).Should().Be(expected);
     }
 
-    // get-files-info
+    // get-files-info: an impersonated session, whose page comes straight from the repository
+
+    private static void Impersonate() => BlocksContext.SetContext(BlocksContext.Create(
+        tenantId: "tenant-1", roles: ["clouduser"], userId: "user-1", isAuthenticated: true, requestUri: "/files",
+        organizationId: "org-1", expireOn: DateTime.UtcNow.AddHours(1), email: "user@example.com", permissions: [],
+        userName: "user", phoneNumber: "", displayName: "User", oauthToken: "", originalTenantId: "root", impersonated: true));
 
     [Fact]
     public async Task GetFilesInfo_resolves_each_item_and_keeps_count_and_order_H3_C12()
     {
+        Impersonate();
         var items = new List<GetFile>
         {
             new() { ItemId = "f-3", StoredDirectoryId = "dir-A" },
@@ -118,6 +124,7 @@ public sealed class FileParentDirectoryTests : IDisposable
     [Fact]
     public async Task GetFilesInfo_keeps_a_null_page_null_C12()
     {
+        Impersonate();
         var query = new GetFilesInfoRequest { Page = 0, PageSize = 10 };
         _fileRepository
             .Setup(r => r.GetFilesInfoAsync<GetFile, GetFilesInfoRequest>(query))

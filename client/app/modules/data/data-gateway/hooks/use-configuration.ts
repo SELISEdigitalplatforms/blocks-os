@@ -1,4 +1,7 @@
-import { IImportFile } from "@/modules/data/data-gateway/models/schema-import-export-notification";
+import {
+  IImportFile,
+  ISchemaDataExportPayload,
+} from "@/modules/data/data-gateway/models/schema-import-export-notification";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -28,6 +31,8 @@ import {
   configurationService,
 } from "@/modules/data/data-gateway/services/configuration.service";
 import { HttpError } from "@/modules/data/lib/http";
+import { useCan } from "@/lib/feature-access/feature-access-context";
+import type { IDataImportPayload } from "@/modules/data/data-gateway/models/data-import";
 import { normalizeSchemaFields } from "@/modules/data/data-gateway/utils/schema-normalization";
 import { variableFieldsOf } from "@/modules/data/data-gateway/utils/variable-syntax";
 
@@ -47,6 +52,16 @@ export const useGetDataServiceConfiguration = ({ enabled = true }: { enabled?: b
 };
 
 /**
+ * The introspection goes through the gateway like any query, so it needs an operation on records
+ * (SPEC37 Appendix B). Without one it would only be refused: the readers show what they show
+ * without an answer.
+ */
+const useCanIntrospect = () => {
+  const can = useCan();
+  return can("data-gateway", "read-records") || can("data-gateway", "change-records");
+};
+
+/**
  * Re-reads the schema the gateway now serves into the caches the schema
  * preview, playground and explorer read from. Called after the live version
  * changes (publish or rollback).
@@ -55,28 +70,31 @@ const refreshServedSchema = async (
   queryClient: ReturnType<typeof useQueryClient>,
   projectKey: string,
   projectShortKey: string,
+  canIntrospect: boolean,
 ) => {
-  const rawIntrospection = await configurationService.executeGraphQLOperation(
-    getIntrospectionQuery(),
-  );
-
-  // Readers (schema preview, playground drawer) key the raw introspection by tenantId,
-  // while the client-schema query is keyed by slug — write each under its reader's key.
-  if (projectKey) {
-    queryClient.setQueryData(
-      ["graphql-raw-introspection", projectKey],
-      rawIntrospection,
+  if (canIntrospect) {
+    const rawIntrospection = await configurationService.executeGraphQLOperation(
+      getIntrospectionQuery(),
     );
-  }
 
-  if (projectShortKey) {
-    const introspectionData = (rawIntrospection as {
-      data: IntrospectionQuery;
-    }).data;
-    queryClient.setQueryData(
-      ["graphql-introspection", projectShortKey],
-      buildClientSchema(introspectionData),
-    );
+    // Readers (schema preview, playground drawer) key the raw introspection by tenantId,
+    // while the client-schema query is keyed by slug — write each under its reader's key.
+    if (projectKey) {
+      queryClient.setQueryData(
+        ["graphql-raw-introspection", projectKey],
+        rawIntrospection,
+      );
+    }
+
+    if (projectShortKey) {
+      const introspectionData = (rawIntrospection as {
+        data: IntrospectionQuery;
+      }).data;
+      queryClient.setQueryData(
+        ["graphql-introspection", projectShortKey],
+        buildClientSchema(introspectionData),
+      );
+    }
   }
 
   await queryClient.invalidateQueries({
@@ -97,6 +115,7 @@ export const useSchemasReload = () => {
   const selectedProject = useProjectStore().selectedProject;
   const projectShortKey = selectedProject?.tenantSlug || "";
   const projectKey = selectedProject?.tenantId || "";
+  const canIntrospect = useCanIntrospect();
 
   return useMutation({
     mutationFn: () => configurationService.reloadSchemas(),
@@ -105,7 +124,7 @@ export const useSchemasReload = () => {
       // is still current.
       if (error) return;
 
-      await refreshServedSchema(queryClient, projectKey, projectShortKey);
+      await refreshServedSchema(queryClient, projectKey, projectShortKey, canIntrospect);
       await queryClient.invalidateQueries({
         queryKey: ["unadapted-change-logs", projectKey],
       });
@@ -139,11 +158,12 @@ export const useSchemaRollback = () => {
   const selectedProject = useProjectStore().selectedProject;
   const projectShortKey = selectedProject?.tenantSlug || "";
   const projectKey = selectedProject?.tenantId || "";
+  const canIntrospect = useCanIntrospect();
 
   return useMutation({
     mutationFn: (version: number) => configurationService.rollbackSchemaVersion(version),
     onSuccess: async () => {
-      await refreshServedSchema(queryClient, projectKey, projectShortKey);
+      await refreshServedSchema(queryClient, projectKey, projectShortKey, canIntrospect);
       await queryClient.invalidateQueries({
         queryKey: ["unadapted-change-logs", projectKey],
       });
@@ -795,6 +815,21 @@ export const useSchemaExport = () => {
   });
 };
 
+/** Starts a schema data export (`POST schema-exchange/export-data`). */
+export const useSchemaDataExport = () => {
+  return useMutation({
+    mutationFn: (payload: ISchemaDataExportPayload) =>
+      configurationService.exportSchemaData(payload),
+  });
+};
+
+/** Starts a data import from an uploaded file (`POST schema-exchange/import-data`). */
+export const useDataImport = () => {
+  return useMutation({
+    mutationFn: (payload: IDataImportPayload) => configurationService.importData(payload),
+  });
+};
+
 /**
  * Fetches the GraphQL introspection schema from the gateway and builds
  * a traversable GraphQLSchema object for autocompletion.
@@ -803,6 +838,7 @@ export const useGraphQLIntrospection = (options: {
   projectShortKey: string;
   enabled?: boolean;
 }) => {
+  const canIntrospect = useCanIntrospect();
   return useQuery({
     queryKey: ["graphql-introspection", options.projectShortKey],
     queryFn: async () => {
@@ -813,7 +849,7 @@ export const useGraphQLIntrospection = (options: {
       const introspectionData = (result as { data: IntrospectionQuery }).data;
       return buildClientSchema(introspectionData);
     },
-    enabled: (options.enabled ?? true) && !!options.projectShortKey,
+    enabled: canIntrospect && (options.enabled ?? true) && !!options.projectShortKey,
     staleTime: 5 * 60 * 1000, // Cache for 5 minutes
     retry: 1,
   });
@@ -824,13 +860,14 @@ export const useRawIntrospectionQuery = (options: {
   projectKey: string;
   enabled?: boolean;
 }) => {
+  const canIntrospect = useCanIntrospect();
   return useQuery({
     queryKey: ["graphql-raw-introspection", options.projectKey],
     queryFn: () =>
       configurationService.executeGraphQLOperation(
         getIntrospectionQuery(),
       ),
-    enabled: !!options.projectKey && (options.enabled ?? true),
+    enabled: canIntrospect && !!options.projectKey && (options.enabled ?? true),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 30 * 60 * 1000,
     retry: 1,

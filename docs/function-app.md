@@ -17,7 +17,8 @@ runs, logs, monitor data and deploy history.
 - Since 2026-12-02 every tenant runs on the Function App (user decision: hard switch, no sandbox). The old runner
   (`sandbox/`), its OS run path and the old functions console are removed. There is no per-tenant switch and no
   rollback to the old path; an old `Runtime` field in `FunctionAppTenants` is ignored.
-- Actions always go to the tenant inbox `fn:{<tenantId>}:in` on the tenant pods' Redis (nothing deployed = dropped, logged).
+- Actions for functions go to the tenant inbox `fn:{<tenantId>}:in` through the Function BE, which reads the Genesis
+  function action queue (nothing deployed = dropped, logged). OS writes nothing to the functions Redis.
 - `/api/fn/*` is served only by the cluster Gateway; OS has no `/api/fn` route any more.
 - OS issues no pod logins (removed 2026-12-06): the Function BE gives the pods their logins.
 - The workflow "function" step calls the function over HTTP through the Gateway (see "Workflow function step").
@@ -26,7 +27,7 @@ runs, logs, monitor data and deploy history.
 
 1. Write the code (`export default`) and commit.
    Use the current ctx names (the types such as `FnHandler` are global: no import line):
-   `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.requirePermission`,
+   `ctx.request`, `ctx.response.setStatus/setHeader/setCookie`, `ctx.throwError`, `ctx.auth.roles/permissions/hasRole/hasPermission`,
    `ctx.secrets.get`, `ctx.cache.get/set/delete/increment/setExpiry/getMany`, `ctx.db.collection/transaction/
    toObjectId/newObjectId`, `ctx.queue.add`, `ctx.schedule.runAt`, `ctx.channels.publish/subscribe`, `ctx.websocket`,
    `ctx.state`, `ctx.log.debug/info/warn/error`, and `ctx.blocks` (a ready Blocks client, called as the caller).
@@ -55,12 +56,41 @@ runs, logs, monitor data and deploy history.
 
 Test `FunctionAppSwitchTests.TheStoredRecord_KeepsTheFieldNamesTheFunctionBeReads` guards the `FunctionAppTenants` names.
 
-## Tenant Redis (Actions and change signals)
+## OS writes nothing to the functions Redis (since 2026-12-12)
 
-OS writes to the tenant pods' Redis only, through `Functions:App:Redis:WriterConnectionString` (a login that may only
-add to `fn:{t}:in` and `fn:{t}:changes`). There is **no fallback** to the Blocks Redis: an empty key answers 503
-(`FN_UNAVAILABLE`) naming the key. Every settings or config change adds `{ type: "" }` to `fn:{t}:changes` after it is
-saved; a failed signal is logged and the saved change stands (pods read their settings again when they start).
+The blocks-functions service (Function BE) owns everything on the tenant pods' Redis (user decision 2026-12-12):
+- **Blocks Actions for functions:** Genesis sends a Blocks action to the queue of each switch that is on. The OS worker
+  consumes only the workflow queue (`blocks_logic_action_workflow_listener`); the function queue
+  (`blocks_logic_action_function_listener`) is declared by the worker but consumed by the Function BE on every replica
+  (competing consumers, Azure Service Bus or RabbitMQ). It finds the subscribers in the deployed settings
+  (`DeployedCommitId` and its `.blocks/functions/<id>.json`, `action` trigger + `actions[]`), reads the action's Function
+  switch again, and writes one inbox item per function with a new grant of its own, the trace, `Baggage` `fn.hop` and the
+  sender's ids. Same item, idempotency key (`action.<sha256(eventId)[..32]>.<functionId>`), write-once marker, inbox cap
+  and retries as the OS router had; a write that keeps failing now gives the message back to the bus (it comes again;
+  only missing items are written). Details: blocks-functions README "Background runs".
+- **Change signal:** OS only raises `FunctionAppTenants.Version` on every settings or config change; the Function BE
+  sees the new version within about 5 s and writes `tenant.updated` to `fn:{t}:changes` (pods read their settings again).
+- **Playground "send Action" / "run schedule now":** the console calls the Function BE (`POST /api/fn/manage/playground/
+  action|schedule`, manage right, audited there), like the Events and Inbox views. The OS routes are gone.
+- Removed from OS: `FunctionAppActionTrigger`, `FunctionAppActionRouter`, `ActionInboxDelivery`, `TenantInboxWriter`,
+  `ActionRouterDelegation`, `ActionSenderJson`, `TenantRedis`, `FunctionAppChangeSignals`, `PlaygroundRunService`, the
+  meter `Blocks.Os.FunctionInbox` and the setting `Functions:App:Redis:WriterConnectionString`. Guard test:
+  `Workers.Tests/Deploy/NoFunctionsRedisTests`.
+- **Untrusted input:** action data and sender come from whoever caused the event. Functions must check them. A
+  function's access rules ("Who can call", `access`) do not apply to action runs (the console says so on the Actions
+  page and the Trigger page).
+- **One Action name rule** (`ActionNameRules`, console `utils/action-name.ts`): `fn.` + a declared name by the
+  blocks-functions rule (`actions.namePattern` / `actions.maxNameLength` of `GET /manage/rules`:
+  `^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*){0,4}$`, ≤100), or a Blocks action `^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*){1,4}$`
+  (≤100). Checked at settings save (`actions[]`), for `.blocks/actions.json` names (without `fn.`), and in the trigger.
+- **Background jobs** (`ctx.queue.add`, `ctx.send.function`) need no setting: every function can run them (user
+  decision 2026-12-11). The `action` trigger is only for Blocks Actions.
+- **Playground "send Action"** behaves like a real one (now a Function BE route): the Function switch must be on (409
+  with the reason), only the declared payload fields are kept, the sender is the signed-in user, and a full inbox
+  answers 503.
+- **Around a deploy:** routing follows `DeployedCommitId`, which moves only when the console records the deploy
+  (`POST functionapp/live`). The console tries that call again after 1 s, 3 s and 10 s on a network error, 5xx, 409 or
+  429 (a 400/404 is final); the dashboard catches up a missed one on its next load.
 
 ## Deploy result
 
@@ -74,7 +104,8 @@ session). Rules:
   v7+ lockfile of at most 5 MB, stored as the next build's lockfile.
 - Once per deploy id (the last 20 are kept in `FunctionAppTenants.LiveDeployIds`): a repeat changes nothing. The live
   commit moves by compare-and-swap; the commit live before becomes `PreviousCommitId` (kept when the live one stays).
-- Function permissions are reconciled (also on a repeat) and the change is audited `deploy.live` / `rollback.live`.
+- The change is audited `deploy.live` / `rollback.live`. Function permissions are not touched (see "Function
+  permissions" below).
 
 ## Settings (`Functions:App`, logic area view)
 
@@ -82,22 +113,30 @@ Names only; values come from the environment or the vault.
 
 | Key | Meaning |
 |---|---|
-| `Redis:WriterConnectionString` | the tenant pods' Redis login for Actions and change signals (secret; no fallback) |
 | `Npm:RegistryUrl`, `Npm:TimeoutSeconds`, `Npm:CacheMinutes` | package search |
-| `Gateway:BaseUrl` | the cluster Gateway that serves `/api/fn` (internal DNS, not a secret; default `http://fn-gateway-envoy.envoy-gateway-system.svc`). Empty = the workflow function step fails with "not set up" |
 
-Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`.
+The workflow function step's address is `FrontendRuntime:BLOCKS_PUBLIC_API_BASE_URL` (see below). Removed 2026-12-22:
+`Gateway:BaseUrl`. Removed 2026-12-06: `Mongo:Url`, `Blocks:BaseUrl` (pod logins and the snapshot), `RunGrants:*`. Removed 2026-12-11:
+`SenderSigningKey` (the user comes from the Genesis grant record; nothing is signed).
 
 ## Workflow function step (node type `function`, v3)
 
-- One HTTP call per input item to `<Gateway:BaseUrl>/api/fn/<id>` (call by id, method of the step, default POST) or
-  `/api/fn/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
+- One HTTP call per input item to `<BLOCKS_PUBLIC_API_BASE_URL host>/fn/v4/<id>` (call by id, method of the step,
+  default POST) or `/fn/v4/<route path>` (a declared route `"METHOD /path"`; `:name` and `*` parts filled from `pathParameters`, each
   value URL-encoded; `.`/`..` refused). Query, extra headers and the body (`inputMode` `item` | `expression` | `none`;
   GET/HEAD send none) take `{{…}}` values.
 - `x-blocks-key` is always the workflow's project (set by the engine after the step's headers). The step may not set
   `x-blocks-key`, `Authorization`, cookies, `x-fn-*`, `proxy-*` or framing headers (the step fails, nothing is sent).
 - Bearer token = the delegated token of the user who started the run (`IWorkflowAuthService`); runs without a signed-in
   user (schedule, Action, email, anonymous webhook) send none. The token is never logged.
+- `authenticationType: "clientCredential"` + `clientId` (same model as the Data and HTTP steps): the step sends a token
+  of that IAM client instead, asked once per step run (and again on 401 `FN_ACCESS_CHANGED`). No client, or no token
+  (client missing or inactive, IAM refused): the step fails and sends nothing. Import checks `clientId` like other steps.
+- **Loop limit:** a run started by a function's `ctx.send.workflow` carries the send depth in Genesis `Baggage`
+  `fn.hop` (every message of the run keeps it). The step sends it as `x-fn-event-hop` (not signed); the pod starts the
+  function's run at that depth and refuses the fifth send, so a function → workflow → function loop stops. A forged
+  value can only make the caller's own run stop sooner (a call without it starts at 0), and a step cannot set `x-fn-*`
+  headers itself. No depth = no header.
 - "Wait up to" `timeoutSeconds`: default 60, 1 to 120 (the runtime answers 504 `FN_TIMEOUT` after 120 s). No answer in
   time, or 504 `FN_TIMEOUT`: "The function did not answer within N s. For longer work, start it in the function with
   ctx.queue.add(...) and answer at once."
@@ -168,7 +207,7 @@ a version or an add. The console runs them against the Function BE (OS BE stores
   (`http`, `action`, `schedule`, `websocket`), `routes` (≤50 × `{ method: GET|POST|PUT|PATCH|DELETE|HEAD, path ≤256 }`),
   `schedules` (≤5 × `{ cron: 5 fields, payload? }`), `tags` (≤20 × ≤64 chars), `skipMiddleware` (≤100 names),
   `bodyLimitBytes` and `rateLimitPerMinute` (positive whole numbers), `schema` (any), `actions` (OS-only, ≤100
-  Action names),
+  Action names by the one Action name rule, see "One Action name rule"),
   `allowImpersonatedToken` (true|false), `invalidToken` (`refuse`|`anonymous`; `anonymous` only with
   visibility `public`: a malformed, expired or other-project token makes the call anonymous instead of 401/403),
   `access` (private only: `{ roles?, permissions?, roleMatch?, permissionMatch?, combine? }`, or
@@ -189,26 +228,15 @@ a version or an add. The console runs them against the Function BE (OS BE stores
 
 - `access.resource` runs the Blocks `[ProtectedEndPoint]` check in the door (blocks-functions); the pod checks the
   resource of the **deployed** version. A call that cannot be checked answers 503 `FN_ACCESS_UNAVAILABLE`.
-- **On Save** of `.blocks/functions/<id>.json` (working copy, before the file is stored; a failure refuses the save
-  with 503 so a retry does both): when no permission has that `Resource`, OS writes one into the project's IAM
-  `Permissions` for `default` and every `Organizations` entry (match `Resource` + `OrganizationId`, never a second
-  copy). Same document as IAM's own create: `Name` = settings name or function id, `Type` Endpoint
-  (`a::b::c`, else FrontendAction, as IAM's validator demands), `ResourceGroup` `functions`, `Tags`
-  `function-app` + `function:<id>`, `Roles` empty (nobody can call until an admin gives a role or the permission),
-  `PermissionSeverity` None, `IsBuiltIn` false, UTC dates, `CreatedBy`/`LastUpdatedBy` = the user. The copy id is a
-  GUID made from organization + resource, so parallel saves insert the same id and Mongo refuses the second one.
-  A permission that already exists (also one made in IAM) is left as it is.
-- **Rename** (old → new resource on Save): the new copies get the old resource's `Roles` per organization; the old
-  permission is not touched (the deployed version still checks it).
-- **After a successful deploy or rollback** (`POST functionapp/live`, also on a repeat): resources of the live
-  functions get their missing copies; function-app permissions (tag `function-app` only) that neither the live
-  commit, the head nor any working copy names are archived like IAM archives (`IsArchived`, every copy, `Roles` kept,
-  role `Count` recounted). Never deleted. Saving a resource that is archived restores it with its roles; a resource a
-  save named while the archive ran is restored at once.
-- **New organizations:** IAM copies the active `default` permissions into a new organization
-  (`ExecuteOrganizationProvisioningAsync` → `CopyPermissionsFromDefault`), so function permissions appear there; an
-  organization added while a permission was archived gets its copy on the next save or deploy.
-- Every create, restore and archive is audited (`access.permission.created|restored|archived`).
+- **The console creates the permission, never the OS server.** "Who can call" = Public | Private. Private: the
+  console creates `fn::<id>::<8 random>` through IAM's own `permissions/create` (same API as the OS Permissions page,
+  so IAM checks `blocks-iam::iam::mutate-permissions`; type Endpoint, group `fn`), picks a new suffix on a duplicate
+  (3 tries), then saves `access.resource`. New functions start Private with their permission. Without IAM rights the
+  console says so and shows the status read-only; viewing never writes.
+- OS server writes no IAM permission: no create on Save, no reconcile or archive after a deploy or rollback. A
+  permission stays in IAM when its function is removed (an admin removes it in IAM).
+- Deploy review blocks a Private function whose permission IAM lacks (`FN_PERMISSION_MISSING`, link to Trigger).
+- Old shapes are shown as they are: `fn::<id>::call`, and old role/permission rules with a note and Create permission.
 - **Panel reads** (function::read; the resource comes from the caller's working copy, never from the request; only the
   request's project is read): `GET functions/{id}/access?organizationId=` → `{ resource, organizationId, registered,
   archived, permissionId, rolesWithAccess (≤100), rolesWithAccessTotal, roleTotal, directUserTotal }`;
@@ -218,10 +246,8 @@ a version or an add. The console runs them against the Function BE (OS BE stores
 - **Role changes** are made from the browser with IAM's own `POST iam/roles/assign-permissions` (IAM checks
   `blocks-iam::iam::mutate-roles` and the grant scope); OS never writes `Roles`. A caller without the right sees the
   roles read-only.
-- The IAM role page shows resource group `functions` as "Functions · from function app", each row with a link to the
-  function.
-- Not done by OS: IAM's archive also removes the resource from the sign-up default permissions; OS never adds it there
-  and does not touch that tenant setting.
+- The IAM role page shows the older resource group `functions` (permissions OS made before, `fn::<id>::call`) as
+  "Functions · from function app", each row with a link to the function. New ones are in group `fn`, without tags.
 
 ### Config and secret status
 
@@ -229,7 +255,7 @@ a version or an add. The console runs them against the Function BE (OS BE stores
   the settings view. One key per call; key `[A-Za-z0-9._-]{1,128}`, value ≤4096 chars, at most 100 keys (400).
   Read, change and compare-and-swap on the settings version (whole `Config` map written, so keys with dots stay
   plain keys); a given `expectedVersion` that moved answers 409, without it a lost race is retried 3 times.
-  Raises the version and sends the change signal (pods read their settings again). Removing an absent key changes
+  Raises the version (the Function BE then tells the pods to read their settings again). Removing an absent key changes
   nothing.
 - `GET config-status?names=a,b&secrets=x,y` → `{ config: { a: { set } }, secrets: { x: { set } } }`, at most 100
   names each. Config: the key exists. Secret: it is in `secretNames` and exactly one vault secret has that name
@@ -254,7 +280,7 @@ a version or an add. The console runs them against the Function BE (OS BE stores
 ## Stores
 
 Tenant DB (the request's project, `IDbContextProvider.GetCollection`): `FunctionAppTenants`.
-Project's IAM (written by OS only for function permissions, see above): `Permissions`, role `Count` in `Roles`.
+Project's IAM: read only (function permissions and roles for the "Who can call" panel); OS writes nothing there.
 Tenant DB: `FunctionWorkspaceBlobs`, `FunctionWorkspaceCommits`, `FunctionWorkspaceHeads`, `FunctionWorkingCopies`,
 `FunctionAppLockfiles`, `FunctionAppSavedRequests` and `FunctionAppAuditEvents` (OS audit, TTL 365 d on `ReceivedAt`).
 New workspaces start with the log-only default files `middleware/default.ts`, `lib/index.ts` and `init.ts`

@@ -199,7 +199,7 @@ export async function getTemplate(
 /** GetTemplates as the console's list asks for it, narrowed by the name search. */
 export async function findTemplatesByName(page: Page, api: MailApi, name: string) {
   const query = new URLSearchParams({
-    pageNumber: "0",
+    pageNumber: "1",
     pageSize: "10",
     searchKey: name,
     sortProperty: "Name",
@@ -263,7 +263,7 @@ export async function consoleMailApi(
 async function templatesNamed(page: Page, name: string): Promise<{ api: MailApi; ids: string[] }> {
   const { api, organizationId } = await consoleMailApi(page);
   const query = new URLSearchParams({
-    pageNumber: "0",
+    pageNumber: "1",
     pageSize: "50",
     searchKey: name,
     sortProperty: "Name",

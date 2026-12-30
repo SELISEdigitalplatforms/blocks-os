@@ -1,21 +1,25 @@
 import { useEffect, useRef } from "react";
 import { GitBranch } from "lucide-react";
+import { useT } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import {
   registerCommand,
   registerEditorKind,
-  registerPanelTab,
+  registerStatusItem,
   registerView,
   WORKBENCH_COMMANDS,
 } from "@/modules/logic/function-app/components/workbench/extensions";
 import { flushDrafts } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import { DeployDialogHost } from "@/modules/logic/function-app/components/deploy-dialog/deploy-dialog";
+import { DeployWatcher } from "@/modules/logic/function-app/components/deploy-dialog/deploy-watcher";
 import { useDeployDialog } from "@/modules/logic/function-app/components/deploy-dialog/deploy-store";
+import { DeployStatusItem } from "@/modules/logic/function-app/components/deploy-dialog/deploy-status-item";
 import { useDeploys } from "@/modules/logic/function-app/hooks/use-deploys";
 import { useFunctionAppSettings } from "@/modules/logic/function-app/hooks/use-function-app-settings";
 import { useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
 import { changeCount } from "@/modules/logic/function-app/utils/workspace";
+import { ActivityBadge } from "@/modules/logic/function-app/components/workbench/parts/activity-badge";
 import { DiffEditorTab, diffTabTitle } from "@/modules/logic/function-app/components/scm/diff-editor-tab";
-import { FileTimeline } from "@/modules/logic/function-app/components/scm/file-timeline";
 import { MergeEditorTab, mergeTabTitle } from "@/modules/logic/function-app/components/scm/merge-editor-tab";
 import { DRAFT } from "@/modules/logic/function-app/components/scm/scm.types";
 import { openDiff, SCM_IDS, showFileHistory, showVersions } from "@/modules/logic/function-app/components/scm/scm-open";
@@ -23,23 +27,32 @@ import { SourceControlView } from "@/modules/logic/function-app/components/scm/s
 
 /** Changed files on the Source Control icon. */
 const SourceControlBadge = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
   const { data: workspace } = useWorkspace();
   const count = changeCount(workspace);
-  return count > 0 ? <span className="wb-act-badge">{count}</span> : null;
+  return <ActivityBadge count={count} label={t("WORKBENCH.HEADER_NOT_DEPLOYED", { count })} />;
 };
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
 /**
- * Registers Source Control: the `scm` view, the TIMELINE panel tab, the `diff` and `merge` editor kinds and the
- * commands (deploy, show file history, open diff, compare with live, show versions). Returns the remover.
+ * Registers Source Control: the `scm` view (Changes, with Versions and the File history), the `diff` and `merge` editor
+ * kinds and the commands (deploy, show file history, open diff, compare with live, show versions). Returns the remover.
  */
 export const registerSourceControl = (deps: { deploy: () => void; liveCommitId: () => string | null }) => {
   const removers = [
-    registerView({ id: SCM_IDS.VIEW, order: 30, titleKey: "WORKBENCH.VIEW_SOURCE_CONTROL", icon: GitBranch, component: SourceControlView, badge: SourceControlBadge }),
-    registerPanelTab({ id: SCM_IDS.TIMELINE, order: 40, titleKey: "WORKBENCH.PANEL_TIMELINE", component: FileTimeline }),
+    registerView({
+      id: SCM_IDS.VIEW,
+      order: 30,
+      titleKey: "WORKBENCH.VIEW_SOURCE_CONTROL",
+      icon: GitBranch,
+      shortcut: "Ctrl+Shift+G",
+      component: SourceControlView,
+      badge: SourceControlBadge,
+    }),
     registerEditorKind({ id: SCM_IDS.DIFF, title: diffTabTitle, component: DiffEditorTab }),
     registerEditorKind({ id: SCM_IDS.MERGE, title: mergeTabTitle, component: MergeEditorTab }),
+    registerStatusItem({ id: "deploy", side: "left", order: 5, component: DeployStatusItem }),
     registerCommand(WORKBENCH_COMMANDS.DEPLOY, deps.deploy),
     registerCommand(SCM_IDS.SHOW_FILE_HISTORY, (path) => {
       if (isText(path)) showFileHistory(path);
@@ -88,5 +101,10 @@ export const SourceControlHost = () => {
     [open],
   );
 
-  return <DeployDialogHost />;
+  return (
+    <>
+      <DeployDialogHost />
+      <DeployWatcher />
+    </>
+  );
 };

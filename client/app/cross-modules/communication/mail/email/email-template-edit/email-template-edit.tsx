@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui-kits/button/button";
+import { useTemplateAccess } from "@blocks-communication/mail/hooks/use-template-access";
 import MailcraftEditor, {
   IMailcraftEditorRef,
 } from "@blocks-communication/mail/components/mailcraft-editor/mailcraft-editor";
@@ -47,6 +48,8 @@ const isShowableRefusal = (
 
 export function EditEmailTemplate({ params }: { params: { id: string } }) {
   const { t } = useT("os.communication.mail");
+  // Saving a template (SPEC37 Appendix B).
+  const { canSave } = useTemplateAccess();
   const { id } = params;
   const { isLoading, isFetching, data } = useGetEmailTemplate(id);
   const [emailDetails, setEmailDetails] = useState<IEmailTemplate | null>(null);
@@ -126,26 +129,28 @@ export function EditEmailTemplate({ params }: { params: { id: string } }) {
             {emailDetails.name}
           </h1>
         </div>
-        <div className="flex shrink-0 items-center justify-end gap-2 sm:self-end">
-          <Button
-            variant="outline"
-            size="default"
-            className="gap-1 text-sm font-medium shadow-none"
-            disabled={isLoading || isFetching}
-            onClick={() => editorRef?.current?.reset()}
-          >
-            <span className="sr-only sm:not-sr-only">{t("common:RESET")}</span>
-          </Button>
-          <Button
-            disabled={isPending || isLoading || isFetching}
-            size="default"
-            onClick={() => {
-              editorRef?.current?.submit();
-            }}
-          >
-            {t("common:SAVE")}
-          </Button>
-        </div>
+        {canSave && (
+          <div className="flex shrink-0 items-center justify-end gap-2 sm:self-end">
+            <Button
+              variant="outline"
+              size="default"
+              className="gap-1 text-sm font-medium shadow-none"
+              disabled={isLoading || isFetching}
+              onClick={() => editorRef?.current?.reset()}
+            >
+              <span className="sr-only sm:not-sr-only">{t("common:RESET")}</span>
+            </Button>
+            <Button
+              disabled={isPending || isLoading || isFetching}
+              size="default"
+              onClick={() => {
+                editorRef?.current?.submit();
+              }}
+            >
+              {t("common:SAVE")}
+            </Button>
+          </div>
+        )}
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border-l border-border">
         <MailcraftEditor

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, Plus, Webhook } from "lucide-react";
 import { parseAsBoolean, useQueryState } from "nuqs";
 import { Link, useNavigate } from "react-router";
@@ -15,13 +15,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui-kits/table/table";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 import { WebhookFormDialog } from "../../components/webhook-form-dialog";
+import { useWebhookExportSelection } from "../../components/webhook-transfer-actions";
 import { WebhookStatusBadges } from "../../components/webhook-status-badges";
 import { ADD_WEBHOOK_QUERY_KEY, WEBHOOKS_I18N_MODULE } from "../../constants/webhooks.constant";
 import { useGetWebhooks } from "../../hooks/use-webhooks";
 import type { IWebhook } from "../../models/webhook.model";
 import { formatEndpoint } from "../../utils/format";
 import { filterWebhooks } from "../../utils/webhook-search";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const SHOWN_ACTION_NAMES = 2;
 
@@ -29,6 +32,7 @@ const detailsPath = (id: string) => `secret-management/webhooks/${encodeURICompo
 
 export function WebhooksPage() {
   const { t } = useT(WEBHOOKS_I18N_MODULE);
+  const canManage = useCan()("webhooks", "manage");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { data, isLoading, isError, refetch } = useGetWebhooks();
@@ -38,6 +42,9 @@ export function WebhooksPage() {
   );
 
   const [search, setSearch] = useState("");
+  // Webhooks ticked for Export, kept across searches; the page header's Export reads them.
+  const { ids: selectedIds, setIds: setSelectedIds } = useWebhookExportSelection();
+  useEffect(() => () => setSelectedIds(new Set()), [setSelectedIds]);
 
   const openDetails = (id: string) => navigate(scoped(detailsPath(id)));
 
@@ -70,10 +77,12 @@ export function WebhooksPage() {
           title={t("LIST.EMPTY_TITLE")}
           description={t("LIST.EMPTY_DESCRIPTION")}
           action={
-            <Button onClick={() => setIsAddOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              <span>{t("LIST.ADD")}</span>
-            </Button>
+            canManage && (
+              <Button onClick={() => setIsAddOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                <span>{t("LIST.ADD")}</span>
+              </Button>
+            )
           }
         />
         {addDialog}
@@ -100,6 +109,13 @@ export function WebhooksPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <TransferSelectAll
+                    shownIds={visible.map((webhook) => webhook.id)}
+                    selectedIds={selectedIds}
+                    onChange={setSelectedIds}
+                  />
+                </TableHead>
                 <TableHead>{t("LIST.NAME")}</TableHead>
                 <TableHead>{t("LIST.ENDPOINT")}</TableHead>
                 <TableHead>{t("LIST.ACTIONS")}</TableHead>
@@ -108,7 +124,19 @@ export function WebhooksPage() {
             </TableHeader>
             <TableBody>
               {visible.map((webhook) => (
-                <WebhookRow key={webhook.id} webhook={webhook} onOpen={openDetails} />
+                <WebhookRow
+                  key={webhook.id}
+                  webhook={webhook}
+                  onOpen={openDetails}
+                  select={
+                    <TransferSelectRow
+                      id={webhook.id}
+                      name={webhook.name}
+                      selectedIds={selectedIds}
+                      onChange={setSelectedIds}
+                    />
+                  }
+                />
               ))}
             </TableBody>
           </Table>
@@ -122,7 +150,8 @@ export function WebhooksPage() {
 function WebhookRow({
   webhook,
   onOpen,
-}: Readonly<{ webhook: IWebhook; onOpen: (id: string) => void }>) {
+  select,
+}: Readonly<{ webhook: IWebhook; onOpen: (id: string) => void; select: ReactNode }>) {
   const { t } = useT(WEBHOOKS_I18N_MODULE);
   const scoped = useScopedPath();
   const shown = webhook.actions.slice(0, SHOWN_ACTION_NAMES).join(", ");
@@ -130,6 +159,7 @@ function WebhookRow({
 
   return (
     <TableRow className="cursor-pointer" onClick={() => onOpen(webhook.id)}>
+      <TableCell>{select}</TableCell>
       <TableCell className="font-medium">
         <Link
           to={scoped(detailsPath(webhook.id))}

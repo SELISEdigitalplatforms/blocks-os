@@ -38,6 +38,15 @@ namespace Identifier.DomainService.PlatformAdmin.Access
         PlatformAdminAccessOutcome Evaluate();
 
         /// <summary>
+        /// Whether the request acts on the root tenant's own data: the token's tenant (<c>tenant_id</c>, the tenant a
+        /// request reads and writes) is flagged <c>IsRootTenant</c>. A user impersonated into their own project, or a
+        /// project's own token, is on that project's tenant and answers false. False with no context or no tenant
+        /// (the endpoint's authentication refuses that caller); true when the lookup fails, so a guard of root data
+        /// fails closed.
+        /// </summary>
+        bool TargetsRootTenant();
+
+        /// <summary>
         /// The same match Genesis's <c>ProtectedEndpointAccessHandler</c> makes, for a resource the caller is not calling
         /// right now: a <c>Permissions</c> row of the signing tenant with that <c>Resource</c> in the caller's
         /// organization whose <c>Roles</c> hold one of the token's roles, or the resource among the token's direct
@@ -102,6 +111,27 @@ namespace Identifier.DomainService.PlatformAdmin.Access
             }
 
             return PlatformAdminAccessOutcome.Allowed;
+        }
+
+        public bool TargetsRootTenant()
+        {
+            var context = BlocksContext.GetContext();
+            if (context is null || string.IsNullOrWhiteSpace(context.TenantId))
+            {
+                return false;
+            }
+
+            try
+            {
+                return _tenants.GetTenantByID(context.TenantId)?.IsRootTenant == true;
+            }
+#pragma warning disable CA1031 // Fail closed: whatever the lookup throws, the request is treated as one on the root tenant.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogTenantLookupFailed(_logger, ex.GetType().Name);
+                return true;
+            }
         }
 
         public async Task<bool> HasPermissionAsync(string resource, CancellationToken cancellationToken = default)

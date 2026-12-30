@@ -94,8 +94,13 @@ describe("localization/constants/endpoint.constant", () => {
 
   // ─── LANGUAGE_ASSISTANT_ENDPOINTS ────────────────────────────────────────
   describe("LANGUAGE_ASSISTANT_ENDPOINTS", () => {
-    it("should expose exactly 1 assistant endpoint", () => {
-      expect(Object.keys(LANGUAGE_ASSISTANT_ENDPOINTS)).toHaveLength(1);
+    it("should expose exactly 3 assistant endpoints", () => {
+      expect(Object.keys(LANGUAGE_ASSISTANT_ENDPOINTS)).toHaveLength(3);
+    });
+
+    it("should expose the AI model endpoints (#375)", () => {
+      expect(LANGUAGE_ASSISTANT_ENDPOINTS.GET_AI_MODELS).toBe(`${UILM_BASE}/Assistant/Models`);
+      expect(LANGUAGE_ASSISTANT_ENDPOINTS.AI_SETTINGS).toBe(`${UILM_BASE}/Assistant/Settings`);
     });
 
     it("should expose GET_TRANSLATION_SUGGESTION", () => {

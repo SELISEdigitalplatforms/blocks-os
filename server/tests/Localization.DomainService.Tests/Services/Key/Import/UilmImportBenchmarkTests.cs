@@ -53,6 +53,10 @@ namespace Localization.DomainService.Tests.Services.Key.Import
     /// languages with long, varied values, the file just under 50 MB (A13b); <c>M-J</c>, <c>M-C</c>, <c>M-X</c>: the same
     /// with 50,000 keys, measuring the byte cap at the next key count down (A13c). The workloads run against the candidate
     /// limits (100,000 keys, 50 MB); once the measured limits are lower, the larger workloads are refused, as intended.
+    /// XLF (#416 §5): <c>L-20k</c> and <c>L-50k</c> (a first import of a translation file, <c>en-US</c> source and a
+    /// <c>c1</c> target, into one module), <c>L-M</c> (50,000 units with long values, the file just under 49 MB),
+    /// <c>L-I-20k</c> (inline elements in 10% of the units) and <c>L-R-20k</c> (re-importing the unchanged file: the apply
+    /// answers NOTHING_TO_IMPORT and there is no worker step).
     /// </summary>
     public sealed class UilmImportBenchmarkTests : IDisposable
     {
@@ -61,6 +65,8 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private const int ChangedKeys = 50;
         private const string User = "perf-user";
         private const long NearLimitTarget = 49L * 1024 * 1024 + 512 * 1024;
+        /// <summary>XLF near-limit files stay under today's 49 MB cap (#416 §5).</summary>
+        private const long XlfNearLimitTarget = 48L * 1024 * 1024 + 768 * 1024;
         /// <summary>The candidate file cap the near-limit files are generated under (D16 cap: 50 MB).</summary>
         private const long CandidateMaxFileBytes = 50L * 1024 * 1024;
         private static readonly string[] _steps = { "preview", "analysis", "status", "apply", "worker" };
@@ -104,7 +110,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private sealed record StepMeasure(double Milliseconds, long AllocatedBytes, IReadOnlyDictionary<string, int> Commands);
 
         /// <summary>A workload: its name, format, languages, re-import or not, key count and whether its values are long (near 50 MB).</summary>
-        public sealed record PerfWorkload(string Name, string Format, int Languages, bool Reimport, int Keys, bool NearLimit)
+        public sealed record PerfWorkload(string Name, string Format, int Languages, bool Reimport, int Keys, bool NearLimit, bool Inline = false)
         {
             public override string ToString() => Name + ";";
         }
@@ -142,6 +148,39 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             {
                 yield return new PerfWorkload("M-" + letter, format, 10, false, 50_000, true);
             }
+            yield return new PerfWorkload("L-20k", "xlf", 2, false, 20_000, false);
+            yield return new PerfWorkload("L-50k", "xlf", 2, false, 50_000, false);
+            yield return new PerfWorkload("L-M", "xlf", 2, false, 50_000, true);
+            yield return new PerfWorkload("L-I-20k", "xlf", 2, false, 20_000, false, Inline: true);
+            yield return new PerfWorkload("L-R-20k", "xlf", 2, true, 20_000, false);
+        }
+
+        /// <summary>The module of every XLF unit; the review's chosen module.</summary>
+        private static readonly string _xlfModule = ModuleId(0);
+
+        /// <summary>An XLF row's value: the plain one, with an interpolation in every tenth unit of an inline workload.</summary>
+        private static string XlfValue(PerfWorkload workload, int key, string value) =>
+            workload.Inline && key % 10 == 0 ? value + " <x id=\"INTERPOLATION\"/>" : value;
+
+        /// <summary>An XLF workload's rows: never changed values (its re-import is the unchanged file).</summary>
+        private static List<FixtureRow> XlfRows(PerfWorkload workload, string[] cultures) => Rows(workload with { Reimport = false }, cultures);
+
+        /// <summary>A translation file: one unit per key, the en-US value as source and the c1 value as target.</summary>
+        private static byte[] XlfBytes(PerfWorkload workload, List<FixtureRow> rows)
+        {
+            var text = new System.Text.StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\">");
+            text.Append("<file source-language=\"en-US\" target-language=\"c1\" datatype=\"plaintext\" original=\"ng2.template\"><body>");
+            for (var k = 0; k < rows.Count; k++)
+            {
+                var row = rows[k];
+                text.Append("<trans-unit id=\"").Append(row.KeyName).Append("\"><source>")
+                    .Append(XlfValue(workload, k, System.Security.SecurityElement.Escape(row.Values["en-US"]) ?? string.Empty))
+                    .Append("</source><target state=\"translated\">")
+                    .Append(XlfValue(workload, k, System.Security.SecurityElement.Escape(row.Values["c1"]) ?? string.Empty))
+                    .Append("</target></trans-unit>");
+            }
+            text.Append("</body></file></xliff>");
+            return System.Text.Encoding.UTF8.GetBytes(text.ToString());
         }
 
         private static PerfWorkload Find(string name) => All().Single(w => w.Name + ";" == name);
@@ -183,10 +222,11 @@ namespace Localization.DomainService.Tests.Services.Key.Import
                         : Values(cultures, k, workload.Reimport && k < ChangedKeys ? "b" : "a"))).ToList();
         }
 
-        private static byte[] FileBytes(string format, List<FixtureRow> rows, string[] cultures) => format switch
+        private static byte[] FileBytes(PerfWorkload workload, List<FixtureRow> rows, string[] cultures) => workload.Format switch
         {
             "json" => UilmImportFixtures.Json(rows),
             "csv" => UilmImportFixtures.CsvFile(rows, cultures),
+            "xlf" => XlfBytes(workload, rows),
             _ => UilmImportFixtures.Xlsx(rows, cultures),
         };
 
@@ -204,29 +244,31 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             var cultures = Cultures(workload.Languages);
             if (!workload.NearLimit)
             {
-                return FileBytes(workload.Format, Rows(workload, cultures), cultures);
+                return FileBytes(workload, workload.Format == "xlf" ? XlfRows(workload, cultures) : Rows(workload, cultures), cultures);
             }
 
             var sample = workload with { Keys = 2_000 };
-            long SampleSize(int length) => FileBytes(workload.Format, Rows(sample, cultures, length), cultures).LongLength;
+            var target = workload.Format == "xlf" ? XlfNearLimitTarget : NearLimitTarget;
+            long SampleSize(int length) => FileBytes(workload, Rows(sample, cultures, length), cultures).LongLength;
             var small = SampleSize(10);
             var large = SampleSize(60);
             var perChar = (large - small) / 50.0 * workload.Keys / sample.Keys;
             var fixedPart = small * (double)workload.Keys / sample.Keys - perChar * 10;
-            var length = (int)Math.Floor((NearLimitTarget - fixedPart) / perChar);
+            var length = (int)Math.Floor((target - fixedPart) / perChar);
             // XLSX compresses better at full size than the sample predicts: refit from the whole file until it lands.
             for (var attempt = 0; ; attempt++)
             {
-                var bytes = FileBytes(workload.Format, Rows(workload, cultures, length), cultures);
+                var bytes = FileBytes(workload, Rows(workload, cultures, length), cultures);
                 var near = bytes.LongLength > 45L * 1024 * 1024;
-                if ((bytes.LongLength < CandidateMaxFileBytes && near) || attempt == 12)
+                var cap = workload.Format == "xlf" ? UilmImportLimits.MaxFileBytes + 1 : CandidateMaxFileBytes;
+                if ((bytes.LongLength < cap && near) || attempt == 12)
                 {
-                    bytes.LongLength.Should().BeInRange(45L * 1024 * 1024 + 1, CandidateMaxFileBytes - 1, "the near-limit workload must be just under the limit");
+                    bytes.LongLength.Should().BeInRange(45L * 1024 * 1024 + 1, cap - 1, "the near-limit workload must be just under the limit");
                     return bytes;
                 }
-                length = bytes.LongLength >= CandidateMaxFileBytes
+                length = bytes.LongLength >= cap
                     ? (int)(length * 0.995)
-                    : (int)(length * (double)NearLimitTarget / bytes.LongLength);
+                    : (int)(length * (double)target / bytes.LongLength);
             }
         }
 
@@ -267,7 +309,9 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             {
                 return;
             }
-            var keys = Enumerable.Range(0, workload.Keys).Select(k => UilmImportFixtures.StoredKey(ModuleId(k % ModuleCount), KeyName(k), Values(cultures, k, "a")));
+            var keys = workload.Format == "xlf"
+                ? Enumerable.Range(0, workload.Keys).Select(k => UilmImportFixtures.StoredKey(_xlfModule, KeyName(k), Values(cultures, k, "a")))
+                : Enumerable.Range(0, workload.Keys).Select(k => UilmImportFixtures.StoredKey(ModuleId(k % ModuleCount), KeyName(k), Values(cultures, k, "a")));
             foreach (var chunk in keys.Chunk(5_000))
             {
                 await database.GetCollection<BlocksLanguageKey>("BlocksLanguageKeys").InsertManyAsync(chunk, new InsertManyOptions { IsOrdered = false });
@@ -300,7 +344,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             serviceProvider.Setup(p => p.GetService(typeof(IHttpClientFactory))).Returns(http.Object);
             serviceProvider.Setup(p => p.GetService(typeof(IUilmImportReviewRepository))).Returns(reviewRepository);
             var languages = new Mock<ILanguageManagementService>();
-            languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(() => cultures.Select(c => new Language { LanguageCode = c, LanguageName = c }).ToList());
+            languages.Setup(l => l.GetLanguagesAsync()).ReturnsAsync(() => cultures.Select(c => new Language { LanguageCode = c, LanguageName = c, IsDefault = c == "en-US" }).ToList());
             var keyRepository = new KeyRepository(_provider.Object, NullLogger<KeyRepository>.Instance);
             var timelineRepository = new KeyTimelineRepository(_provider.Object, new ConfigurationBuilder().Build(), NullLogger<KeyTimelineRepository>.Instance);
             var keyService = new KeyManagementService(keyRepository, timelineRepository, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
@@ -334,10 +378,14 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             }
 
             // The caller's earlier ready review of the same size: the preview's heaviest case deletes it and its rows.
-            (await review.PreviewAsync(new UilmImportPreviewRequest { FileId = fileId })).StatusCode.Should().Be(200);
+            var isXlf = workload.Format == "xlf";
+            UilmImportPreviewRequest PreviewRequest() => isXlf
+                ? new UilmImportPreviewRequest { FileId = fileId, XlfLanguage = "c1", XlfModuleId = _xlfModule }
+                : new UilmImportPreviewRequest { FileId = fileId };
+            (await review.PreviewAsync(PreviewRequest())).StatusCode.Should().Be(200);
             await analysis.AnalyseAsync(analysisEvent!);
 
-            var preview = await Measure("preview", () => review.PreviewAsync(new UilmImportPreviewRequest { FileId = fileId }));
+            var preview = await Measure("preview", () => review.PreviewAsync(PreviewRequest()));
             preview.StatusCode.Should().Be(200);
             preview.Response.Status.Should().Be(UilmImportReviewStatus.Analysing);
             await Measure("analysis", async () => { await analysis.AnalyseAsync(analysisEvent!); return true; });
@@ -349,6 +397,13 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             {
                 FileId = fileId, MessageCoRelationId = "perf", ReviewId = reviewed.ReviewId, ContentHash = reviewed.ContentHash, ReviewFingerprint = reviewed.ReviewFingerprint,
             }));
+            if (isXlf && workload.Reimport)
+            {
+                // The unchanged file: the apply check answers NOTHING_TO_IMPORT and the worker has nothing to do.
+                apply.Response.Errors.Should().ContainValue(UilmImportErrorCodes.NothingToImport);
+                measures["worker"] = new StepMeasure(0, 0, new Dictionary<string, int>());
+                return measures;
+            }
             apply.StatusCode.Should().Be(200);
             queued.Should().NotBeNull();
             var result = await Measure("worker", () => keyService.ImportUilmFileWithResultAsync(new UilmImportEvent
@@ -356,7 +411,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
                 FileId = fileId, ProjectKey = tenant, MessageCoRelationId = "perf", ReviewId = queued!.ReviewId, ContentHash = queued.ContentHash,
             }));
             result.ErrorCode.Should().BeNull();
-            result.Created.Should().Be(workload.Reimport ? 0 : workload.Keys);
+            result.Created.Should().Be(workload.Reimport ? 0 : workload.Keys, result.ErrorCode);
             result.Updated.Should().Be(workload.Reimport ? ChangedKeys : 0);
             return measures;
         }

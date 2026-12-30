@@ -5,6 +5,7 @@ import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/r
 import { EditorNodeBase } from "@/modules/logic/workflow/components/workflow-editor-nodes/editor-node-base";
 
 const toasts = vi.hoisted(() => ({
+  showAccessDeniedToast: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
   showInfoToast: vi.fn(),

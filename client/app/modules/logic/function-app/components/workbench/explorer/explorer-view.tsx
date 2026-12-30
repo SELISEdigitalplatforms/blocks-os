@@ -4,7 +4,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { useProjectStore } from "@seliseblocks/genesis-os/store";
 import { ConfirmDialog } from "@/components/confirm-dialog/confirm-dialog";
 import { FUNCTION_APP_MODULE, WORKSPACE_PATHS } from "@/modules/logic/function-app/constants/function-app.constant";
-import { openFile, openSettingsTab } from "@/modules/logic/function-app/components/workbench/extensions";
+import { openFile, runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { renameTarget, settingsFileOf } from "@/modules/logic/function-app/components/workbench/explorer/explorer-moves";
 import {
   ancestorsOf,
@@ -21,7 +21,9 @@ import { FileIcon } from "@/modules/logic/function-app/components/workbench/part
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { activeTab } from "@/modules/logic/function-app/components/workbench/state/tab-model";
 import { newFilePath } from "@/modules/logic/function-app/utils/new-file";
-import { isActionsFile, MAX_FOLDER_DEPTH, presentFiles } from "@/modules/logic/function-app/utils/workspace";
+import { functionIdOf, isActionsFile, presentFiles } from "@/modules/logic/function-app/utils/workspace";
+import { maxSubFoldersOf, useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
+import type { IFnRules } from "@/modules/logic/function-app/types/fn-rules.types";
 
 /** Tree indent per level (px) and the left padding of level 0, as in VS Code. */
 const INDENT = 12;
@@ -36,8 +38,8 @@ interface IAdding {
   mode: "file" | "folder";
 }
 
-/** Folders deeper than this cannot take a sub-folder (server rule: at most 4 folders under functions/, middleware/, lib/). */
-const canNest = (folder: string) => folder.split("/").length - 2 < MAX_FOLDER_DEPTH;
+/** A folder at the deepest level cannot take a sub-folder (the service's rule for functions/ and middleware/). */
+const canNest = (folder: string, rules: IFnRules) => folder.split("/").length - 2 < maxSubFoldersOf(folder, rules);
 
 interface IRowActionsProps {
   row: IExplorerRow;
@@ -49,6 +51,7 @@ interface IRowActionsProps {
 /** Hover actions of a row: new file/folder on folders, settings on functions and middleware, rename and delete. */
 const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const rules = useFnRules();
   const { node } = row;
   const isFolder = node.type === "folder";
   const fixed = isFolder && node.isRoot;
@@ -59,17 +62,17 @@ const RowActions = ({ row, onAdd, onRename, onDelete }: Readonly<IRowActionsProp
     </button>
   );
   return (
-    <span className="wb-row-acts">
+    <span className="wb-row-acts wb-row-acts-inline">
       {isFolder && action(t(NEW_FILE_KEY), <FilePlus2 className={ICON} />, () => onAdd({ folder: node.path, mode: "file" }))}
       {isFolder &&
-        canNest(node.path) &&
+        canNest(node.path, rules) &&
         action(t(NEW_FOLDER_KEY), <FolderPlus className={ICON} />, () => onAdd({ folder: node.path, mode: "folder" }))}
+      {!fixed && !isRootFile && action(t("WORKBENCH.RENAME"), <Pencil className={ICON} />, onRename)}
+      {!fixed && action(t("WORKBENCH.DELETE"), <Trash2 className={ICON} />, onDelete)}
       {!isFolder &&
-        !node.deleted &&
+        !functionIdOf(node.path) &&
         settingsFileOf(node.path) &&
-        action(t("WORKBENCH.OPEN_SETTINGS"), <Settings className={ICON} />, () => openSettingsTab(node.path))}
-      {!fixed && !isRootFile && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.RENAME"), <Pencil className={ICON} />, onRename)}
-      {!fixed && !(node.type === "file" && node.deleted) && action(t("WORKBENCH.DELETE"), <Trash2 className={ICON} />, onDelete)}
+        action(t("WORKBENCH.OPEN_SETTINGS"), <Settings className={ICON} />, () => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, node.path))}
     </span>
   );
 };
@@ -133,7 +136,7 @@ export const ExplorerView = () => {
   const open = (row: IExplorerRow) => {
     setSelected(row.node.path);
     if (row.node.type === "folder") toggle(row.node.path);
-    else if (!row.node.deleted) openFile(row.node.path);
+    else openFile(row.node.path);
   };
 
   const onRowKey = (event: KeyboardEvent, row: IExplorerRow) => {
@@ -157,6 +160,7 @@ export const ExplorerView = () => {
         label={isFolder ? t("FILES.NEW_FOLDER_NAME") : t("FILES.NEW_FILE_NAME")}
         hint={isFolder ? t("NEW_FILE.NEEDS_FOLDER") : t("FILES.ADD_HINT")}
         indent={indentOf(depth) + 16}
+        maxDepth={maxSubFoldersOf(folder)}
         check={(text) => newFilePath(folder, text, workspace, { needsFolder: isFolder }).problem}
         onSubmit={(text) => {
           const result = newFilePath(folder, text, workspace, { needsFolder: isFolder });
@@ -176,6 +180,7 @@ export const ExplorerView = () => {
           label={t("WORKBENCH.RENAME")}
           initial={node.type === "file" ? node.name.replace(/\.ts$/, "") : node.name}
           indent={indentOf(depth) + 16}
+          maxDepth={maxSubFoldersOf(node.path)}
           check={(text) => renameTarget(workspace, node.path, text).problem}
           onSubmit={(text) => {
             const result = renameTarget(workspace, node.path, text);
@@ -186,22 +191,20 @@ export const ExplorerView = () => {
       );
     }
     const isFolder = node.type === "folder";
-    const deleted = node.type === "file" && node.deleted;
     const labelClass = node.mark ? `wb-label wb-mark-${node.mark}` : "wb-label";
     return (
       <div key={node.path}>
-        <div className="wb-row" data-selected={selected === node.path} data-deleted={deleted}>
+        <div className="wb-row" data-selected={selected === node.path}>
           {depth > 0 && <span className="wb-guides" style={{ left: PAD + 8, width: depth * INDENT }} />}
           <button
             type="button"
             className="wb-row-main"
             style={{ paddingLeft: indentOf(depth) }}
             aria-expanded={isFolder ? row.expanded : undefined}
-            disabled={deleted}
             onClick={() => open(row)}
             onKeyDown={(event) => onRowKey(event, row)}
             onContextMenu={(event) => {
-              if (isFolder || deleted) return;
+              if (isFolder) return;
               event.preventDefault();
               setSelected(node.path);
               setMenuAt({ path: node.path, x: event.clientX, y: event.clientY });
@@ -215,6 +218,17 @@ export const ExplorerView = () => {
             {node.mark && <span className={`wb-mark wb-mark-${node.mark}`}>{isFolder ? "●" : node.mark}</span>}
           </button>
           <RowActions row={row} onAdd={startAdding} onRename={() => setRenaming(node.path)} onDelete={() => setPendingDelete(node.path)} />
+          {!isFolder && functionIdOf(node.path) && (
+            <button
+              type="button"
+              className="wb-icon-btn wb-row-gear"
+              title={t("WORKBENCH.OPEN_FUNCTION_SETTINGS", { name: node.name.replace(/\.ts$/, "") })}
+              aria-label={t("WORKBENCH.OPEN_FUNCTION_SETTINGS", { name: node.name.replace(/\.ts$/, "") })}
+              onClick={() => runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, node.path)}
+            >
+              <Settings className={ICON} />
+            </button>
+          )}
         </div>
         {isFolder && row.expanded && addInput(node.path, depth + 1)}
       </div>

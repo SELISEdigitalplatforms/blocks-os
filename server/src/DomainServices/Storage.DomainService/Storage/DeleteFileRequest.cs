@@ -5,6 +5,10 @@ namespace DomainService.Storage
     public class DeleteFileRequest
     {
         public string FileId { get; set; }
+        /// <summary>
+        /// Used only for a file without a stored configuration, or whose configuration no longer exists. Otherwise the
+        /// content is deleted from the configuration the file was stored with.
+        /// </summary>
         public string? ConfigurationName { get; set; } = null;
         public string? EventQueueName { get; set; }
         /// <summary>

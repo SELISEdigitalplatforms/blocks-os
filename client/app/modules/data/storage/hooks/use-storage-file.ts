@@ -4,6 +4,7 @@ import {
   IGetFileByFileIDResponse,
   IGetFilesInfoPayload,
 } from "@/modules/data/storage/models/storage.model";
+import { dmsChildrenKey, dmsTrashKey } from "@/modules/data/storage/hooks/use-dms";
 import { storageService } from "@/modules/data/storage/services/storage.service";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 
@@ -106,6 +107,9 @@ export const useDeleteFile = () => {
     mutationKey: ["storage", "file", "delete"],
     mutationFn: storageService.file.deleteFileByFileId,
     onSuccess: () => {
+      // The file leaves its directory and shows in the trash, so both listings are stale.
+      queryClient.invalidateQueries({ queryKey: dmsChildrenKey(projectKey) });
+      queryClient.invalidateQueries({ queryKey: dmsTrashKey(projectKey) });
       queryClient.invalidateQueries({
         queryKey: ["storage", "file", "getFilesInfo", projectKey],
       });

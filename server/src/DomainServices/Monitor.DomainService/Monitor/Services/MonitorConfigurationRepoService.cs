@@ -2,6 +2,7 @@
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess.Rules;
 using Monitor.DomainService.Shared.DataAccess;
+using Monitor.DomainService.Shared.Utilities;
 using Monitor.DomainService.AlertRecipients.Models;
 using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Models;
@@ -39,7 +40,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return false;
             }
         }
@@ -56,7 +57,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return null;
             }
         }
@@ -75,7 +76,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return null;
             }
         }
@@ -91,7 +92,7 @@ namespace Monitor.DomainService.Monitor.Services
                 {
                     if (!Enum.TryParse<MonitorSourceTypes>(monitorSourceType, true, out var parsedType))
                     {
-                        _logger.LogWarning("Invalid MonitorSourceType value: {MonitorSourceType}", monitorSourceType);
+                        _logger.LogWarning("Invalid MonitorSourceType value: {MonitorSourceType}", LogValue.Clean(monitorSourceType));
                         return (new List<MonitorConfiguration>(), 0);
                     }
 
@@ -164,8 +165,8 @@ namespace Monitor.DomainService.Monitor.Services
             {
                 _logger.LogError(ex,
                     "Error retrieving MonitorConfigurations for TenantId {TenantId} and MonitorSourceType {MonitorSourceType}",
-                    tenantId,
-                    monitorSourceType);
+                    LogValue.Clean(tenantId),
+                    LogValue.Clean(monitorSourceType));
 
                 return (new List<MonitorConfiguration>(), 0);
             }
@@ -245,7 +246,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfigurations for TenantId {TenantId}", tenantId);
+                _logger.LogError(ex, "Error retrieving MonitorConfigurations for TenantId {TenantId}", LogValue.Clean(tenantId));
                 return new List<MonitorConfiguration>();
             }
         }
@@ -389,14 +390,17 @@ namespace Monitor.DomainService.Monitor.Services
 
                 var scope = await _access.ReadAsync(MonitorSchemas.MonitorConfiguration, filter, "MonitorConfigurationRepoService.GetExternalServiceConfigurationAsync");
                 if (!scope.Granted) return null;
+                var configuration = await scope.Apply(_monitorConfigurationCollection).FirstOrDefaultAsync();
+                // The id comes from the request: another project's monitor is answered like none at all (#229).
+                if (configuration is null || MonitorTenantAccess.IsHiddenFromCaller(configuration)) return null;
                 // Returned to the API caller: View column (property) rules clear what the caller may not see.
-                return scope.ForView(await scope.Apply(_monitorConfigurationCollection).FirstOrDefaultAsync());
+                return scope.ForView(configuration);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex,
                     "Error retrieving MonitorConfiguration for ExternalServiceId {ExternalServiceId}",
-                    externalServiceId);
+                    LogValue.Clean(externalServiceId));
 
                 return null;
             }

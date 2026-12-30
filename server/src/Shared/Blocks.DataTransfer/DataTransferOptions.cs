@@ -1,16 +1,15 @@
 namespace Blocks.DataTransfer;
 
 /// <summary>
-/// The import and export limits (section <c>DataTransfer</c>). One value is the largest import file, the largest
-/// Workflow or Scheduler export file and the preview and apply request-body limit; the other is the most items in one
-/// file, export, preview and apply.
+/// The import and export limits (section <c>DataTransfer</c>): the request-body limit, and the largest file of an area
+/// that sets no limit of its own. There is no item count limit.
 /// </summary>
 public sealed class DataTransferOptions
 {
     public const string SectionName = "DataTransfer";
 
-    /// <summary>5 MiB.</summary>
-    public long MaxImportFileBytes { get; set; } = 5 * 1024 * 1024;
+    public long MaxImportFileBytes { get; set; } = DefaultMaxImportFileBytes;
 
-    public int MaxImportItems { get; set; } = 200;
+    /// <summary>5 MiB: the default of every area (<see cref="Areas.TransferArea.MaxImportFileBytes"/>).</summary>
+    public const long DefaultMaxImportFileBytes = 5 * 1024 * 1024;
 }

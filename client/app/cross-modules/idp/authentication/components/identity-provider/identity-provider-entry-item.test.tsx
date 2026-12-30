@@ -38,6 +38,7 @@ vi.mock("./identity-provider-form-dialog", () => ({
 }));
 
 import { ProviderEntryItem } from "./identity-provider-entry-item";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import type { IdentityProvider } from "@blocks-idp/authentication/models/identity-provider.model";
 
 const provider = {
@@ -203,5 +204,67 @@ describe("ProviderEntryItem", () => {
     await waitFor(() =>
       expect(h.updateStatus).toHaveBeenCalledWith({ id: "idp-1", request: { isActive: true } }),
     );
+  });
+
+  // #414 H6, C8 (story AC2): the stored domains, joined, after the redirect URIs.
+  describe("Domains detail", () => {
+    it("H6: lists the domains joined by a comma, right after Redirect URI(s)", () => {
+      render(
+        <ul>
+          <ProviderEntryItem
+            item={
+              {
+                ...social(["https://other/cb"]),
+                domains: ["e2e-409.example.com", "xn--mller-kva.de"],
+              } as IdentityProvider
+            }
+            defaultExpanded
+          />
+        </ul>,
+      );
+      expect(screen.getByText("e2e-409.example.com, xn--mller-kva.de")).toBeTruthy();
+      const labels = screen
+        .getAllByText(/^(Redirect URI\(s\)|Domains|IAM login redirect URI)$/)
+        .map((node) => node.textContent);
+      expect(labels).toEqual(["Redirect URI(s)", "Domains", "IAM login redirect URI"]);
+    });
+
+    it.each([
+      ["absent", undefined],
+      ["null", null],
+      ["empty", []],
+    ])("C8: shows no Domains detail when domains are %s", (_label, domains) => {
+      render(
+        <ul>
+          <ProviderEntryItem
+            item={{ ...social(["https://other/cb"]), domains } as IdentityProvider}
+            defaultExpanded
+          />
+        </ul>,
+      );
+      expect(screen.queryByText("Domains")).toBeNull();
+    });
+  });
+});
+
+describe("ProviderEntryItem access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <ul>
+          <ProviderEntryItem item={provider} />
+        </ul>
+      </WithGrants>,
+    );
+
+  it("view only: no edit, status or delete control", () => {
+    renderAs(["identity-providers::view"]);
+    expect(screen.queryByRole("button", { name: "Edit provider" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disable provider" })).toBeNull();
+  });
+
+  it("manage brings the controls", () => {
+    renderAs(["identity-providers::view", "identity-providers::manage"]);
+    expect(screen.getByRole("button", { name: "Edit provider" })).toBeTruthy();
   });
 });

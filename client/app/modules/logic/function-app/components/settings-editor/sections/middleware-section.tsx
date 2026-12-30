@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { PHASE_KEYS } from "@/modules/logic/function-app/constants/phases";
@@ -17,10 +17,8 @@ import type { IWorkingCopy } from "@/modules/logic/function-app/types/function-a
 import { MIDDLEWARE_PHASES, type IFunctionEntry, type IMiddlewareEntry, type MiddlewarePhase } from "@/modules/logic/function-app/types/settings.types";
 import { matchesFunction, phaseList } from "@/modules/logic/function-app/utils/middleware-match";
 import { toFunctionEntry } from "@/modules/logic/function-app/utils/settings-files";
+import { useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import { middlewarePathIn } from "@/modules/logic/function-app/utils/workspace";
-
-const TAG = /^[A-Za-z0-9_.:-]{1,64}$/;
-const MAX_TAGS = 20;
 
 const HINT_KEYS: Record<MiddlewarePhase, string> = {
   before: "SETTINGS_TAB.BEFORE_HINT",
@@ -43,6 +41,8 @@ export const shownFor = (all: readonly IMiddlewareEntry[], fn: IFunctionEntry, p
 /** Middleware: the shared steps that run with this function, per phase, in order; and the function's tags. */
 export const MiddlewareSection = ({ functionId, settings, onChange, context }: Readonly<ISettingsSectionProps & { context: IMiddlewareContext }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  const rules = useFnRules();
+  const tagPattern = useMemo(() => new RegExp(rules.label.pattern), [rules.label.pattern]);
   const { workspace, snapshot, all, functions } = context;
   const [phase, setPhase] = useState<MiddlewarePhase>("before");
   const order = useMiddlewareOrder(all, snapshot);
@@ -150,8 +150,8 @@ export const MiddlewareSection = ({ functionId, settings, onChange, context }: R
           values={settings.tags ?? []}
           onChange={(tags) => onChange({ tags })}
           suggestions={tagsInUse}
-          pattern={TAG}
-          max={MAX_TAGS}
+          pattern={tagPattern}
+          max={rules.middleware.maxTags}
           placeholder={t("SETTINGS_TAB.ADD_TAG")}
           removeLabel={(name) => t("TRIGGER.REMOVE", { name })}
         />

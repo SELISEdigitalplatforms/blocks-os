@@ -52,6 +52,11 @@ export interface SharedEnvironment {
   isInvitationConfirmed: boolean;
   isCreator: boolean;
   enviroment: string; // Note: API has typo "enviroment" instead of "environment"
+  /**
+   * What the person holds in this environment: `["*"]` full, `[]` nothing, `null` when the row
+   * has no grants field yet. Sent to the project owner only.
+   */
+  featureGrants?: string[] | null;
 }
 
 export interface PeopleDetails {
@@ -65,6 +70,10 @@ export interface PeopleDetails {
   allowResendActivation: boolean;
   /** False only for a deactivated user; a pending invitee is still true. Absent on older servers. */
   isActive?: boolean;
+  /** ISO date of the account's last sign-in; null when it never signed in. */
+  lastLoggedInTime?: string | null;
+  /** ISO date the account was created. */
+  createdDate?: string | null;
 }
 
 export interface PeopleGroupedByEnvironments {

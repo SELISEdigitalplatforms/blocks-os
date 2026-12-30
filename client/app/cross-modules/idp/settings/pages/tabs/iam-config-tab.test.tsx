@@ -1,10 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ state: { data: { ok: true }, showLoader: false, showError: false } }));
+const h = vi.hoisted(() => ({
+  state: { data: { ok: true }, showLoader: false, showError: false },
+}));
 
 vi.mock("@blocks-idp/settings/components/iam-settings-form", () => ({
-  IamSettingsForm: ({ config }: { config: unknown }) => <div data-testid="form">{JSON.stringify(config)}</div>,
+  IamSettingsForm: ({ config }: { config: unknown }) => (
+    <div data-testid="form">{JSON.stringify(config)}</div>
+  ),
 }));
 vi.mock("@blocks-idp/settings/components/config-error-state", () => ({
   ConfigErrorState: () => <div data-testid="error" />,

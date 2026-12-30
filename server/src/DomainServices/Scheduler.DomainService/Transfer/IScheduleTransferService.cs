@@ -15,13 +15,7 @@ namespace Scheduler.DomainService.Transfer
         /// <summary>Checks the selection against what the caller may see, then starts the export job.</summary>
         Task<DataTransferJobStarted> StartExportAsync(StartScheduleExportRequestDto? request, CancellationToken ct);
 
-        /// <summary>Reads and checks a schedule file once; saves nothing.</summary>
-        Task<UnwrappedEnvelope> ReadAsync(IFormFile? file, CancellationToken ct);
-
-        /// <summary>One row per item; saves and queues nothing.</summary>
-        Task<ImportPreview> PreviewAsync(IReadOnlyList<JsonObject> items, IReadOnlyList<MaskedValue> maskedValues, CancellationToken ct);
-
-        /// <summary>Checks the item count and the row keys, then starts the apply job; reads no schedule.</summary>
-        Task<DataTransferJobStarted> StartApplyAsync(ImportApplyRequest<JsonObject>? request, CancellationToken ct);
+        /// <summary>One row per item; saves and queues nothing. Rows match schedules here only when <paramref name="samePlace"/>.</summary>
+        Task<ImportPreview> PreviewAsync(IReadOnlyList<JsonObject> items, IReadOnlyList<MaskedValue> maskedValues, bool samePlace, CancellationToken ct);
     }
 }

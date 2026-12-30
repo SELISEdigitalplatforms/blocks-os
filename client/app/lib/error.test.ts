@@ -178,3 +178,49 @@ describe("getErrorMessage value-first lookup", () => {
     });
   });
 });
+
+describe("getErrorMessage with a mail failure code (#377 H12, C14)", () => {
+  const send = "The mail was not sent (SMTP_AUTHENTICATION_FAILED). Mail id: 7c0e";
+
+  it("shows the Send text once and leaves out a Code it already contains", () => {
+    expect(getErrorMessage({ Send: send, Code: "SMTP_AUTHENTICATION_FAILED" })).toEqual([send]);
+  });
+
+  it("looks for the code in the rendered message, not the raw value", () => {
+    // A caller that maps the Send text to its own words loses the code from it, so Code stays.
+    expect(
+      getErrorMessage({ Send: send, Code: "SMTP_AUTHENTICATION_FAILED" }, { Send: "Not sent." }),
+    ).toEqual(["Not sent.", "SMTP_AUTHENTICATION_FAILED"]);
+  });
+
+  it("finds the code in an array entry too", () => {
+    expect(getErrorMessage({ Send: [send], Code: "SMTP_AUTHENTICATION_FAILED" })).toEqual([send]);
+  });
+
+  it("shows a Code that appears nowhere else", () => {
+    expect(getErrorMessage({ Code: "X" })).toEqual(["X"]);
+    expect(getErrorMessage({ To: "bad", Code: "X" })).toEqual(["bad", "X"]);
+  });
+
+  it("renders an error object without Code exactly as before", () => {
+    expect(getErrorMessage({ Send: send })).toEqual([send]);
+    expect(getErrorMessage({ To: "bad", Cc: ["one", "two"] })).toEqual(["bad", "one, two"]);
+  });
+
+  it("only treats the exact Code key this way", () => {
+    expect(getErrorMessage({ Send: "failed with X", code: "X" })).toEqual(["failed with X", "X"]);
+    expect(getErrorMessage({ Send: "failed with X", Reason: "X" })).toEqual(["failed with X", "X"]);
+  });
+
+  it("keeps a blank or non-string Code on the existing rules", () => {
+    expect(getErrorMessage({ Send: send, Code: "" })).toEqual([send]);
+    expect(getErrorMessage({ Send: send, Code: ["SMTP_AUTHENTICATION_FAILED"] })).toEqual([
+      send,
+      "SMTP_AUTHENTICATION_FAILED",
+    ]);
+  });
+
+  it("goes through handleErrorMessages the same way", () => {
+    expect(handleErrorMessages({ Send: send, Code: "SMTP_AUTHENTICATION_FAILED" })).toEqual([send]);
+  });
+});

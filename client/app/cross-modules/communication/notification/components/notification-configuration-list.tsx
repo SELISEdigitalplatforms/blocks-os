@@ -25,6 +25,8 @@ import { PushDevicesPage } from "./push-devices-page";
 import { PushSettingsPage } from "./push-settings-page";
 import { RecipientsHeader } from "./recipients-header";
 import { getErrorMessage, isErrorWithErrors } from "@/lib/error";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
+import { useNotificationConfigExportSelection } from "./notification-config-transfer-actions";
 import type { INotificationConfigRow } from "../models/notification-config.model";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
@@ -40,7 +42,8 @@ import {
   useNotificationView,
 } from "../hooks/use-notification-navigation";
 
-const getColumns = (): { key: string; label: React.ReactNode }[] => [
+const getColumns = (select: React.ReactNode): { key: string; label: React.ReactNode }[] => [
+  { key: "select", label: select },
   { key: "name", label: NOTIFICATION_TEXT.columns.name },
   { key: "recipients", label: <RecipientsHeader /> },
   { key: "service", label: NOTIFICATION_TEXT.columns.service },
@@ -85,7 +88,6 @@ const NotificationConfigurationList: React.FC<NotificationConfigurationListProps
   onEdit,
 }) => {
   const { t } = useNotificationT();
-  const columns = getColumns();
   const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
   const { queryParams, setQueryParams } = useNotificationConfigsFilterQueryParams();
   const { data, isLoading, isFetching } = useGetNotificationConfigs({
@@ -100,6 +102,16 @@ const NotificationConfigurationList: React.FC<NotificationConfigurationListProps
     queryParams.notificationImportance,
     queryParams.notificationSendTo,
     queryParams.notificationReceivers,
+  );
+  // Configurations ticked for Export, kept across pages and filters; the page header's Export reads them.
+  const { ids: selectedIds, setIds: setSelectedIds } = useNotificationConfigExportSelection();
+  useEffect(() => () => setSelectedIds(new Set()), [setSelectedIds]);
+  const columns = getColumns(
+    <TransferSelectAll
+      shownIds={visibleRows.map((row) => row.itemId)}
+      selectedIds={selectedIds}
+      onChange={setSelectedIds}
+    />,
   );
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -121,6 +133,12 @@ const NotificationConfigurationList: React.FC<NotificationConfigurationListProps
     if (!selectedConfigData?.itemId) return;
     try {
       await deleteNotificationConfig(selectedConfigData.itemId);
+      // A deleted configuration no longer exists, so it leaves the export selection.
+      if (selectedIds.has(selectedConfigData.itemId)) {
+        const next = new Set(selectedIds);
+        next.delete(selectedConfigData.itemId);
+        setSelectedIds(next);
+      }
       toast({
         variant: "success",
         title: t("common:SUCCESS"),
@@ -191,6 +209,14 @@ const NotificationConfigurationList: React.FC<NotificationConfigurationListProps
                 <NotificationConfigRow
                   key={config.itemId}
                   config={config}
+                  select={
+                    <TransferSelectRow
+                      id={config.itemId}
+                      name={config.name}
+                      selectedIds={selectedIds}
+                      onChange={setSelectedIds}
+                    />
+                  }
                   onEdit={(row) => onEdit(row.itemId)}
                   onDelete={onDeleteNotificationConfig}
                 />

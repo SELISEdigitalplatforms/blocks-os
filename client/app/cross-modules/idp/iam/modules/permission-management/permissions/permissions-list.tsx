@@ -3,8 +3,10 @@ import { FilterControls } from "@/components/filter-toolbar";
 import { Badge } from "@/components/ui-kits/badge/badge";
 import { Button } from "@/components/ui-kits/button/button";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+import { TransferSelectAll, TransferSelectRow } from "@/components/data-transfer";
 import { cn } from "@/lib/utils";
 import { ArchiveAction } from "@blocks-idp/iam/components/archive-action";
+import { useIamTransferSelection } from "@blocks-idp/iam/components/iam-transfer-actions";
 import { useSystemOnlyReason } from "@blocks-idp/iam/hooks/use-grant-scope";
 import { useDeletePermission } from "@blocks-idp/iam/hooks/use-permission";
 import {
@@ -17,6 +19,7 @@ import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { KeyRound, Pencil } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { usePermissionsSortQuaryParams } from "./permissions-filter-toolbar";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type PermissionTableProps = { permissions: IPermission[]; isLoading: boolean };
 
@@ -43,6 +46,16 @@ const PermissionRowActions = ({ row }: { row: IPermission }) => {
   const { mutateAsync, isPending } = useDeletePermission();
   const scoped = useScopedPath();
   const systemOnlyReason = useSystemOnlyReason();
+  // Edit and archive change the permission (SPEC37 H13).
+  const canManage = useCan()("permissions", "manage");
+  // An archived permission is no longer exported, so it leaves the selection.
+  const archive = async (input: { id: string; confirmRevokeFromUsers?: boolean }) => {
+    const result = await mutateAsync(input);
+    const { ids, setIds } = useIamTransferSelection.getState();
+    if (ids.has(input.id)) setIds(new Set([...ids].filter((id) => id !== input.id)));
+    return result;
+  };
+  if (!canManage) return null;
   return (
     <div
       className="flex justify-end"
@@ -66,7 +79,7 @@ const PermissionRowActions = ({ row }: { row: IPermission }) => {
         entity="permission"
         name={row.name}
         itemId={row.itemId}
-        archive={mutateAsync}
+        archive={archive}
         isPending={isPending}
         disabledReason={
           row.isBuiltIn ? t("PERMISSIONS_LIST.BUILT_IN_ARCHIVE_REASON") : systemOnlyReason
@@ -82,6 +95,8 @@ export const PermissionsList = ({ permissions, isLoading }: PermissionTableProps
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const openPermission = (itemId: string) => navigate(scoped(`iam/permission-detail/${itemId}`));
+  const selectedIds = useIamTransferSelection((state) => state.ids);
+  const setSelectedIds = useIamTransferSelection((state) => state.setIds);
 
   if (isLoading) return <LoadingSkelton />;
   if (!permissions.length) {
@@ -98,6 +113,12 @@ export const PermissionsList = ({ permissions, isLoading }: PermissionTableProps
       <div className="flex flex-col gap-3 md:min-w-[980px]">
         <div className="hidden grid-cols-[minmax(220px,1fr)_110px_110px_110px_110px_88px] items-center gap-4 px-4 md:grid">
           <div className="flex min-w-0 items-center gap-4">
+            <TransferSelectAll
+              // Built-in permissions are never exported.
+              shownIds={permissions.filter((p) => !p.isBuiltIn).map((p) => p.itemId)}
+              selectedIds={selectedIds}
+              onChange={setSelectedIds}
+            />
             <FilterControls.SortHeader
               label={t("common:NAME")}
               id="Name"
@@ -147,6 +168,20 @@ export const PermissionsList = ({ permissions, isLoading }: PermissionTableProps
               className="group flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 outline-hidden transition-colors hover:border-primary/30 focus-visible:border-primary/30 md:grid md:grid-cols-[minmax(220px,1fr)_110px_110px_110px_110px_88px] md:items-center md:gap-4"
             >
               <div className="flex min-w-0 items-center gap-3">
+                <div
+                  className="flex w-4 shrink-0"
+                  role="presentation"
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  {!permission.isBuiltIn && (
+                    <TransferSelectRow
+                      id={permission.itemId}
+                      name={permission.name}
+                      selectedIds={selectedIds}
+                      onChange={setSelectedIds}
+                    />
+                  )}
+                </div>
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <KeyRound className="h-4 w-4" />
                 </div>

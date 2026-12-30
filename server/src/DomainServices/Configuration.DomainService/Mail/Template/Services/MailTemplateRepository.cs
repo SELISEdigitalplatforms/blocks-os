@@ -27,11 +27,11 @@ namespace Configuration.DomainService.Mail.Template.Services
             var filter = Builders<EmailTemplate>.Filter.Eq(t => t.ItemId, template.ItemId);
 
             // Upsert = update or insert: both gates apply. Denied is an error, not a silent no-op.
-            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.SaveAsync");
-            if (editFilter is null || !await _dataAccess.InsertAllowedAsync(OsSchemas.EmailTemplate, "MailTemplateRepository.SaveAsync"))
+            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.SaveAsync");
+            if (editFilter is null || !await _dataAccess.InsertAllowedAsync(OsSchemas.MailTemplate, "MailTemplateRepository.SaveAsync"))
                 throw new UnauthorizedAccessException("Access to the email template was denied by the data access policy.");
 
-            template = await _dataAccess.PrepareUpsertAsync(OsSchemas.EmailTemplate, template, collection, editFilter, "MailTemplateRepository.SaveAsync");
+            template = await _dataAccess.PrepareUpsertAsync(OsSchemas.MailTemplate, template, collection, editFilter, "MailTemplateRepository.SaveAsync");
             await collection.ReplaceOneAsync(editFilter, template, new ReplaceOptions { IsUpsert = true });
         }
 
@@ -41,7 +41,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             var filter = Builders<EmailTemplate>.Filter.Eq(t => t.ItemId, itemId);
 
             // No projection: the template is edited and saved back as a whole document.
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.GetByIdAsync", useProjection: false);
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.GetByIdAsync", useProjection: false);
             return scope.Granted ? await scope.Apply(collection).FirstOrDefaultAsync() : null;
         }
 
@@ -51,7 +51,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             var filter = Builders<EmailTemplate>.Filter.Eq(t => t.ItemId, itemId);
 
             // Masked: View column (property) rules clear what the caller may not see.
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.GetForViewAsync");
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.GetForViewAsync");
             return scope.Granted ? WithOrganization(scope.ForView(await scope.Apply(collection).FirstOrDefaultAsync())) : null;
         }
 
@@ -63,7 +63,7 @@ namespace Configuration.DomainService.Mail.Template.Services
                 Builders<EmailTemplate>.Filter.Eq(t => t.Language, language),
                 OfOrganization(organizationId));
 
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.GetByNameAndLanguageAsync", useProjection: false);
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.GetByNameAndLanguageAsync", useProjection: false);
             return scope.Granted ? await scope.Apply(collection).FirstOrDefaultAsync() : null;
         }
 
@@ -83,7 +83,7 @@ namespace Configuration.DomainService.Mail.Template.Services
                     filterBuilder.Eq(t => t.MailConfigurationId, request.MailConfigurationId));
             }
 
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.GetsAsync");
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.GetsAsync");
             if (!scope.Granted)
             {
                 return new GetAllMailTemplatesResponse { Templates = new List<EmailTemplate>(), TotalCount = 0 };
@@ -96,10 +96,17 @@ namespace Configuration.DomainService.Mail.Template.Services
                 : Builders<EmailTemplate>.Sort.Ascending(sortProperty);
 
             var pageSize = request.PageSize <= 0 ? 10 : request.PageSize;
-            var pageNumber = request.PageNumber < 0 ? 0 : request.PageNumber;
+            // 1-based (story #373): page n skips n-1 pages. The Api refuses a page below 1, so one here is page 1.
+            var skip = ((long)Math.Max(request.PageNumber, 1) - 1) * pageSize;
+            if (skip > int.MaxValue)
+            {
+                // IFindFluent.Skip takes an int; a page this far out is past the end of any list, so it is empty.
+                return new GetAllMailTemplatesResponse { Templates = new List<EmailTemplate>(), TotalCount = totalCount };
+            }
+
             var templates = await scope.Apply(collection)
                 .Sort(sort)
-                .Skip(pageSize * pageNumber)
+                .Skip((int)skip)
                 .Limit(pageSize)
                 .ToListAsync();
 
@@ -157,7 +164,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             var filter = Builders<EmailTemplate>.Filter.Eq(t => t.MailConfigurationId, mailConfigurationId);
 
             // Every document counts, one per template and language, as the template list's total does.
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.CountByMailConfigurationIdAsync");
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.CountByMailConfigurationIdAsync");
             return scope.Granted ? await collection.CountDocumentsAsync(scope.Filter) : 0;
         }
 
@@ -167,7 +174,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             var filterBuilder = Builders<EmailTemplate>.Filter;
             var filter = filterBuilder.In(t => t.ItemId, templateIds) & filterBuilder.Not(OfOrganization(organizationId));
 
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.CountOutsideOrganizationAsync");
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.CountOutsideOrganizationAsync");
             // Without read access the organization check (C3) can't be made, so the assignment is refused, as a
             // refused update is.
             if (!scope.Granted)
@@ -187,7 +194,7 @@ namespace Configuration.DomainService.Mail.Template.Services
                 & filterBuilder.Ne(t => t.MailConfigurationId, configurationId);
 
             const string callSite = "MailTemplateRepository.AssignConfigurationAsync";
-            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.EmailTemplate, filter, callSite);
+            var editFilter = await _dataAccess.EditFilterAsync(OsSchemas.MailTemplate, filter, callSite);
             if (editFilter is null)
                 throw new UnauthorizedAccessException(AccessDenied);
 
@@ -197,7 +204,7 @@ namespace Configuration.DomainService.Mail.Template.Services
                 .Set(t => t.MailConfigurationId, configurationId)
                 .Set(t => t.LastUpdatedDate, DateTime.UtcNow)
                 .Set(t => t.LastUpdatedBy, BlocksContext.GetContext()?.UserId ?? "no_user");
-            await _dataAccess.CheckUpdateAsync(OsSchemas.EmailTemplate, update, callSite);
+            await _dataAccess.CheckUpdateAsync(OsSchemas.MailTemplate, update, callSite);
 
             var result = await collection.UpdateManyAsync(editFilter, update);
             return (int)result.ModifiedCount;
@@ -208,7 +215,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             var collection = _dbContextProvider.GetCollection<EmailTemplate>(CollectionName);
             var filter = Builders<EmailTemplate>.Filter.Eq(t => t.ItemId, itemId);
 
-            var deleteFilter = await _dataAccess.DeleteFilterAsync(OsSchemas.EmailTemplate, filter, "MailTemplateRepository.DeleteAsync");
+            var deleteFilter = await _dataAccess.DeleteFilterAsync(OsSchemas.MailTemplate, filter, "MailTemplateRepository.DeleteAsync");
             if (deleteFilter is null)
             {
                 return;
@@ -226,7 +233,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             }
 
             var collection = _dbContextProvider.GetCollection<EmailTemplate>(CollectionName);
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, CopiesOf(name, language, organizations),
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, CopiesOf(name, language, organizations),
                 "MailTemplateRepository.GetOrganizationCopiesAsync", useProjection: false);
             return scope.Granted ? await scope.Apply(collection).SortBy(t => t.OrganizationId).ToListAsync() : [];
         }
@@ -242,7 +249,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             }
 
             var collection = _dbContextProvider.GetCollection<EmailTemplate>(CollectionName);
-            var deleteFilter = await _dataAccess.DeleteFilterAsync(OsSchemas.EmailTemplate, CopiesOf(name, language, organizations),
+            var deleteFilter = await _dataAccess.DeleteFilterAsync(OsSchemas.MailTemplate, CopiesOf(name, language, organizations),
                 "MailTemplateRepository.DeleteOrganizationCopiesAsync");
             if (deleteFilter is null)
             {
@@ -270,13 +277,13 @@ namespace Configuration.DomainService.Mail.Template.Services
             // One read: which of the batch's organizations already have this Name + Language.
             var existing = await ReadExistingCopiesAsync(collection, name, language, organizations, callSite);
 
-            var gate = await _dataAccess.EditFilterAsync(OsSchemas.EmailTemplate, Builders<EmailTemplate>.Filter.Empty, callSite);
-            if (gate is null || !await _dataAccess.InsertAllowedAsync(OsSchemas.EmailTemplate, callSite))
+            var gate = await _dataAccess.EditFilterAsync(OsSchemas.MailTemplate, Builders<EmailTemplate>.Filter.Empty, callSite);
+            if (gate is null || !await _dataAccess.InsertAllowedAsync(OsSchemas.MailTemplate, callSite))
                 throw new UnauthorizedAccessException(AccessDenied);
 
             var now = DateTime.UtcNow;
             var replaceUpdate = ReplaceUpdate(source, userId, now);
-            await _dataAccess.CheckUpdateAsync(OsSchemas.EmailTemplate, replaceUpdate, callSite);
+            await _dataAccess.CheckUpdateAsync(OsSchemas.MailTemplate, replaceUpdate, callSite);
 
             var toCreate = organizations.Where(o => !existing.ContainsKey(o)).ToList();
             var models = InsertModels(source, toCreate, gate, tenantId, userId, now);
@@ -325,7 +332,7 @@ namespace Configuration.DomainService.Mail.Template.Services
         private async Task<Dictionary<string, List<string>>> ReadExistingCopiesAsync(IMongoCollection<EmailTemplate> collection,
             string name, string language, List<string> organizations, string callSite)
         {
-            var scope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, CopiesOf(name, language, organizations), callSite, useProjection: false);
+            var scope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, CopiesOf(name, language, organizations), callSite, useProjection: false);
             if (!scope.Granted)
                 throw new UnauthorizedAccessException(AccessDenied);
             return (await scope.Apply(collection).ToListAsync())
@@ -406,7 +413,7 @@ namespace Configuration.DomainService.Mail.Template.Services
         {
             var (raced, replace, racedReplaced) = races;
             var organizations = recheck.Distinct(StringComparer.Ordinal).ToList();
-            var recheckScope = await _dataAccess.ReadAsync(OsSchemas.EmailTemplate, CopiesOf(name, language, organizations), callSite, useProjection: false);
+            var recheckScope = await _dataAccess.ReadAsync(OsSchemas.MailTemplate, CopiesOf(name, language, organizations), callSite, useProjection: false);
             if (!recheckScope.Granted)
                 throw new UnauthorizedAccessException(AccessDenied);
             var present = (await recheckScope.Apply(collection).ToListAsync())

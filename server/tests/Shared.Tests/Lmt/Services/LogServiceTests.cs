@@ -46,6 +46,19 @@ namespace Shared.Tests.Lmt.Services
         }
 
         [Fact]
+        public async Task GetLogsByDateAsync_InvalidBeforeId_ReturnsError()
+        {
+            var response = await Service().GetLogsByDateAsync(new LogsByDateRequest
+            {
+                ServiceName = "svc",
+                Filter = new LogsByLastDateRequestFilter { EndDate = DateTime.UtcNow, BeforeId = "not-an-id" }
+            });
+
+            response.Errors.Should().ContainKey("Error");
+            _repo.Verify(r => r.GetLogs(It.IsAny<LogsByDateRequest>()), Times.Never);
+        }
+
+        [Fact]
         public async Task GetLogsAsync_MissingServiceName_ReturnsError()
         {
             var response = await Service().GetLogsAsync(new GetLogsRequest { ServiceName = "" });

@@ -63,7 +63,7 @@ public sealed class SecretAuditService : ISecretAuditService
             // the caller actually needs to see with a storage error.
             _logger.LogError(ex,
                 "Failed to write secret audit record. Action={Action} Outcome={Outcome} SecretId={SecretId} Tenant={TenantId}",
-                action, outcome, log.SecretId, caller.TenantId);
+                action, outcome, log.SecretId?.ReplaceLineEndings(string.Empty), caller.TenantId);
         }
     }
 }

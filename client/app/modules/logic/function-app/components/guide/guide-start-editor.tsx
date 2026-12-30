@@ -2,7 +2,7 @@ import { useNavigate } from "react-router";
 import { Check } from "lucide-react";
 import { useScopedPath, useT } from "@seliseblocks/genesis-os";
 import { useGuideStore } from "@/modules/logic/function-app/components/guide/guide-store";
-import { openSettingsTab, runCommand } from "@/modules/logic/function-app/components/workbench/extensions";
+import { runCommand, WORKBENCH_COMMANDS } from "@/modules/logic/function-app/components/workbench/extensions";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import "@/modules/logic/function-app/components/runs-panel/features.css";
 import { FUNCTION_APP_MODULE, FUNCTION_APP_ROUTES } from "@/modules/logic/function-app/constants/function-app.constant";
@@ -33,7 +33,7 @@ export const GuideStartEditor = () => {
     const command = STEP_COMMAND[step.action];
     if (command) runCommand(command);
     else if (step.action === "playground") navigate(scoped(FUNCTION_APP_ROUTES.PLAYGROUND));
-    else if (settingsTarget) openSettingsTab(settingsTarget);
+    else if (settingsTarget) runCommand(WORKBENCH_COMMANDS.OPEN_SETTINGS, settingsTarget);
   };
 
   return (

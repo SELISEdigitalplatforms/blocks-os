@@ -58,6 +58,14 @@ export const mockAmazonStorageConfig: IStorageConfiguration = {
   tags: ["production"],
 };
 
+/** A configuration saved with the current AWS provider value; `mockAmazonStorageConfig` is the legacy one. */
+export const mockAwsStorageConfig: IStorageConfiguration = {
+  ...mockAmazonStorageConfig,
+  storageStrategy: "AWS",
+  itemId: "a1b2-3c4d-5e6f-7a8b",
+  name: "My bucket",
+};
+
 export const mockAzureStorageConfig: IStorageConfiguration = {
   storageStrategy: "Azure",
   cloudStorageRegionEndPoint: null,

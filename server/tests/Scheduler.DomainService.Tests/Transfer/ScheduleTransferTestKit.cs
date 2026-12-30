@@ -5,7 +5,6 @@ using Blocks.DataTransfer.Contracts;
 using Blocks.Genesis;
 using Blocks.Genesis.Entities.Logic;
 using Blocks.Secrets;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -23,7 +22,7 @@ internal static class ScheduleTransferTestKit
     public static readonly DateTimeOffset Now = new(2026, 12, 10, 9, 30, 5, TimeSpan.Zero);
 
     /// <summary>S1's helper. Secrets: the names in <paramref name="existingSecrets"/> exist once; a null store throws (unavailable).</summary>
-    public static DataTransferHelper Helper(int maxItems = 200, long maxBytes = 5 * 1024 * 1024, IReadOnlyCollection<string>? existingSecrets = null, bool secretStoreDown = false)
+    public static DataTransferHelper Helper(long maxBytes = 5 * 1024 * 1024, IReadOnlyCollection<string>? existingSecrets = null, bool secretStoreDown = false)
     {
         var secrets = new Mock<ISecretService>();
         if (secretStoreDown)
@@ -41,7 +40,7 @@ internal static class ScheduleTransferTestKit
         }
 
         return new DataTransferHelper(
-            Options.Create(new DataTransferOptions { MaxImportItems = maxItems, MaxImportFileBytes = maxBytes }),
+            Options.Create(new DataTransferOptions { MaxImportFileBytes = maxBytes }),
             secrets.Object,
             Mock.Of<ITenants>(),
             new FixedTime(Now),
@@ -95,11 +94,6 @@ internal static class ScheduleTransferTestKit
         },
     };
 
-    public static IFormFile File(string json)
-    {
-        var bytes = Encoding.UTF8.GetBytes(json);
-        return new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", "s.json");
-    }
 
     public static PreviewWarning? Warning(this PreviewRow row, string code, string? field = null) =>
         row.Warnings.FirstOrDefault(w => w.Code == code && (field is null || w.Field == field));

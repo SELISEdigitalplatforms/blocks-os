@@ -1,6 +1,9 @@
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@blocks-idp/iam/hooks/use-grant-scope", () => import("@/test-utils/__mocks__/grant-scope.mock"));
+vi.mock(
+  "@blocks-idp/iam/hooks/use-grant-scope",
+  () => import("@/test-utils/__mocks__/grant-scope.mock"),
+);
 import { createWrapper } from "@/test-utils/test-providers/query-client";
 import { IPermission } from "@blocks-idp/iam/models/permission";
 
@@ -59,6 +62,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { AddOrganizationPermission } from "./add-organization-permission";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const makePermission = h.makePermission;
 
@@ -78,12 +82,17 @@ describe("AddOrganizationPermission UI", () => {
 
     openDialog();
 
-    expect((await screen.findByLabelText("0 out of 5 permissions selected") as HTMLElement).textContent).toContain("0/5 selected",);
+    expect(
+      ((await screen.findByLabelText("0 out of 5 permissions selected")) as HTMLElement)
+        .textContent,
+    ).toContain("0/5 selected");
 
     fireEvent.click(screen.getByRole("checkbox", { name: /select permission 1/i }));
 
     await waitFor(() => {
-      expect((screen.getByLabelText("1 out of 5 permissions selected") as HTMLElement).textContent).toContain("1/5 selected",);
+      expect(
+        (screen.getByLabelText("1 out of 5 permissions selected") as HTMLElement).textContent,
+      ).toContain("1/5 selected");
     });
   });
 
@@ -144,22 +153,25 @@ describe("AddOrganizationPermission UI", () => {
 
     openDialog();
 
-    expect((await screen.findByRole("button", { name: /^save$/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      ((await screen.findByRole("button", { name: /^save$/i })) as HTMLButtonElement).disabled,
+    ).toBe(true);
 
     fireEvent.click(screen.getByRole("checkbox", { name: /select permission 1/i }));
 
     await waitFor(() => {
-      expect((screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
     });
   });
 
   it("adds the newly selected permissions and triggers onSave", async () => {
     const onAdd = vi.fn();
     const onSave = vi.fn();
-    render(
-      <AddOrganizationPermission permissions={[]} onAdd={onAdd} onSave={onSave} />,
-      { wrapper: createWrapper() },
-    );
+    render(<AddOrganizationPermission permissions={[]} onAdd={onAdd} onSave={onSave} />, {
+      wrapper: createWrapper(),
+    });
     openDialog();
     fireEvent.click(await screen.findByRole("checkbox", { name: /select permission 1/i }));
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
@@ -187,5 +199,17 @@ describe("AddOrganizationPermission UI", () => {
       expect(screen.getByText(/page 2 of 2/i)).toBeTruthy();
       expect(screen.getByLabelText("1 out of 5 permissions selected")).toBeTruthy();
     });
+  });
+});
+
+describe("AddOrganizationPermission access (SPEC37 H13)", () => {
+  it("renders nothing without users::roles", () => {
+    const { container } = render(
+      <WithGrants grants={["users::view"]}>
+        <AddOrganizationPermission permissions={[]} onAdd={vi.fn()} />
+      </WithGrants>,
+      { wrapper: createWrapper() },
+    );
+    expect(container.innerHTML).toBe("");
   });
 });

@@ -29,19 +29,16 @@ namespace Workflow.DomainService.Transfer
 
         private readonly IWorkflowRepository _workflows;
         private readonly IDataTransferJobService _jobs;
-        private readonly IDataTransferHelper _helper;
 
-        public WorkflowExportService(IWorkflowRepository workflows, IDataTransferJobService jobs, IDataTransferHelper helper)
+        public WorkflowExportService(IWorkflowRepository workflows, IDataTransferJobService jobs)
         {
             _workflows = workflows;
             _jobs = jobs;
-            _helper = helper;
         }
 
         public async Task<WorkflowExportStarted> StartAsync(WorkflowExportRequest? request, CancellationToken ct)
         {
             var tenantId = BlocksContext.GetContext()?.TenantId ?? string.Empty;
-            var max = _helper.Limits.MaxImportItems;
             var all = request?.All == true;
             var ids = request?.WorkflowIds;
             if (all == (ids is not null)
@@ -56,13 +53,11 @@ namespace Workflow.DomainService.Transfer
             {
                 count = (int)Math.Min(await _workflows.GetWorkflowsCountAsync(tenantId, null, null, null, null).ConfigureAwait(false), int.MaxValue);
                 if (count == 0) throw new DataTransferException(DataTransferCodes.ExportNoItems, StatusCodes.Status400BadRequest);
-                if (count > max) throw TooMany(count, max);
                 parameters = new JsonObject { [AllParameter] = true };
             }
             else
             {
                 count = ids!.Count;
-                if (count > max) throw TooMany(count, max);
                 var visible = (await _workflows.GetVisibleWorkflowIdsAsync(tenantId, ids, null).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
                 var missing = ids.Where(id => !visible.Contains(id)).ToList();
                 if (missing.Count > 0) throw NotFound(missing);
@@ -72,11 +67,6 @@ namespace Workflow.DomainService.Transfer
             var started = await _jobs.StartExportAsync(new StartExportJob(TransferAreas.Workflow, parameters, count), ct).ConfigureAwait(false);
             return new WorkflowExportStarted(started.JobId, started.Status, count);
         }
-
-        internal static DataTransferException TooMany(int count, int max) => new(
-            DataTransferCodes.ExportTooManyItems,
-            StatusCodes.Status400BadRequest,
-            new Dictionary<string, object?>(StringComparer.Ordinal) { ["count"] = count, ["max"] = max });
 
         internal static DataTransferException NotFound(IReadOnlyList<string> ids) => new(
             WorkflowTransferCodes.WorkflowNotFound,

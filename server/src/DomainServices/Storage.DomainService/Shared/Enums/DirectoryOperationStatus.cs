@@ -19,4 +19,6 @@ public enum DirectoryOperationStatus
     IsDefault = 6,
     /// <summary>The supplied ObjectAccessLevel does not match a known value.</summary>
     InvalidObjectAccessLevel = 7,
+    /// <summary>The storage server did not delete a file's content; the directory is kept so the delete can be repeated.</summary>
+    StorageDeleteFailed = 8,
 }

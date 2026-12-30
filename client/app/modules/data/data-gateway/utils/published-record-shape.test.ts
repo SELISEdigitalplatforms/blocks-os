@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ShapeField } from "@/modules/data/data-gateway/rest/entity-shape";
 import {
+  resolveInsertableFields,
   resolvePublishedRecordShape,
   type PublishedRecordShape,
 } from "@/modules/data/data-gateway/utils/published-record-shape";
@@ -453,6 +454,68 @@ describe("resolvePublishedRecordShape", () => {
       const shape = ok(resolvePublishedRecordShape(raw, "Order"));
       expect(shape.editable).toEqual([]);
       expect(shape.readOnly).toEqual(["ItemId"]);
+    });
+  });
+});
+
+describe("resolveInsertableFields (#386 sample)", () => {
+  const withInsert = (insertFields: unknown, extraTypes: unknown[] = []) =>
+    introspection(
+      [field("ItemId", scalar()), field("Name", scalar())],
+      [],
+      [inputType("OrderInsertInput", insertFields), ...extraTypes],
+    );
+
+  it("lists the InsertInput fields in published order without the base entity's fields", () => {
+    const raw = withInsert(
+      [
+        field("ItemId", scalar()),
+        field("Name", nonNull(scalar())),
+        field("Tags", list(scalar())),
+        field("Qty", scalar("Int")),
+        field("Status", enumRef("Status")),
+        field("Lines", list(input("LineInput"))),
+        field("CreatedDate", scalar("DateTime")),
+      ],
+      [
+        enumType("Status", [{ name: "Open" }, { name: "Closed" }]),
+        inputType("LineInput", [field("Sku", scalar())]),
+      ],
+    );
+    const result = resolveInsertableFields(raw, "Order");
+    expect(result.status).toBe("ok");
+    const fields = result.status === "ok" ? result.fields : [];
+    expect(fields.map((f) => f.name)).toEqual(["Name", "Qty", "Status", "Lines"]);
+    expect(fields[2]).toMatchObject({ type: "Enum", enumValues: ["Open", "Closed"] });
+    expect(fields[3]).toMatchObject({
+      type: "LineInput",
+      isArray: true,
+      children: [{ name: "Sku", type: "String" }],
+    });
+  });
+
+  it("is unavailable without an InsertInput, without introspection or on a throwing read", () => {
+    expect(resolveInsertableFields(introspection([field("Name", scalar())], []), "Order")).toEqual({
+      status: "unavailable",
+    });
+    expect(resolveInsertableFields(undefined, "Order")).toEqual({ status: "unavailable" });
+    expect(resolveInsertableFields(withInsert([]), "")).toEqual({ status: "unavailable" });
+    const throwing = {
+      data: {
+        __schema: {
+          get types(): never {
+            throw new Error("boom");
+          },
+          queryType: { name: "Query" },
+        },
+      },
+    };
+    expect(resolveInsertableFields(throwing, "Order")).toEqual({ status: "unavailable" });
+  });
+
+  it("is not-on-gateway when the schema has no list query", () => {
+    expect(resolveInsertableFields(withInsert([]), "Invoice")).toEqual({
+      status: "not-on-gateway",
     });
   });
 });

@@ -7,6 +7,9 @@ import { LibUsage } from "@/modules/logic/function-app/components/settings-edito
 import { SaveConflictBanner } from "@/modules/logic/function-app/components/save-conflict/save-conflict";
 import { WorkspaceEditor } from "@/modules/logic/function-app/components/workspace-editor/workspace-editor";
 import type { IEditorTabProps } from "@/modules/logic/function-app/components/workbench/extensions";
+import { setActiveEditor, getActiveEditor } from "@/modules/logic/function-app/components/workbench/editors/active-editor";
+import { formatForSave } from "@/modules/logic/function-app/components/workspace-editor/format";
+import { useWorkbenchPrefs } from "@/modules/logic/function-app/components/workbench/state/prefs-store";
 import { useEditorStore } from "@/modules/logic/function-app/components/workbench/state/editor-store";
 import { registerDraftFlush, useEditorStatus } from "@/modules/logic/function-app/components/workbench/state/status-store";
 import { monacoThemeData, monacoThemeName, THEMES } from "@/modules/logic/function-app/components/workbench/state/themes";
@@ -43,6 +46,20 @@ const defineThemes = (monaco: Monaco) => {
   THEMES.forEach((theme) => monaco.editor.defineTheme(monacoThemeName(theme.id), monacoThemeData(theme)));
 };
 
+/** Alt+Z (also in F1 and the right-click menu): wraps long lines in every code editor, remembered per person. */
+const addWordWrapAction = (editor: EditorInstance, monaco: Monaco, label: string) => {
+  editor.addAction({
+    id: "blocks.toggleWordWrap",
+    label,
+    keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.KeyZ],
+    contextMenuGroupId: "9_view",
+    run: () => {
+      const { prefs, update } = useWorkbenchPrefs.getState();
+      update({ wordWrap: !prefs.wordWrap });
+    },
+  });
+};
+
 /** Cursor and problem counts of one mounted editor, sent to the status bar. */
 const watchEditor = (editor: EditorInstance, monaco: Monaco, path: string) => {
   const status = useEditorStatus.getState();
@@ -59,12 +76,14 @@ const watchEditor = (editor: EditorInstance, monaco: Monaco, path: string) => {
     useEditorStatus.getState().setCursor({ line: event.position.lineNumber, column: event.position.column }),
   );
   const focus = editor.onDidFocusEditorText(() => {
+    setActiveEditor(editor);
     const position = editor.getPosition();
     if (position) useEditorStatus.getState().setCursor({ line: position.lineNumber, column: position.column });
   });
   const markers = monaco.editor.onDidChangeMarkers(countProblems);
   countProblems();
   editor.onDidDispose(() => {
+    if (getActiveEditor() === (editor as unknown)) setActiveEditor(null);
     cursor.dispose();
     focus.dispose();
     markers.dispose();
@@ -87,19 +106,25 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
   const readOnly = path === WORKSPACE_PATHS.PACKAGE_JSON || (openElsewhere && !isActiveGroup);
   const canSave = draft.exists && !readOnly && !draft.conflict;
   const setFileState = useEditorStatus((state) => state.setFileState);
+  const formatOnSave = useWorkbenchPrefs((state) => state.prefs.formatOnSave);
+  const wordWrap = useWorkbenchPrefs((state) => state.prefs.wordWrap);
+  const mounted = useRef<{ editor: EditorInstance; monaco: Monaco } | null>(null);
 
   // The latest values for the timer and the flush, which outlive renders.
-  const latest = useRef({ draft, canSave, t });
+  const latest = useRef({ draft, canSave, t, formatOnSave });
   useEffect(() => {
-    latest.current = { draft, canSave, t };
+    latest.current = { draft, canSave, t, formatOnSave };
   });
 
   const save = useCallback(async () => {
-    const { draft: current, canSave: allowed, t: translate } = latest.current;
+    const { draft: current, canSave: allowed, t: translate, formatOnSave: format } = latest.current;
     if (!allowed || !current.isDirty) return;
     setFileState(path, { saving: true });
     try {
-      await current.saveDraft();
+      // Format on save: only here, when the save runs (never per keystroke); a file that cannot be formatted saves as it is.
+      const target = format ? mounted.current : null;
+      const formatted = target ? await formatForSave(target.monaco, target.editor) : null;
+      await current.saveDraft(undefined, formatted ?? undefined);
       setFileState(path, { failed: false });
     } catch (error) {
       setFileState(path, { failed: true });
@@ -145,7 +170,7 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
       )}
       <LibUsage path={path} />
       {readOnly && path !== WORKSPACE_PATHS.PACKAGE_JSON && <div className="wb-editor-note">{t("WORKBENCH.EDIT_IN_OTHER_GROUP")}</div>}
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 min-w-0 flex-1">
         {!draft.isLoading && (
           <WorkspaceEditor
             path={path}
@@ -153,11 +178,16 @@ export const CodeEditorTab = ({ tab, groupIndex, isActiveGroup }: Readonly<IEdit
             value={draft.draft}
             onChange={draft.setDraft}
             readOnly={readOnly}
+            navigation
             ariaLabel={path}
             theme={monacoThemeName(theme.id)}
-            options={EDITOR_OPTIONS}
+            options={{ ...EDITOR_OPTIONS, wordWrap: wordWrap ? "on" : "off" }}
             beforeMount={defineThemes}
-            onMount={(editor, monaco) => watchEditor(editor, monaco, path)}
+            onMount={(editor, monaco) => {
+              mounted.current = { editor, monaco };
+              watchEditor(editor, monaco, path);
+              addWordWrapAction(editor, monaco, t("WORKBENCH.TOGGLE_WORD_WRAP"));
+            }}
           />
         )}
       </div>

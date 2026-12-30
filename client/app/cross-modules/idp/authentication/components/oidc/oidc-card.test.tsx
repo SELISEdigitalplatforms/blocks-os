@@ -36,6 +36,7 @@ vi.mock("../oidc-client-page/oidc-client-edit-link", () => ({
 }));
 
 import { OIDCCard } from "./oidc-card";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 import type { IOidcClientLoginPolicy } from "@blocks-idp/authentication/models/login-policy.model";
 
 const makeItem = (overrides = {}) => ({
@@ -198,6 +199,28 @@ describe("OIDCCard", () => {
     expect(h.showSuccessToast).toHaveBeenCalled();
   });
 
+  it.each([
+    ["public", { clientType: "public" }],
+    ["public in another case", { clientType: "Public" }],
+    // What `blocks new web` creates: the form shows it as a Web application.
+    ["public with tokens in cookies", { clientType: "public", useTokensCookie: true }],
+    ["device-flow", { isDeviceFlowClient: true }],
+  ])("offers no rotate for a %s client, only the other actions", (_name, stored) => {
+    renderCard(makeItem(stored));
+    expect(screen.queryByRole("button", { name: "Rotate client secret" })).toBeNull();
+    expect(screen.getByRole("button", { name: "edit-oidc" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disable OIDC client" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  it.each([
+    ["confidential", { clientType: "confidential" }],
+    ["untyped", { clientType: null }],
+  ])("offers rotate for a %s client", (_name, stored) => {
+    renderCard(makeItem(stored));
+    expect(screen.getByRole("button", { name: "Rotate client secret" })).toBeTruthy();
+  });
+
   it("shows an error toast when rotation fails", async () => {
     h.rotateSecret.mockResolvedValueOnce({ isSuccess: false, errors: "rotate failed" });
     const user = userEvent.setup();
@@ -281,5 +304,29 @@ describe("OIDCCard", () => {
       await waitFor(() => expect(h.saveOidc).toHaveBeenCalledTimes(1));
       expect(h.saveOidc.mock.calls[0][0]).not.toHaveProperty("loginPolicy");
     });
+  });
+});
+
+describe("OIDCCard access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    render(
+      <WithGrants grants={grants}>
+        <table>
+          <tbody>
+            <OIDCCard oidc={makeItem() as never} />
+          </tbody>
+        </table>
+      </WithGrants>,
+    );
+
+  it("a member with view only gets no row action", () => {
+    renderAs(["oidc::view"]);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Disable/ })).toBeNull();
+  });
+
+  it("manage brings the row actions", () => {
+    renderAs(["oidc::view", "oidc::manage"]);
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 });

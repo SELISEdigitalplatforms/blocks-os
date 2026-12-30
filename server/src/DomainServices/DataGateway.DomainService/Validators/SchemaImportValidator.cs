@@ -268,7 +268,7 @@ public class SchemaImportValidator
             errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' must be between 1 and 50 characters.");
         else if (!SchemaValidatorHelper.IsAllowedCollectionName(doc.CollectionName, doc.SchemaType))
             errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' may only contain letters, numbers, and underscore, and cannot start with a number.");
-        if (systemCollectionNames.Contains(doc.CollectionName.Trim()))
+        if (systemCollectionNames.Contains(doc.CollectionName.Trim()) || ReservedCollectionNames.Contains(doc.CollectionName))
             errors.Add($"{prefix}: CollectionName '{doc.CollectionName}' {ReservedCollectionSuffix}");
     }
 

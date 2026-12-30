@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { useT } from "@seliseblocks/genesis-os";
 import type { TFunction } from "@seliseblocks/genesis-os/i18n";
 import { useDebounce } from "@seliseblocks/genesis-os/hooks";
@@ -250,7 +251,10 @@ export function PlatformTenantsPage() {
   const [sort, setSort] = useState<ISortState>({ sortBy: "CreatedDate", descending: true });
   const [renewTarget, setRenewTarget] = useState<IPlatformTenant | null>(null);
   const { itemId } = useParams();
-  const { canRenewCertificates } = usePlatformAdminAccess(itemId);
+  const { canRenewCertificates: holdsRenewRole } = usePlatformAdminAccess(itemId);
+  // Renewing also needs `tenants::renew` in the open environment (SPEC37 H13).
+  const can = useCan();
+  const canRenewCertificates = holdsRenewRole && can("tenants", "renew");
   const renewCertificate = useRenewTenantCertificate();
   const search = useDebounce(searchText, 400);
   const environment = useDebounce(environmentText, 400);

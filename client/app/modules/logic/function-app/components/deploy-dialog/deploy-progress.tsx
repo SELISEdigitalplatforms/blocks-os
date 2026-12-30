@@ -1,29 +1,20 @@
-import { useEffect, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Rocket } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-kits/dialog/dialog";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE, shortId } from "@/modules/logic/function-app/constants/function-app.constant";
-import { DeployProblems } from "@/modules/logic/function-app/components/deploy-dialog/deploy-problems";
+import { DeployProblems, DeployWarnings } from "@/modules/logic/function-app/components/deploy-dialog/deploy-problems";
+import { ReportRemoved } from "@/modules/logic/function-app/components/deploy-dialog/report-removed";
 import { DeployStepsList, STEP_KEYS } from "@/modules/logic/function-app/components/deploy-dialog/deploy-steps-list";
 import { useVersionInfo } from "@/modules/logic/function-app/components/deploy-dialog/use-deploy-review";
 import { authorName } from "@/modules/logic/function-app/components/scm/scm-logic";
 import { showVersions } from "@/modules/logic/function-app/components/scm/scm-open";
 import { deploySteps, type DeployOutcome, type IDeployStep } from "@/modules/logic/function-app/utils/deploy-steps";
-import { formatDuration } from "@/modules/logic/functions/utils/format";
+import { useElapsed } from "@/modules/logic/function-app/hooks/use-elapsed";
+import { formatDuration } from "@/modules/logic/lib/format";
+import { CancelDeployButton, WaitingNote } from "@/modules/logic/function-app/components/deploy-dialog/deploy-queue";
 import type { IDeployRecord } from "@/modules/logic/function-app/types/function-app.types";
-
-/** Milliseconds since the deploy started, ticking while it runs. */
-const useElapsed = (startedAt: string | undefined, running: boolean) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return startedAt ? Math.max(0, now - Date.parse(startedAt)) : 0;
-};
 
 /** How far the deploy got: steps done (or the step it stopped at) out of all steps. */
 export const progressOf = (steps: readonly IDeployStep[]) => {
@@ -32,7 +23,7 @@ export const progressOf = (steps: readonly IDeployStep[]) => {
   return { done, at, percent: Math.round((done / Math.max(1, steps.length)) * 100) };
 };
 
-const BAR_COLOR: Record<DeployOutcome, string> = { running: "bg-primary", succeeded: "bg-success", failed: "bg-error" };
+const BAR_COLOR: Record<DeployOutcome, string> = { running: "bg-primary", succeeded: "bg-success", failed: "bg-error", cancelled: "bg-muted-foreground" };
 
 const ProgressLine = ({ steps, outcome }: Readonly<{ steps: IDeployStep[]; outcome: DeployOutcome }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -82,11 +73,13 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
   const title = () => {
     if (outcome === "succeeded") return t("SCM.LIVE_NOW", { name });
     if (outcome === "failed") return t("SCM.DEPLOY_FAILED");
+    if (outcome === "cancelled") return t("DEPLOY.CANCELLED_TITLE");
     return t("SCM.DEPLOYING", { name });
   };
   const description = () => {
     if (outcome === "succeeded") return t("SCM.TOOK", { time: formatDuration(took) });
     if (outcome === "running") return t("SCM.KEEPS_RUNNING");
+    if (outcome === "cancelled") return t("DEPLOY.CANCELLED_NOTE");
     if (!previousLive) return t("SCM.FAILED_NOTHING_LIVE");
     return t("SCM.FAILED_STILL_LIVE", { name: previous.number ? `v${previous.number}` : shortId(previousLive) });
   };
@@ -115,24 +108,33 @@ export const DeployProgress = ({ commitId, record, outcome, isMissing = false, p
         )}
       </div>
 
-      <ProgressLine steps={steps} outcome={outcome} />
+      {record?.trimmed ? (
+        <ReportRemoved />
+      ) : (
+        <>
+          <ProgressLine steps={steps} outcome={outcome} />
+          <WaitingNote record={record} />
 
-      <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">{t("DEPLOY.STEPS")}</p>
-        <DeployStepsList steps={steps} />
-      </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium">{t("DEPLOY.STEPS")}</p>
+            <DeployStepsList steps={steps} />
+          </div>
+        </>
+      )}
 
       {isMissing && <p role="alert" className="text-sm text-error">{t("SCM.DEPLOY_NOT_FOUND")}</p>}
       {outcome === "failed" && <DeployProblems record={record} onClose={onClose} />}
+      {outcome !== "failed" && <DeployWarnings record={record} onClose={onClose} />}
       {outcome === "succeeded" && <p className="text-xs text-medium-emphasis">{t("SCM.SUCCESS_NOTE")}</p>}
 
-      <DialogFooter className="items-center">
+      <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 items-center border-t bg-background px-6 pb-6 pt-3">
+        {outcome === "running" && <CancelDeployButton record={record} inFooter />}
         {outcome !== "running" && id && (
           <button type="button" className="mr-auto text-xs font-semibold text-primary hover:underline" onClick={viewVersion}>
             {t("SCM.VIEW_VERSION")}
           </button>
         )}
-        {outcome === "failed" && (
+        {(outcome === "failed" || outcome === "cancelled") && (
           <Button variant="outline" className="gap-1.5" onClick={onDeployAgain}>
             <Rocket className="h-4 w-4" />
             <span>{t("SCM.DEPLOY_AGAIN")}</span>

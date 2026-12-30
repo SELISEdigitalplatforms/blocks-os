@@ -158,6 +158,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 new BsonDocument { { "SecretKey", name }, { "KeyPairs", new BsonDocument { { HostSecretMarkers.OldMarkerPrefix + name, "x" } } } });
         }
 
+        // The member access check's list document for this service (Api.Tests.Os.Controllers.MemberAccessTestList).
+        await RootDatabase.GetCollection<BsonDocument>("KeyValueStores").InsertOneAsync(
+            new BsonDocument { { "_id", Guid.NewGuid().ToString("N") }, { "Key", ProjectFeatureGuards.Key(Os.Controllers.MemberAccessTestList.ServiceName) }, { "Value", Os.Controllers.MemberAccessTestList.Document() } });
+
         await RootDatabase.GetCollection<BsonDocument>("Tenants").InsertOneAsync(new BsonDocument
         {
             { "_id", TenantId },
@@ -197,7 +201,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 _signingCertificate.Export(X509ContentType.Pkcs12, CertificatePassword));
         }
 
-        foreach (var (key, value) in EnvironmentValues())
+        // The machine may set its own KeyVault__* variables (a developer VM does); the live Api must see only the test's.
+        var testValues = EnvironmentValues();
+        foreach (var key in Environment.GetEnvironmentVariables().Keys.Cast<string>()
+                     .Where(k => k.StartsWith("KeyVault__", StringComparison.OrdinalIgnoreCase) && !testValues.ContainsKey(k)).ToList())
+        {
+            _previousEnvironment[key] = Environment.GetEnvironmentVariable(key);
+            Environment.SetEnvironmentVariable(key, null);
+        }
+
+        foreach (var (key, value) in testValues)
         {
             _previousEnvironment[key] = Environment.GetEnvironmentVariable(key);
             Environment.SetEnvironmentVariable(key, value);
@@ -343,6 +356,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             TestOverrides.Wrap<DomainService.Notification.INotificationService>(services);
             // os Notification/Gets binding (Api.Tests.Os.Notifications.NotificationGetsContractTests).
             TestOverrides.Wrap<Configuration.DomainService.Shared.Services.IConfigurationService>(services);
+            // [RootTenantGuard] (Api.Tests.Os.Controllers.RootTenantGuardPipelineTests): the test tenant
+            // is not root, so a test stands in for the access check to see the guard refuse a root caller.
+            TestOverrides.Wrap<Identifier.DomainService.PlatformAdmin.Access.IPlatformAdminAccess>(services);
+            // Genesis's root tenant guard (Genesis.OS 4.7.2; Api.Tests.Os.Controllers.GenesisRootTenantGuardTests) runs in
+            // Enforce here, so a test can see it refuse. It only acts on the root tenant and the test tenant is not root,
+            // so no other test is affected; a test stands in for the tenant lookup to make the test tenant root.
+            services.RemoveAll<RootTenantGuardSettings>();
+            services.AddSingleton(new RootTenantGuardSettings(RootTenantGuardMode.Enforce, "test"));
+            TestOverrides.Wrap<ITenants>(services);
+            // Genesis's member access check (Genesis.OS 4.7.5; Api.Tests.Os.Controllers.MemberAccessPipelineTests) runs in
+            // Enforce here, with the small list document seeded in InitializeAsync. It only acts on environment sessions
+            // (impersonated tokens), which no other test sends, so no other test is affected.
+            services.RemoveAll<MemberAccessSettings>();
+            services.AddSingleton(new MemberAccessSettings(MemberAccessMode.Enforce, "test"));
             services.AddHttpClient(Mail.DomainService.Ses.SnsEventProcessor.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
             services.AddHttpClient(Mail.DomainService.Ses.HttpSnsCertificateSource.HttpClientName)
@@ -359,6 +386,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>A token <see cref="TestAuthHandler"/> accepts.</summary>
     public static string TestToken(string userId = "user-1") => TestTokenPrefix + userId;
+
+    /// <summary>The marker after <see cref="TestTokenPrefix"/> that makes a test token an environment session.</summary>
+    public const string EnvironmentSessionMarker = "env.";
+
+    /// <summary>A test token for an environment session (impersonated) of <paramref name="userId"/> in the test tenant.</summary>
+    public static string EnvironmentTestToken(string userId) => TestTokenPrefix + EnvironmentSessionMarker + userId;
 
     private static X509Certificate2 CreateSigningCertificate()
     {
@@ -474,11 +507,20 @@ internal sealed class TestAuthHandler(
         }
 
         var userId = header[prefix.Length..];
+        var environmentSession = userId.StartsWith(ApiFactory.EnvironmentSessionMarker, StringComparison.Ordinal);
+        if (environmentSession)
+        {
+            userId = userId[ApiFactory.EnvironmentSessionMarker.Length..];
+        }
+
         var tenant = tenants.GetTenantByApplicationDomain(Request.Host.Host);
         var identity = new ClaimsIdentity(
         [
             new Claim(BlocksContext.USER_ID_CLAIM, userId),
             new Claim(BlocksContext.TENANT_ID_CLAIM, tenant?.TenantId ?? string.Empty),
+            .. environmentSession
+                ? new[] { new Claim(BlocksContext.IMPERSONATED_CLAIM, "true"), new Claim(BlocksContext.IMPERSONATION_SESSION_ID_CLAIM, "session-1") }
+                : [],
         ], ApiFactory.TestScheme);
 
         var context = BlocksContext.CreateFromClaimsIdentity(identity);

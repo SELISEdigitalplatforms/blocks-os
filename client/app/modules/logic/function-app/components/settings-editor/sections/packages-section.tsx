@@ -1,20 +1,15 @@
 import { useState } from "react";
-import { CircleX, Loader2, Plus, Replace, Search, Trash2 } from "lucide-react";
+import { ArrowUpCircle, CircleX, Loader2, Plus, Replace, Search, Trash2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
-import { isBlockedModule, OLD_SDK_PACKAGE, SDK_PACKAGE } from "@/modules/logic/function-app/constants/blocked-modules";
+import { OLD_SDK_PACKAGE, SDK_PACKAGE } from "@/modules/logic/function-app/constants/sdk-types";
+import { isBlockedModule, useFnRules } from "@/modules/logic/function-app/hooks/fn-rules-store";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
-import { missingPackages, useAddLatestPackage } from "@/modules/logic/function-app/components/detail/packages-panel";
+import { useAddLatestPackage } from "@/modules/logic/function-app/hooks/use-add-latest-package";
 import { VersionPicker } from "@/modules/logic/function-app/components/packages/version-picker";
 import { PackageRiskDot, PackageRiskNote } from "@/modules/logic/function-app/components/packages/package-risk-note";
 import { packageUsage, usePackageSearch } from "@/modules/logic/function-app/hooks/use-packages";
 import { usePackageScan } from "@/modules/logic/function-app/hooks/use-package-scan";
-import { packagesIn } from "@/modules/logic/function-app/utils/code-scan";
 import { isBlocked } from "@/modules/logic/function-app/utils/package-risk";
-
-interface IPackagesSectionProps {
-  /** The function's code (as saved in the working copy). */
-  code: string;
-}
 
 const PackageSearch = ({ installed, onAdd, disabled }: Readonly<{ installed: Record<string, string>; onAdd: (name: string, version: string) => void; disabled: boolean }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
@@ -60,13 +55,32 @@ const PackageSearch = ({ installed, onAdd, disabled }: Readonly<{ installed: Rec
   );
 };
 
-/** Packages: add one, a red line for each import of this file that is not added yet, and the shared list. */
-export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
+const MAX_FILES_SHOWN = 3;
+
+/** The files that import a package, as a short line ("a.ts, b.ts +2"); "Not used yet" when none does. */
+const ImportedBy = ({ files }: Readonly<{ files: readonly string[] }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
+  if (files.length === 0) return <span className="se-hint">{t("SETTINGS_TAB.NOT_USED_YET")}</span>;
+  const shown = files.slice(0, MAX_FILES_SHOWN).map((file) => file.split("/").at(-1));
+  const more = files.length - shown.length;
+  return (
+    <span className="se-hint se-mono truncate" title={files.join("\n")}>
+      {t("SETTINGS_TAB.IMPORTED_BY", { files: shown.join(", ") })}
+      {more > 0 ? ` +${more}` : ""}
+    </span>
+  );
+};
+
+/**
+ * Project page "Packages": the one package.json of all functions. Add a package, update one to its latest version or
+ * remove it, see which files import each, and fix an import that is not added yet.
+ */
+export const PackagesSection = () => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const rules = useFnRules();
   const list = useAddLatestPackage();
-  const missing = missingPackages(code, list.packages);
-  const usedHere = new Set(packagesIn(code));
   const usage = packageUsage(list.snapshot);
+  const missing = [...usage.keys()].filter((name) => !Object.hasOwn(list.packages, name)).sort((a, b) => a.localeCompare(b));
   const names = Object.keys(list.packages).sort((a, b) => a.localeCompare(b));
   const busy = list.isSaving || list.adding !== null;
   const scan = usePackageScan(names.map((name) => ({ name, version: list.packages[name] })));
@@ -84,7 +98,7 @@ export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
           </span>
           <button type="button" className="se-btn" disabled={busy} onClick={() => list.addLatest(name)}>
             {list.adding === name ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Plus size={13} aria-hidden />}
-            <span>{t("PACKAGES.ADD")}</span>
+            <span>{t("SETTINGS_TAB.ADD_PACKAGE_NAME", { name })}</span>
           </button>
         </div>
       ))}
@@ -98,13 +112,13 @@ export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
           </button>
         </div>
       )}
-      {names.filter(isBlockedModule).map((name) => (
+      {names.filter((name) => isBlockedModule(name, rules)).map((name) => (
         <div key={name} className="se-row max-w-md">
           <CircleX size={14} className="se-err" aria-hidden />
           <span className="flex-1">{t("PACKAGES.BLOCKED_MODULE", { name })}</span>
         </div>
       ))}
-      <div className="flex max-w-md flex-col">
+      <div className="flex max-w-2xl flex-col">
         {names.length === 0 && <span className="se-hint">{t("PACKAGES.NONE")}</span>}
         {names.map((name) => {
           const inUse = (usage.get(name) ?? []).length > 0;
@@ -112,8 +126,18 @@ export const PackagesSection = ({ code }: Readonly<IPackagesSectionProps>) => {
             <div key={name} className="se-pkg-row">
               <code className="se-mono flex-1 truncate">{name}</code>
               <PackageRiskDot name={name} warning={scan.warningOf(name, list.packages[name])} />
-              {usedHere.has(name) && <span className="se-link text-xs">{t("SETTINGS_TAB.USED_HERE")}</span>}
+              <ImportedBy files={usage.get(name) ?? []} />
               <VersionPicker name={name} installed={list.packages[name]} onPick={(version) => list.setVersion(name, version)} disabled={busy} />
+              <button
+                type="button"
+                className="se-icon-btn"
+                aria-label={t("SETTINGS_TAB.UPDATE_PACKAGE", { name })}
+                title={t("SETTINGS_TAB.UPDATE_PACKAGE", { name })}
+                disabled={busy}
+                onClick={() => list.addLatest(name)}
+              >
+                {list.adding === name ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <ArrowUpCircle size={13} aria-hidden />}
+              </button>
               <button
                 type="button"
                 className="se-icon-btn se-pkg-delete"

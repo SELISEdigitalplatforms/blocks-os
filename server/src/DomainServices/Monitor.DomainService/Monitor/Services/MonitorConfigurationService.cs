@@ -56,13 +56,13 @@ namespace Monitor.DomainService.Monitor.Services
 
                 if (data != null && IsCrossTenantAccess(data))
                 {
-                    _logger.LogWarning("MonitorConfiguration with ItemId {MonitorId} not found.", monitorId);
+                    _logger.LogWarning("MonitorConfiguration with ItemId {MonitorId} not found.", LogValue.Clean(monitorId));
                     data = new MonitorConfiguration();
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {MonitorId}", monitorId);
+                _logger.LogError(ex, "Error retrieving MonitorConfiguration with ItemId {MonitorId}", LogValue.Clean(monitorId));
             }
             return new BaseApiResponse()
             {
@@ -78,7 +78,14 @@ namespace Monitor.DomainService.Monitor.Services
             int totalCount = 0;
             try
             {
-            (data, totalCount) = await _monitorConfigurationRepoService.GetConfigurationListAsync(tenantId, monitorSourceType, pageNumber, pageSize, sortProperty, sortIsDescending);
+                // The project key comes from the request: another project's key lists nothing (#222, #227).
+                if (MonitorTenantAccess.IsForeignProject(tenantId))
+                {
+                    _logger.LogWarning("Monitor list refused for project {ProjectKey}: not the caller's project.", LogValue.Clean(tenantId));
+                    return EmptyPage(pageNumber, pageSize);
+                }
+
+                (data, totalCount) = await _monitorConfigurationRepoService.GetConfigurationListAsync(tenantId, monitorSourceType, pageNumber, pageSize, sortProperty, sortIsDescending);
                 var monitorIds = data.Select(x => x.ItemId).ToList();
                 var start = DateTime.UtcNow.AddHours(-24);
                 var end = DateTime.UtcNow;
@@ -104,7 +111,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error retrieving MonitorConfiguration list for TenantId {TenantId}", tenantId);
+                _logger.LogError(ex, "Error retrieving MonitorConfiguration list for TenantId {TenantId}", LogValue.Clean(tenantId));
             }
             return new PaginatedResponse()
             {
@@ -123,6 +130,12 @@ namespace Monitor.DomainService.Monitor.Services
             var data = new List<MonitorConfiguration>();
             try
             {
+                if (MonitorTenantAccess.IsForeignProject(tenantId))
+                {
+                    _logger.LogWarning("Monitor list refused for project {ProjectKey}: not the caller's project.", LogValue.Clean(tenantId));
+                    return new BaseApiResponse { IsSuccess = true, Message = "Success", Data = data };
+                }
+
                 data = await _monitorConfigurationRepoService.GetConfigurationListByRepoIdAsync(tenantId, repoId);
             }
             catch (Exception ex)
@@ -232,7 +245,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error saving MonitorConfiguration with url {Url}", request.Url);
+                _logger.LogError(ex, "Error saving MonitorConfiguration with url {Url}", LogValue.Clean(request.Url));
                 return new BaseApiResponse()
                 {
                     IsSuccess = false,
@@ -261,7 +274,7 @@ namespace Monitor.DomainService.Monitor.Services
                 monitorConfiguration = await _monitorConfigurationRepoService.GetConfigurationAsync(request.ItemId);
                 if (monitorConfiguration == null)
                 {
-                    _logger.LogError("MonitorConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogError("MonitorConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse()
                     {
                         IsSuccess = false,
@@ -272,14 +285,14 @@ namespace Monitor.DomainService.Monitor.Services
 
                 if (ManagedMonitors.IsManagedByBlocks(monitorConfiguration.EffectiveMonitorSourceType))
                 {
-                    _logger.LogWarning("MonitorConfiguration {ItemId} is managed by Blocks; update refused.", request.ItemId);
+                    _logger.LogWarning("MonitorConfiguration {ItemId} is managed by Blocks; update refused.", LogValue.Clean(request.ItemId));
                     return ManagedMonitors.Refused();
                 }
 
                 // Reject cross-tenant mutation: a caller may only update a monitor owned by their own tenant.
                 if (IsCrossTenantAccess(monitorConfiguration))
                 {
-                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} not found.", request.ItemId);
+                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} not found.", LogValue.Clean(request.ItemId));
                     return new BaseApiResponse()
                     {
                         IsSuccess = false,
@@ -323,7 +336,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error saving MonitorConfiguration with ItemId {ItemId}", request.ItemId);
+                _logger.LogError(ex, "Error saving MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(request.ItemId));
                 return new BaseApiResponse()
                 {
                     IsSuccess = false,
@@ -379,6 +392,17 @@ namespace Monitor.DomainService.Monitor.Services
             // Emails are never taken from a create or update request (C11): see the Alert recipients page.
         }
 
+        private static PaginatedResponse EmptyPage(int pageNumber, int pageSize) => new()
+        {
+            StatusCode = HttpStatusCode.OK,
+            IsSuccess = true,
+            Message = "Success",
+            Data = new List<MonitorConfiguration>(),
+            PageNumber = pageNumber,
+            PageSize = pageSize,
+            TotalCount = 0
+        };
+
         [ExcludeFromCodeCoverage]
         private static string GetCurrentUserId()
         {
@@ -428,7 +452,7 @@ namespace Monitor.DomainService.Monitor.Services
                 var monitorConfiguration = await _monitorConfigurationRepoService.GetConfigurationAsync(itemId);
                 if (monitorConfiguration == null)
                 {
-                    _logger.LogError("MonitorConfiguration with ItemId {ItemId} not found.", itemId);
+                    _logger.LogError("MonitorConfiguration with ItemId {ItemId} not found.", LogValue.Clean(itemId));
                     return new BaseApiResponse()
                     {
                         IsSuccess = false,
@@ -439,14 +463,14 @@ namespace Monitor.DomainService.Monitor.Services
 
                 if (ManagedMonitors.IsManagedByBlocks(monitorConfiguration.EffectiveMonitorSourceType))
                 {
-                    _logger.LogWarning("MonitorConfiguration {ItemId} is managed by Blocks; delete refused.", itemId);
+                    _logger.LogWarning("MonitorConfiguration {ItemId} is managed by Blocks; delete refused.", LogValue.Clean(itemId));
                     return ManagedMonitors.Refused();
                 }
 
                 // Reject cross-tenant deletes: a caller may only delete a monitor owned by their own tenant.
                 if (IsCrossTenantAccess(monitorConfiguration))
                 {
-                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} not found.", itemId);
+                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} not found.", LogValue.Clean(itemId));
                     return new BaseApiResponse()
                     {
                         IsSuccess = false,
@@ -459,7 +483,7 @@ namespace Monitor.DomainService.Monitor.Services
 
                 if (!deleted)
                 {
-                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} does not exist. Cannot delete.", itemId);
+                    _logger.LogWarning("MonitorConfiguration with ItemId {ItemId} does not exist. Cannot delete.", LogValue.Clean(itemId));
                 }
                 return new BaseApiResponse()
                 {
@@ -469,7 +493,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", itemId);
+                _logger.LogError(ex, "Error deleting MonitorConfiguration with ItemId {ItemId}", LogValue.Clean(itemId));
                 return new BaseApiResponse()
                 {
                     IsSuccess = false,
@@ -482,7 +506,10 @@ namespace Monitor.DomainService.Monitor.Services
         {
             try
             {
-                var configurations = await _monitorConfigurationRepoService.GetConfigurationListByRepoIdAsync(tenantId, repoId);
+                // The project key comes from the request: another project's key lists nothing (#227).
+                var configurations = MonitorTenantAccess.IsForeignProject(tenantId)
+                    ? null
+                    : await _monitorConfigurationRepoService.GetConfigurationListByRepoIdAsync(tenantId, repoId);
                 if (configurations == null || configurations.Count == 0)
                 {
                     return new BaseApiResponse
@@ -525,7 +552,7 @@ namespace Monitor.DomainService.Monitor.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching monitor list with downtime for RepoId {RepoId}", repoId);
+                _logger.LogError(ex, "Error fetching monitor list with downtime for RepoId {RepoId}", LogValue.Clean(repoId));
                 return new BaseApiResponse
                 {
                     IsSuccess = false,

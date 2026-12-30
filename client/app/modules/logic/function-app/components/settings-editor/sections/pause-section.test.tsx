@@ -36,7 +36,7 @@ describe("PauseSection", () => {
     expect(service.updateSettings).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: PAUSE_FUNCTION }));
 
-    await waitFor(() => expect(service.updateSettings).toHaveBeenCalledWith({ pausedFunctions: ["other", "orders"] }));
+    await waitFor(() => expect(service.updateSettings).toHaveBeenCalledWith({ pausedFunctions: ["other", "orders"], expectedVersion: 1 }));
   });
 
   it("Pause_WhenSomeoneAlreadyPausedItMeanwhile_WritesNothing", async () => {
@@ -59,6 +59,6 @@ describe("PauseSection", () => {
 
     fireEvent.click(await enabledButton("Resume function"));
 
-    await waitFor(() => expect(service.updateSettings).toHaveBeenCalledWith({ pausedFunctions: ["other"] }));
+    await waitFor(() => expect(service.updateSettings).toHaveBeenCalledWith({ pausedFunctions: ["other"], expectedVersion: 1 }));
   });
 });

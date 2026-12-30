@@ -2,8 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PeopleEnvironmentsTab } from "./people-environments-tab";
-import type { User } from "@blocks-idp/iam/models/user";
-import type { PeopleGroupedByEnvironments } from "@/models/people";
+import type { PeopleDetails, PeopleGroupedByEnvironments } from "@/models/people";
 import type { IProjectGroup } from "@/models/project.model";
 
 const GRANT_STAGING_LABEL = "Grant access to Staging";
@@ -40,7 +39,11 @@ vi.mock("./invite-people-utils", () => ({
   }),
 }));
 
-const user: User = { itemId: "u1", email: "jane@example.com" } as unknown as User;
+// The page passes the People/Gets row's details, not the IAM user.
+const member: PeopleDetails = {
+  userId: "u1",
+  email: "jane@example.com",
+} as unknown as PeopleDetails;
 
 const peopleData: PeopleGroupedByEnvironments[] = [
   {
@@ -70,7 +73,7 @@ describe("PeopleEnvironmentsTab", () => {
     invitePending = false;
   });
 
-  it("shows fallback card when no user is provided", () => {
+  it("shows fallback card when no member is provided", () => {
     render(<PeopleEnvironmentsTab />);
     expect(screen.getByText("User data not available")).toBeTruthy();
   });
@@ -78,7 +81,7 @@ describe("PeopleEnvironmentsTab", () => {
   it("lists environments the user has and lacks access to", () => {
     render(
       <PeopleEnvironmentsTab
-        user={user}
+        member={member}
         peopleData={peopleData}
         environmentList={environmentList}
       />,
@@ -103,7 +106,7 @@ describe("PeopleEnvironmentsTab", () => {
 
     render(
       <PeopleEnvironmentsTab
-        user={user}
+        member={member}
         person={owner}
         environmentList={environmentList}
       />,
@@ -119,7 +122,7 @@ describe("PeopleEnvironmentsTab", () => {
   it("does not render action buttons when viewer is not owner", () => {
     render(
       <PeopleEnvironmentsTab
-        user={user}
+        member={member}
         peopleData={peopleData}
         environmentList={environmentList}
         canRemove={false}
@@ -134,7 +137,7 @@ describe("PeopleEnvironmentsTab", () => {
     inviteAsync.mockResolvedValue({ isSuccess: true });
     render(
       <PeopleEnvironmentsTab
-        user={user}
+        member={member}
         peopleData={peopleData}
         environmentList={environmentList}
         canRemove
@@ -158,7 +161,7 @@ describe("PeopleEnvironmentsTab", () => {
     removeEnvAsync.mockResolvedValue({ isSuccess: true });
     render(
       <PeopleEnvironmentsTab
-        user={user}
+        member={member}
         peopleData={peopleData}
         environmentList={environmentList}
         canRemove
@@ -183,7 +186,7 @@ describe("PeopleEnvironmentsTab", () => {
     inviteAsync.mockResolvedValue({ isSuccess: false });
     render(
       <PeopleEnvironmentsTab
-        user={user}
+        member={member}
         peopleData={peopleData}
         environmentList={environmentList}
         canRemove
@@ -219,7 +222,7 @@ describe("PeopleEnvironmentsTab", () => {
     const renderTab = (people: PeopleGroupedByEnvironments[]) =>
       render(
         <PeopleEnvironmentsTab
-          user={user}
+          member={member}
           peopleData={people}
           environmentList={environmentList}
           canRemove

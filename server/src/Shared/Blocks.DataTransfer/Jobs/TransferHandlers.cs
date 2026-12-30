@@ -34,8 +34,12 @@ public interface ITransferImportHandler
     Task<ImportResult> ApplyAsync(TransferImportContext context, CancellationToken ct);
 }
 
+/// <summary>
+/// The stored file as the job read it (items at the current version), the user's choices, and whether id keys may
+/// match (<see cref="IDataTransferHelper.IsSamePlace"/>).
+/// </summary>
 public sealed record TransferImportContext(string JobId, string Area, string Format, IReadOnlyList<JsonObject> Items,
-    IReadOnlyList<MaskedValue> MaskedValues, int SourceVersion, IReadOnlyList<ImportRowChoice> Rows);
+    IReadOnlyList<MaskedValue> MaskedValues, int SourceVersion, IReadOnlyList<ImportRowChoice> Rows, bool SamePlace);
 
 /// <summary>Picks the one handler of an area and kind from a scope; checks at startup that there is at most one.</summary>
 [SuppressMessage("Performance", "CA1822", Justification = "An injected singleton, so callers can be tested with their own registry.")]

@@ -65,12 +65,14 @@ namespace Mail.DomainService.Tests
 
             var result = await service.ProcessSendMailAsync(mail);
 
-            result.Should().BeFalse();
+            result.Succeeded.Should().BeFalse();
+            result.FailureCode.Should().Be(MailFailureCode.ProviderNotRegistered);
 
-            // The public contract is unchanged: the same generic error every other failure gives.
+            // #377 E3: the event names the code instead of the generic SMTP text.
             published.Should().NotBeNull();
             published!.IsSuccess.Should().BeFalse();
-            published.Error.Should().Be("The SMTP server did not accept the message.");
+            published.Error.Should().Be("The mail was not sent (MAIL_PROVIDER_NOT_REGISTERED).");
+            published.FailureCode.Should().Be(MailFailureCode.ProviderNotRegistered);
 
             // And nothing was resolved or dialled on the way there.
             _resolver.Verify(r => r.ResolveAsync(It.IsAny<IEnumerable<string>>()), Times.Never);

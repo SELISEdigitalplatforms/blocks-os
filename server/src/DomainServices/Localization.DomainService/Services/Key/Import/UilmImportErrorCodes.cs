@@ -25,6 +25,16 @@ namespace Localization.DomainService.Services.Import
         public const string PartiallyApplied = "PARTIALLY_APPLIED";
         public const string ImportFailed = "IMPORT_FAILED";
         public const string AnalysisTimedOut = "ANALYSIS_TIMED_OUT";
+
+        // XLF (spec #416 §6.1, §6.5): the preview's XLF settings, and the direct import that XLF does not have.
+        public const string XlfLanguageRequired = "XLF_LANGUAGE_REQUIRED";
+        public const string XlfLanguageUnknown = "XLF_LANGUAGE_UNKNOWN";
+        public const string XlfModuleRequired = "XLF_MODULE_REQUIRED";
+        public const string XlfModuleNotFound = "XLF_MODULE_NOT_FOUND";
+        public const string XlfReviewRequired = "XLF_REVIEW_REQUIRED";
+
+        /// <summary>The message of <see cref="XlfReviewRequired"/>.</summary>
+        public const string XlfReviewRequiredMessage = "XLF files must be imported through the import review. Start with Key/UilmImportPreview.";
     }
 
     /// <summary>One structure problem of an import file. <see cref="Row"/> is the 1-based row (0 is the CSV/XLSX header), or null.</summary>

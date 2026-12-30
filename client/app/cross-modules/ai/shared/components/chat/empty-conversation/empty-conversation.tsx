@@ -3,7 +3,7 @@ import { tStatic } from "@seliseblocks/genesis-os";
 export const EmptyConversations = ({
   queries = [],
   onSelect,
-  title = "Hello! How can I assist you today?",
+  title = tStatic("os.ai", "EMPTY_CONVERSATION.HELLO_HOW_CAN_I_ASSIST"),
   description = tStatic("os.ai", "EMPTY_CONVERSATION.HERE_TO_ANSWER_QUESTIONS_UNCOVER"),
 }: {
   queries?: string[];

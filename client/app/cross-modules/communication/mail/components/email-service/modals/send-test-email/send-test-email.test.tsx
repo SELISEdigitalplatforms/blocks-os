@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import type { IEmailTemplate } from "@blocks-communication/mail/models/email";
+import { handleErrorMessages } from "@/lib/error";
 
 const h = vi.hoisted(() => ({ send: vi.fn(), toast: vi.fn(), showErrorToast: vi.fn() }));
 
@@ -81,5 +82,40 @@ describe("SendTestEmailDialog (H12, board TestMail)", () => {
     renderDialog(true);
     await user.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors: { To: "bad" } }));
+  });
+
+  describe("a failed send with its failure code (#377 H12)", () => {
+    const code = "SMTP_CONNECT_FAILED";
+    const errors = {
+      Send: `The mail was not sent (${code}). Mail id: 0b3f`,
+      Code: code,
+    };
+
+    // The toast text is what the shared helper renders from the errors handed to showErrorToast.
+    const toastLines = () => {
+      const [{ errors: shown }] = h.showErrorToast.mock.calls[0];
+      const lines = handleErrorMessages(shown);
+      return Array.isArray(lines) ? lines : [lines];
+    };
+
+    it("shows one line, the Send text, with the code once (answered as a failure)", async () => {
+      h.send.mockResolvedValue({ isSuccess: false, errors });
+      const user = userEvent.setup();
+      renderDialog(true);
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() => expect(h.showErrorToast).toHaveBeenCalled());
+      expect(toastLines()).toEqual([errors.Send]);
+      expect(toastLines().join(" ").split(code)).toHaveLength(2);
+    });
+
+    it("shows one line, the Send text, with the code once (rejected as HTTP 400)", async () => {
+      h.send.mockRejectedValue({ errors });
+      const user = userEvent.setup();
+      renderDialog(true);
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() => expect(h.showErrorToast).toHaveBeenCalled());
+      expect(toastLines()).toEqual([errors.Send]);
+      expect(toastLines().join(" ").split(code)).toHaveLength(2);
+    });
   });
 });

@@ -14,11 +14,10 @@ namespace Functions.DomainService.Tests.TenantApp
         private const string Tenant = "TENANTA";
         private const string Actor = "u1";
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
-        private readonly Mock<IFunctionAppChangeSignals> _signals = new();
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
 
         private FunctionAppSettingsService Service()
-            => new(_tenants.Object, _signals.Object, _audit.Object);
+            => new(_tenants.Object, _audit.Object);
 
         [Fact]
         public void ARecordWrittenBeforeTheSwitches_ReadsAsOn()
@@ -28,6 +27,17 @@ namespace Functions.DomainService.Tests.TenantApp
             old.WebSocketsEnabled.Should().BeTrue();
             old.WorkflowStepEnabled.Should().BeTrue();
             FunctionAppSettingsService.View(old).WebSocketsEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public void TheSettingsView_ShowsNoPlatformNames()
+        {
+            var record = new FunctionAppTenantEntity { TenantId = Tenant, Namespace = FunctionAppConstants.NamespaceOf(Tenant), Version = 2 };
+
+            var view = FunctionAppSettingsService.View(record);
+
+            typeof(FunctionAppSettingsView).GetProperty("Namespace").Should().BeNull();
+            view.ToString().Should().NotContain("fn-");
         }
 
         [Fact]
@@ -48,7 +58,7 @@ namespace Functions.DomainService.Tests.TenantApp
         }
 
         [Fact]
-        public async Task TurningASwitchOff_IsSavedAuditedAndSignalledToThePods()
+        public async Task TurningASwitchOff_IsSavedAndAudited()
         {
             FunctionAppSettingsChange? saved = null;
             _tenants.Setup(t => t.UpdateSettingsAsync(Tenant, It.IsAny<FunctionAppSettingsChange>(), Actor, It.IsAny<CancellationToken>()))
@@ -67,7 +77,25 @@ namespace Functions.DomainService.Tests.TenantApp
             view.WorkflowStepEnabled.Should().BeTrue();
             audited!["webSocketsEnabled"].Should().Be("False");
             audited["workflowStepEnabled"].Should().BeEmpty();
-            _signals.Verify(s => s.ConfigChangedAsync(Tenant, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task AChangeBasedOnAnOlderVersion_Answers409_AndNothingIsAudited()
+        {
+            // The console and the CLI read the list, change one name and send the whole list with the version they read:
+            // a change made meanwhile (another tab, the CLI) must not be lost, so the store refuses (returns null).
+            FunctionAppSettingsChange? sent = null;
+            _tenants.Setup(t => t.UpdateSettingsAsync(Tenant, It.IsAny<FunctionAppSettingsChange>(), Actor, It.IsAny<CancellationToken>()))
+                .Callback<string, FunctionAppSettingsChange, string?, CancellationToken>((_, c, _, _) => sent = c)
+                .ReturnsAsync((FunctionAppTenantEntity?)null);
+
+            var act = () => Service().UpdateAsync(Tenant, new FunctionAppSettingsChange(PausedFunctions: ["orders"], ExpectedVersion: 7), Actor);
+
+            var refused = (await act.Should().ThrowAsync<FunctionAppException>()).Which;
+            refused.StatusCode.Should().Be(409);
+            refused.Code.Should().Be("FN_CONFLICT");
+            sent!.ExpectedVersion.Should().Be(7);
+            _audit.Verify(a => a.WriteAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

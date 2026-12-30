@@ -24,6 +24,12 @@ namespace Mail.DomainService.Dtos
         /// <summary>Why the send failed. Null on success.</summary>
         public string? Error { get; set; }
 
+        /// <summary>
+        /// Why the send failed, as a constant <c>MailFailureCode</c> value to branch on instead of
+        /// parsing <see cref="Error"/>. Null on success.
+        /// </summary>
+        public string? FailureCode { get; set; }
+
         public string? Purpose { get; set; }
 
         public string? Language { get; set; }

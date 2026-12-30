@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
-import { functionAppService, type IFunctionCallRequest } from "@/modules/logic/function-app/services/function-app.service";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
+import { functionCallService, type IFunctionCallRequest } from "@/modules/logic/function-app/services/function-call.service";
 
 /** How long the log tail of a call is followed (the service keeps it for 15 min; a run ends well before). */
 export const TAIL_FOLLOW_MS = 30_000;
@@ -20,7 +21,7 @@ export const useFunctionCall = () => {
   return useMutation({
     mutationFn: (input: ICallInput) => {
       const request: IFunctionCallRequest = { ...input, tenantKey };
-      return functionAppService.callFunction(request);
+      return functionCallService.callFunction(request);
     },
   });
 };
@@ -32,7 +33,7 @@ export const useFunctionCall = () => {
 export const useRunTail = (requestId: string | null | undefined, startedAt: number | null) =>
   useQuery({
     queryKey: [FUNCTION_APP_QUERY_KEY, "tail", requestId],
-    queryFn: () => functionAppService.getRunTail(requestId as string, 0),
+    queryFn: () => functionBeService.getRunTail(requestId as string, 0),
     enabled: !!requestId,
     refetchInterval: (query) => {
       if (query.state.data?.run) return false;

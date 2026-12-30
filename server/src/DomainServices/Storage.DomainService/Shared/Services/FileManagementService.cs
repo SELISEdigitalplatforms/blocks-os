@@ -225,6 +225,9 @@ namespace Storage.DomainService.Services
                 return CreateErrorResponse<GetPreSignedUrlForUploadResponse>("Configuration", ConfigurationNotFound);
             }
 
+            if (IsLocalStorage(configuration))
+                return CreateErrorResponse<GetPreSignedUrlForUploadResponse>(StorageStrategyField, PreSignedUploadNotSupported);
+
             var declaredSizeError = ValidateDeclaredSize(request, configuration);
             if (declaredSizeError != null)
             {
@@ -266,6 +269,9 @@ namespace Storage.DomainService.Services
             {
                 return CreateErrorResponse<GetPreSignedUrlForUploadResponse>("Configuration", ConfigurationNotFound);
             }
+
+            if (IsLocalStorage(configuration))
+                return CreateErrorResponse<GetPreSignedUrlForUploadResponse>(StorageStrategyField, PreSignedUploadNotSupported);
 
             var declaredSizeError = ValidateDeclaredSize(request, configuration);
             if (declaredSizeError != null)
@@ -468,6 +474,18 @@ namespace Storage.DomainService.Services
             public required Dictionary<string, string> RequiredHeaders { get; init; }
             public required UploadKeyRoutingResult Routing { get; init; }
         }
+
+        private const string StorageStrategyField = "StorageStrategy";
+
+        /// <summary>
+        /// An SFTP-backed configuration has no pre-signed upload URL: its files go through
+        /// <see cref="UploadFileToLocalStorageAsync"/>. The upload is refused with this code before anything is written.
+        /// </summary>
+        private const string PreSignedUploadNotSupported = "pre_signed_upload_not_supported";
+
+        private static bool IsLocalStorage(StorageConfiguration configuration) =>
+            StorageTypes.TryGetCategory(configuration.StorageStrategy ?? string.Empty, out var category)
+            && category == StorageStrategyCategory.Local;
 
         private async Task<StorageConfiguration> GetConfigurationAsync(string? configurationName)
         {
@@ -918,7 +936,9 @@ namespace Storage.DomainService.Services
 
                 if (category == StorageStrategyCategory.Local)
                 {
-                    return await storageService.DownloadFileAsync(source.Name, source.TenantId, source.FileId, source.VersionNo.ToString());
+                    return ResolveLocalPath(source.StorageKey, source.TenantId, source.FileId, source.VersionNo, source.Name) is { } path
+                        ? await storageService.DownloadFileAsync(path.Name, path.TenantId, path.FileId, path.Version)
+                        : null;
                 }
 
                 // Same key choice as GetFileUrlResponse: the version's own StorageKey survives renames.
@@ -937,6 +957,15 @@ namespace Storage.DomainService.Services
                 return null;
             }
         }
+
+        private const string SftpStorageField = "SftpStorage";
+
+        /// <summary>
+        /// Whether a permanent delete was refused because the SFTP server did not delete the content. The cloud providers
+        /// throw in that case.
+        /// </summary>
+        internal static bool IsStorageDeleteFailure(BaseResponse? response) =>
+            response is { IsSuccess: false } && response.Errors?.ContainsKey(SftpStorageField) == true;
 
         public Task<BaseResponse> DeleteFileAsync(DeleteFileRequest deleteFileRequest)
             => DeleteFileAsync(deleteFileRequest, authorizeFile: true, forcePermanent: false);
@@ -974,7 +1003,7 @@ namespace Storage.DomainService.Services
                 return CreateSuccessResponse<BaseResponse>();
             }
 
-            var configuration = await GetConfigurationAsync(deleteFileRequest.ConfigurationName ?? existingFile.ConfigurationName);
+            var configuration = await GetDeleteConfigurationAsync(existingFile.ConfigurationName, deleteFileRequest.ConfigurationName);
             if (configuration == null)
             {
                 return CreateErrorResponse<BaseResponse>("Configuration", ConfigurationNotFound);
@@ -987,12 +1016,12 @@ namespace Storage.DomainService.Services
             var context = BlocksContext.GetContext();
             var tenantId = context?.TenantId ?? string.Empty;
 
-            bool success = await DeleteSingleFileFromStorageAsync(storageService, category, existingFile, tenantId);
-            if (success)
-            {
-                await CleanupDatabaseAsync(existingFile);
-                if (_objectItems is not null) await _objectItems.DeleteAsync(existingFile.ItemId);
-            }
+            // The rows stay, so the delete can be repeated, and no consumer is told that the file is gone.
+            if (!await DeleteSingleFileFromStorageAsync(storageService, category, existingFile, tenantId))
+                return CreateErrorResponse<BaseResponse>(SftpStorageField, "file_delete_from_sftp_failed");
+
+            await CleanupDatabaseAsync(existingFile);
+            if (_objectItems is not null) await _objectItems.DeleteAsync(existingFile.ItemId);
 
             if (!string.IsNullOrWhiteSpace(deleteFileRequest.EventQueueName))
             {
@@ -1006,20 +1035,90 @@ namespace Storage.DomainService.Services
             return CreateSuccessResponse<BaseResponse>();
         }
 
+        /// <summary>
+        /// The configuration a file's content is deleted from: the one it was stored with. Another one would not find the
+        /// content, count it as already deleted and remove the file's records, which leaves the content behind for good.
+        /// The caller's name is used only when the file has none (older files) or its configuration no longer exists.
+        /// </summary>
+        private async Task<StorageConfiguration?> GetDeleteConfigurationAsync(string? storedName, string? requestedName)
+        {
+            if (string.IsNullOrWhiteSpace(storedName))
+                return await GetConfigurationAsync(requestedName).ConfigureAwait(false);
+
+            var configuration = await GetConfigurationAsync(storedName).ConfigureAwait(false);
+            if (configuration is null && !string.IsNullOrWhiteSpace(requestedName))
+                configuration = await GetConfigurationAsync(requestedName).ConfigureAwait(false);
+            return configuration;
+        }
+
         private async Task<bool> DeleteSingleFileFromStorageAsync(IStorageService storageService, StorageStrategyCategory category, File file, string? projectKey)
         {
             if (category == StorageStrategyCategory.Local)
             {
-                string filePath = string.IsNullOrEmpty(file.TenantId)
-                    ? $"{projectKey}/{file.ItemId}"
-                    : $"{file.TenantId}/{file.ItemId}";
-                return await storageService.DeleteFileAsync(filePath);
+                return await DeleteLocalFileAsync(
+                    storageService, file, string.IsNullOrEmpty(file.TenantId) ? projectKey ?? string.Empty : file.TenantId).ConfigureAwait(false);
             }
             else
             {
                 await DeleteCloudBlobsAsync(storageService, file, projectKey ?? string.Empty).ConfigureAwait(false);
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Deletes an SFTP file's stored content, except what a copy still uses. A copy's versions keep the source's
+        /// StorageKey, so its bytes lie in the source's folder:
+        /// <list type="bullet">
+        /// <item>nothing in the file's own folder is shared: the whole folder is deleted;</item>
+        /// <item>something is: only the version folders nobody else uses are deleted;</item>
+        /// <item>content in another file's folder is deleted with its last user.</item>
+        /// </list>
+        /// Returns false on the first failure, so the caller keeps the database rows and the delete can be repeated;
+        /// content that is already gone counts as deleted.
+        /// </summary>
+        private async Task<bool> DeleteLocalFileAsync(IStorageService storageService, File file, string tenantId)
+        {
+            var ownFolder = $"{tenantId}/{file.ItemId}";
+            var versions = await _versionRepository.GetVersionKeysAsync(file.ItemId).ConfigureAwait(false);
+            var folderByKey = LocalVersionFolders(versions, file.ItemId, tenantId);
+
+            var shared = folderByKey.Count == 0
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : new HashSet<string>(
+                    await _versionRepository.GetKeysReferencedByOtherFilesAsync(file.ItemId, folderByKey.Keys.ToList()).ConfigureAwait(false),
+                    StringComparer.Ordinal);
+
+            bool IsOwn(string folder) => folder.StartsWith(ownFolder + "/", StringComparison.Ordinal);
+            var ownFolderIsShared = folderByKey.Any(f => IsOwn(f.Value) && shared.Contains(f.Key));
+
+            var folders = folderByKey
+                .Where(f => !shared.Contains(f.Key) && (ownFolderIsShared || !IsOwn(f.Value)))
+                .Select(f => f.Value)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (!ownFolderIsShared)
+                folders.Add(ownFolder);
+
+            foreach (var folder in folders)
+            {
+                if (!await storageService.DeleteFileAsync(folder).ConfigureAwait(false))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>The version folder of every stored key of the file. A key that is not a valid path of this project is logged and left out.</summary>
+        private Dictionary<string, string> LocalVersionFolders(IEnumerable<FileVersion> versions, string fileId, string tenantId)
+        {
+            var folders = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var version in versions.Where(v => !string.IsNullOrEmpty(v.StorageKey)))
+            {
+                if (ResolveLocalPath(version.StorageKey, tenantId, fileId, version.No, string.Empty) is { } path)
+                    folders.TryAdd(version.StorageKey!, $"{path.TenantId}/{path.FileId}/{path.Version}");
+                else
+                    LogBlobSkipped(tenantId, fileId, version.ItemId, BlobDeleteOutcome.Skipped(0, "unsafe_key"), version.StorageKey!);
+            }
+            return folders;
         }
 
         /// <summary>
@@ -1209,6 +1308,19 @@ namespace Storage.DomainService.Services
                 };
             }
 
+            // The console uploads at a storage's root with an empty parent. The file goes to the module's default
+            // folder, as it does for a pre-signed upload; the root listing shows folders only, so it would be hidden there.
+            // Null (in-process callers) still means no parent.
+            if (request.ParentDirectoryId is { Length: 0 } && string.IsNullOrEmpty(request.ItemId))
+            {
+                var defaultDirectory = await _directoryRepository
+                    .GetDefaultDirectoryByModuleNameAsync(nameof(ModuleName.Default_Cloud)).ConfigureAwait(false);
+                if (defaultDirectory is null)
+                    return CreateErrorResponse<LocalStorageUploadResponse>(nameof(request.ParentDirectoryId), "default_directory_not_found");
+
+                request.ParentDirectoryId = defaultDirectory.ItemId;
+            }
+
             var existingFile = string.IsNullOrEmpty(request.ItemId) ? null : await _fileRepository.GetFileByItemIdAsync(request.ItemId);
             if (existingFile is null && DmsValidationRules.NewFileNameError(request.Name) is { } nameError)
                 return NameRejected<LocalStorageUploadResponse>(nameError);
@@ -1335,15 +1447,15 @@ namespace Storage.DomainService.Services
                 return CreateErrorResponse<DownloadFileResponse>(accessError.field, accessError.message);
 
             // Validate file version
-            if (!ValidateFileVersions(existingFile, signatureString.FileVersion, out var fileValidationResponse))
+            if (!TrySelectVersion(existingFile, signatureString.FileVersion, out var fileValidationResponse, out var storageKey))
                 return fileValidationResponse;
 
             var storageServiceProvider = GetStorageService(configuration);
-            var fileStream = await storageServiceProvider.DownloadFileAsync(
-                fileValidationResponse.FileName,
-                existingFile.TenantId,
-                fileValidationResponse.FileId,
-                fileValidationResponse.FileVersion.ToString());
+            var path = ResolveLocalPath(
+                storageKey, existingFile.TenantId, existingFile.ItemId, fileValidationResponse.FileVersion, existingFile.Name);
+            var fileStream = path is null
+                ? null
+                : await storageServiceProvider.DownloadFileAsync(path.Name, path.TenantId, path.FileId, path.Version);
 
             if (fileStream == null)
                 return CreateErrorResponse<DownloadFileResponse>("download_from_sftp_server", "file_download_failed_from_sftp_server");
@@ -1446,8 +1558,13 @@ namespace Storage.DomainService.Services
             return true;
         }
 
-        public bool ValidateFileVersions(File file, long? version, out DownloadFileResponse response)
+        public bool ValidateFileVersions(File file, long? version, out DownloadFileResponse response) =>
+            TrySelectVersion(file, version, out response, out _);
+
+        /// <summary>Selects the requested or latest version; <paramref name="storageKey"/> is where its content is stored.</summary>
+        private bool TrySelectVersion(File file, long? version, out DownloadFileResponse response, out string? storageKey)
         {
+            storageKey = null;
             var fileVersions = _versionRepository.GetFileVersions(file.ItemId)?.ToList();
 
             if (fileVersions == null || fileVersions.Count == 0)
@@ -1482,6 +1599,7 @@ namespace Storage.DomainService.Services
                 return false;
             }
 
+            storageKey = selectedVersion.StorageKey;
             response = new DownloadFileResponse
             {
                 FileVersion = finalVersion,
@@ -1493,10 +1611,19 @@ namespace Storage.DomainService.Services
             return true;
         }
 
+        /// <summary>
+        /// Lists the files the caller may view; the total counts only those. The stored <c>Url</c> is never returned:
+        /// it is the signed upload link of the first version, and its path alone can be enough to read the blob.
+        /// A download link comes from get-file, which checks the download permission.
+        /// </summary>
         public async Task<GetFilesInfoResponse> GetFilesInfoAsync(GetFilesInfoRequest query)
         {
+            ArgumentNullException.ThrowIfNull(query);
 
-            var (data, count) = await _fileRepository.GetFilesInfoAsync<GetFile, GetFilesInfoRequest>(query);
+            // An impersonated session may see every file, so the database can page and count directly.
+            var (data, count) = BlocksContext.GetContext()?.Impersonated == true
+                ? await _fileRepository.GetFilesInfoAsync<GetFile, GetFilesInfoRequest>(query).ConfigureAwait(false)
+                : await GetViewableFilesInfoAsync(query).ConfigureAwait(false);
 
             // DirectoryId is where every write path stores the parent; the legacy element is only a fallback.
             var files = data?.ToList();
@@ -1505,6 +1632,7 @@ namespace Storage.DomainService.Services
                 foreach (var file in files)
                 {
                     file.ParentDirectoryID = FileParentDirectory.Resolve(file.StoredDirectoryId, file.ParentDirectoryID);
+                    file.Url = string.Empty;
                 }
             }
 
@@ -1514,6 +1642,33 @@ namespace Storage.DomainService.Services
                 TotalCount = count
             };
         }
+
+        /// <summary>
+        /// One page of the files the caller may view, and how many there are. Access is decided in memory, so every
+        /// matching file is checked before paging; only the page's own rows are then loaded in full.
+        /// </summary>
+        private async Task<(IQueryable<GetFile>?, long)> GetViewableFilesInfoAsync(GetFilesInfoRequest query)
+        {
+            var skip = (long)query.Page * query.PageSize;
+            var pageIds = new List<string>();
+            long count = 0;
+
+            await foreach (var batch in _fileRepository.FindFilesForAccessCheckAsync(query).ConfigureAwait(false))
+            {
+                var viewable = await _accessResolver.FilterPermittedAsync(batch.Select(Describe).ToList(), ObjectPermission.View).ConfigureAwait(false);
+                foreach (var file in viewable)
+                {
+                    // A page size of 0 means no limit, as it does in the database query.
+                    if (count >= skip && (query.PageSize == 0 || pageIds.Count < query.PageSize)) pageIds.Add(file.ResourceId);
+                    count++;
+                }
+            }
+
+            var rowsById = (await _fileRepository.GetFilesInfoByIdsAsync(pageIds).ConfigureAwait(false)).ToDictionary(f => f.ItemId, StringComparer.Ordinal);
+            var rows = pageIds.Where(rowsById.ContainsKey).Select(id => rowsById[id]).ToList();
+            return (rows.AsQueryable(), count);
+        }
+
         public async Task<BaseMutationResponse> UpdateFileAsync(UpdateFileRequest command)
         {
 
@@ -1584,9 +1739,6 @@ namespace Storage.DomainService.Services
                     Errors = new Dictionary<string, string> { { "access", "forbidden" } },
                 };
 
-            var latestFileVersionNumber = await _versionRepository.GetLatestFileVersionNumberAsync(existingFile.ItemId);
-            var newFileVersion = CreateNewFileVersion(existingFile.ItemId, latestFileVersionNumber);
-
             var configuration = await GetConfigurationAsync(request.ConfigurationName);
             if (configuration == null)
             {
@@ -1595,6 +1747,18 @@ namespace Storage.DomainService.Services
                     Errors = new Dictionary<string, string> { { "Configuration", ConfigurationNotFound } },
                 };
             }
+
+            if (IsLocalStorage(configuration))
+            {
+                return new CreateFileVersionResponse
+                {
+                    Errors = new Dictionary<string, string> { { StorageStrategyField, PreSignedUploadNotSupported } },
+                };
+            }
+
+            // Taking the next version number increments the file's version counter, so it waits until the upload is allowed.
+            var latestFileVersionNumber = await _versionRepository.GetLatestFileVersionNumberAsync(existingFile.ItemId);
+            var newFileVersion = CreateNewFileVersion(existingFile.ItemId, latestFileVersionNumber);
 
             var storageServiceProvider = GetStorageService(configuration);
 
@@ -1626,12 +1790,14 @@ namespace Storage.DomainService.Services
         }
 
         private Task<bool> AuthorizeFileAsync(File file, ObjectPermission permission, string action, CancellationToken cancellationToken) =>
-            AuthorizeAsync(new ObjectResourceDescriptor
-            {
-                ResourceId = file.ItemId, AncestorIds = file.AncestorIds ?? new(),
-                InheritsParentAccess = file.InheritsParentAccess, CreatedBy = file.CreatedBy,
-                OrganizationId = file.OrganizationId, ObjectAccessLevel = file.ObjectAccessLevel,
-            }, ObjectResourceType.File, permission, action, cancellationToken);
+            AuthorizeAsync(Describe(file), ObjectResourceType.File, permission, action, cancellationToken);
+
+        private static ObjectResourceDescriptor Describe(File file) => new()
+        {
+            ResourceId = file.ItemId, AncestorIds = file.AncestorIds ?? new(),
+            InheritsParentAccess = file.InheritsParentAccess, CreatedBy = file.CreatedBy,
+            OrganizationId = file.OrganizationId, ObjectAccessLevel = file.ObjectAccessLevel,
+        };
 
         private async Task<bool> AuthorizeAsync(ObjectResourceDescriptor resource, ObjectResourceType resourceType,
             ObjectPermission permission, string action, CancellationToken cancellationToken)
@@ -1687,6 +1853,28 @@ namespace Storage.DomainService.Services
             foreach (var failure in failures)
                 errors.TryAdd(failure.PropertyName, failure.ErrorMessage);
             return errors;
+        }
+
+        /// <summary>The parts of a path on the SFTP server, below the configuration's base path.</summary>
+        private sealed record LocalPath(string TenantId, string FileId, string Version, string Name);
+
+        /// <summary>
+        /// Where a version's content lies on the SFTP server: its own StorageKey, which survives renames, copies and new
+        /// versions with another name. An older row without a key uses the path built from the file's current values.
+        /// Null when the key is not <c>{tenantId}/{fileId}/{version}/{name}</c> of this project.
+        /// </summary>
+        private static LocalPath? ResolveLocalPath(string? storageKey, string? tenantId, string fileId, long version, string name)
+        {
+            var project = tenantId ?? string.Empty;
+            if (string.IsNullOrEmpty(storageKey))
+                return new LocalPath(project, fileId, version.ToString(CultureInfo.InvariantCulture), name);
+
+            var parts = storageKey.Split('/');
+            return parts.Length == 4
+                && string.Equals(parts[0], project, StringComparison.Ordinal)
+                && parts.Skip(1).All(StorageKeySanitizer.IsPathSegment)
+                    ? new LocalPath(parts[0], parts[1], parts[2], parts[3])
+                    : null;
         }
 
         private static string BuildLocalStorageKey(string tenantId, string fileId, long version, string fileName) =>

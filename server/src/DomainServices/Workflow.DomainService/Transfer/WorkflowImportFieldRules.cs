@@ -293,6 +293,18 @@ namespace Workflow.DomainService.Transfer
             return paths;
         }
 
+        internal const string FormValueKey = "value";
+
+        /// <summary>
+        /// The field name of a form or multipart body row (<c>{"key": "name", "value": "…", "type": "…"}</c>), or null
+        /// when <paramref name="entry"/> is not one. The name is not a credential; the value is judged by the name.
+        /// </summary>
+        internal static string? FormFieldName(JsonObject entry) =>
+            entry.TryGetPropertyValue("key", out var name) && WorkflowTransferPaths.Text(name) is { } text
+            && entry.ContainsKey(FormValueKey) && entry.All(p => p.Key is "key" or FormValueKey or "type")
+                ? text
+                : null;
+
         private void BodyCredentials(string path, string? key, JsonNode? node, List<string> paths)
         {
             switch (node)
@@ -301,7 +313,19 @@ namespace Workflow.DomainService.Transfer
                     foreach (var (childKey, child) in obj) BodyCredentials(WorkflowTransferPaths.Child(path, childKey), childKey, child, paths);
                     break;
                 case JsonArray array:
-                    for (var i = 0; i < array.Count; i++) BodyCredentials($"{path}[{i}]", key, array[i], paths);
+                    for (var i = 0; i < array.Count; i++)
+                    {
+                        // A form or multipart row: the key is the field name, only the value can be a credential.
+                        if (array[i] is JsonObject row && FormFieldName(row) is { } fieldName)
+                        {
+                            BodyCredentials(WorkflowTransferPaths.Child($"{path}[{i}]", FormValueKey), fieldName, row[FormValueKey], paths);
+                        }
+                        else
+                        {
+                            BodyCredentials($"{path}[{i}]", key, array[i], paths);
+                        }
+                    }
+
                     break;
                 case JsonValue value when _helper.LooksLikeLiteralCredential(key, WorkflowTransferPaths.Text(value)):
                     paths.Add(path);
@@ -365,7 +389,7 @@ namespace Workflow.DomainService.Transfer
             "iamUser" => [("clientId", _checkClientCredential)],
             "sendMail" => [("Template", _checkMailTemplate), ("Attachments", _checkFile)],
             "notification" => [("ConfigurationName", _checkNotificationConfig), ("OrganizationId", _checkOrganization), ("UserIds", _checkUser)],
-            "function" => [("functionId", _checkFunction), ("route", _checkFunctionRoute)],
+            "function" => [("clientId", _checkClientCredential), ("functionId", _checkFunction), ("route", _checkFunctionRoute)],
             "proxy" => [("proxyId", _checkProxy), ("slug", _checkProxySlug)],
             LogicConstants.ActionTriggerNodeType => [("eventName", _checkAction)],
             "code" => [("script", _checkNone)],
@@ -512,7 +536,9 @@ namespace Workflow.DomainService.Transfer
                 var name = item is null ? null : WorkflowTransferPaths.Text(item["name"]);
                 if (item is null || string.IsNullOrWhiteSpace(name) || item["settings"] is not JsonObject
                     || item["nodes"] is not JsonArray nodes || item["edges"] is not JsonArray edges
-                    || Remap(item) is not { Nodes.Count: > 0 } remapped)
+                    || Remap(item) is not { } remapped
+                    // An empty workflow imports as empty; a file whose steps are all invalid is refused.
+                    || (nodes.Count > 0 && remapped.Nodes.Count == 0))
                 {
                     return new ParsedItem(index, key, item ?? [], name, null, true, 0, 0);
                 }

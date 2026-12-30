@@ -21,6 +21,7 @@ const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-toast", () => ({ toast }));
 
 import { Schedules } from "@/modules/logic/scheduler/pages/schedules";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const schedule = (itemId: string, name: string, kind = ScheduleKind.Application): ISchedule => ({
   itemId,
@@ -55,7 +56,7 @@ describe("Schedules title row (H14)", () => {
 
     expect(await screen.findByText("Create your first schedule")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Import" })).toBeTruthy();
-    expect(exportButton().textContent).toBe("Export all");
+    expect(exportButton().getAttribute("aria-label")).toBe("Export all");
     expect(exportButton()).toHaveProperty("disabled", true);
 
     await user.click(screen.getByRole("button", { name: "Import" }));
@@ -98,14 +99,14 @@ describe("Schedules title row (H14)", () => {
       true,
     );
     await user.click(screen.getByRole("checkbox", { name: "Select Alpha" }));
-    expect(exportButton().textContent).toBe("Export selected (1)");
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (1)");
 
     await user.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
-    expect(exportButton().textContent).toBe("Export selected (2)");
+    expect(exportButton().getAttribute("aria-label")).toBe("Export selected (2)");
 
     await user.click(exportButton());
     await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["a", "b"] }));
-    await waitFor(() => expect(exportButton().textContent).toBe("Export all"));
+    await waitFor(() => expect(exportButton().getAttribute("aria-label")).toBe("Export all"));
   });
 
   it("the row menu exports that one schedule", async () => {
@@ -126,5 +127,39 @@ describe("Schedules title row (H14)", () => {
     await user.click(trigger);
     await user.click(await screen.findByRole("menuitem", { name: "Export" }));
     await waitFor(() => expect(start.mock.calls[0]?.[0]).toEqual({ itemIds: ["a"] }));
+  });
+});
+
+describe("Schedules access (SPEC37 H13)", () => {
+  const renderAs = (grants: string[]) =>
+    renderWithProviders(
+      <WithGrants grants={grants}>
+        <MemoryRouter>
+          <Schedules />
+        </MemoryRouter>
+      </WithGrants>,
+    );
+
+  it("view only: the list shows without Add, Import, Export or row Edit/Delete", async () => {
+    svc.getSchedules.mockResolvedValue({
+      data: [schedule("s1", "Nightly")],
+      totalCount: 1,
+      errors: null,
+    });
+    const user = userEvent.setup();
+    renderAs(["schedules::view"]);
+    expect(await screen.findByText("Nightly")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add schedule/ })).toBeNull();
+    const row = screen.getByText("Nightly").closest("tr")!;
+    await user.click(within(row).getAllByRole("button").at(-1)!);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open"]);
+  });
+
+  it("view only: the empty state does not offer creating one", async () => {
+    svc.getSchedules.mockResolvedValue({ data: [], totalCount: 0, errors: null });
+    renderAs(["schedules::view"]);
+    expect(await screen.findByText("Create your first schedule")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create schedule" })).toBeNull();
   });
 });

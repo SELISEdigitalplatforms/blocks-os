@@ -54,9 +54,8 @@ namespace Scheduler.DomainService.Transfer
         private async Task<TransferExportOutcome> RunCheckedAsync(TransferExportContext context, CancellationToken ct)
         {
             var parameters = ScheduleExportParameters.From(context.Parameters);
-            var max = _helper.Limits.MaxImportItems;
             var ids = parameters.All ? null : (parameters.ItemIds ?? []).Distinct(StringComparer.Ordinal).ToList();
-            var read = await _schedules.GetApplicationForExportAsync(ids, max).ConfigureAwait(false);
+            var read = await _schedules.GetApplicationForExportAsync(ids).ConfigureAwait(false);
 
             var order = Enumerable.Range(0, read.Stored.Count).ToList();
             if (ids is not null)
@@ -69,10 +68,6 @@ namespace Scheduler.DomainService.Transfer
             {
                 throw new DataTransferException(DataTransferCodes.ExportNoItems, Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest);
             }
-            else if (order.Count > max)
-            {
-                throw ScheduleTransferService.TooMany(order.Count, max);
-            }
 
             var items = new List<ScheduleTransferItem>(order.Count);
             var maskedValues = new List<MaskedValue>();
@@ -83,17 +78,17 @@ namespace Scheduler.DomainService.Transfer
                 var item = ScheduleTransferItem.From(read.View[index]);
                 maskedValues.AddRange(Cleared(ScheduleTransferItem.From(read.Stored[index]).ToJson(), item.ToJson())
                     .Select(path => new MaskedValue { ItemKey = itemKey, Field = path, Kind = MaskedValue.KindCleared }));
-                maskedValues.AddRange(Mask(item)
+                maskedValues.AddRange(Mask(item, _helper)
                     .Select(path => new MaskedValue { ItemKey = itemKey, Field = path, Kind = MaskedValue.KindMasked }));
                 secretNames.AddRange(ScheduleTransferRules.SecretNames(item.ToJson()).Where(n => !secretNames.Contains(n, StringComparer.Ordinal)));
                 items.Add(item);
             }
 
             var source = await _helper.GetSourceAsync(ct).ConfigureAwait(false);
-            var envelope = _helper.Wrap(ScheduleTransferRules.Format, ScheduleTransferRules.CurrentVersion, items, secretNames, maskedValues, source);
+            var envelope = _helper.Wrap(ScheduleTransferRules.Format, ScheduleTransferRules.CurrentVersion, items, secretNames, maskedValues, source, ScheduleImportMatcher.HashIgnore);
             var bytes = _helper.Serialize(envelope);
             await context.Output.WriteAsync(bytes, ct).ConfigureAwait(false);
-            var name = $"schedules-{_time.GetUtcNow().UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.json";
+            var name = $"schedule_export_{_time.GetUtcNow().UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}.json";
             return new TransferExportOutcome(name, "application/json", items.Count);
         }
 
@@ -123,14 +118,14 @@ namespace Scheduler.DomainService.Transfer
         /// Masks literal credentials (S1 Secrets): header values under sensitive names, URL credentials and, in a JSON
         /// payload, strings under sensitive keys. <c>{{$VAR.name}}</c> values are kept. Returns the masked paths.
         /// </summary>
-        private List<string> Mask(ScheduleTransferItem item)
+        internal static List<string> Mask(ScheduleTransferItem item, IDataTransferHelper helper)
         {
             var paths = new List<string>();
             if (item.Webhook is { } webhook)
             {
                 foreach (var (key, value) in (webhook.Headers ?? []).ToList())
                 {
-                    var shown = _helper.MaskValue(key, value);
+                    var shown = helper.MaskValue(key, value);
                     if (string.Equals(shown, value, StringComparison.Ordinal)) continue;
                     webhook.Headers![key] = shown ?? string.Empty;
                     paths.Add($"webhook.headers.{key}");
@@ -138,7 +133,7 @@ namespace Scheduler.DomainService.Transfer
 
                 if (webhook.Url is { Length: > 0 } url)
                 {
-                    var shown = _helper.MaskUrlCredentials(url, out var masked);
+                    var shown = helper.MaskUrlCredentials(url, out var masked);
                     if (masked)
                     {
                         webhook.Url = shown;
@@ -151,7 +146,7 @@ namespace Scheduler.DomainService.Transfer
             var payloadMasked = false;
             foreach (var (parent, key, text, path) in ScheduleTransferRules.PayloadStrings(root).ToList())
             {
-                var shown = _helper.MaskValue(key, text);
+                var shown = helper.MaskValue(key, text);
                 if (string.Equals(shown, text, StringComparison.Ordinal)) continue;
                 parent[key] = shown;
                 paths.Add(path);

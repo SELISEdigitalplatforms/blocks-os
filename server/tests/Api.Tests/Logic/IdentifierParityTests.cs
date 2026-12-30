@@ -204,7 +204,22 @@ public class IdentifierParityTests : IClassFixture<MongoIntegrationFixture>
 
     // ---- I1: Service/GetAll ----
 
-    private static string Encrypt(string plain) => EncryptionHelper.Encrypt(plain, LogicIdentifierSeed.ContextSalt);
+    /// <summary>
+    /// Encrypted with the context salt. The reader tries other salts first (root, then the fallback key) and takes the first
+    /// that does not throw; AES-CBC with a random IV and a wrong key still gives valid padding about 1 time in 256, which would
+    /// return garbage and fail the fixture at random. So a ciphertext is used only when the wrong salts reject it.
+    /// </summary>
+    private static string Encrypt(string plain)
+    {
+        while (true)
+        {
+            var cipher = EncryptionHelper.Encrypt(plain, LogicIdentifierSeed.ContextSalt);
+            if (!EncryptionHelper.TryDecrypt(cipher, LogicIdentifierSeed.RootSalt, out _) && !EncryptionHelper.TryDecrypt(cipher, "LMT", out _))
+            {
+                return cipher;
+            }
+        }
+    }
 
     private async Task<object> ServicesAsync(string scenario)
     {

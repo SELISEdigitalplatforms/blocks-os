@@ -191,6 +191,23 @@ namespace Shared.Tests.Lmt.Integration
             rows.Select(r => r.Message).Should().BeEquivalentTo(["mail-row"]);
         }
 
+        [Fact]
+        public async Task GetRestoredLogsAsync_LevelFilter_MatchesDotNetAndPythonNames()
+        {
+            var requestId = Guid.NewGuid().ToString("N");
+            var dotnet = Log(requestId, Aug3, "dotnet", "blocks-iam-api");
+            var python = Log(requestId, Aug3, "python", "selise-ai-api");
+            var other = Log(requestId, Aug3, "other", "selise-ai-api");
+            (dotnet.Level, python.Level, other.Level) = ("Error", "ERROR", "INFO");
+            await SeedLogsAsync(requestId, dotnet, python, other);
+
+            var (rows, _) = await NewRepository().GetRestoredLogsAsync(
+                LogsRequest(requestId, filter: new GetLogsRequestFilter { Level = "Error" }));
+
+            rows.Select(r => r.Message).Should().BeEquivalentTo(["dotnet", "python"]);
+            rows.Should().OnlyContain(r => r.Id.Length == 24);
+        }
+
         /// <summary>
         /// Without this the restored list renders every row with a blank service badge, because the
         /// projection dropped the field the row was filtered on.
@@ -251,6 +268,30 @@ namespace Shared.Tests.Lmt.Integration
             total.Should().Be(3);
             firstPage.Single().OperationName.Should().Be("newest");
             secondPage.Single().OperationName.Should().Be("middle");
+        }
+
+        [Theory]
+        [InlineData("[", "GET /a[0]")]
+        [InlineData("(b)", "call (B) now")]
+        [InlineData("x.*y", "x.*y")]
+        public async Task TheRestoredSearches_MatchTheTypedTextLiterally(string search, string expected)
+        {
+            var requestId = Guid.NewGuid().ToString("N");
+            string[] texts = ["GET /a[0]", "call (B) now", "x.*y", "x and y"];
+            await SeedLogsAsync(requestId, [.. texts.Select(t => Log(requestId, Aug3, t))]);
+            await SeedTracesAsync(requestId, [.. texts.Select(t => Trace(requestId, Aug3, t))]);
+            var repository = NewRepository();
+            var logsRequest = LogsRequest(requestId);
+            logsRequest.Search = search;
+
+            var (logs, logCount) = await repository.GetRestoredLogsAsync(logsRequest);
+            var (traces, traceCount) = await repository.GetRestoredTracesAsync(
+                new GetRestoredTracesRequest { RequestId = requestId, Page = 0, PageSize = 20, Search = search });
+
+            logCount.Should().Be(1);
+            logs.Single().Message.Should().Be(expected);
+            traceCount.Should().Be(1);
+            traces.Single().OperationName.Should().Be(expected);
         }
 
         /// <summary>

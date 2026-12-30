@@ -11,7 +11,7 @@ namespace Scheduler.DomainService.Transfer
 
         public IReadOnlyList<string>? ItemIds { get; set; }
 
-        public JsonObject ToJson() => JsonSerializer.SerializeToNode(this, DataTransferJson.Options)!.AsObject();
+        public JsonObject ToJson() => DataTransferJson.ToObject(this);
 
         public static ScheduleExportParameters From(JsonObject? parameters) =>
             parameters?.Deserialize<ScheduleExportParameters>(DataTransferJson.Options) ?? new ScheduleExportParameters();

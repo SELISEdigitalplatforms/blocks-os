@@ -1,4 +1,5 @@
 using Blocks.Genesis;
+using Identifier.DomainService.PlatformAdmin.Access;
 //using CloudConfiguration.DomainService.Mail.Entities;
 //using CloudConfiguration.DomainService.Mail.RequestModel;
 //using CloudConfiguration.DomainService.Shared.Services;
@@ -13,6 +14,12 @@ namespace Api.Controllers.Logic
     /// Mail sending and mailbox reads, routed as <c>/api/Mail/{action}</c>. Failures surface as 400 with
     /// the service result as the body rather than as an exception.
     /// </summary>
+    /// <remarks>
+    /// The reads carry <see cref="RootTenantGuardAttribute"/> one by one: they return the same mailbox and mail
+    /// configurations as <c>Api.Controllers.Os.MailController</c>, which is guarded as a whole. <see cref="Send"/> and
+    /// <see cref="SendToAny"/> are not guarded yet: blocks-agents sends with a tenant admin client credential whose tenant
+    /// can be root, so the guard would refuse those sends. They follow with the agents change.
+    /// </remarks>
     [ApiController]
     [Route("[controller]/[action]")]
 
@@ -58,6 +65,7 @@ namespace Api.Controllers.Logic
         /// <c>GET</c> — the messages in a synced mailbox. Anonymous, unlike its single-message twin
         /// <see cref="GetMailBoxMail"/>.
         /// </summary>
+        [RootTenantGuard]
         [HttpGet]
         [ProtectedEndPoint("blocks-logic::mail::read")]
         public async Task<IActionResult> GetMailBoxMails ( [FromQuery] GetMailBoxMails request )
@@ -67,6 +75,7 @@ namespace Api.Controllers.Logic
         }
 
         /// <summary><c>GET</c> — one message from a synced mailbox.</summary>
+        [RootTenantGuard]
         [HttpGet]
         [ProtectedEndPoint("blocks-logic::mail::read")]
         public async Task<IActionResult> GetMailBoxMail ( [FromQuery] GetMailBoxMail request )
@@ -79,6 +88,7 @@ namespace Api.Controllers.Logic
         /// <c>GET</c> — summaries of the configured mail servers. The request object is accepted for
         /// signature symmetry with the other reads and is deliberately unused.
         /// </summary>
+        [RootTenantGuard]
         [HttpGet]
         [ProtectedEndPoint("blocks-os::mail::gets")]
         public async Task<IActionResult> Gets([FromQuery] GetMailConfigurationsRequest request)

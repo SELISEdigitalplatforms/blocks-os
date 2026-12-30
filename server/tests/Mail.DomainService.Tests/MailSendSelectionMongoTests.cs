@@ -54,13 +54,14 @@ namespace Mail.DomainService.Tests
             provider.Setup(p => p.GetCollection<BsonDocument>("Users")).Returns(_database.GetCollection<BsonDocument>("Users"));
             provider.Setup(p => p.GetCollection<BsonDocument>("IdentityConfigurations"))
                 .Returns(_database.GetCollection<BsonDocument>("IdentityConfigurations"));
+            provider.Setup(p => p.GetCollection<BsonDocument>("Organizations")).Returns(_database.GetCollection<BsonDocument>("Organizations"));
             var repository = new MailRepository(provider.Object, new Blocks.TestSupport.PassThroughBlocksDataAccess());
 
             var validator = new EmailValidator(new CommonEmailValidator(repository),
                 Options.Create(new MailAttachmentOptions { ValidateAttachmentsExist = false }));
             _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>()))
                 .Callback<MailToBeSent>(m => _sent = m)
-                .ReturnsAsync(true);
+                .ReturnsAsync(MailSendResult.Success());
             _service = new MailService(validator, Mock.Of<IMessageClient>(), repository, _sender.Object, _logger);
 
             Users().InsertOne(new BsonDocument { { "_id", "u1" }, { "Email", Recipient } });
@@ -91,6 +92,14 @@ namespace Mail.DomainService.Tests
         private IMongoCollection<BsonDocument> Configurations() => _database.GetCollection<BsonDocument>("MailServerConfigurations");
         private IMongoCollection<BsonDocument> Users() => _database.GetCollection<BsonDocument>("Users");
         private IMongoCollection<BsonDocument> IdentityConfigurations() => _database.GetCollection<BsonDocument>("IdentityConfigurations");
+
+        /// <summary>An organization as IAM stores it; <paramref name="isDisabled"/> null leaves the flag out.</summary>
+        private void AddOrganization(string id, bool? isDisabled = false)
+        {
+            var doc = new BsonDocument { { "_id", id }, { "Name", id } };
+            if (isDisabled is not null) doc.Add("IsDisabled", isDisabled.Value);
+            _database.GetCollection<BsonDocument>("Organizations").InsertOne(doc);
+        }
 
         /// <summary>The IAM settings document, as IAM writes it; <paramref name="defaultLanguage"/> null leaves the field out.</summary>
         private void SetProjectDefaultLanguage(string? defaultLanguage)
@@ -231,17 +240,94 @@ namespace Mail.DomainService.Tests
             ExpectSent("T1", "C-def");
         }
 
-        [Fact]
-        public async Task HttpSend_IgnoresTheMessageOrganization_AndUsesTheTokenOrganization()
+        private async Task<BaseMutationResponse> HttpSendNaming(string? tokenOrganization, string? organizationId, string language = Language)
         {
-            SignIn("globex");
+            SignIn(tokenOrganization);
             _selectionReads = 0;
-            var message = Send();
-            message.OrganizationId = "acme";
+            _sent = null;
+            var message = Send(language: language);
+            message.OrganizationId = organizationId;
+            return await _service.ProcessMailAsync(message);
+        }
 
-            (await _service.ProcessMailAsync(message)).IsSuccess.Should().BeTrue();
+        private bool LoggedOrganizationIgnored() =>
+            _logger.Lines.Any(l => l.Level == LogLevel.Warning && l.Message.StartsWith("MAIL ORGANIZATION IGNORED"));
+
+        [Theory]
+        [InlineData("default", false)]
+        [InlineData("default", null)] // stored without the IsDisabled flag
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public async Task HttpSend_ByADefaultCaller_UsesTheNamedOrganizationsTemplateAndConfiguration(string? tokenOrganization, bool? isDisabled)
+        {
+            AddOrganization("acme", isDisabled);
+
+            (await HttpSendNaming(tokenOrganization, "acme")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T2", "C-acme");
+            LoggedOrganizationIgnored().Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task HttpSend_ByADefaultCaller_NamingAnOrganizationWithoutTheTemplate_FallsBackToTheDefaultTemplate()
+        {
+            AddOrganization("globex");
+
+            (await HttpSendNaming("default", "globex")).IsSuccess.Should().BeTrue();
 
             ExpectSent("T1", "C-def");
+            LoggedOrganizationIgnored().Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("  ")]
+        [InlineData("default")]
+        public async Task HttpSend_ByADefaultCaller_NamingNoneOrTheDefault_UsesTheDefaultOrganization(string? organizationId)
+        {
+            AddOrganization("acme");
+
+            (await HttpSendNaming("default", organizationId)).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T1", "C-def");
+            LoggedOrganizationIgnored().Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(false)] // acme has templates but no organization record
+        [InlineData(true)]
+        public async Task HttpSend_ByADefaultCaller_NamingAnUnknownOrDisabledOrganization_StillSendsTheDefaultTemplate(bool storedDisabled)
+        {
+            if (storedDisabled) AddOrganization("acme", isDisabled: true);
+
+            (await HttpSendNaming("default", "acme")).IsSuccess.Should().BeTrue();
+
+            ExpectSent("T1", "C-def");
+            LoggedOrganizationIgnored().Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task HttpSend_AnIgnoredOrganizationWithLineBreaks_CannotForgeALogEntry()
+        {
+            (await HttpSendNaming("default", "acme\r\nMAIL PERSISTED: forged")).IsSuccess.Should().BeTrue();
+
+            LoggedOrganizationIgnored().Should().BeTrue();
+            _logger.Lines.Should().NotContain(l => l.Message.Contains('\n') || l.Message.Contains('\r'));
+        }
+
+        [Theory]
+        [InlineData("globex", "acme", "T1", "C-def")] // globex has no template of its own, and never gets acme's
+        [InlineData("acme", "globex", "T2", "C-acme")]
+        [InlineData("acme", "default", "T2", "C-acme")]
+        public async Task HttpSend_ByACallerOfAnotherOrganization_IgnoresTheNamedOne(string token, string named, string template, string configuration)
+        {
+            AddOrganization("acme");
+            AddOrganization("globex");
+
+            (await HttpSendNaming(token, named)).IsSuccess.Should().BeTrue();
+
+            ExpectSent(template, configuration);
         }
 
         [Fact]

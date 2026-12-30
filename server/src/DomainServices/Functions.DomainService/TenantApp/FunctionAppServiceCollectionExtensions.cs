@@ -1,11 +1,11 @@
 using Functions.DomainService.TenantApp.Access;
-using Functions.DomainService.TenantApp.Actions;
 using Functions.DomainService.TenantApp.Catalog;
 using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Packages;
 using Functions.DomainService.TenantApp.Playground;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
+using Functions.DomainService.TenantApp.Transfer;
 using Functions.DomainService.TenantApp.Workspace;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,10 +28,6 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IFunctionAppSettingsService, FunctionAppSettingsService>();
             services.AddSingleton<IFunctionAppConfigService, FunctionAppConfigService>();
 
-            // The tenant pods' Redis (Actions into the inbox, change signals).
-            services.AddSingleton<ITenantRedis, TenantRedis>();
-            services.AddSingleton<IFunctionAppChangeSignals, FunctionAppChangeSignals>();
-
             // OS audit (writes and the console's read).
             services.AddSingleton<IFunctionAppAuditRepository, FunctionAppAuditRepository>();
             services.AddSingleton<FunctionAppAuditService>();
@@ -45,15 +41,23 @@ namespace Functions.DomainService.TenantApp
             services.TryAddSingleton<IWorkspaceFileChecker, NoWorkspaceFileChecker>();
             services.AddSingleton<IWorkspaceService, WorkspaceService>();
 
-            // Function permissions (access.resource) in the project's IAM and the "Who can call" panel.
+            // The "Who can call" panel: reads the IAM permission of a function's access.resource (OS console creates it through IAM).
             services.AddSingleton<IFunctionPermissionRepository, FunctionPermissionRepository>();
             services.AddSingleton<IFunctionResourceUsage, FunctionResourceUsage>();
-            services.AddSingleton<IFunctionPermissionService, FunctionPermissionService>();
             services.AddSingleton<IFunctionAccessQueryRepository, FunctionAccessQueryRepository>();
             services.AddSingleton<IFunctionAccessQueryService, FunctionAccessQueryService>();
             services.AddSingleton<IWorkspaceCommitService, WorkspaceCommitService>();
             services.AddSingleton<IWorkspaceBatchService, WorkspaceBatchService>();
             services.AddSingleton<IWorkspaceSyncService, WorkspaceSyncService>();
+
+            // Export and import of the whole project (zip or another project the caller can open).
+            services.AddSingleton<IWorkspaceImportWriter, WorkspaceImportWriter>();
+            services.AddSingleton<ITransferReader, TransferReader>();
+            services.AddSingleton<IProjectDirectoryRepository, ProjectDirectoryRepository>();
+            services.AddSingleton<IImportPreviewRepository, ImportPreviewRepository>();
+            services.AddSingleton<IFunctionExportService, FunctionExportService>();
+            services.AddSingleton<IFunctionImportService, FunctionImportService>();
+            services.AddSingleton<IFunctionImportApplyService, FunctionImportApplyService>();
 
             // npm search.
             services.AddSingleton<INpmRegistryClient, NpmRegistryClient>();
@@ -70,14 +74,10 @@ namespace Functions.DomainService.TenantApp
             services.AddSingleton<IDeployedFunctionCatalog, DeployedFunctionCatalog>();
             services.AddHttpClient(Nodes.FunctionGatewayCall.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
 
-            // Actions to the tenant inbox (used by the Worker's Action trigger).
-            services.AddSingleton<ITenantInboxWriter, TenantInboxWriter>();
-            services.AddSingleton<IFunctionAppActionRouter, FunctionAppActionRouter>();
-
-            // Playground: saved requests of the team, and runs of one function through the inbox.
+            // Playground: saved requests of the team. Runs of one function (send an Action, run a schedule now) are the
+            // blocks-functions service's (the console calls it); OS writes nothing to the functions Redis.
             services.AddSingleton<ISavedRequestRepository, SavedRequestRepository>();
             services.AddSingleton<ISavedRequestService, SavedRequestService>();
-            services.AddSingleton<IPlaygroundRunService, PlaygroundRunService>();
             return services;
         }
     }

@@ -26,6 +26,8 @@ export interface IAuthConfiguration {
   collectPasswordOnActivation?: boolean;
   /** Project default language (e.g. "de-CH"); absent or null when not set, "en-US" then applies. */
   defaultLanguage?: string | null;
+  /** "Ask for the email first on the IAM login page" (story #409); absent on older IAM versions. */
+  emailFirstSignIn?: boolean;
 }
 
 export interface IAuthConfigPayload {

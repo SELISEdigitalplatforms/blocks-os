@@ -27,6 +27,7 @@ using Identifier.DomainService.Migration.Services;
 using Identifier.DomainService.People;
 using Identifier.DomainService.Projects;
 using Identifier.DomainService.Shared;
+using Identifier.DomainService.Shared.Certificates;
 using Identifier.DomainService.Shared.Services;
 using FluentAssertions;
 using FluentValidation;
@@ -261,7 +262,7 @@ namespace Api.Tests.Os.Notifications
         {
             var http = new DefaultHttpContext();
             if (body is not null) http.Response.Body = body;
-            return new DomainController(_service.Object, NullLogger<DomainController>.Instance, sender ?? _sender)
+            return new DomainController(_service.Object, Mock.Of<ICustomDomainCertificateService>(), NullLogger<DomainController>.Instance, sender ?? _sender)
             {
                 ControllerContext = new ControllerContext { HttpContext = http }
             };

@@ -105,16 +105,30 @@ namespace Identifier.DomainService.Projects
             return await collection.Find(filter).FirstOrDefaultAsync();
         }
 
-        public async Task<bool> IsDomainUsedByAnotherProjectAsync(string normalizedDomain, string tenantId)
+        public async Task<bool> IsCustomDomainVerifiedByAnotherProjectAsync(string normalizedDomain, string tenantId)
         {
+            if (IdentifierHelper.ResolveDomainType(normalizedDomain) != DomainType.Custom)
+            {
+                return false;
+            }
+
             var collection = _clientDb.GetCollection<Tenant>(IdentifierConstants.TenantCollectionName);
 
             // Domains are stored as "x", "http://x" or "https://x", with or without a trailing
-            // slash and in any case, so the match covers every form. Disabled projects count too:
-            // one can be restored with its domains.
+            // slash and in any case, so the match covers every form. Live projects only: disabling
+            // a project takes its hosts off the proxy, nothing turns a project back on, and
+            // GetByDomainAsync no longer routes to it, so its domains are free to reuse.
+            // Ne(true) rather than Eq(false): a row without the flag is live, which is how Genesis reads it.
             var pattern = new BsonRegularExpression($"^(https?://)?{Regex.Escape(normalizedDomain)}/?$", "i");
-            var filter = Builders<Tenant>.Filter.ElemMatch(x => x.Applications, Builders<Applications>.Filter.Regex(a => a.Domain, pattern))
-                       & Builders<Tenant>.Filter.Ne(x => x.TenantId, tenantId);
+            // The stored type is checked too: a deployment's own hosts can sit outside the platform
+            // domains above. Rows saved before the type existed are Unspecified and still count.
+            var application = Builders<Applications>.Filter;
+            var verifiedCustomDomain = application.Regex(a => a.Domain, pattern)
+                       & application.Eq(a => a.IsDomainVerified, true)
+                       & application.Nin(a => a.DomainType, [DomainType.PlatformDefault, DomainType.PlatformSubdomain]);
+            var filter = Builders<Tenant>.Filter.ElemMatch(x => x.Applications, verifiedCustomDomain)
+                       & Builders<Tenant>.Filter.Ne(x => x.TenantId, tenantId)
+                       & Builders<Tenant>.Filter.Ne(x => x.IsDisabled, true);
 
             return await collection.Find(filter).AnyAsync();
         }
@@ -486,10 +500,10 @@ namespace Identifier.DomainService.Projects
             var sourceDatabase = _dbContextProvider.GetDatabase(_blocksSecret.DatabaseConnectionString, "BlocksConfiguration");
 
             await Task.WhenAll(
-                // The project's own mail secrets, not a raw copy (the seed's secret ids belong to the root tenant).
+                // Safe fields only, no transport or credential (the platform record sends with the root tenant's).
                 CopyMailConfigurationsAsync(sourceDatabase, consumerDb, project),
                 CopyDocumentAsync(sourceDatabase, consumerDb, "EmailTemplates", project),
-                // Settings rows + the project's own secrets, not a raw copy (the seed's secret ids belong to the root tenant).
+                // Settings rows only, no secrets (the platform storage credential is read in the root tenant at use).
                 CopyStorageConfigurationsAsync(sourceDatabase, consumerDb, project),
                 // Built-in notification configs + MFA config: without them the project's notifications find no config.
                 KeyValueSeedCopier.CopyAsync(sourceDatabase, consumerDb, project.CreatedBy),
@@ -514,13 +528,13 @@ namespace Identifier.DomainService.Projects
 
         }
 
-        /// <summary>The seed's storage secrets live in the root tenant (config <c>RootTenantId</c>).</summary>
+        /// <summary>Settings only: the platform storage credential stays in the root tenant and is read there at use.</summary>
         private Task CopyStorageConfigurationsAsync(IMongoDatabase sourceDb, IMongoDatabase targetDb, Tenant project) =>
-            _storageSeedCopier.CopyAsync(sourceDb, targetDb, _configuration["RootTenantId"], project.TenantId);
+            _storageSeedCopier.CopyAsync(sourceDb, targetDb, project.TenantId);
 
-        /// <summary>The seed's mail secrets live in the root tenant (config <c>RootTenantId</c>).</summary>
+        /// <summary>Safe fields only: the platform mail transport and credential stay in the root tenant.</summary>
         private Task CopyMailConfigurationsAsync(IMongoDatabase sourceDb, IMongoDatabase targetDb, Tenant project) =>
-            _mailSeedCopier.CopyAsync(sourceDb, targetDb, _configuration["RootTenantId"], project.TenantId, project.CreatedBy);
+            _mailSeedCopier.CopyAsync(sourceDb, targetDb, project.TenantId, project.CreatedBy);
 
         /// <summary>
         /// Copies the system entity schemas (IAM, OS, Logic, Release, Monitor) of the seed into the project, unchanged:

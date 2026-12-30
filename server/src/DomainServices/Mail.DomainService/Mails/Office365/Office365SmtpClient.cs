@@ -55,7 +55,7 @@ namespace Mail.DomainService.Mails.Office365
         /// <summary>A new session for each attempt; a failed one is disposed before the wait.</summary>
         protected virtual IMailKitSmtpClient CreateSmtpClient() => new MailKitSmtpClientAdapter(_timeProvider);
 
-        public virtual async Task<bool> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
+        public virtual async Task<MailSendResult> SendAsync(MailToBeSent mailToBeSent, MailBody mailBody)
         {
             var configuration = mailToBeSent.MailServerConfiguration;
             var message = MailMessageComposer.Compose(mailToBeSent, mailBody);
@@ -90,7 +90,7 @@ namespace Mail.DomainService.Mails.Office365
                     if (!failure.IsTransient || attempt >= maxAttempts)
                     {
                         LogFailure(code, mailToBeSent, failure.Exception);
-                        return false;
+                        return MailSendResult.Failed(code, smtpTransport: true);
                     }
 
                     wait = SmtpConnectRetryPolicy.WaitAfter(attempt);
@@ -114,7 +114,7 @@ namespace Mail.DomainService.Mails.Office365
         }
 
         /// <summary>Sends on a logged-in session. Never retried: the message may already be on its way.</summary>
-        private async Task<bool> SendConnectedAsync(
+        private async Task<MailSendResult> SendConnectedAsync(
             IMailKitSmtpClient client,
             MimeMessage message,
             MailToBeSent mailToBeSent,
@@ -131,8 +131,9 @@ namespace Mail.DomainService.Mails.Office365
             }
             catch (Exception ex)
             {
-                LogFailure(Classify(ex), mailToBeSent, ex);
-                return false;
+                var code = Classify(ex);
+                LogFailure(code, mailToBeSent, ex);
+                return MailSendResult.Failed(code, smtpTransport: true);
             }
 
             // Past this point the message is Exchange's problem, not ours. Nothing below may
@@ -152,7 +153,7 @@ namespace Mail.DomainService.Mails.Office365
                     ex.GetType().Name);
             }
 
-            return true;
+            return MailSendResult.Success();
         }
 
         /// <summary>

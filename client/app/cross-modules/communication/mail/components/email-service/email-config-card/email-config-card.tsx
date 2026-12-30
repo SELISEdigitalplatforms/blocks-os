@@ -38,6 +38,7 @@ import {
   DEFAULT_ORGANIZATION_ID,
   organizationOf,
 } from "@blocks-communication/mail/constants/organization";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 /**
  * Whether a configuration may be the project default: outbound, of the Default organization, and
@@ -109,6 +110,36 @@ function ConfigCredentials({
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * The project's copy of the platform default: it is sent with the platform's own server and
+ * credentials, which never reach the project, so only what the project controls is shown.
+ */
+function PlatformManagedDetails({
+  config,
+  gridClassName,
+}: Readonly<{ config: IEmailConfig; gridClassName: string }>) {
+  const { t } = useT("os.communication.mail");
+  return (
+    <>
+      <p className="pb-3 text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PLATFORM_MANAGED")}</p>
+      <div className={gridClassName}>
+        <div>
+          <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.SENDER_NAME")}</p>
+          <p className="text-base">{config.senderName}</p>
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.SENDER_ADDRESS")}</p>
+          <p className="text-base">{config.senderAddress}</p>
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">{t("common:TYPE")}</p>
+          <p className="text-base">{t("EMAIL_CONFIGURE.OUTBOUND")}</p>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -291,6 +322,34 @@ function CardChips({
   );
 }
 
+/**
+ * Which menu actions a card offers. The default record is editable only in its sender name, which
+ * an inbound record does not have; it is never deletable. Every change needs `email::manage`,
+ * delete `email::delete` (SPEC37 H13).
+ */
+const cardActions = (
+  config: IEmailConfig,
+  can: (feature: string, operation?: string) => boolean,
+  offered: {
+    assign: boolean;
+    projectDefault: boolean;
+    defaultForOrganizations: boolean;
+    sharedFor: boolean;
+  },
+) => {
+  const canManage = can("email", "manage");
+  const sharedEligible = canManage && isSharedDefaultEligible(config);
+  return {
+    canEdit: canManage && (!config.isDefault || !config.isInbound),
+    canDelete: can("email", "delete") && !config.isDefault,
+    canAssign: canManage && offered.assign && !config.isInbound,
+    canToggleProjectDefault:
+      canManage && offered.projectDefault && isProjectDefaultEligible(config),
+    canDefaultForOrganizations: sharedEligible && offered.defaultForOrganizations,
+    canToggleSharedDefault: sharedEligible && offered.sharedFor,
+  };
+};
+
 /** One configuration: header with chips and the ⋮ menu, details when expanded. */
 export function EmailConfigCard({
   config,
@@ -308,6 +367,7 @@ export function EmailConfigCard({
   children,
 }: Readonly<EmailConfigCardProps>) {
   const { t } = useT("os.communication.mail");
+  const can = useCan();
   const isMediumScreen = useMediaQuery(`(max-width: 1180px)`);
   const isMobileScreen = useMediaQuery(`(max-width: 768px)`);
   const gridClassName = cn(
@@ -315,15 +375,20 @@ export function EmailConfigCard({
     isMediumScreen && "gap-12",
     isMobileScreen && "grid-cols-1 gap-6",
   );
-  // The default record is editable only in its sender name, which an inbound record does not
-  // have; it is never deletable.
-  const canEdit = !config.isDefault || !config.isInbound;
-  const canDelete = !config.isDefault;
-  const canAssign = !!onAssign && !config.isInbound;
-  const canToggleProjectDefault = !!onToggleProjectDefault && isProjectDefaultEligible(config);
+  const {
+    canEdit,
+    canDelete,
+    canAssign,
+    canToggleProjectDefault,
+    canDefaultForOrganizations,
+    canToggleSharedDefault,
+  } = cardActions(config, can, {
+    assign: !!onAssign,
+    projectDefault: !!onToggleProjectDefault,
+    defaultForOrganizations: !!onDefaultForOrganizations,
+    sharedFor: !!sharedFor,
+  });
   const defaultForIds = config.defaultForOrganizationIds ?? [];
-  const canDefaultForOrganizations = !!onDefaultForOrganizations && isSharedDefaultEligible(config);
-  const canToggleSharedDefault = !!sharedFor && isSharedDefaultEligible(config);
   const { isSharedDefaultOf, inUseInstead } = sharedStanding(config, sharedFor);
 
   return (
@@ -445,47 +510,57 @@ export function EmailConfigCard({
       )}
       {children}
       <AccordionContent>
-        <div className={gridClassName}>
-          <div>
-            <p className="text-sm text-muted-foreground">
-              {config.isInbound ? t("EMAIL_CONFIGURE.SERVER_NAME") : t("EMAIL_CONFIGURE.HOST")}
-            </p>
-            <p className="text-base">{config.host}</p>
-          </div>
-          <div className="ml-1">
-            <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PORT")}</p>
-            <p className="text-base">{config.port}</p>
-          </div>
-          <div>
-            <div className="mb-4">
-              <p className="text-sm text-muted-foreground">{t("common:TYPE")}</p>
-              <p className="text-base">
-                {config.isInbound ? t("EMAIL_CONFIGURE.INBOUND") : t("EMAIL_CONFIGURE.OUTBOUND")}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className={gridClassName}>
-          {!config.isInbound && (
-            <>
-              <div>
-                <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.SENDER_NAME")}</p>
-                <p className="text-base">{config.senderName}</p>
-              </div>
+        {config.isPlatformManaged ? (
+          <PlatformManagedDetails config={config} gridClassName={gridClassName} />
+        ) : (
+          <>
+            <div className={gridClassName}>
               <div>
                 <p className="text-sm text-muted-foreground">
-                  {t("EMAIL_CONFIGURE.SENDER_ADDRESS")}
+                  {config.isInbound ? t("EMAIL_CONFIGURE.SERVER_NAME") : t("EMAIL_CONFIGURE.HOST")}
                 </p>
-                <p className="text-base">{config.senderAddress}</p>
+                <p className="text-base">{config.host}</p>
               </div>
-            </>
-          )}
-          <div>
-            <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PROVIDER")}</p>
-            <p className="text-base">{getMailProviderLabel(config.provider)}</p>
-          </div>
-        </div>
-        <ConfigCredentials config={config} gridClassName={gridClassName} />
+              <div className="ml-1">
+                <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PORT")}</p>
+                <p className="text-base">{config.port}</p>
+              </div>
+              <div>
+                <div className="mb-4">
+                  <p className="text-sm text-muted-foreground">{t("common:TYPE")}</p>
+                  <p className="text-base">
+                    {config.isInbound
+                      ? t("EMAIL_CONFIGURE.INBOUND")
+                      : t("EMAIL_CONFIGURE.OUTBOUND")}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className={gridClassName}>
+              {!config.isInbound && (
+                <>
+                  <div>
+                    <p className="text-sm text-muted-foreground">
+                      {t("EMAIL_CONFIGURE.SENDER_NAME")}
+                    </p>
+                    <p className="text-base">{config.senderName}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">
+                      {t("EMAIL_CONFIGURE.SENDER_ADDRESS")}
+                    </p>
+                    <p className="text-base">{config.senderAddress}</p>
+                  </div>
+                </>
+              )}
+              <div>
+                <p className="text-sm text-muted-foreground">{t("EMAIL_CONFIGURE.PROVIDER")}</p>
+                <p className="text-base">{getMailProviderLabel(config.provider)}</p>
+              </div>
+            </div>
+            <ConfigCredentials config={config} gridClassName={gridClassName} />
+          </>
+        )}
         <div className={gridClassName}>
           {showOrganization && (
             <div>

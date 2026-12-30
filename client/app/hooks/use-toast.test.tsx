@@ -17,8 +17,14 @@ type ToastItem = State["toasts"][number];
 describe("use-toast reducer", () => {
   it("adds a toast and enforces the toast limit of one", () => {
     let state: State = { toasts: [] };
-    state = reducer(state, { type: "ADD_TOAST", toast: { id: "1", open: true } as unknown as ToastItem });
-    state = reducer(state, { type: "ADD_TOAST", toast: { id: "2", open: true } as unknown as ToastItem });
+    state = reducer(state, {
+      type: "ADD_TOAST",
+      toast: { id: "1", open: true } as unknown as ToastItem,
+    });
+    state = reducer(state, {
+      type: "ADD_TOAST",
+      toast: { id: "2", open: true } as unknown as ToastItem,
+    });
     expect(state.toasts).toHaveLength(1);
     expect(state.toasts[0].id).toBe("2");
   });
@@ -36,7 +42,12 @@ describe("use-toast reducer", () => {
   });
 
   it("dismisses every toast when no id is given", () => {
-    let state: State = { toasts: [{ id: "1", open: true }, { id: "2", open: true }] };
+    let state: State = {
+      toasts: [
+        { id: "1", open: true },
+        { id: "2", open: true },
+      ],
+    };
     state = reducer(state, { type: "DISMISS_TOAST" });
     expect(state.toasts.every((t) => t.open === false)).toBe(true);
   });
@@ -93,6 +104,25 @@ describe("useToast hook", () => {
 });
 
 describe("toast helpers", () => {
+  it("a refusal of the member access check shows one access toast (SPEC37 §6.3)", async () => {
+    const { result } = renderHook(() => useToast());
+    const refusal = { errors: { Message: "Forbidden: Feature_Access_Denied" } };
+    act(() => {
+      showErrorToast({ errors: refusal });
+      showErrorToast({ errors: refusal });
+    });
+    await waitFor(() => {
+      expect(result.current.toasts[0]?.description).toBe(
+        "You don't have access to do this in this environment. Ask the project owner.",
+      );
+    });
+    expect(
+      result.current.toasts.filter((toast) =>
+        String(toast.description).startsWith("You don't have access"),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("showSuccessToast pushes a success variant", async () => {
     const { result } = renderHook(() => useToast());
     act(() => showSuccessToast({ description: "done" }));
@@ -120,7 +150,9 @@ describe("toast helpers", () => {
   it("showErrorToast renders a list when several messages are returned", async () => {
     const { result } = renderHook(() => useToast());
     act(() =>
-      showErrorToast({ errors: { field1: "e1", field2: "e2" } as unknown as Record<string, string> }),
+      showErrorToast({
+        errors: { field1: "e1", field2: "e2" } as unknown as Record<string, string>,
+      }),
     );
     await waitFor(() => expect(result.current.toasts[0]?.variant).toBe("destructive"));
   });

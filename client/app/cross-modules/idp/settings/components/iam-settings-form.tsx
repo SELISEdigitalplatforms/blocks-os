@@ -270,7 +270,9 @@ const SsoSignupConfirmationField = ({ value, onChange }: SsoSignupConfirmationFi
 
   return (
     <FormItem className="space-y-4">
-      <FormDescription>{t("IAM_SETTINGS_FORM.SSO_SIGNUP_CONFIRMATION_DESCRIPTION")}</FormDescription>
+      <FormDescription>
+        {t("IAM_SETTINGS_FORM.SSO_SIGNUP_CONFIRMATION_DESCRIPTION")}
+      </FormDescription>
       <FormControl>
         <RadioGroup
           value={choice}
@@ -328,6 +330,15 @@ export const IamSettingsForm = ({ config }: IamSettingsFormProps) => {
       shouldValidate: true,
     });
   }, [blocksIamBaseUrl, config.accountActionBaseUrl, form, isOidcEnabled]);
+
+  // The email-first switch acts only while OIDC is on (story #409 rule 9): turning OIDC off
+  // puts back the stored value, so a save with OIDC off never changes it.
+  const storedEmailFirstSignIn = config.emailFirstSignIn ?? false;
+  useEffect(() => {
+    if (isOidcEnabled) return;
+    if (form.getValues("emailFirstSignIn") === storedEmailFirstSignIn) return;
+    form.setValue("emailFirstSignIn", storedEmailFirstSignIn, { shouldDirty: true });
+  }, [form, isOidcEnabled, storedEmailFirstSignIn]);
 
   const handleReset = useCallback(() => {
     form.reset(toIamConfigFormValues(config));
@@ -573,6 +584,23 @@ export const IamSettingsForm = ({ config }: IamSettingsFormProps) => {
               )}
             />
           </SettingsFormSection>
+
+          {isOidcEnabled ? (
+            <SettingsFormSection title={t("IAM_SETTINGS_FORM.EMAIL_DOMAIN_SSO_ROUTING")}>
+              <FormField
+                name="emailFirstSignIn"
+                control={form.control}
+                render={({ field }) => (
+                  <SwitchRow
+                    label={t("IAM_SETTINGS_FORM.EMAIL_FIRST_LABEL")}
+                    description={t("IAM_SETTINGS_FORM.EMAIL_FIRST_DESCRIPTION")}
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
+              />
+            </SettingsFormSection>
+          ) : null}
 
           <SettingsFormSection title={t("IAM_SETTINGS_FORM.SECURITY")}>
             <div className={SETTINGS_FORM_LAYOUT.stackedFields}>

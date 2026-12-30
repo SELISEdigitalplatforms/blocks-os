@@ -1,5 +1,11 @@
 import { functionAppService } from "@/modules/logic/function-app/services/function-app.service";
-import type { IDeployEntry, IDeployRecord, IFunctionAppSettings } from "@/modules/logic/function-app/types/function-app.types";
+import { functionBeService } from "@/modules/logic/function-app/services/function-be.service";
+import type {
+  IDeployEntry,
+  IDeployRecord,
+  IFunctionAppSettings,
+  IRecordLivePayload,
+} from "@/modules/logic/function-app/types/function-app.types";
 
 /** Deploys read to find the build a rollback returned to (the service keeps them newest first). */
 const ROLLBACK_LOOKUP_SIZE = 100;
@@ -20,8 +26,36 @@ export interface FinishedDeploy {
 const rollbackCommitOf = async (record: FinishedDeploy): Promise<string | null> => {
   if (record.commitId) return record.commitId;
   if (!record.buildId) return null;
-  const deploys = await functionAppService.getDeploys(0, ROLLBACK_LOOKUP_SIZE);
+  const deploys = await functionBeService.getDeploys(0, ROLLBACK_LOOKUP_SIZE);
   return deploys.items.find((item) => item.kind === "deploy" && item.buildId === record.buildId && item.commitId)?.commitId ?? null;
+};
+
+/**
+ * Waits before each new try of a failed record-live call. Until OS records the deploy, Actions are routed by the
+ * commit live before (OS reads `DeployedCommitId`), so a lost call leaves Actions on the old version.
+ */
+export const RECORD_LIVE_RETRY_DELAYS_MS = [1000, 3000, 10000] as const;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A failure worth another try: no answer at all, a server error, a busy answer or a lost compare-and-swap (409). */
+export const isRetryableRecordFailure = (error: unknown): boolean => {
+  const status = typeof error === "object" && error !== null && "status" in error ? (error as { status: unknown }).status : undefined;
+  if (typeof status !== "number") return true;
+  return status >= 500 || status === 409 || status === 429;
+};
+
+/** `recordLive` with a few tries; a 400 or 404 is final (the same call would fail again). OS records a deploy once. */
+const recordLiveWithRetry = async (payload: IRecordLivePayload): Promise<IFunctionAppSettings> => {
+  for (const delay of RECORD_LIVE_RETRY_DELAYS_MS) {
+    try {
+      return await functionAppService.recordLive(payload);
+    } catch (error) {
+      if (!isRetryableRecordFailure(error)) throw error;
+      await wait(delay);
+    }
+  }
+  return functionAppService.recordLive(payload);
 };
 
 /**
@@ -34,11 +68,11 @@ export const recordDeployResult = async (deploy: FinishedDeploy): Promise<IFunct
   if (deploy.kind === "rollback") {
     const commitId = await rollbackCommitOf(deploy);
     if (!commitId) return null;
-    return functionAppService.recordLive({ deployId: deploy.deployId, kind: "rollback", commitId, lockfile: null });
+    return recordLiveWithRetry({ deployId: deploy.deployId, kind: "rollback", commitId, lockfile: null });
   }
   if (!deploy.commitId) return null;
-  const lockfile = await functionAppService.getDeployLockfile(deploy.deployId);
-  return functionAppService.recordLive({ deployId: deploy.deployId, kind: "deploy", commitId: deploy.commitId, lockfile });
+  const lockfile = await functionBeService.getDeployLockfile(deploy.deployId);
+  return recordLiveWithRetry({ deployId: deploy.deployId, kind: "deploy", commitId: deploy.commitId, lockfile });
 };
 
 /**

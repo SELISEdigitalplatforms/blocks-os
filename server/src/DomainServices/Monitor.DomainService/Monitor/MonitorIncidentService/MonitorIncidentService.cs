@@ -4,6 +4,7 @@ using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Monitor.Services;
 using Monitor.DomainService.Shared.Models;
+using Monitor.DomainService.Shared.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Monitor.DomainService.Monitor.MonitorIncidentService
@@ -123,9 +124,10 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
                 if (pageSize < 1) pageSize = 10;
 
                 MonitorConfiguration monitorConfiguration = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfiguration is null)
+                // Another project's monitor is answered exactly like a missing one (#223, #230).
+                if (monitorConfiguration is null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfiguration))
                 {
-                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
+                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", LogValue.Clean(monitorId));
                     return new PaginatedResponse
                     {
                         Data = new List<MonitorIncident>(),
@@ -147,7 +149,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
 
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching paginated incidents for monitor {MonitorId}", monitorId);
+                _logger.LogError(ex, "Error fetching paginated incidents for monitor {MonitorId}", LogValue.Clean(monitorId));
                 return new PaginatedResponse
                 {
                     Data = new List<MonitorIncident>(),
@@ -175,9 +177,9 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
 
                 // Fetch monitor configuration
                 var monitorConfig = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfig == null)
+                if (monitorConfig == null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfig))
                 {
-                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
+                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", LogValue.Clean(monitorId));
 
                     response.IsSuccess = false;
                     response.Message = $"Monitor configuration not found for MonitorId {monitorId}";
@@ -215,7 +217,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching incidents duration by date range for MonitorId {MonitorId}", monitorId);
+                _logger.LogError(ex, "Error fetching incidents duration by date range for MonitorId {MonitorId}", LogValue.Clean(monitorId));
 
                 response.IsSuccess = false;
                 response.Message = "An error occurred while fetching incident data.";
@@ -248,7 +250,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
 
                 if (endDateUtc < startDateUtc)
                 {
-                    _logger.LogWarning("End date is earlier than start date. MonitorId: {MonitorId}", monitorId);
+                    _logger.LogWarning("End date is earlier than start date. MonitorId: {MonitorId}", LogValue.Clean(monitorId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -257,9 +259,9 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
                 }
 
                 var monitorConfig = await _monitorConfigurationRepoService.GetConfigurationAsync(monitorId);
-                if (monitorConfig == null)
+                if (monitorConfig == null || MonitorTenantAccess.IsHiddenFromCaller(monitorConfig))
                 {
-                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", monitorId);
+                    _logger.LogWarning("Monitor configuration not found for MonitorId {MonitorId}", LogValue.Clean(monitorId));
                     return new BaseApiResponse
                     {
                         IsSuccess = false,
@@ -272,7 +274,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
 
                 if (incidents == null || incidents.Count == 0)
                 {
-                    _logger.LogInformation("No ping logs found for MonitorId {MonitorId} in range {Start} - {End}", monitorId, startDateUtc, endDateUtc);
+                    _logger.LogInformation("No ping logs found for MonitorId {MonitorId} in range {Start} - {End}", LogValue.Clean(monitorId), startDateUtc, endDateUtc);
                     return new BaseApiResponse
                     {
                         IsSuccess = true,
@@ -281,7 +283,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
                     };
                 }
 
-                _logger.LogInformation("Fetched {Count} ping logs for MonitorId {MonitorId} between {Start} and {End}", incidents.Count, monitorId, startDateUtc, endDateUtc);
+                _logger.LogInformation("Fetched {Count} ping logs for MonitorId {MonitorId} between {Start} and {End}", incidents.Count, LogValue.Clean(monitorId), startDateUtc, endDateUtc);
 
                 return new BaseApiResponse
                 {
@@ -292,7 +294,7 @@ namespace Monitor.DomainService.Monitor.MonitorIncidentService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching ping logs for MonitorId {MonitorId} between {StartDate} and {EndDate}", monitorId, startDateStr, endDateStr);
+                _logger.LogError(ex, "Error fetching ping logs for MonitorId {MonitorId} between {StartDate} and {EndDate}", LogValue.Clean(monitorId), LogValue.Clean(startDateStr), LogValue.Clean(endDateStr));
                 return new BaseApiResponse
                 {
                     IsSuccess = false,

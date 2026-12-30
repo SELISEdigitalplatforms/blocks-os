@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "@seliseblocks/genesis-os";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, Play, Plus, Sigma, Trash2 } from "lucide-react";
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+import { formatUiNumber } from "@/lib/ui-locale";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
+import { useSavedRequests } from "@/modules/logic/function-app/hooks/use-saved-requests";
 import { KindBadge } from "@/modules/logic/function-app/pages/playground-page/parts/common";
 import type { ISavedFolder, ISavedRequest } from "@/modules/logic/function-app/types/playground.types";
 import type { ICollectionEntry, IDeployedFunction } from "@/modules/logic/function-app/utils/playground/collections";
+import { STORAGE_WARN_PERCENT } from "@/modules/logic/function-app/utils/limits";
 import { badgeOf } from "@/modules/logic/function-app/utils/playground/model";
 
 const ROW = "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-muted";
@@ -33,8 +36,10 @@ const FunctionNode = ({ fn, selectedKey, onOpenEntry, onRunSchedule, startOpen }
   const [open, setOpen] = useState(startOpen);
   return (
     <li>
-      <Toggle open={open || startOpen} label={fn.id} onClick={() => setOpen((value) => !value)}>
-        <code className="truncate font-mono">{fn.id}</code>
+      <Toggle open={open || startOpen} label={fn.name || fn.id} onClick={() => setOpen((value) => !value)}>
+        <code className="truncate font-mono" title={fn.id}>
+          {fn.name || fn.id}
+        </code>
       </Toggle>
       {(open || startOpen) && (
         <ul className="ml-4">
@@ -47,7 +52,7 @@ const FunctionNode = ({ fn, selectedKey, onOpenEntry, onRunSchedule, startOpen }
                 onClick={() => onOpenEntry(fn, entry)}
               >
                 <KindBadge text={entryBadge(entry)} />
-                <span className="truncate font-mono">{entry.kind === "http" ? entry.path : entry.label}</span>
+                <span className="truncate font-mono" title={entry.kind === "http" ? entry.path : entry.label}>{entry.kind === "http" ? entry.path : entry.label}</span>
               </button>
               {entry.kind === "schedule" && (
                 <button
@@ -68,7 +73,7 @@ const FunctionNode = ({ fn, selectedKey, onOpenEntry, onRunSchedule, startOpen }
 };
 
 const matches = (fn: IDeployedFunction, text: string) =>
-  !text || fn.id.toLowerCase().includes(text) || fn.entries.some((entry) => `${entry.label} ${entry.path}`.toLowerCase().includes(text));
+  !text || fn.id.toLowerCase().includes(text) || fn.name.toLowerCase().includes(text) || fn.entries.some((entry) => `${entry.label} ${entry.path}`.toLowerCase().includes(text));
 
 /** "From your functions": the live version's functions and what each can be started with. */
 export const FunctionsGroup = ({ functions, search, selectedKey, onOpenEntry, onRunSchedule }: Readonly<IFunctionsGroupProps>) => {
@@ -115,7 +120,7 @@ const SavedRow = ({ request, selected, onOpen, onDelete }: Readonly<{ request: I
     <li className="group flex items-center">
       <button type="button" className={cn(ROW, "min-w-0 flex-1", selected && "bg-primary/10 font-semibold text-primary")} onClick={onOpen}>
         <KindBadge text={badgeOf(request)} />
-        <span className="truncate">{request.name}</span>
+        <span className="truncate" title={request.name}>{request.name}</span>
       </button>
       <button type="button" aria-label={t("PG.DELETE_REQUEST", { name: request.name })} className="mr-1 hidden rounded-sm p-1 text-medium-emphasis hover:text-error group-hover:block group-focus-within:block" onClick={onDelete}>
         <Trash2 className="h-3.5 w-3.5" />
@@ -133,7 +138,7 @@ const NewFolder = ({ onCreate }: Readonly<{ onCreate: (name: string) => void }>)
   }, [name]);
   if (name === null) {
     return (
-      <button type="button" className="flex items-center gap-1 px-2 py-1 text-xs font-semibold text-primary hover:underline" onClick={() => setName("")}>
+      <button type="button" className="flex shrink-0 items-center whitespace-nowrap gap-1 px-2 py-1 text-xs font-semibold text-primary hover:underline" onClick={() => setName("")}>
         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
         <span>{t("PG.NEW_FOLDER")}</span>
       </button>
@@ -161,6 +166,19 @@ const NewFolder = ({ onCreate }: Readonly<{ onCreate: (name: string) => void }>)
 };
 
 /** "My saved requests": folders and requests saved by the team of this project. */
+/** "37 / 200": saved requests of the project against the OS cap (from the same list answer); yellow from 80 %. */
+const SavedCount = ({ count }: Readonly<{ count: number }>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const max = useSavedRequests().data?.maxRequests;
+  if (!max) return null;
+  const near = count * 100 >= max * STORAGE_WARN_PERCENT;
+  return (
+    <span className={cn("ml-auto px-2 text-[11px]", near ? "text-warning-800" : "text-low-emphasis")} title={t("LIMITS.SAVED_REQUESTS")} data-testid="saved-count">
+      {t("LIMITS.OF", { count: formatUiNumber(count), max: formatUiNumber(max) })}
+    </span>
+  );
+};
+
 export const SavedGroup = ({ folders, requests, isLoading, search, selectedId, onOpen, onDelete, onDeleteFolder, onNewFolder }: Readonly<ISavedGroupProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [open, setOpen] = useState(true);
@@ -185,6 +203,7 @@ export const SavedGroup = ({ folders, requests, isLoading, search, selectedId, o
           <span className="text-sm font-semibold">{t("PG.MY_SAVED")}</span>
         </Toggle>
         <span className="px-2 text-[11px] text-low-emphasis">{t("PG.TEAM")}</span>
+        <SavedCount count={requests.length} />
       </div>
       {open && isLoading && <Skeleton className="mx-2 h-16" />}
       {open && !isLoading && (
@@ -196,7 +215,7 @@ export const SavedGroup = ({ folders, requests, isLoading, search, selectedId, o
                 <div className="flex items-center">
                   <Toggle open={folderOpen} label={folder.name} onClick={() => toggleFolder(folder.id)}>
                     {folderOpen ? <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" /> : <Folder className="h-3.5 w-3.5" aria-hidden="true" />}
-                    <span className="truncate">{folder.name}</span>
+                    <span className="truncate" title={folder.name}>{folder.name}</span>
                   </Toggle>
                   <button type="button" aria-label={t("PG.DELETE_FOLDER", { name: folder.name })} className="mr-1 hidden rounded-sm p-1 text-medium-emphasis hover:text-error group-hover/folder:block group-focus-within/folder:block" onClick={() => onDeleteFolder(folder)}>
                     <Trash2 className="h-3.5 w-3.5" />

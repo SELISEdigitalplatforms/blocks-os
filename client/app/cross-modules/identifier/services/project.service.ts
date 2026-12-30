@@ -5,6 +5,10 @@ import type {
 import { http } from "@/lib/http/http-client";
 import { IValidateCnameProjectPayload } from "@/models/project.model";
 import type { IDomainSetupGuideResponse } from "@/models/domain-setup.model";
+import type {
+  IDomainCertificatesResponse,
+  IRecheckCertificatesPayload,
+} from "@/models/domain-certificate.model";
 import {
   CLOUD_BUILD_ENDPOINTS,
   DOMAIN_ENDPOINTS,
@@ -22,7 +26,10 @@ import {
   IGetPublicCertificateResponse,
   IGetSubscriptionUsageResponse,
   IMigrationInitiateResponse,
+  IGetMigrationsResponse,
   IMigrationRequest,
+  IMigrationAreaReview,
+  IMigrationReviewResponse,
   IMigrationStatusResponse,
   IMigrationVerificationResponse,
   IProjectGroup,
@@ -154,6 +161,16 @@ export class ProjectService {
     return http.get(DOMAIN_ENDPOINTS.SETUP_GUIDE);
   }
 
+  getDomainCertificates(): Promise<IDomainCertificatesResponse> {
+    return http.get(DOMAIN_ENDPOINTS.CERTIFICATES);
+  }
+
+  recheckDomainCertificates(
+    payload: IRecheckCertificatesPayload,
+  ): Promise<IDomainCertificatesResponse> {
+    return http.post(DOMAIN_ENDPOINTS.RECHECK_CERTIFICATES, payload);
+  }
+
   // Server-sent events: `step` updates while the setup runs, then one `result`
   configureDomainStream(
     payload: IValidateCnameProjectPayload,
@@ -179,6 +196,20 @@ export class ProjectService {
   }
 
   // Data Migration Methods
+  /** The review of each chosen feature; a refused request (isSuccess false) throws its first error. */
+  async reviewMigration(payload: IMigrationRequest): Promise<IMigrationAreaReview[]> {
+    const response: IMigrationReviewResponse = await http.post(
+      MIGRATION_ENDPOINTS.REVIEW,
+      payload,
+      undefined,
+      { absoluteUrl: true },
+    );
+    if (!response?.isSuccess) {
+      throw new Error(Object.values(response?.errors ?? {})[0] ?? "Review failed");
+    }
+    return response.areas ?? [];
+  }
+
   initiateMigration(payload: IMigrationRequest): Promise<IMigrationInitiateResponse> {
     return http.post(MIGRATION_ENDPOINTS.MIGRATE, payload, undefined, { absoluteUrl: true });
   }
@@ -189,6 +220,11 @@ export class ProjectService {
 
   getMigrationStatus(tenantGroupId: string): Promise<IMigrationStatusResponse> {
     const url = `${MIGRATION_ENDPOINTS.GET_STATUS}?tenantGroupId=${tenantGroupId}`;
+    return http.get(url, undefined, { absoluteUrl: true });
+  }
+
+  getMigrations(tenantGroupId: string): Promise<IGetMigrationsResponse> {
+    const url = `${MIGRATION_ENDPOINTS.GET_MIGRATIONS}?tenantGroupId=${encodeURIComponent(tenantGroupId)}`;
     return http.get(url, undefined, { absoluteUrl: true });
   }
 

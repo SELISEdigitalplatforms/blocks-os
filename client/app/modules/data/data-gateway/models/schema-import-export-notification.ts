@@ -16,6 +16,12 @@ export interface IImportFile {
   items: IImportSchemaItem[];
 }
 
+/** Body of `POST schema-exchange/export-data` (#345 §6.1): the schema and a correlation id, nothing else. */
+export interface ISchemaDataExportPayload {
+  schemaName: string;
+  messageCoRelationId: string;
+}
+
 /** Body of `POST schema-exchange/import/preview`. */
 export interface ISchemaImportPreviewRequest {
   fileId: string;

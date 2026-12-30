@@ -10,7 +10,9 @@ import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { CodeArea } from "@/modules/logic/function-app/pages/playground-page/parts/common";
+import type { IRequestDraft } from "@/modules/logic/function-app/utils/playground/model";
 import type { ISavedFolder } from "@/modules/logic/function-app/types/playground.types";
+import { MAX_CURL_CHARS, parseCurl, type CurlError } from "@/modules/logic/function-app/utils/playground/curl";
 import { SNIPPET_LANGUAGES, type SnippetLanguage } from "@/modules/logic/function-app/utils/playground/snippets";
 
 const NO_FOLDER = "-";
@@ -18,7 +20,6 @@ const NO_FOLDER = "-";
 export interface ISaveChoice {
   name: string;
   folderId: string | null;
-  withExample: boolean;
 }
 
 interface ISaveDialogProps {
@@ -26,19 +27,16 @@ interface ISaveDialogProps {
   initialName: string;
   initialFolderId: string | null;
   folders: ISavedFolder[];
-  /** The status of the last answer, when there is one to keep as an example. */
-  answerStatus: number | null;
   saving: boolean;
   onClose: () => void;
   onSave: (choice: ISaveChoice) => void;
 }
 
-/** Save request: name, folder, and "also save the last answer as an example". Saved for the whole team. */
-export const SaveRequestDialog = ({ open, initialName, initialFolderId, folders, answerStatus, saving, onClose, onSave }: Readonly<ISaveDialogProps>) => {
+/** Save request: name and folder. Only the request is saved (like a curl command), for the whole team. */
+export const SaveRequestDialog = ({ open, initialName, initialFolderId, folders, saving, onClose, onSave }: Readonly<ISaveDialogProps>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const [name, setName] = useState(initialName);
   const [folderId, setFolderId] = useState(initialFolderId ?? NO_FOLDER);
-  const [withExample, setWithExample] = useState(false);
   const valid = name.trim().length > 0 && name.trim().length <= 120;
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
@@ -68,19 +66,13 @@ export const SaveRequestDialog = ({ open, initialName, initialFolderId, folders,
               </SelectContent>
             </Select>
           </div>
-          {answerStatus !== null && (
-            <label className="flex items-center gap-2 text-sm" htmlFor="pg-save-example">
-              <Checkbox id="pg-save-example" checked={withExample} onCheckedChange={(value) => setWithExample(value === true)} />
-              <span>{t("PG.ALSO_SAVE_EXAMPLE", { status: answerStatus })}</span>
-            </label>
-          )}
           <p className="text-xs text-medium-emphasis">{t("PG.SAVE_NO_TOKEN")}</p>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t("PG.CANCEL")}
           </Button>
-          <Button className="gap-1.5" disabled={!valid || saving} onClick={() => onSave({ name: name.trim(), folderId: folderId === NO_FOLDER ? null : folderId, withExample })}>
+          <Button className="gap-1.5" disabled={!valid || saving} onClick={() => onSave({ name: name.trim(), folderId: folderId === NO_FOLDER ? null : folderId })}>
             <Save className="h-4 w-4" aria-hidden="true" />
             <span>{t("PG.SAVE")}</span>
           </Button>
@@ -111,7 +103,9 @@ export const CodeDialog = ({ open, codeFor, hasToken, onClose }: Readonly<ICodeD
   const { t } = useT(FUNCTION_APP_MODULE);
   const [language, setLanguage] = useState<SnippetLanguage>("curl");
   const [withToken, setWithToken] = useState(false);
-  const code = codeFor(language, withToken && hasToken);
+  // curl never carries the token: the copy goes into chats and tickets.
+  const tokenAllowed = hasToken && language !== "curl";
+  const code = codeFor(language, withToken && tokenAllowed);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
@@ -142,7 +136,7 @@ export const CodeDialog = ({ open, codeFor, hasToken, onClose }: Readonly<ICodeD
           ))}
         </div>
         <CodeArea label={t("PG.CODE_TITLE")} value={code} readOnly minRows={5} className="max-h-80" />
-        {hasToken && (
+        {tokenAllowed && (
           <label className="flex items-center gap-2 text-sm" htmlFor="pg-code-token">
             <Checkbox id="pg-code-token" checked={withToken} onCheckedChange={(value) => setWithToken(value === true)} />
             <span>{t("PG.PUT_REAL_TOKEN")}</span>
@@ -156,6 +150,65 @@ export const CodeDialog = ({ open, codeFor, hasToken, onClose }: Readonly<ICodeD
             <Copy className="h-4 w-4" aria-hidden="true" />
             <span>{t("PG.COPY")}</span>
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+const CURL_ERROR_KEY: Record<CurlError, string> = {
+  empty: "PG.CURL_EMPTY",
+  notCurl: "PG.CURL_NOT_CURL",
+  noUrl: "PG.CURL_NO_URL",
+  badMethod: "PG.CURL_BAD_METHOD",
+  unclosedQuote: "PG.CURL_UNCLOSED_QUOTE",
+  tooLong: "PG.CURL_TOO_LONG",
+};
+
+interface ICurlImportDialogProps {
+  open: boolean;
+  /** Gets the request read from the command and the sign-in parts that were left out. */
+  onImport: (patch: Partial<IRequestDraft>, removed: string[]) => void;
+  onClose: () => void;
+}
+
+/** Import from curl: paste a command, get a new request. Authorization, Cookie and user:password are never imported. */
+export const CurlImportDialog = ({ open, onImport, onClose }: Readonly<ICurlImportDialogProps>) => {
+  const { t } = useT(FUNCTION_APP_MODULE);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<CurlError | null>(null);
+  const submit = () => {
+    const result = parseCurl(text);
+    if (result.ok) onImport(result.patch, result.removed);
+    else setError(result.error);
+  };
+  return (
+    <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{t("PG.IMPORT_CURL")}</DialogTitle>
+          <DialogDescription>{t("PG.IMPORT_CURL_HINT")}</DialogDescription>
+        </DialogHeader>
+        <CodeArea
+          label={t("PG.IMPORT_CURL")}
+          value={text}
+          onChange={(value) => {
+            setText(value.slice(0, MAX_CURL_CHARS + 1));
+            setError(null);
+          }}
+          minRows={6}
+          className="max-h-80"
+        />
+        {error && (
+          <p role="alert" className="text-xs text-error">
+            {t(CURL_ERROR_KEY[error])}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t("PG.CANCEL")}
+          </Button>
+          <Button onClick={submit}>{t("PG.IMPORT")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

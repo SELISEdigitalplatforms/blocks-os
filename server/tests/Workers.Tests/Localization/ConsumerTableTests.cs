@@ -17,6 +17,8 @@ public class ConsumerTableTests
         "GenerateUilmFilesEvent", "TranslateAllEvent", "TranslateBlocksLanguageKeyEvent", "TranslateBlocksLanguageKeysEvent",
         "UilmImportEvent", "UilmExportEvent", "EnvironmentDataMigrationEvent", "RecheckGlossaryViolationsEvent",
         "PublishScheduleCommand", "UilmImportAnalysisEvent",
+        // Story #258: the localization transfer jobs.
+        "DataTransferJobMessage",
     ];
 
     // Names verbatim.
@@ -29,6 +31,7 @@ public class ConsumerTableTests
         "eurolm_translate_blocks_language_keys_listener",
         "eurolm_maintenance_listener",
         "blocks_localization_environment_data_migration_listener",
+        "blocks_localization_data_transfer_listener",
     ];
 
     // Producer only: blocks-os consumes the completion events. RabbitMQ declares the exchange and its queue; this worker
@@ -46,18 +49,18 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Consumer_table_is_the_9_consumers_of_the_old_worker_and_the_review_analysis()
+    public void Consumer_table_is_the_9_consumers_of_the_old_worker_the_review_analysis_and_the_transfer_jobs()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "localization");
 
         var routes = new RoutingTable(built.Services).Routes;
 
         routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
-        routes.Should().HaveCount(10);
+        routes.Should().HaveCount(11);
     }
 
     [Fact]
-    public void RabbitMq_binds_exactly_the_7_queues_and_declares_the_completion_exchange()
+    public void RabbitMq_binds_exactly_the_8_queues_and_declares_the_completion_exchange()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Rabbit.MessageConnectionString, modules: "localization");
         var config = built.MessageConfiguration;
@@ -68,7 +71,7 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void AzureServiceBus_binds_exactly_the_7_queues()
+    public void AzureServiceBus_binds_exactly_the_8_queues()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(messageConnectionString: Azure.MessageConnectionString, modules: "localization");
         var config = built.MessageConfiguration;
@@ -79,13 +82,17 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_the_periodic_ping_and_the_gate_check()
+    public void Hosted_services_are_the_periodic_ping_the_gate_check_and_the_transfer_services()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "localization");
 
-        // New next to the old ping: the heavy-job gate check, which only checks Worker:HeavyJobs:<Kind>:Max at start.
+        // New next to the old ping: the heavy-job gate check, which only checks Worker:HeavyJobs:<Kind>:Max at start; and
+        // for the transfer jobs (story #258) the notification sender's worker and the one-handler-per-area check.
         built.HostedServiceTypes.Select(t => t!.FullName).Should().Equal(
-            typeof(PeriodicPingBackgroundService).FullName, typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName);
+            typeof(PeriodicPingBackgroundService).FullName,
+            typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
+            "Blocks.Genesis.Notifications.NotificationWorker",
+            "Blocks.DataTransfer.Jobs.TransferHandlerStartupCheck");
     }
 
     [Fact]
@@ -117,7 +124,7 @@ public class ConsumerTableTests
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .Select(d => d.ServiceType)
             .ToList();
-        consumerTypes.Should().HaveCount(10);
+        consumerTypes.Should().HaveCount(11);
 
         // Each type's router, and behind it the handler of every queue it routes.
         foreach (var serviceType in consumerTypes.Concat(built.RoutedHandlers.Values.SelectMany(r => r.Values)).Distinct())

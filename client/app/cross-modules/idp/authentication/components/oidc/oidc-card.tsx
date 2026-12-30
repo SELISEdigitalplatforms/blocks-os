@@ -27,9 +27,11 @@ import {
 } from "@blocks-idp/authentication/models/auth.oidc.model";
 import type { IOidcClientLoginPolicy } from "@blocks-idp/authentication/models/login-policy.model";
 import { describeClientLoginPolicy } from "@blocks-idp/authentication/utils/login-policy.util";
+import { isPublicOidcClient } from "@blocks-idp/authentication/utils/public-oidc-client.util";
 import { tStatic, useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 import { OidcClientEditLink } from "../oidc-client-page/oidc-client-edit-link";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 import { KVDetailItem } from "../kv-detail-item";
 import { maskId } from "../../utils/mask-id.util";
 import { OneTimeSecret, OneTimeSecretDialog } from "../one-time-secret-dialog";
@@ -276,12 +278,15 @@ const OidcRowActions = ({
   onDelete,
 }: OidcRowActionsProps) => {
   const { t } = useT(I18N_MODULE);
+  const can = useCan();
   const isActive = item.isActive;
+  // Every row action edits the client (SPEC37 H13): a member without `oidc::manage` gets none.
+  if (!can("oidc", "manage")) return <TableCell className="py-3.5 pl-4" />;
   return (
     <TableCell className="py-3.5 pl-4 text-left" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-center justify-start gap-1">
         <OidcClientEditLink itemId={item.itemId} />
-        {!item.isDeviceFlowClient && (
+        {!isPublicOidcClient(item) && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

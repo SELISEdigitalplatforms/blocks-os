@@ -1,4 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { tStatic } from "@seliseblocks/genesis-os";
+import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { roleService } from "@blocks-idp/iam/services/role.service";
 import { FUNCTION_APP_QUERY_KEY } from "@/modules/logic/function-app/constants/function-app.constant";
 import {
@@ -40,17 +42,6 @@ export const useAccessRoleSearch = (functionId: string, organizationId: string, 
     retry: false,
   });
 
-/** Users who hold the permission directly, by text, a page at a time. */
-export const useAccessUserSearch = (functionId: string, organizationId: string, search: string, enabled: boolean) =>
-  useInfiniteQuery({
-    queryKey: [...ACCESS_KEY, functionId, organizationId, "users", search],
-    queryFn: ({ pageParam }) => functionAccessService.searchUsers({ functionId, organizationId, search, page: pageParam }),
-    initialPageParam: 0,
-    getNextPageParam: nextPage,
-    enabled,
-    retry: false,
-  });
-
 export interface IOrganizationOption {
   value: string;
   label: string;
@@ -85,7 +76,7 @@ export const useRoleAccessChange = (functionId: string, organizationId: string, 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ slug, give }: IRoleAccessChange) => {
-      if (!permissionId) throw new Error("The permission is not in IAM yet.");
+      if (!permissionId) throw new Error(tStatic(FUNCTION_APP_MODULE, "WHO_CAN_CALL.PERMISSION_NOT_IN_IAM"));
       const ids = [permissionId];
       const answer = (await roleService.setRoles({
         slug,
@@ -93,7 +84,7 @@ export const useRoleAccessChange = (functionId: string, organizationId: string, 
         addPermissions: give ? ids : [],
         removePermissions: give ? [] : ids,
       })) as unknown as { success?: boolean; errors?: Record<string, string> } | undefined;
-      if (answer?.success === false) throw new Error(Object.values(answer.errors ?? {})[0] ?? "IAM refused the change.");
+      if (answer?.success === false) throw new Error(Object.values(answer.errors ?? {})[0] ?? tStatic(FUNCTION_APP_MODULE, "WHO_CAN_CALL.CHANGE_REFUSED"));
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: [...ACCESS_KEY, functionId, organizationId] }),
   });

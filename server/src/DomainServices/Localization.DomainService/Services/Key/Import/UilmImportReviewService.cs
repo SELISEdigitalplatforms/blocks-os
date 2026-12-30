@@ -35,6 +35,12 @@ namespace Localization.DomainService.Services.Import
 
         /// <summary>Re-checks a ready review (owner, file, hash, fingerprint against the project now) and queues its import once.</summary>
         Task<UilmImportMutationOutcome<BaseMutationResponse>> ApplyAsync(UilmImportRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// The refusal of a direct import (no review) of a file whose stored name ends in <c>.xlf</c>: 400
+        /// <c>XLF_REVIEW_REQUIRED</c> (spec #416 §6.5). Null for any other file, which is queued as before.
+        /// </summary>
+        Task<UilmImportMutationOutcome<UilmImportRefusalResponse>?> RefuseDirectImportAsync(string fileId, CancellationToken cancellationToken = default);
     }
 
     /// <summary>Loads what the analyzer compares a file with: the project's languages, modules and the file's stored keys.</summary>
@@ -49,6 +55,23 @@ namespace Localization.DomainService.Services.Import
                 languages.Select(l => l?.LanguageCode),
                 modules,
                 async pairs => await keyRepository.GetKeysForImportAsync(pairs).ConfigureAwait(false) ?? new List<BlocksLanguageKey>()).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// What the XLF parser needs for a review's settings: the settings and the project's default language, into
+        /// which <c>&lt;source&gt;</c> is imported (A3). Without a default language the review's language takes its
+        /// place. Null for a review without XLF settings.
+        /// </summary>
+        public static async Task<UilmImportXlfOptions?> XlfOptionsAsync(UilmImportXlfSettings? settings, ILanguageManagementService languageService)
+        {
+            if (settings is null)
+            {
+                return null;
+            }
+
+            var languages = await languageService.GetLanguagesAsync().ConfigureAwait(false) ?? new List<Language>();
+            var defaultLanguage = languages.FirstOrDefault(l => l is not null && l.IsDefault && !string.IsNullOrWhiteSpace(l.LanguageCode))?.LanguageCode;
+            return new UilmImportXlfOptions { Settings = settings, DefaultLanguage = defaultLanguage ?? settings.Language };
         }
     }
 
@@ -222,6 +245,18 @@ namespace Localization.DomainService.Services.Import
                 return PreviewError(refused.Status, refused.Code);
             }
 
+            UilmImportXlfSettings? xlf = null;
+            if (UilmImportAnalyzer.FormatOf(metadata!.Name) == UilmImportAnalyzer.FormatXlf)
+            {
+                var (settings, refusal) = await CheckXlfSettingsAsync(request!).ConfigureAwait(false);
+                if (refusal is { } xlfRefused)
+                {
+                    LogRefused(_logger, fileId, xlfRefused.Code);
+                    return new(400, new UilmImportReviewResponse { IsSuccess = false, Errors = Error(xlfRefused.Field, xlfRefused.Code) });
+                }
+                xlf = settings;
+            }
+
             // MongoDB keeps milliseconds. A preview made after another one is always the later one: its CreatedAt is past the
             // caller's newest open review, so the (CreatedAt, ItemId) order only decides between truly concurrent ones (A3).
             var now = UtcNow;
@@ -235,8 +270,12 @@ namespace Localization.DomainService.Services.Import
             {
                 ItemId = Guid.NewGuid().ToString(),
                 FileId = fileId,
-                FileName = metadata!.Name,
+                FileName = metadata.Name,
                 Status = UilmImportReviewStatus.Analysing,
+                Format = xlf is null ? string.Empty : UilmImportAnalyzer.FormatXlf,
+                XlfLanguage = xlf?.Language,
+                XlfModuleId = xlf?.ModuleId,
+                XlfNewModuleName = xlf?.NewModuleName,
                 ProjectKey = BlocksContext.GetContext()?.TenantId,
                 CreatedBy = UserId(),
                 CreatedAt = now,
@@ -263,6 +302,9 @@ namespace Localization.DomainService.Services.Import
                     FileId = fileId,
                     ProjectKey = review.ProjectKey,
                     CreatedBy = review.CreatedBy,
+                    XlfLanguage = review.XlfLanguage,
+                    XlfModuleId = review.XlfModuleId,
+                    XlfNewModuleName = review.XlfNewModuleName,
                 }).ConfigureAwait(false);
             }
             catch
@@ -273,16 +315,56 @@ namespace Localization.DomainService.Services.Import
             }
 
             LogReviewQueued(_logger, review.ItemId, fileId, replaced);
-            return new(200, new UilmImportReviewResponse
+            return new(200, ToResponse(review));
+        }
+
+        private const string _xlfLanguageField = "XlfLanguage";
+        private const string _xlfModuleField = "XlfModule";
+
+        /// <summary>
+        /// The XLF settings of a preview (spec #416 §6.1), checked before any review exists: the language must be a
+        /// project language (stored in the project's spelling); exactly one of an existing module of the tenant's project
+        /// and a new module name of 1 to 50 characters after trimming. Otherwise the refused field and code.
+        /// </summary>
+        private async Task<(UilmImportXlfSettings? Settings, (string Field, string Code)? Refusal)> CheckXlfSettingsAsync(UilmImportPreviewRequest request)
+        {
+            var code = request.XlfLanguage?.Trim();
+            if (string.IsNullOrEmpty(code))
             {
-                IsSuccess = true,
-                Errors = new Dictionary<string, string>(),
-                ReviewId = review.ItemId,
-                Status = review.Status,
-                FileId = fileId,
-                FileName = review.FileName,
-                CreatedAt = review.CreatedAt,
-            });
+                return (null, (_xlfLanguageField, UilmImportErrorCodes.XlfLanguageRequired));
+            }
+
+            var languages = await _languageService.GetLanguagesAsync().ConfigureAwait(false) ?? new List<Language>();
+            var language = languages
+                .Select(l => l?.LanguageCode)
+                .FirstOrDefault(c => !string.IsNullOrWhiteSpace(c) && string.Equals(c.Trim(), code, StringComparison.OrdinalIgnoreCase));
+            if (language is null)
+            {
+                return (null, (_xlfLanguageField, UilmImportErrorCodes.XlfLanguageUnknown));
+            }
+
+            var moduleId = request.XlfModuleId?.Trim();
+            var hasModuleId = !string.IsNullOrEmpty(moduleId);
+            var newModuleName = request.XlfNewModuleName?.Trim();
+            if (hasModuleId && request.XlfNewModuleName is not null)
+            {
+                return (null, (_xlfModuleField, UilmImportErrorCodes.InvalidRequest));
+            }
+            if (!hasModuleId && request.XlfNewModuleName is null)
+            {
+                return (null, (_xlfModuleField, UilmImportErrorCodes.XlfModuleRequired));
+            }
+            if (!hasModuleId)
+            {
+                return string.IsNullOrEmpty(newModuleName) || newModuleName.Length > UilmImportLimits.MaxModuleNameLength
+                    ? (null, (_xlfModuleField, UilmImportErrorCodes.InvalidRequest))
+                    : (new UilmImportXlfSettings { Language = language.Trim(), NewModuleName = newModuleName }, null);
+            }
+
+            var modules = await _keyRepository.GetUilmApplications<BlocksLanguageModule>(m => m.ItemId == moduleId).ConfigureAwait(false);
+            return modules?.Any(m => m is not null && string.Equals(m.ItemId, moduleId, StringComparison.Ordinal)) == true
+                ? (new UilmImportXlfSettings { Language = language.Trim(), ModuleId = moduleId }, null)
+                : (null, (_xlfModuleField, UilmImportErrorCodes.XlfModuleNotFound));
         }
 
         // ---------------------------------------------------------------- status, open review, cancel
@@ -301,6 +383,15 @@ namespace Localization.DomainService.Services.Import
                 FileName = review.FileName,
                 CreatedAt = review.CreatedAt,
             };
+
+            if (review.XlfSettings is { } xlf)
+            {
+                // In every status: the console shows them on the review and keeps them on a failed one (H16, C18).
+                response.Format = UilmImportAnalyzer.FormatXlf;
+                response.XlfLanguage = xlf.Language;
+                response.XlfModuleId = xlf.ModuleId;
+                response.XlfNewModuleName = xlf.NewModuleName;
+            }
 
             if (status == UilmImportReviewStatus.Failed)
             {
@@ -478,6 +569,23 @@ namespace Localization.DomainService.Services.Import
 
             LogApplied(_logger, reviewId, fileId);
             return new(200, new BaseMutationResponse { IsSuccess = true });
+        }
+
+        public async Task<UilmImportMutationOutcome<UilmImportRefusalResponse>?> RefuseDirectImportAsync(string fileId, CancellationToken cancellationToken = default)
+        {
+            var metadata = await UilmImportFileReader.GetMetadataAsync(_storage, fileId, _logger).ConfigureAwait(false);
+            if (UilmImportAnalyzer.FormatOf(metadata?.Name) != UilmImportAnalyzer.FormatXlf)
+            {
+                return null;
+            }
+
+            LogRefused(_logger, fileId, UilmImportErrorCodes.XlfReviewRequired);
+            return new(400, new UilmImportRefusalResponse
+            {
+                IsSuccess = false,
+                Errors = Error(_fileIdField, UilmImportErrorCodes.XlfReviewRequired),
+                Message = UilmImportErrorCodes.XlfReviewRequiredMessage,
+            });
         }
 
         /// <summary>#305 §6.5, in order: null when the review can be queued, otherwise the refusal. Downloads nothing.</summary>

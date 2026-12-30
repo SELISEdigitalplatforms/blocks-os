@@ -69,6 +69,10 @@ vi.mock(
   "@blocks-communication/mail/components/email-service/email-organization-picker/email-organization-picker",
   () => ({ EmailOrganizationPicker: () => <div data-testid="org-picker" /> }),
 );
+vi.mock(
+  "@blocks-communication/mail/components/mail-template-transfer/mail-template-transfer-actions",
+  () => ({ MailTemplateTransferActions: () => <div data-testid="mail-template-transfer" /> }),
+);
 vi.mock("@blocks-localization/hooks/use-language-manager", () => ({
   useGetLanguages: () => ({ isLoading: false, data: [] }),
 }));
@@ -111,6 +115,8 @@ describe("EmailServiceTable per organization (H6, C12, C13)", () => {
     ).toBeTruthy();
     expect(h.templatesArgs[7]).toBe("acme");
     expect(h.configsArgs[0]).toBe("acme");
+    // Import and Export work on the Default organization only.
+    expect(screen.queryByTestId("mail-template-transfer")).toBeNull();
   });
 
   it("hides the picker, the organization and the hint with multi-org off (C13)", () => {
@@ -135,6 +141,7 @@ describe("EmailServiceTable per organization (H6, C12, C13)", () => {
     render(<EmailServiceTable />);
     expect(screen.getByText("Default organization · 14 templates")).toBeTruthy();
     expect(screen.queryByText(/has no template for uses/)).toBeNull();
+    expect(screen.getByTestId("mail-template-transfer")).toBeTruthy();
   });
 
   it("shows the organization's empty state with Add Template", async () => {

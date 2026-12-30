@@ -41,7 +41,7 @@ namespace Mail.DomainService.Tests
         {
             var mail = AMail();
             _validator.Setup(v => v.ValidateAsync(mail, default)).ReturnsAsync(new ValidationResult());
-            _sendMailService.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(true);
+            _sendMailService.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(MailSendResult.Success());
 
             var response = await CreateService().ProcessMailSent(mail);
 
@@ -56,7 +56,7 @@ namespace Mail.DomainService.Tests
         {
             var mail = AMail();
             _validator.Setup(v => v.ValidateAsync(mail, default)).ReturnsAsync(new ValidationResult());
-            _sendMailService.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(true);
+            _sendMailService.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(MailSendResult.Success());
 
             await CreateService().ProcessMailSent(mail);
 
@@ -67,16 +67,21 @@ namespace Mail.DomainService.Tests
         }
 
         [Fact]
-        public async Task SendFalse_ReturnsTheSameErrorResponseAsBefore()
+        public async Task SendFailure_ReturnsTheCodeInSendAndCode()
         {
             var mail = AMail();
             _validator.Setup(v => v.ValidateAsync(mail, default)).ReturnsAsync(new ValidationResult());
-            _sendMailService.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(false);
+            _sendMailService.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(MailSendResult.Failed(MailFailureCode.SmtpFailed, smtpTransport: true));
 
             var response = await CreateService().ProcessMailSent(mail);
 
             response.IsSuccess.Should().BeFalse();
-            response.Errors.Should().ContainKey("Send").WhoseValue.Should().Be("The mail was not sent. Mail id: mail-1");
+            // H1, §6.5: the code inside the Send text and on its own Code key; nothing else.
+            response.Errors.Should().Equal(new Dictionary<string, string>
+            {
+                ["Send"] = "The mail was not sent (SMTP_FAILED). Mail id: mail-1",
+                ["Code"] = "SMTP_FAILED"
+            });
         }
 
         [Fact]

@@ -1,1 +1,9 @@
 #nullable enable
+Blocks.Secrets.ISecretApiValueReader
+Blocks.Secrets.ISecretApiValueReader.GetValueAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+Blocks.Secrets.ISecretApiValueReader.GetValuesAsync(System.Collections.Generic.IReadOnlyCollection<string!>! secretIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+Blocks.Secrets.SecretApiValueReader
+Blocks.Secrets.SecretApiValueReader.SecretApiValueReader(Blocks.Secrets.ISecretService! secrets, Blocks.Secrets.ISecretRepository! repository, Blocks.Secrets.ISecretAuthorizationService! authorization, Blocks.Secrets.ISecretAuditService! audit) -> void
+Blocks.Secrets.SecretApiValueReader.GetValueAsync(string! secretId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+Blocks.Secrets.SecretApiValueReader.GetValuesAsync(System.Collections.Generic.IReadOnlyCollection<string!>! secretIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
+const Blocks.Secrets.SecretAuditReasons.ServiceSecretApiRead = "SERVICE_SECRET_API_READ" -> string!

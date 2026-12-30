@@ -111,7 +111,7 @@ namespace Configuration.DomainService.Mail.Template.Services
             {
                 await _notifications.SendAsync(new BuiltInNotification
                 {
-                    ConfigurationName = BuiltInNotificationNames.EmailTemplateCopyFinished,
+                    ConfigurationName = BuiltInNotificationNames.MailTemplateCopyFinished,
                     Event = notificationEvent,
                     Title = "Template copied to organizations",
                     Description = description,

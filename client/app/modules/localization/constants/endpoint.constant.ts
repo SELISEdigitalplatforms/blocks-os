@@ -54,6 +54,8 @@ export const LANGUAGE_ENDPOINTS = {
 // Language Assistant endpoints
 export const LANGUAGE_ASSISTANT_ENDPOINTS = {
   GET_TRANSLATION_SUGGESTION: `${ASSISTANT_SUBPATH}/GetTranslationSuggestion`,
+  GET_AI_MODELS: `${ASSISTANT_SUBPATH}/Models`,
+  AI_SETTINGS: `${ASSISTANT_SUBPATH}/Settings`,
 } as const;
 
 // Config endpoints

@@ -12,9 +12,12 @@ import { ScheduleList } from "@/modules/logic/scheduler/components/schedule-list
 import { ScheduleFilterToolBar } from "@/modules/logic/scheduler/components/schedule-filter-toolbar";
 import { ScheduleTransferActions } from "@/modules/logic/scheduler/components/schedule-transfer-actions";
 import { useGetSchedules, useScheduleFilterQueryParams } from "@/modules/logic/scheduler/hooks";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 export const Schedules = () => {
   const { t } = useT("logic.scheduler");
+  // Adding, importing and exporting schedules need `schedules::manage` (SPEC37 H13).
+  const canManage = useCan()("schedules", "manage");
   const navigate = useNavigate();
   const scoped = useScopedPath();
   const { queryParams, setQueryParams } = useScheduleFilterQueryParams();
@@ -48,27 +51,31 @@ export const Schedules = () => {
             {t("SCHEDULES.SCHEDULES")}
           </h3>
         </div>
-        <ScheduleTransferActions
-          selectedIds={selectedIds}
-          canExport={!isListLoading && schedules.length > 0}
-          onExported={() => setSelection({ scope: selectionScope, ids: [] })}
-        />
+        {canManage && (
+          <ScheduleTransferActions
+            selectedIds={selectedIds}
+            canExport={!isListLoading && schedules.length > 0}
+            onExported={() => setSelection({ scope: selectionScope, ids: [] })}
+          />
+        )}
       </div>
       <Card>
         {!isEmpty && (
           <CardHeader className="flex flex-row items-center justify-between mb-0">
             <ScheduleFilterToolBar />
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-primary hover:text-primary"
-              onClick={handleCreateSchedule}
-            >
-              <Plus className="h-4 w-4" />
-              <span className="sr-only sm:not-sr-only sm:ml-2.5">
-                {t("SCHEDULES.ADD_SCHEDULE")}
-              </span>
-            </Button>
+            {canManage && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-primary hover:text-primary"
+                onClick={handleCreateSchedule}
+              >
+                <Plus className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only sm:ml-2.5">
+                  {t("SCHEDULES.ADD_SCHEDULE")}
+                </span>
+              </Button>
+            )}
           </CardHeader>
         )}
         <CardContent>

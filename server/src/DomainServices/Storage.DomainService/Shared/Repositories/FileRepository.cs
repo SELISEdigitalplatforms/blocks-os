@@ -7,6 +7,7 @@ using Storage.DomainService.Entities;
 using Storage.DomainService.Storage;
 using Storage.DomainService.Utilities;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Blocks.Genesis.Entities.Data;
 using File = Blocks.Genesis.Entities.Data.File;
@@ -174,6 +175,45 @@ namespace Storage.DomainService.Services
             return (data.AsQueryable(), totalCount);
         }
 
+        private const int _accessCheckBatchSize = 1000;
+
+        public async IAsyncEnumerable<IReadOnlyList<File>> FindFilesForAccessCheckAsync(
+            GetFilesInfoRequest query, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(query);
+
+            var options = new FindOptions<File, File>
+            {
+                // The id settles ties, so a file cannot move between pages from one request to the next.
+                Sort = Builders<File>.Sort.Combine(BuildSortDefinition(query.Sort), Builders<File>.Sort.Ascending(f => f.ItemId)),
+                Projection = Builders<File>.Projection
+                    .Include(f => f.ItemId)
+                    .Include(f => f.AncestorIds)
+                    .Include(f => f.InheritsParentAccess)
+                    .Include(f => f.CreatedBy)
+                    .Include(f => f.OrganizationId)
+                    .Include(f => f.ObjectAccessLevel),
+                BatchSize = _accessCheckBatchSize,
+                AllowDiskUse = true,
+            };
+
+            using var cursor = await GetCollection<File>().FindAsync(BuildAgentFilter(query.Filter), options, cancellationToken).ConfigureAwait(false);
+            while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
+            {
+                yield return cursor.Current.ToList();
+            }
+        }
+
+        public async Task<List<GetFile>> GetFilesInfoByIdsAsync(IReadOnlyCollection<string> itemIds, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(itemIds);
+            if (itemIds.Count == 0) return new List<GetFile>();
+
+            return await GetCollection<File>()
+                .Find(Builders<File>.Filter.In(f => f.ItemId, itemIds))
+                .Project(Builders<File>.Projection.As<GetFile>())
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         public IMongoCollection<T> GetCollection<T>()
         {

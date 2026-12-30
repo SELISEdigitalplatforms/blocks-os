@@ -30,6 +30,9 @@ filter `TargetFilter`, nested groups included). Those take only the 15 legacy op
 schema on older Genesis. From 4.6.6 every validation save path (validation API, Identity and Access rules page single
 and bulk, schema import) refuses them, so the audit is also worth re-running after the upgrade.
 
+The audit script is internal and not in this repository: get it from the
+maintainers and put the folder at the repository root (git-ignored).
+
     read -rs -p "ROOT_MONGO_URI: " ROOT_MONGO_URI && export ROOT_MONGO_URI
     export ROOT_DB=<root database>
     mongosh --nodb --quiet --file db-scripts/audit/2026-11-24-unknown-policy-operators.js

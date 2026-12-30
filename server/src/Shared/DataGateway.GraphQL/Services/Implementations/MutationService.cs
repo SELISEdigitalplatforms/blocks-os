@@ -10,9 +10,11 @@ using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Constants;
 using DataGateway.DomainService.Notifications;
 using DataGateway.DomainService.Repositories;
+using DataGateway.Rest;
 using HotChocolate.Language;
 using HotChocolate.Resolvers;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 
 namespace DataGateway.DomainService.Services;
@@ -37,6 +39,7 @@ public class MutationService : IMutationService
     private readonly MongoGatewayDataEngine _engine;
     private readonly IAccessLookupStep _lookups;
     private readonly ILogger<MutationService> _logger;
+    private readonly int _maxBulkItems;
 
     public MutationService(
         IGqlDbRepository repository,
@@ -46,9 +49,11 @@ public class MutationService : IMutationService
         ILogger<MutationService> logger,
         IMutationNotifier? notifier = null,
         IAfterWriteQueue? afterWrite = null,
-        IAccessLookupStep? lookups = null)
+        IAccessLookupStep? lookups = null,
+        IOptions<RestLimits>? limits = null)
     {
         _logger = logger;
+        _maxBulkItems = (limits?.Value ?? new RestLimits()).MaxBulkItems;
         // Without a step (built outside the container) a schema with cross-schema access rules is refused.
         _lookups = lookups ?? UnavailableAccessLookupStep.Instance;
         _engine = new MongoGatewayDataEngine(
@@ -152,7 +157,7 @@ public class MutationService : IMutationService
         ReferenceTargets? references,
         AccessLookupTargets? lookupTargets)
     {
-        var command = BuildInsertManyCommand(context, inputType);
+        var command = BuildInsertManyCommand(context, inputType, _maxBulkItems);
         return await RunAsync(new EntityModel(schema, references, LookupTargets: lookupTargets), GatewayPolicyOperations.Insert, context,
             entity => _engine.InsertManyAsync(entity, command));
     }
@@ -192,12 +197,22 @@ public class MutationService : IMutationService
     internal static InsertCommand BuildInsertCommand(IResolverContext ctx, InputObjectType inputType) =>
         new(ctx.Selection.Field.Name, ParseInputLazily(ctx, inputType));
 
-    /// <summary>The <c>input</c> list, parsed when the engine first reads it.</summary>
-    internal static InsertManyCommand BuildInsertManyCommand(IResolverContext ctx, InputObjectType inputType) =>
+    /// <summary>
+    /// The <c>input</c> list, parsed when the engine first reads it. More than <paramref name="maxItems"/> records are
+    /// refused at that point, after the access checks and before any record is parsed.
+    /// </summary>
+    internal static InsertManyCommand BuildInsertManyCommand(IResolverContext ctx, InputObjectType inputType, int maxItems) =>
         new(
             ctx.Selection.Field.Name,
-            new Lazy<List<Dictionary<string, object?>>>(() => GraphQlTypeHelper.MapBulkMutationInput(
-                ctx.ArgumentLiteral<IValueNode>(GraphQlConstant.InputFieldName) as ListValueNode, inputType)));
+            new Lazy<List<Dictionary<string, object?>>>(() =>
+            {
+                var records = ctx.ArgumentLiteral<IValueNode>(GraphQlConstant.InputFieldName) as ListValueNode;
+                if (records?.Items.Count > maxItems)
+                    throw new GatewayException(
+                        GraphQlConstant.ValidationErrorErrorCode,
+                        $"The input has {records.Items.Count} records; at most {maxItems} are accepted.");
+                return GraphQlTypeHelper.MapBulkMutationInput(records, inputType);
+            }));
 
     internal static UpdateCommand BuildUpdateCommand(IResolverContext ctx, InputObjectType inputType) =>
         new(

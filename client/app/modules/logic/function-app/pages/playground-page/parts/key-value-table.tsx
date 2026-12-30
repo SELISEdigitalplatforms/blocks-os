@@ -3,6 +3,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { Paperclip, X } from "lucide-react";
 import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
+import { CELL } from "@/modules/logic/function-app/pages/playground-page/parts/cell";
 import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/function-app.constant";
 import { emptyRow, rowsToText, textToRows, type IKeyValue } from "@/modules/logic/function-app/utils/playground/model";
 
@@ -16,8 +17,6 @@ interface IKeyValueTableProps {
   /** `:` for headers, `=` for params and fields. */
   separator?: string;
 }
-
-const CELL = "h-8 w-full rounded-sm border border-transparent bg-transparent px-2 font-mono text-xs outline-hidden hover:border-border focus:border-primary";
 
 /** Rows with an on/off box, name and value; typing in the last row adds a new one. Bulk edit shows them as text. */
 export const KeyValueTable = ({ rows, onChange, label, allowFiles, separator = ":" }: Readonly<IKeyValueTableProps>) => {
@@ -79,7 +78,7 @@ export const KeyValueTable = ({ rows, onChange, label, allowFiles, separator = "
               <td className="py-1 pr-2">
                 <div className="flex items-center gap-1">
                   {row.file ? (
-                    <span className="truncate px-2 font-mono text-xs">{row.file.name}</span>
+                    <span className="truncate px-2 font-mono text-xs" title={row.file.name}>{row.file.name}</span>
                   ) : (
                     <input aria-label={t("PG.VALUE")} className={CELL} placeholder={t("PG.VALUE")} value={row.value} onChange={(event) => change(row.id, { value: event.target.value })} />
                   )}

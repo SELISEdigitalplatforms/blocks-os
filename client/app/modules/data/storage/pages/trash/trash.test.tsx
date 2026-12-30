@@ -1,6 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { accessFromGrants } from "@/lib/feature-access/feature-access";
+import { FeatureAccessContext } from "@/lib/feature-access/feature-access-context";
+import { memberAccess, WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const mocks = vi.hoisted(() => ({
   items: [] as unknown[],
@@ -24,7 +27,9 @@ vi.mock("@/modules/data/storage/hooks/use-dms", () => ({
   useDmsTrash: (query: { type?: string } = {}) => {
     mocks.lastTrashQuery = query;
     return {
-      data: { pages: [{ items: mocks.items, totalChildCount: mocks.items.length, hasMore: false }] },
+      data: {
+        pages: [{ items: mocks.items, totalChildCount: mocks.items.length, hasMore: false }],
+      },
       isLoading: false,
       hasNextPage: false,
       isFetchingNextPage: false,
@@ -135,6 +140,91 @@ describe("Trash", () => {
       }),
     ];
     render(<Trash />);
+
+    await screen.findByText("old-report.pdf");
+    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
+
+  it("storage::edit alone offers Restore without Delete", async () => {
+    render(
+      <WithGrants grants={["storage::view", "storage::edit"]}>
+        <Trash />
+      </WithGrants>,
+    );
+
+    await screen.findByText("old-report.pdf");
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
+
+  it("storage::delete alone offers Delete without Restore", async () => {
+    render(
+      <WithGrants grants={["storage::view", "storage::delete"]}>
+        <Trash />
+      </WithGrants>,
+    );
+
+    await screen.findByText("old-report.pdf");
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+  });
+
+  it("storage::edit and storage::delete offer both", async () => {
+    render(
+      <WithGrants grants={["storage::view", "storage::edit", "storage::delete"]}>
+        <Trash />
+      </WithGrants>,
+    );
+
+    await screen.findByText("old-report.pdf");
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
+  it("the owner gets both", async () => {
+    const owner = { ...memberAccess([]), isOwner: true, ...accessFromGrants([], true) };
+    render(
+      <FeatureAccessContext.Provider value={owner}>
+        <Trash />
+      </FeatureAccessContext.Provider>,
+    );
+
+    await screen.findByText("old-report.pdf");
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
+  it("view only offers neither", async () => {
+    render(
+      <WithGrants grants={["storage::view"]}>
+        <Trash />
+      </WithGrants>,
+    );
+
+    await screen.findByText("old-report.pdf");
+    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the item's own delete flag required for Restore too", async () => {
+    mocks.items = [
+      item({
+        permissions: {
+          canView: true,
+          canDownload: true,
+          canEdit: true,
+          canDelete: false,
+          canManage: true,
+          canOwner: false,
+        },
+      }),
+    ];
+    render(
+      <WithGrants grants={["storage::view", "storage::edit", "storage::delete"]}>
+        <Trash />
+      </WithGrants>,
+    );
 
     await screen.findByText("old-report.pdf");
     expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();

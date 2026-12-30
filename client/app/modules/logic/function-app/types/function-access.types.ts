@@ -5,13 +5,6 @@ export interface IAccessRole {
   hasAccess: boolean;
 }
 
-/** A user who holds the function's permission directly (not by a role). */
-export interface IAccessUser {
-  id: string;
-  name: string;
-  email: string | null;
-}
-
 export interface IAccessPage<T> {
   items: T[];
   total: number;
@@ -33,5 +26,4 @@ export interface IFunctionAccessPanel {
   rolesWithAccess: IAccessRole[];
   rolesWithAccessTotal: number;
   roleTotal: number;
-  directUserTotal: number;
 }

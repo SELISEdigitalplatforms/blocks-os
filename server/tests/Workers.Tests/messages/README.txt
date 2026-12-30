@@ -7,7 +7,8 @@ Add one file per message type; MessageCompatTests picks up the files listed in i
 Genesis version: the old os service used SeliseBlocks.Genesis.OS 4.6.3; the message and envelope types
 (ConsumerMessage<T>, BlocksAction, Tenant) were checked equal to 4.6.4, the version these fixtures use.
 *.legacy.json: bodies from before optional properties existed (CreateUserByEmailPostEvent without Success,
-FailureReason, KeyExpiresAtUtc; EmailTemplateCopyCommand without Existing). *.withsnapshot.json: the
+FailureReason, KeyExpiresAtUtc; EmailTemplateCopyCommand without Existing). CreateUserByEmailPostEvent.refused.json: IAM's
+answer to a refused invitation, with Email and RequestedByUserId (#555). *.withsnapshot.json: the
 BuiltInNotificationConfigurationChangedEvent with a populated Snapshot.
 
 Localization (blocks-localization-worker, 9 messages): GenerateUilmFilesEvent, TranslateAllEvent, TranslateBlocksLanguageKeyEvent,
@@ -19,6 +20,8 @@ existed; deserializes as false). UilmExportEvent.json carries FileName and Reque
 UilmExportEvent.legacy.json is the cut-off body without them (an export queued before the deploy).
 UilmImportEvent.json carries ReviewId and ContentHash (SPEC20); UilmImportEvent.legacy.json is
 the cut-off body without them (deserializes as null: the direct import).
+UilmImportAnalysisEvent.json (#305, as the Api sends it) carries XlfLanguage, XlfModuleId and XlfNewModuleName (#416);
+UilmImportAnalysisEvent.legacy.json is the body from before them (an analysis queued before the deploy; all null).
 
 MonitorConfigurationUpdateQueue.json: the one message blocks-monitor-worker consumes, written by hand from the cut-off
 type (import/blocks-monitor a01fd4f6, DomainService.Shared.Entity.MonitorConfigurationUpdateQueue: MonitorId only);

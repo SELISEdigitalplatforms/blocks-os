@@ -64,6 +64,16 @@ export class ImportReviewApi {
     return this.post("UilmImportPreview", { fileId });
   }
 
+  /** Starts a review with any body: an `.xlf` also takes `xlfLanguage` and a module (#416 §6.1). */
+  previewWith(data: Record<string, unknown>) {
+    return this.post("UilmImportPreview", data);
+  }
+
+  /** The direct import of the CLI and the browser extension (no review); refused for an `.xlf` (#416 C9). */
+  directImport(fileId: string) {
+    return this.post("UilmImport", { fileId, messageCoRelationId: crypto.randomUUID() });
+  }
+
   /** The status of one of the caller's reviews; 404 REVIEW_NOT_FOUND when it is gone. */
   review(reviewId: string) {
     return this.post("UilmImportReview", { reviewId });

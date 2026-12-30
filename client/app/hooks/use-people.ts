@@ -1,4 +1,5 @@
 import { useProjectStore } from "@seliseblocks/genesis-os";
+import { PROJECT_ACCESS_HISTORY_KEY, PROJECT_ACCESS_KEY } from "./use-project-access";
 import { peopleService } from "@blocks-identifier/services/people.service";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GetPeopleResponse } from "@/cross-modules/identifier/models/people.model";
@@ -13,6 +14,8 @@ export const useGetPeople = (option: {
   pageSize: number;
   filter: string;
   searchField: "name" | "email";
+  /** Only this person's rows. The detail page reads one member this way. */
+  userId?: string;
   /** Skip the request without changing the cache key, for lookups that are only a fallback. */
   enabled?: boolean;
 }) => {
@@ -47,6 +50,8 @@ export const useInvitePeople = () => {
       await new Promise((resolve) => setTimeout(resolve, 3000));
       queryClient.invalidateQueries({ queryKey: ["people"] });
       queryClient.invalidateQueries({ queryKey: ["subscription-usage"] });
+      // The action wrote an access history entry (SPEC38).
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
     },
   });
 };
@@ -66,6 +71,8 @@ export const useRemoveAccess = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
       queryClient.invalidateQueries({ queryKey: ["subscription-usage"] });
+      // The action wrote an access history entry (SPEC38).
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
     },
   });
 };
@@ -78,6 +85,8 @@ export const useRemoveEnvironmentAccess = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
       queryClient.invalidateQueries({ queryKey: ["subscription-usage"] });
+      // The action wrote an access history entry (SPEC38).
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_HISTORY_KEY });
     },
   });
 };
@@ -109,6 +118,9 @@ export const useTransferOwnership = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
       queryClient.invalidateQueries({ queryKey: ["identifier", "projects"] });
+      // The history has a new entry, and the old owner's own access changed: their history tab
+      // goes away at once (SPEC38 E12).
+      void queryClient.invalidateQueries({ queryKey: PROJECT_ACCESS_KEY });
     },
   });
 };

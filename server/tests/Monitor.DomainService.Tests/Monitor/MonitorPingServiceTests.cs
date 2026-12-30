@@ -9,6 +9,7 @@ using Blocks.Genesis.Entities.Monitor;
 using Monitor.DomainService.Monitor.Models;
 using Monitor.DomainService.Monitor.MonitorIncidentService;
 using Monitor.DomainService.Monitor.Services;
+using Monitor.DomainService.Tests.AlertRecipients;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -262,6 +263,26 @@ namespace Monitor.DomainService.Tests.Monitor
 
             result.IsSuccess.Should().BeFalse();
             result.Message.Should().Contain("db down");
+        }
+
+        [Fact]
+        public async Task GetPingLogsByDateRangeAsync_WhenMonitorOfAnotherProject_ReturnsNotFound()
+        {
+            // Another project's monitor is answered exactly like a missing one, so ids cannot be probed.
+            _configRepo.Setup(r => r.GetConfigurationAsync("m1"))
+                .ReturnsAsync(new MonitorConfiguration { ItemId = "m1", TenantId = "proj" });
+            try
+            {
+                Caller.Set("other-proj");
+                var result = await CreateSut().GetPingLogsByDateRangeAsync("m1", null, null);
+
+                result.IsSuccess.Should().BeFalse();
+                result.Message.Should().Be("Monitor configuration not found for MonitorId: m1");
+            }
+            finally
+            {
+                Caller.Clear();
+            }
         }
     }
 }

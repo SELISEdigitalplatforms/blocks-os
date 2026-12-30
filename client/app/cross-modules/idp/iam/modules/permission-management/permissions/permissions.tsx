@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
+import { clearIamTransferSelection } from "@blocks-idp/iam/components/iam-transfer-actions";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { useGetPermissions } from "@blocks-idp/iam/hooks/use-permission";
 import { useProjectStore } from "@seliseblocks/genesis-os";
@@ -12,6 +14,8 @@ import { PermissionsGroupBySeverity } from "./permissions-group-severity";
 export function Permissions() {
   const { tenantId } = useProjectStore().selectedProject || { tenantId: "" };
   const { queryParams, setQueryParams } = usePermissionsFilterQuaryParams();
+  // The permissions ticked for Export are this list's: leaving it clears them.
+  useEffect(() => clearIamTransferSelection, []);
   const { sortQueryParams } = usePermissionsSortQuaryParams();
   const { isLoading, isFetching, data } = useGetPermissions({
     ...queryParams,

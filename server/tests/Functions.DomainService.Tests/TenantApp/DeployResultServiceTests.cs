@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Functions.DomainService.TenantApp;
-using Functions.DomainService.TenantApp.Access;
 using Functions.DomainService.TenantApp.Audit;
 using Functions.DomainService.TenantApp.Service;
 using Functions.DomainService.TenantApp.Tenants;
@@ -26,7 +25,6 @@ namespace Functions.DomainService.Tests.TenantApp
         private readonly Mock<IFunctionAppTenantRepository> _tenants = new();
         private readonly Mock<IWorkspaceCommitRepository> _commits = new();
         private readonly Mock<IFunctionAppLockfileRepository> _lockfiles = new();
-        private readonly Mock<IFunctionPermissionService> _permissions = new();
         private readonly Mock<IFunctionAppAuditWriter> _audit = new();
 
         public DeployResultServiceTests()
@@ -34,14 +32,14 @@ namespace Functions.DomainService.Tests.TenantApp
             _commits.Setup(c => c.GetAsync(Tenant, Commit, It.IsAny<CancellationToken>())).ReturnsAsync(new WorkspaceCommitEntity { Id = Commit });
         }
 
-        private DeployResultService Service() => new(_tenants.Object, _commits.Object, _lockfiles.Object, _permissions.Object, _audit.Object);
+        private DeployResultService Service() => new(_tenants.Object, _commits.Object, _lockfiles.Object, _audit.Object);
 
         private void Recorded(bool changed)
             => _tenants.Setup(t => t.RecordLiveAsync(Tenant, DeployId, Commit, Actor, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LiveCommitChange(new FunctionAppTenantEntity { TenantId = Tenant, DeployedCommitId = Commit, PreviousCommitId = OldCommit, LiveDeployIds = [DeployId] }, changed));
 
         [Fact]
-        public async Task ADeploy_RecordsTheLiveCommit_StoresTheLockfile_ReconcilesAndAuditsOnce()
+        public async Task ADeploy_RecordsTheLiveCommit_StoresTheLockfile_AndAuditsOnce()
         {
             Recorded(changed: true);
 
@@ -50,20 +48,18 @@ namespace Functions.DomainService.Tests.TenantApp
             view.DeployedCommitId.Should().Be(Commit);
             view.LiveDeployId.Should().Be(DeployId);
             _lockfiles.Verify(l => l.SetAsync(Tenant, Lock, null, It.IsAny<CancellationToken>()), Times.Once);
-            _permissions.Verify(p => p.ReconcileAsync(Tenant, Actor, It.IsAny<CancellationToken>()), Times.Once);
             _audit.Verify(a => a.WriteAsync(Tenant, "deploy.live", Actor, It.Is<IReadOnlyDictionary<string, string>>(d => d["deployId"] == DeployId), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task ARepeatedRecord_IsNotAuditedAgain_ButStillFinishesTheIdempotentSteps()
         {
-            // A retry after a failure between the steps must still store the lockfile and reconcile.
+            // A retry after a failure between the steps must still store the lockfile.
             Recorded(changed: false);
 
             await Service().RecordLiveAsync(Tenant, new RecordLiveRequest(DeployId, Deploy, Commit, Lock), Actor);
 
             _lockfiles.Verify(l => l.SetAsync(Tenant, Lock, null, It.IsAny<CancellationToken>()), Times.Once);
-            _permissions.Verify(p => p.ReconcileAsync(Tenant, Actor, It.IsAny<CancellationToken>()), Times.Once);
             _audit.VerifyNoOtherCalls();
         }
 

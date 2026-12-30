@@ -66,14 +66,16 @@ public class LogicConsumerTableTests
         .. NodeQueues.Select(q => (q, (ushort)8, true)),
     ];
 
-    /// <summary>The old worker's Service Bus queues, in order. The scheduler registry queue is Scheduler.Worker's.</summary>
+    /// <summary>
+    /// The old worker's Service Bus queues, in order, less the function action queue (the blocks-functions service
+    /// consumes it). The scheduler registry queue is Scheduler.Worker's.
+    /// </summary>
     private static readonly string[] AzureQueues =
     [
         .. NodeQueues,
         "blocks_workflow_email_trigger_listener",
         "blocks_logic_workflow_data_trigger_listener",
         "blocks_logic_action_workflow_listener",
-        "blocks_logic_action_function_listener",
         "blocks_logic_workflow_scheduler_trigger_listener",
         "blocks_logic_workflow_error_trigger_listener",
         "blocks_logic_workflow_import_listener",
@@ -129,6 +131,9 @@ public class LogicConsumerTableTests
             .Where(q => q.StartsWith(NodeQueue, StringComparison.Ordinal)).Should().HaveCount(17);
         config.RabbitMqConfiguration.ConsumerSubscriptions.Select(s => s.QueueName)
             .Should().NotContain("blcoks_logic_scheduler_job_registry_listener", "Scheduler.Worker consumes the registry queue");
+        // Declared so a Genesis send is never dropped, consumed by the blocks-functions service only.
+        config.RabbitMqConfiguration.ConsumerSubscriptions.Where(s => s.IsDeclareOnly).Select(s => s.QueueName)
+            .Should().Equal("blocks_logic_action_function_listener");
     }
 
     [Fact]
@@ -139,7 +144,7 @@ public class LogicConsumerTableTests
 
         config.RabbitMqConfiguration.Should().BeNull();
         config.AzureServiceBusConfiguration!.Queues.Should().Equal(AzureQueues);
-        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(28);
+        config.AzureServiceBusConfiguration.Queues.Should().HaveCount(27);
         config.AzureServiceBusConfiguration.Topics.Should().Equal(Topic);
         config.AzureServiceBusConfiguration.QueuePrefetchCount.Should().Be(40);
         config.AzureServiceBusConfiguration.MaxConcurrentCalls.Should().Be(40);
@@ -159,13 +164,12 @@ public class LogicConsumerTableTests
             typeof(PeriodicPingBackgroundService).FullName,
             "Proxy.DomainService.Services.ProxyStatsFlushService",
             "Blocks.Genesis.Notifications.NotificationWorker",
-            // New (story #258): the heavy-job gate check and the daily data transfer cleanup.
+            // New (story #258): the heavy-job gate check. Export files are kept, so there is no cleanup.
             typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
-            "Blocks.DataTransfer.Jobs.DataTransferRetentionService",
             // New (story #258, S3): the startup check that each area has at most one transfer handler per kind.
             "Blocks.DataTransfer.Jobs.TransferHandlerStartupCheck",
         ]);
-        built.HostedServiceTypes.Should().HaveCount(6, "each hosted service once");
+        built.HostedServiceTypes.Should().HaveCount(5, "each hosted service once");
     }
 
     [Fact]

@@ -25,8 +25,14 @@ import {
 import { deleteRecord, recordPath } from "@/modules/data/data-gateway/rest/record-api";
 import { gatewayBaseUrl } from "@/modules/data/data-gateway/rest/gateway-base";
 import { checkGatewayPath } from "@/modules/data/data-gateway/rest/path-guard";
-import { describeWriteFailure, type Translate } from "@/modules/data/data-gateway/components/schema-data/record-form";
-import type { RowActions, RowWriteState } from "@/modules/data/data-gateway/components/schema-data/record-row-menu";
+import {
+  describeWriteFailure,
+  type Translate,
+} from "@/modules/data/data-gateway/components/schema-data/record-form";
+import type {
+  RowActions,
+  RowWriteState,
+} from "@/modules/data/data-gateway/components/schema-data/record-row-menu";
 import { DeleteRecordDialog } from "@/modules/data/data-gateway/components/schema-data/delete-record-dialog";
 import type { EditTarget } from "@/modules/data/data-gateway/components/schema-data/record-edit-drawer";
 import { DataListView } from "@/modules/data/data-gateway/components/schema-data/data-list-view";
@@ -36,14 +42,26 @@ import { FilterPopover } from "@/modules/data/data-gateway/components/schema-dat
 import { ProjectionPopover } from "@/modules/data/data-gateway/components/schema-data/toolbar/projection-popover";
 import { SortPopover } from "@/modules/data/data-gateway/components/schema-data/toolbar/sort-popover";
 import { ResetButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/reset-button";
+import { ExportDataButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/export-data-button";
+import { ImportDataButton } from "@/modules/data/data-gateway/components/schema-data/toolbar/import-data-button";
 import { DataPagination } from "@/modules/data/data-gateway/components/schema-data/toolbar/data-pagination";
+import {
+  isBaseEntityAccessField,
+  OPERATION_ACCESS_PREVIEW,
+} from "@/modules/data/data-gateway/utils/schema-structure.utils";
 import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const DATA_GATEWAY_SCHEMA_MODULE = "data.gateway.schema";
 
 // The edit drawer and Monaco load only when a drawer first opens.
 const RecordEditDrawer = lazy(
   () => import("@/modules/data/data-gateway/components/schema-data/record-edit-drawer"),
+);
+
+// The import modal, its checks, the upload and the import state load only when "Import data" is first clicked (P-c).
+const DataImportPanel = lazy(
+  () => import("@/modules/data/data-gateway/components/schema-data/import-data/import-data-modal"),
 );
 
 type ViewMode = "list" | "json" | "table";
@@ -80,16 +98,21 @@ interface SchemaDataTabProps {
   piiFieldNames?: ReadonlySet<string>;
   /** The schema has saved but unpublished changes; the drawer then notes that it shows the published fields. */
   hasUnpublishedChanges?: boolean;
+  /** Paths (`Field` or `Dto.Field`) of the saved fields with a Reference rule; the import sample leaves them out. */
+  referenceFieldPaths?: ReadonlySet<string>;
 }
 
 const NO_PII: ReadonlySet<string> = new Set();
+const NO_REFERENCES: ReadonlySet<string> = new Set();
 const ITEM_ID = "ItemId";
 const HIDDEN_ITEM_ID: ReadonlySet<string> = new Set([ITEM_ID]);
 
 type TabError =
   | { kind: "message"; message: string }
   | { kind: "missing-fields"; fields: FieldDoesNotExistError[]; raw: string }
-  | { kind: "not-live"; raw: string };
+  | { kind: "not-live"; raw: string }
+  /** The gateway answered the list query with GraphQL errors and no list data (#144). */
+  | { kind: "rejected"; raw: string };
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -103,30 +126,18 @@ function buildSelectionFields(
   const indent = "  ".repeat(indentLevel);
   const lines: string[] = [];
 
-  const formatNested = (
-    obj: Record<string, unknown>,
-    level: number,
-  ): string[] => {
+  const formatNested = (obj: Record<string, unknown>, level: number): string[] => {
     const nestedIndent = "  ".repeat(level);
     const nestedLines: string[] = [];
     Object.keys(obj).forEach((key) => {
       const val = obj[key];
-      if (
-        Array.isArray(val) &&
-        val.length > 0 &&
-        typeof val[0] === "object" &&
-        val[0] !== null
-      ) {
+      if (Array.isArray(val) && val.length > 0 && typeof val[0] === "object" && val[0] !== null) {
         nestedLines.push(
           `${nestedIndent}${key} {`,
           ...formatNested(val[0] as Record<string, unknown>, level + 1),
           `${nestedIndent}}`,
         );
-      } else if (
-        typeof val === "object" &&
-        val !== null &&
-        !Array.isArray(val)
-      ) {
+      } else if (typeof val === "object" && val !== null && !Array.isArray(val)) {
         nestedLines.push(
           `${nestedIndent}${key} {`,
           ...formatNested(val as Record<string, unknown>, level + 1),
@@ -148,27 +159,17 @@ function buildSelectionFields(
         if (typeof firstItem === "object" && firstItem !== null) {
           lines.push(
             `${indent}${field.name} {`,
-            ...formatNested(
-              firstItem as Record<string, unknown>,
-              indentLevel + 1,
-            ),
+            ...formatNested(firstItem as Record<string, unknown>, indentLevel + 1),
             `${indent}}`,
           );
           return;
         }
       }
 
-      if (
-        typeof fieldValue === "object" &&
-        fieldValue !== null &&
-        !Array.isArray(fieldValue)
-      ) {
+      if (typeof fieldValue === "object" && fieldValue !== null && !Array.isArray(fieldValue)) {
         lines.push(
           `${indent}${field.name} {`,
-          ...formatNested(
-            fieldValue as Record<string, unknown>,
-            indentLevel + 1,
-          ),
+          ...formatNested(fieldValue as Record<string, unknown>, indentLevel + 1),
           `${indent}}`,
         );
         return;
@@ -179,6 +180,29 @@ function buildSelectionFields(
   });
 
   return lines;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The preview with the built-in `{ Roles UserIds Permissions }` shape for the base entity's access fields
+ * (Create/Read/Update/Delete typed OperationAccess) that have no object preview. The preview knows that shape
+ * only from the project's child schemas, which may not have loaded or may not include it; a project's own
+ * OperationAccess schema (an object preview) still wins, as on the gateway. The input is never mutated.
+ */
+function withAccessListShapes(
+  fields: TemplateField[],
+  previewData: Record<string, unknown>,
+): Record<string, unknown> {
+  let effective = previewData;
+  fields.forEach((field) => {
+    if (!isBaseEntityAccessField(field.name, field.type) || isPlainObject(previewData[field.name]))
+      return;
+    if (effective === previewData) effective = { ...previewData };
+    effective[field.name] = OPERATION_ACCESS_PREVIEW;
+  });
+  return effective;
 }
 
 /** The selection built from the form fields and preview data, used while the live type is unknown. */
@@ -192,12 +216,14 @@ function buildFormSelectionLines(
     const filtered = fields.filter((f) => projectionFields.includes(f.name));
     if (filtered.length > 0) selectedFields = filtered;
   }
-  return buildSelectionFields(selectedFields, previewData);
+  return buildSelectionFields(selectedFields, withAccessListShapes(selectedFields, previewData));
 }
 
 /** The names a projection can pick from: the selectable fields when resolved, else the form fields. */
 function availableNames(selection: DataTabSelection, fields: TemplateField[]): string[] {
-  return (selection.status === "resolved" ? selection.selectable : fields).map((field) => field.name);
+  return (selection.status === "resolved" ? selection.selectable : fields).map(
+    (field) => field.name,
+  );
 }
 
 /** Every query selects `ItemId` when the projection would leave it out, so the row actions can address records. */
@@ -240,16 +266,43 @@ function tabWriteState(
   if (isLive === false) return disabled("RECORD_ROW_MENU.NOT_LIVE");
   const isLiveKnown = isLive === true;
   if (shape.status === "not-on-gateway" || selection.status === "not-on-gateway") {
-    return disabled(isLiveKnown ? "RECORD_ROW_MENU.NOT_ON_GATEWAY" : "RECORD_ROW_MENU.NOTHING_PUBLISHED");
+    return disabled(
+      isLiveKnown ? "RECORD_ROW_MENU.NOT_ON_GATEWAY" : "RECORD_ROW_MENU.NOTHING_PUBLISHED",
+    );
   }
   if (isWaitingForIntrospection) {
     // Without a known live state, Delete waits too: only the introspection can show the schema is published.
-    return { edit: false, delete: isLiveKnown, reason: t("RECORD_ROW_MENU.LOADING_PUBLISHED_SCHEMA") };
+    return {
+      edit: false,
+      delete: isLiveKnown,
+      reason: t("RECORD_ROW_MENU.LOADING_PUBLISHED_SCHEMA"),
+    };
   }
   if (shape.status !== "ok") {
-    return { edit: false, delete: isLiveKnown, reason: t("RECORD_ROW_MENU.PUBLISHED_SCHEMA_UNAVAILABLE") };
+    return {
+      edit: false,
+      delete: isLiveKnown,
+      reason: t("RECORD_ROW_MENU.PUBLISHED_SCHEMA_UNAVAILABLE"),
+    };
   }
   return { edit: true, delete: true };
+}
+
+/** The not-live or missing-fields error when every gateway error is a "Field … does not exist on type …"; else null. */
+function fieldErrorsToTabError(
+  errors: unknown,
+  raw: string,
+  listFieldName: string,
+  queryTypeName: string,
+): TabError | null {
+  const fieldErrors = parseFieldDoesNotExistErrors(errors);
+  if (!fieldErrors) return null;
+  const [first] = fieldErrors;
+  const isListFieldMissing =
+    fieldErrors.length === 1 && first.field === listFieldName && first.type === queryTypeName;
+  return isListFieldMissing
+    ? { kind: "not-live", raw }
+    : { kind: "missing-fields", fields: fieldErrors, raw };
 }
 
 /** Maps a failed request to what the error state shows; 404 and unknown errors keep today's text. */
@@ -261,20 +314,33 @@ function toTabError(
 ): TabError {
   if (err instanceof HttpError) {
     if (err.status === 404) {
-      return { kind: "message", message: translate("SCHEMA_DATA_TAB.PLEASE_CHECK_THE_SERVER_STATUS") };
+      return {
+        kind: "message",
+        message: translate("SCHEMA_DATA_TAB.PLEASE_CHECK_THE_SERVER_STATUS"),
+      };
     }
     // The gateway's errors array; `HttpError.message` is its JSON text.
-    const fieldErrors = parseFieldDoesNotExistErrors(err.errors);
-    if (fieldErrors) {
-      const [first] = fieldErrors;
-      const isListFieldMissing =
-        fieldErrors.length === 1 && first.field === listFieldName && first.type === queryTypeName;
-      return isListFieldMissing
-        ? { kind: "not-live", raw: err.message }
-        : { kind: "missing-fields", fields: fieldErrors, raw: err.message };
-    }
+    const fieldError = fieldErrorsToTabError(err.errors, err.message, listFieldName, queryTypeName);
+    if (fieldError) return fieldError;
   }
   return { kind: "message", message: err instanceof Error ? err.message : String(err) };
+}
+
+/**
+ * The error for a 200 list response that carries GraphQL `errors` and no list data, or null to show the
+ * response as today (rows, or the empty state). The details show the errors as JSON, like `HttpError.message`.
+ */
+function rejectedListToTabError(
+  listData: unknown,
+  errors: unknown,
+  listFieldName: string,
+  queryTypeName: string,
+): TabError | null {
+  if (listData != null || !Array.isArray(errors) || errors.length === 0) return null;
+  const raw = JSON.stringify(errors);
+  return (
+    fieldErrorsToTabError(errors, raw, listFieldName, queryTypeName) ?? { kind: "rejected", raw }
+  );
 }
 
 function safeResolveSelection(
@@ -376,11 +442,7 @@ function FieldNameList({ names }: Readonly<{ names: string[] }>) {
 function DriftNotice({ missingFields }: Readonly<{ missingFields: string[] }>) {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
   return (
-    <Alert
-      variant="warning"
-      role="status"
-      className="shrink-0 rounded-sm px-3 py-2.5 text-xs"
-    >
+    <Alert variant="warning" role="status" className="shrink-0 rounded-sm px-3 py-2.5 text-xs">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle className="line-clamp-none font-semibold">
         {t("SCHEMA_DATA_TAB.SOME_FIELDS_AREN_T_IN_THE_LIVE")}
@@ -408,9 +470,7 @@ function ErrorDetails({ raw }: Readonly<{ raw: string }>) {
         aria-controls={detailsId}
         onClick={() => setIsOpen((open) => !open)}
       >
-        {isOpen
-          ? t("SCHEMA_DATA_TAB.HIDE_DETAILS")
-          : t("SCHEMA_DATA_TAB.SHOW_DETAILS")}
+        {isOpen ? t("SCHEMA_DATA_TAB.HIDE_DETAILS") : t("SCHEMA_DATA_TAB.SHOW_DETAILS")}
       </Button>
       <pre
         id={detailsId}
@@ -428,11 +488,13 @@ function ErrorMessage({ error }: Readonly<{ error: TabError }>) {
   if (error.kind === "message") {
     return <p className="mt-1 max-w-xs text-xs text-muted-foreground">{error.message}</p>;
   }
-  if (error.kind === "not-live") {
+  if (error.kind === "not-live" || error.kind === "rejected") {
     return (
       <>
         <p className="mt-1 max-w-md text-xs text-muted-foreground">
-          {t("SCHEMA_DATA_TAB.THIS_SCHEMA_ISN_T_IN_THE")}
+          {error.kind === "not-live"
+            ? t("SCHEMA_DATA_TAB.THIS_SCHEMA_ISN_T_IN_THE")
+            : t("SCHEMA_DATA_TAB.THE_GATEWAY_COULDN_T_RUN_THE")}
         </p>
         <ErrorDetails raw={error.raw} />
       </>
@@ -467,10 +529,38 @@ function ErrorState({ error }: Readonly<{ error: TabError }>) {
 }
 
 const VIEW_TOGGLES: { mode: ViewMode; icon: ReactNode; label: string }[] = [
-  { mode: "table", icon: <Table2 className="h-4 w-4" />, get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.TABLE_VIEW"); } },
-  { mode: "json", icon: <Braces className="h-4 w-4" />, get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.JSON_VIEW"); } },
-  { mode: "list", icon: <List className="h-4 w-4" />, get label() { return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.LIST_VIEW"); } },
+  {
+    mode: "table",
+    icon: <Table2 className="h-4 w-4" />,
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.TABLE_VIEW");
+    },
+  },
+  {
+    mode: "json",
+    icon: <Braces className="h-4 w-4" />,
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.JSON_VIEW");
+    },
+  },
+  {
+    mode: "list",
+    icon: <List className="h-4 w-4" />,
+    get label() {
+      return tStatic(DATA_GATEWAY_SCHEMA_MODULE, "SCHEMA_DATA_TAB.LIST_VIEW");
+    },
+  },
 ];
+
+/** Import's reason to be off: the Delete action's reason, else a running import of this tab; none when it is on. */
+function importDisabledReasonOf(
+  writeState: RowWriteState,
+  isImportRunning: boolean,
+  t: Translate,
+): string | undefined {
+  if (!writeState.delete) return writeState.reason;
+  return isImportRunning ? t("DATA_IMPORT.IMPORT_RUNNING") : undefined;
+}
 
 // ---------------------------------------------------------------------------
 // SchemaDataTab
@@ -485,6 +575,7 @@ export function SchemaDataTab({
   isLive,
   piiFieldNames = NO_PII,
   hasUnpublishedChanges = false,
+  referenceFieldPaths = NO_REFERENCES,
 }: Readonly<SchemaDataTabProps>) {
   const { t } = useT(DATA_GATEWAY_SCHEMA_MODULE);
   const [viewMode, setViewMode] = useState<ViewMode>("table");
@@ -502,13 +593,9 @@ export function SchemaDataTab({
   );
 
   const [appliedQueryFilter, setAppliedQueryFilter] = useState("");
-  const [appliedProjectionFields, setAppliedProjectionFields] = useState<
-    string[]
-  >([]);
+  const [appliedProjectionFields, setAppliedProjectionFields] = useState<string[]>([]);
   const [appliedSortField, setAppliedSortField] = useState("");
-  const [appliedSortDirection, setAppliedSortDirection] = useState<
-    "asc" | "desc"
-  >("asc");
+  const [appliedSortDirection, setAppliedSortDirection] = useState<"asc" | "desc">("asc");
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
@@ -624,11 +711,15 @@ export function SchemaDataTab({
       if (!isCurrent()) return;
 
       const queryKey = `get${schemaName}s`;
-      const responseData = (response as Record<string, unknown> | null)
-        ?.data as Record<string, unknown> | undefined;
-      const queryResult = responseData?.[queryKey] as
-        | Record<string, unknown>
-        | undefined;
+      const body = response as Record<string, unknown> | null;
+      const responseData = body?.data as Record<string, unknown> | null | undefined;
+      const queryResult = responseData?.[queryKey] as Record<string, unknown> | null | undefined;
+      // A 200 can still reject the query: GraphQL `errors` and no list data is an error, not an empty list.
+      const rejected = rejectedListToTabError(queryResult, body?.errors, queryKey, queryTypeName);
+      if (rejected) {
+        setError(rejected);
+        return;
+      }
       const items = queryResult?.items;
       const count = (queryResult?.totalCount as number) ?? 0;
 
@@ -685,7 +776,14 @@ export function SchemaDataTab({
     const sortDescending = appliedSortDirection === "desc";
     if (isFirstForSchema) {
       // The schema-change reset above already shows the skeleton.
-      runQuery(pageNo, pageSize, appliedQueryFilter, appliedProjectionFields, appliedSortField, sortDescending);
+      void runQuery(
+        pageNo,
+        pageSize,
+        appliedQueryFilter,
+        appliedProjectionFields,
+        appliedSortField,
+        sortDescending,
+      );
       return;
     }
     const becameLive = last.status === "not-on-gateway" && selectionStatus === "resolved";
@@ -693,7 +791,14 @@ export function SchemaDataTab({
       last.selectionKey !== selectionKey &&
       (last.status !== "unresolved" || selectionStatus !== "unresolved");
     if (becameLive || introspectionChangedSelection) {
-      fetchData(pageNo, pageSize, appliedQueryFilter, appliedProjectionFields, appliedSortField, sortDescending);
+      void fetchData(
+        pageNo,
+        pageSize,
+        appliedQueryFilter,
+        appliedProjectionFields,
+        appliedSortField,
+        sortDescending,
+      );
     }
     // Only these decide when an automatic query goes out; the paging, filter,
     // projection and sort it carries are read as they are at that moment.
@@ -761,13 +866,32 @@ export function SchemaDataTab({
 
   const writeState = tabWriteState(isLive, publishedShape, selection, isWaitingForIntrospection, t);
 
+  // ---- Data import (#386) ----------------------------------------------------------------------
+
+  const [isImportLoaded, setIsImportLoaded] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  // Importing records needs `data-gateway::change-records` (SPEC37 Appendix B).
+  const canChangeRecords = useCan()("data-gateway", "change-records");
+  const [isImportRunning, setIsImportRunning] = useState(false);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  // Import follows the Delete action's state (Edit's not-live reasons; enabled for a live schema while the
+  // introspection loads, D15), and waits while an import of this tab runs (C12).
+  const importDisabledReason = importDisabledReasonOf(writeState, isImportRunning, t);
+  const openImport = () => {
+    setIsImportLoaded(true);
+    setIsImportOpen(true);
+  };
+
   /** The row's id when a request may use it; otherwise a toast, and null. */
   const usableItemId = (row: Record<string, unknown>): string | null => {
     const id = rowItemId(row);
     if (id === null) return null;
     const path = recordPath(schemaName, id);
     if (path === null || !checkGatewayPath(path, gatewayBaseUrl()).ok) {
-      showErrorToast({ title: t("RECORD_ACTIONS.ACTION_FAILED"), errors: [t("RECORD_ACTIONS.ID_CANT_BE_USED")] });
+      showErrorToast({
+        title: t("RECORD_ACTIONS.ACTION_FAILED"),
+        errors: [t("RECORD_ACTIONS.ID_CANT_BE_USED")],
+      });
       return null;
     }
     return id;
@@ -796,7 +920,8 @@ export function SchemaDataTab({
 
   /** Focuses the "⋯" of the row with this id; false when no such row is on screen. */
   const focusRowMenu = (itemId: string): boolean => {
-    const triggers = contentRef.current?.querySelectorAll<HTMLElement>("[data-row-menu-item-id]") ?? [];
+    const triggers =
+      contentRef.current?.querySelectorAll<HTMLElement>("[data-row-menu-item-id]") ?? [];
     const match = Array.from(triggers).find((el) => el.dataset.rowMenuItemId === itemId);
     match?.focus();
     return match !== undefined;
@@ -859,13 +984,16 @@ export function SchemaDataTab({
       : [];
 
   // `ItemId` is selected for the row actions even when the projection leaves it out; it stays hidden then.
-  const effectiveProjection = withItemId(appliedProjectionFields, availableNames(selection, fields));
-  const hiddenColumns = effectiveProjection === appliedProjectionFields ? undefined : HIDDEN_ITEM_ID;
+  const effectiveProjection = withItemId(
+    appliedProjectionFields,
+    availableNames(selection, fields),
+  );
+  const hiddenColumns =
+    effectiveProjection === appliedProjectionFields ? undefined : HIDDEN_ITEM_ID;
 
   const showContent = !isLoading && !error && data !== null;
   const hasData = showContent && data.length > 0;
-  const showPagination =
-    !isLoading && !error && data !== null && totalCount > 0;
+  const showPagination = !isLoading && !error && data !== null && totalCount > 0;
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden">
@@ -907,8 +1035,16 @@ export function SchemaDataTab({
         {/* Spacer */}
         <div className="flex-1" />
 
-        {/* Right group: refresh + view toggles */}
+        {/* Right group: export data + refresh + view toggles */}
         <div className="flex items-center gap-1">
+          <ExportDataButton schemaName={schemaName} disabled={!showPagination} />
+          {canChangeRecords && (
+            <ImportDataButton
+              disabledReason={importDisabledReason}
+              onClick={openImport}
+              buttonRef={importButtonRef}
+            />
+          )}
           <Button
             size="icon"
             variant="ghost"
@@ -917,9 +1053,7 @@ export function SchemaDataTab({
             disabled={isLoading}
             title={t("SCHEMA_DATA_TAB.REFRESH_DATA")}
           >
-            <RefreshCw
-              className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
-            />
+            <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
           </Button>
 
           <div className="flex items-center rounded-md border border-border bg-muted p-0.5">
@@ -956,13 +1090,23 @@ export function SchemaDataTab({
           {!isLoading && error && <ErrorState error={error} />}
           {showContent && !hasData && <EmptyState />}
           {hasData && viewMode === "list" && (
-            <DataListView data={data} piiFields={piiFields} hiddenColumns={hiddenColumns} rowActions={rowActions} />
+            <DataListView
+              data={data}
+              piiFields={piiFields}
+              hiddenColumns={hiddenColumns}
+              rowActions={rowActions}
+            />
           )}
           {hasData && viewMode === "json" && (
             <DataJsonView data={data} piiFields={piiFields} hiddenColumns={hiddenColumns} />
           )}
           {hasData && viewMode === "table" && (
-            <DataTableView data={data} piiFields={piiFields} hiddenColumns={hiddenColumns} rowActions={rowActions} />
+            <DataTableView
+              data={data}
+              piiFields={piiFields}
+              hiddenColumns={hiddenColumns}
+              rowActions={rowActions}
+            />
           )}
         </div>
       </div>
@@ -989,6 +1133,22 @@ export function SchemaDataTab({
             onClose={() => setEditTarget(null)}
             onRefetch={() => refetchCurrentPage()}
             onCloseAutoFocus={restoreFocus}
+          />
+        </Suspense>
+      )}
+      {isImportLoaded && (
+        <Suspense fallback={null}>
+          <DataImportPanel
+            open={isImportOpen}
+            onOpenChange={setIsImportOpen}
+            schemaName={schemaName}
+            rawIntrospection={rawIntrospection}
+            introspectionPending={introspectionPending}
+            hasUnpublishedChanges={hasUnpublishedChanges}
+            referenceFieldPaths={referenceFieldPaths}
+            onRunningChange={setIsImportRunning}
+            onImported={() => refetchCurrentPage()}
+            returnFocusRef={importButtonRef}
           />
         </Suspense>
       )}

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
+using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Contracts;
 using Blocks.DataTransfer.Jobs;
 using Blocks.Genesis;
@@ -35,23 +36,6 @@ internal sealed class FakeJobStore : IDataTransferJobStore
     {
         var tenant = BlocksContext.GetContext()?.TenantId;
         return Task.FromResult(Rows.TryGetValue(jobId, out var row) && row.UserId == userId && row.TenantId == tenant ? Copy(row) : null);
-    }
-
-    public Task<IReadOnlyList<DataTransferJob>> GetExportsToExpireAsync(DateTime now, CancellationToken ct)
-    {
-        var tenant = BlocksContext.GetContext()?.TenantId;
-        return Task.FromResult<IReadOnlyList<DataTransferJob>>(Rows.Values
-            .Where(r => r.TenantId == tenant && r.Kind == TransferKinds.Export && r.ExpiresAt <= now
-                && (r.Status != TransferStatuses.Expired || r.FileId != null))
-            .Select(Copy).ToList());
-    }
-
-    public Task<long> DeleteImportsCreatedBeforeAsync(DateTime cutoff, CancellationToken ct)
-    {
-        var tenant = BlocksContext.GetContext()?.TenantId;
-        var old = Rows.Values.Where(r => r.TenantId == tenant && r.Kind == TransferKinds.Import && r.CreatedAt <= cutoff).ToList();
-        foreach (var row in old) Rows.TryRemove(row.JobId, out _);
-        return Task.FromResult((long)old.Count);
     }
 
     public Task InsertAuditAsync(BsonDocument audit, CancellationToken ct)
@@ -137,7 +121,7 @@ internal static class JobTestSupport
             impersonated: false,
             impersonationSessionId: string.Empty));
 
-    public static DataTransferJob Export(string id, string status = TransferStatuses.Ready, DateTime? createdAt = null, DateTime? expiresAt = null,
+    public static DataTransferJob Export(string id, string status = TransferStatuses.Ready, DateTime? createdAt = null,
         string? fileId = "file-1", string user = User, string tenant = TenantKey, string area = TransferAreas.Scheduler) => new()
     {
         JobId = id,
@@ -155,7 +139,6 @@ internal static class JobTestSupport
         SizeInBytes = 12,
         ItemCount = 2,
         CreatedAt = createdAt ?? Now.AddHours(-1),
-        ExpiresAt = expiresAt ?? Now.AddDays(6),
     };
 
     public static DataTransferJob Import(string id, string status = TransferStatuses.Queued, DateTime? createdAt = null, string user = User,
@@ -169,13 +152,46 @@ internal static class JobTestSupport
         Area = TransferAreas.Workflow,
         Kind = TransferKinds.Import,
         Status = status,
-        ImportFormat = "blocks.workflow",
-        ImportItemsJson = """{"items":[{"name":"a"},{"name":"b"}],"maskedValues":[],"sourceVersion":3}""",
+        ImportFormat = TestArea.TestFormat,
+        ImportFileId = "import-file",
+        ContentHash = TransferContentHash.Of(ImportFile),
         ImportChoicesJson = """[{"key":"a","action":"create"},{"key":"b","action":"skip"}]""",
         ImportResultJson = resultJson,
         CreatedAt = createdAt ?? Now.AddHours(-1),
-        ExpiresAt = (createdAt ?? Now.AddHours(-1)).AddDays(7),
     };
 
+    public const string OtherArea = "other";
+    public const string OtherQueue = "blocks_other_data_transfer_listener";
+
+    /// <summary>The import file of <see cref="Import"/>: two items, from tenant-1 and org-1.</summary>
+    public static readonly byte[] ImportFile = System.Text.Encoding.UTF8.GetBytes(
+        $$"""{"format":"{{TestArea.TestFormat}}","schemaVersion":1,"source":{"tenantId":"tenant-1","organizationId":"org-1"},"items":[{"name":"a"},{"name":"b"}]}""");
+
+    public static TransferAreaRegistry TestAreas() => new(
+    [
+        new TestArea(TransferAreas.Workflow, "Workflow"),
+        new TestArea(TransferAreas.Scheduler, "Schedule"),
+        new TestArea(OtherArea, null, OtherQueue),
+    ]);
+
     public static JsonObject Parameters() => new() { ["itemIds"] = new JsonArray("a", "b") };
+}
+
+internal sealed class TestArea(string area, string? folder, string queue = DataTransferQueues.Jobs, IReadOnlyCollection<string>? secrets = null) : TransferArea
+{
+    public const string TestFormat = "blocks.test";
+
+    public override string Area => area;
+
+    public override string Format => TestFormat;
+
+    public override int FormatVersion => 1;
+
+    public override TransferKeyKind KeyKind => TransferKeyKind.Name;
+
+    public override string? StorageFolder => folder;
+
+    public override string JobQueue => queue;
+
+    public override IReadOnlyCollection<string> SecretFields => secrets ?? [];
 }

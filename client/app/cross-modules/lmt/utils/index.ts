@@ -6,7 +6,19 @@ export const LOG_LEVEL = {
   Information: "Information",
   Warning: "Warning",
   Error: "Error",
+  Fatal: "Fatal",
 };
+
+/** Python services store the logging module's names; .NET services store Serilog's. */
+const PYTHON_LOG_LEVELS: Record<string, string> = {
+  DEBUG: "Debug",
+  INFO: LOG_LEVEL.Information,
+  WARNING: LOG_LEVEL.Warning,
+  ERROR: LOG_LEVEL.Error,
+  CRITICAL: LOG_LEVEL.Fatal,
+};
+
+const canonicalLogLevel = (level: string) => PYTHON_LOG_LEVELS[level] ?? level;
 
 export * from "./usage.util";
 export * from "./service-selection.util";
@@ -76,7 +88,7 @@ export const getTraceFormatTimestamp = (timestamp: string) => {
  * severity, so they read faster as a chip than as coloured text in the flow of the row.
  */
 export const getLogLevelBadgeVariant = (level: string) => {
-  switch (level) {
+  switch (canonicalLogLevel(level)) {
     case "Error":
     case "Fatal":
       return "error" as const;
@@ -103,23 +115,25 @@ export const formatDurationMs = (duration: number | string) => {
 };
 
 export const getLogLevelLabel = (level: string) => {
-  switch (level) {
+  const canonical = canonicalLogLevel(level);
+  switch (canonical) {
     case "Information":
       return "INFO";
     case "Warning":
       return "WARN";
     default:
-      return level;
+      return canonical;
   }
 };
 
 export const getLogLevelClassName = (level: string) => {
-  switch (level) {
+  switch (canonicalLogLevel(level)) {
     case "Warning":
       return "text-warning";
     case "Information":
       return "text-success";
     case "Error":
+    case "Fatal":
       return "text-error";
     default:
       return "text-high-emphasis";

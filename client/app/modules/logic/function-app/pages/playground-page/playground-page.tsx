@@ -37,6 +37,8 @@ export const PlaygroundPage = () => {
   const [params] = useSearchParams();
   const runId = params.get("runId");
   const initial = useMemo(() => replayDraft(runId), [runId]);
+  // The view mounts once the project and the user are known, so it never restarts (and drops tabs) when they load.
+  if (!tenantKey || !userId) return <Skeleton className="h-[480px] w-full" />;
   // Keyed, so history, variables and tabs are read again when the project or the user changes.
   return <PlaygroundView key={`${tenantKey}:${userId}:${runId ?? ""}`} tenantKey={tenantKey} userId={userId} initial={initial} linkedFunction={params.get("functionId")} />;
 };
@@ -104,7 +106,7 @@ const PlaygroundView = ({ tenantKey, userId, initial, linkedFunction }: Readonly
     if (loading) return <Skeleton className="h-[480px] w-full" />;
     if (!model.deployedCommitId) return <NothingDeployed />;
     return (
-      <div className="grid min-h-[720px] overflow-hidden rounded-lg border bg-card lg:grid-cols-[268px_minmax(0,1fr)]">
+      <div className="grid min-h-[720px] overflow-hidden rounded-lg border bg-card lg:min-h-0 lg:flex-1 lg:grid-cols-[268px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         <PlaygroundSidebar
           functions={model.functions}
           folders={model.saved.data?.folders ?? []}
@@ -127,11 +129,11 @@ const PlaygroundView = ({ tenantKey, userId, initial, linkedFunction }: Readonly
   };
 
   return (
-    <div className="flex flex-col">
-      <div className="px-6 pb-2 pt-4">
+    <div className="flex flex-col lg:h-[calc(100dvh-60px)] lg:min-h-[560px]">
+      <div className="shrink-0 px-6 pb-2 pt-4">
         <PageBreadcrumb breadcrumbIndex={3} customTitles={FUNCTION_APP_CRUMBS} />
       </div>
-      <section className="flex flex-col gap-5 px-6 pb-8">
+      <section className="flex min-h-0 flex-1 flex-col gap-5 px-6 pb-4">
         <PageHeader
           className="mb-0 sm:mb-0"
           title={t("PG.TITLE")}

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
@@ -12,13 +12,29 @@ const playground = vi.hoisted(() => ({
   runSchedule: vi.fn(),
   createRequest: vi.fn(),
   updateRequest: vi.fn(),
-  addExample: vi.fn(),
   createFolder: vi.fn(),
   deleteFolder: vi.fn(),
   deleteRequest: vi.fn(),
 }));
 vi.mock("@/modules/logic/function-app/services/function-app.service", () => ({
   get functionAppService() {
+    return service.current;
+  },
+}));
+// The Function BE and gateway call services: the same mock answers them.
+vi.mock("@/modules/logic/function-app/services/function-be.service", () => ({
+  get functionBeService() {
+    return service.current;
+  },
+}));
+vi.mock("@/modules/logic/function-app/services/function-call.service", () => ({
+  get functionCallService() {
+    return service.current;
+  },
+}));
+// Workspace diffs come from the source control service; the same mock answers them.
+vi.mock("@/modules/logic/function-app/components/scm/scm.service", () => ({
+  get scmService() {
     return service.current;
   },
 }));
@@ -32,6 +48,13 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => {
   return { ...actual, useProjectStore: () => ({ selectedProject: { tenantId: "TENANT1", environment: "dev" } }) };
 });
 
+// The page mounts once the project and the user are known.
+vi.mock("@seliseblocks/genesis-os/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@seliseblocks/genesis-os/store")>();
+  const user = { sub: "user-1" };
+  return { ...actual, useAuthStore: (select: (state: { user: typeof user }) => unknown) => select({ user }) };
+});
+
 import { PlaygroundPage } from "@/modules/logic/function-app/pages/playground-page/playground-page";
 
 const SECRET = "secret-token-xyz";
@@ -39,6 +62,7 @@ const CREATE_ORDER = /create-order/;
 const SEND = "Send";
 const ORDER_PATH = "/orders/:id";
 const SEND_ANYWAY = "Send anyway";
+const BEARER_TOKEN = "Signed-in user";
 const files = [
   { path: "functions/create-order.ts", content: "x" },
   { path: ".blocks/functions/create-order.json", content: JSON.stringify({ routes: [{ method: "POST", path: "/orders" }] }) },
@@ -79,7 +103,7 @@ describe("PlaygroundPage", () => {
     playground.getSaved.mockResolvedValue({ folders: [], requests: [] });
     service.current = createServiceMock();
     service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: "a41f9c2bbb" }));
-    service.current.getDiff.mockImplementation((_from?: string | null, to?: string | null) =>
+    service.current.getDiff.mockImplementation(({ to }: { to?: string | null }) =>
       Promise.resolve(to ? files.map((file) => ({ path: file.path, status: "added", oldContent: null, newContent: file.content })) : []),
     );
     service.current.getRunTail.mockResolvedValue({ requestId: "r1", run: null, lines: [], next: 0 });
@@ -135,7 +159,7 @@ describe("PlaygroundPage", () => {
     renderPage();
     await openFunction(/get-order/, ORDER_PATH);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
-    fireEvent.click(await screen.findByText("Bearer token"));
+    fireEvent.click(await screen.findByText(BEARER_TOKEN));
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: SECRET } });
     fireEvent.click(screen.getByRole("button", { name: SEND }));
 
@@ -170,10 +194,150 @@ describe("PlaygroundPage", () => {
     expect(screen.getByText("Nothing ran, so no data changed.")).toBeVisible();
   });
 
+  it("Copy as curl never puts the token in the clipboard", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderPage();
+    await openFunction(/get-order/, ORDER_PATH);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
+    fireEvent.click(await screen.findByText(BEARER_TOKEN));
+    fireEvent.change(screen.getByLabelText("Token"), { target: { value: SECRET } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy as curl (no token)" }));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toMatch(/^curl -X GET /);
+    expect(writeText.mock.calls[0][0]).not.toContain(SECRET);
+  });
+
+  it("Import from curl says what is wrong, then opens the request in a new tab without the sign-in parts", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Import from curl" }));
+    const box = screen.getByLabelText("Import from curl", { selector: "textarea" });
+    fireEvent.change(box, { target: { value: "wget https://example.test/a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText("The command must start with curl.")).toBeVisible();
+
+    const tabCount = () => within(screen.getByRole("tablist", { name: "Open requests", hidden: true })).getAllByRole("tab", { hidden: true }).length;
+    const before = tabCount();
+    fireEvent.change(box, { target: { value: `curl -X POST https://example.test/api/fn/orders -H 'Authorization: Bearer ${SECRET}' -H 'x-tag: pg' -d '{"a":1}'` } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    await waitFor(() => expect(tabCount()).toBe(before + 1));
+    expect(screen.getByLabelText("Address")).toHaveValue("/orders");
+    expect(JSON.stringify({ ...globalThis.localStorage, ...globalThis.sessionStorage })).not.toContain(SECRET);
+  });
+
+  it("Save stores only the request: no tests, settings, token or answer", async () => {
+    playground.send.mockResolvedValue(answer(200));
+    playground.createRequest.mockResolvedValue({ id: "s1", version: 1 });
+    renderPage();
+    await openFunction(/get-order/, ORDER_PATH);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
+    fireEvent.click(await screen.findByText(BEARER_TOKEN));
+    fireEvent.change(screen.getByLabelText("Token"), { target: { value: SECRET } });
+    fireEvent.click(screen.getByRole("button", { name: SEND }));
+    await waitFor(() => expect(playground.send).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByText(/as an example/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Request name"), { target: { value: "One order" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(playground.createRequest).toHaveBeenCalledTimes(1));
+    const saved = playground.createRequest.mock.calls[0][0];
+    expect(saved).not.toHaveProperty("tests");
+    expect(saved).not.toHaveProperty("settings");
+    expect(saved).not.toHaveProperty("examples");
+    expect(JSON.stringify(saved)).not.toContain(SECRET);
+  });
+
+  it("the Auth tab offers only No sign-in and Signed-in user (no cookie sign-in), signed-in first by default", async () => {
+    renderPage();
+    await openFunction(/get-order/, ORDER_PATH);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Auth" }));
+    const group = await screen.findByRole("radiogroup", { name: "Auth" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    expect(within(group).getByRole("radio", { name: /Signed-in user/ })).toBeChecked();
+    expect(screen.queryByText("Signed in as me")).not.toBeInTheDocument();
+  });
+
   it("nothing deployed: points to Deploy instead of the client", async () => {
     service.current.getSettings.mockResolvedValue(settingsFixture({ deployedCommitId: null }));
     renderPage();
     expect(await screen.findByText("Nothing deployed yet")).toBeVisible();
     expect(screen.getByRole("link", { name: "Go to Deploy" })).toBeVisible();
+  });
+
+  describe("while the functions wake up (503 FN_WAKING)", () => {
+    const waking = (retryAfter?: string) => ({
+      ...answer(503),
+      status: 503,
+      statusText: "Service Unavailable",
+      body: '{"code":"FN_WAKING","message":"waking"}',
+      headers: retryAfter ? { "retry-after": retryAfter } : {},
+    });
+    const sendGet = async () => {
+      renderPage();
+      await openFunction(/get-order/, ORDER_PATH);
+      fireEvent.click(screen.getByRole("button", { name: SEND }));
+    };
+
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => vi.useRealTimers());
+
+    it("waits Retry-After and sends the same call again, then shows the final answer", async () => {
+      playground.send.mockResolvedValueOnce(waking("7")).mockResolvedValue(answer(200));
+      await sendGet();
+      expect(await screen.findByText(/Waking up your functions/)).toBeVisible();
+      expect(screen.getByText(/Your call is sent again when they are up/)).toBeVisible();
+      expect(playground.send).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(playground.send).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(playground.send).toHaveBeenCalledTimes(2);
+      expect(playground.send.mock.calls[1][0]).toEqual(playground.send.mock.calls[0][0]);
+      expect(await screen.findByText("200 OK")).toBeVisible();
+    });
+
+    it("Stop ends the waiting and sends nothing more", async () => {
+      playground.send.mockResolvedValue(waking());
+      await sendGet();
+      await screen.findByText(/Waking up your functions/);
+      fireEvent.click(screen.getAllByRole("button", { name: "Stop" })[0]);
+      expect(await screen.findByText("You stopped the call before the answer came.")).toBeVisible();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(playground.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives up after the wake budget with a clear failure and Try again", async () => {
+      playground.send.mockResolvedValue(waking("30"));
+      await sendGet();
+      await screen.findByText(/Waking up your functions/);
+      await vi.advanceTimersByTimeAsync(125_000);
+      expect(await screen.findByText("Your functions did not start in time.")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+      const sent = playground.send.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(playground.send).toHaveBeenCalledTimes(sent);
+    });
+
+    it("any other 503 is a normal result and is not sent again", async () => {
+      playground.send.mockResolvedValue({ ...waking("1"), body: '{"code":"FN_BUSY"}' });
+      await sendGet();
+      expect(await screen.findByText("503 Service Unavailable")).toBeVisible();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(playground.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("no call time limit: a very long wait is never turned into a time-out", async () => {
+      let answerCall: (value: ReturnType<typeof answer>) => void = () => undefined;
+      playground.send.mockReturnValue(new Promise((resolve) => (answerCall = resolve)));
+      await sendGet();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(screen.queryByText("Call failed")).not.toBeInTheDocument();
+      answerCall(answer(200));
+      expect(await screen.findByText("200 OK")).toBeVisible();
+    });
   });
 });

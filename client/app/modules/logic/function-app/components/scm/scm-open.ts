@@ -24,8 +24,10 @@ export const showVersions = (commitId?: string | null) => {
   runCommand(WORKBENCH_COMMANDS.SHOW_VIEW, SCM_IDS.VIEW);
 };
 
-/** The TIMELINE panel tab for one file. */
+/** The File history of one file: the Changes view with its File history section open on that file. */
 export const showFileHistory = (path: string) => {
-  useScmStore.getState().setTimelinePath(path);
-  runCommand(WORKBENCH_COMMANDS.SHOW_PANEL_TAB, SCM_IDS.TIMELINE);
+  const scm = useScmStore.getState();
+  scm.setTimelinePath(path);
+  scm.setHistoryOpen(true);
+  runCommand(WORKBENCH_COMMANDS.SHOW_VIEW, SCM_IDS.VIEW);
 };

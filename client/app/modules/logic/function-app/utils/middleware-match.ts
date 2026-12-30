@@ -1,9 +1,10 @@
 import type { IFunctionEntry, IMiddlewareEntry, MiddlewarePhase } from "@/modules/logic/function-app/types/settings.types";
 
 /**
- * The tenant app's middleware matching (blocks-functions `wrapper/src/shared/middleware-match.ts`): a middleware runs
+ * The tenant app's middleware matching (the one small copy of blocks-functions `matchesFunction`): a middleware runs
  * for a function when its `functions` and `tags` rules both match and the function does not skip it. Checks on the
- * caller, path or method live in the middleware code.
+ * caller, path or method live in the middleware code. The service's `middlewareMatch` cases (`GET /manage/rules`) are
+ * run against this code when the rules load (`ruleMismatches`); a difference shows in the status bar.
  */
 
 const listed = (names: readonly string[] | undefined, fn: IFunctionEntry) => (names ?? []).some((name) => name === fn.id || name === fn.name);

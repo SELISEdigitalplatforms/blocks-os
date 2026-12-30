@@ -52,6 +52,16 @@ describe("getRuntimeEnv", () => {
     expect(getRuntimeEnv("BLOCKS_MONITOR_BASE_URL")).toBe("");
   });
 
+  it("reads the localization AI model selection flag, treating its placeholder as empty (#375)", () => {
+    (window as BlocksWindow).__BLOCKS_ENV__ = {
+      BLOCKS_LOCALIZATION_AI_MODEL_SELECTION: "__BLOCKS_LOCALIZATION_AI_MODEL_SELECTION__",
+    };
+    expect(getRuntimeEnv("BLOCKS_LOCALIZATION_AI_MODEL_SELECTION")).toBe("");
+
+    (window as BlocksWindow).__BLOCKS_ENV__ = { BLOCKS_LOCALIZATION_AI_MODEL_SELECTION: "true" };
+    expect(getRuntimeEnv("BLOCKS_LOCALIZATION_AI_MODEL_SELECTION")).toBe("true");
+  });
+
   describe("self-referential keys", () => {
     it("resolves BLOCKS_OS_BASE_URL from the browser origin, not the injected value", () => {
       restoreOrigin = stubOrigin("https://dev-os-546.blocksdevelopers.com/app/console");

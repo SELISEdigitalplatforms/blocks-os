@@ -97,6 +97,8 @@ namespace Workflow.DomainService.Services
         public Task<string?> CreateBlocksAuthorizationTokenAsync(CancellationToken ct = default)
             => _delegatedTokenProvider.GetTokenAsync(ct);
 
+        public void InvalidateDelegatedToken() => _delegatedTokenProvider.Invalidate(DelegatedTokenContext.Current);
+
         /// <summary>
         /// Pure evaluation of org + roles + permissions rules against the validated caller. Kept for the
         /// webhook's callers and tests; the semantics are those of <see cref="EndpointAccessEvaluator.Evaluate"/>.

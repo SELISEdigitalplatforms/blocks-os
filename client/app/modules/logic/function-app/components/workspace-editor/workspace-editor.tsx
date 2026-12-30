@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import Editor, { DiffEditor, type Monaco, type OnMount } from "@monaco-editor/react";
 import { useTheme } from "@seliseblocks/genesis-os/hooks";
 import { typescriptApi } from "@/modules/logic/lib/monaco-loader";
+import { INDENT_SIZE, registerFormatters } from "@/modules/logic/function-app/components/workspace-editor/format";
 import { installSdkTypes } from "@/modules/logic/function-app/components/problems/monaco-bridge";
+import { registerNavigation, revealPending } from "@/modules/logic/function-app/components/workspace-editor/code-navigation";
+import { WorkspaceModelSync } from "@/modules/logic/function-app/components/workspace-editor/workspace-model-sync";
+import { isOwnedModel, MODEL_ROOT } from "@/modules/logic/function-app/components/workspace-editor/workspace-models";
 
 let configured = false;
 
@@ -17,6 +21,9 @@ const configureTypeScript = (monaco: Monaco) => {
     module: typescript.ModuleKind.ESNext,
     moduleResolution: typescript.ModuleResolutionKind.NodeJs,
     allowNonTsExtensions: true,
+    // As the builder resolves them: files are addressed from the project root, `@lib/*` is `lib/*`.
+    baseUrl: MODEL_ROOT,
+    paths: { "@lib/*": ["lib/*"] },
     esModuleInterop: true,
     noEmit: true,
     lib: ["esnext", "dom"],
@@ -25,8 +32,12 @@ const configureTypeScript = (monaco: Monaco) => {
     noSyntaxValidation: false,
     noSemanticValidation: false,
     // 2307 / 7016 / 2792: imports of `@lib/…` and npm packages resolve in the build, not in the browser.
-    diagnosticCodesToIgnore: [2307, 7016, 2792],
+    // 2580 / 2591 / 2503: Node globals (`Buffer`, `process`, the `NodeJS` namespace). The build checks with the Node types;
+    // the browser has none, so these would be false errors (e.g. migrated code in lib/migrated).
+    diagnosticCodesToIgnore: [2307, 7016, 2792, 2580, 2591, 2503],
   });
+  // The worker knows every project file model (not only the ones an editor shows): definitions, references and rename cross files.
+  typescript.typescriptDefaults.setEagerModelSync(true);
   // The typed SDK, so `FnContext` and the other author types are global in the editor; the build checks the real one.
   installSdkTypes(monaco);
 };
@@ -37,7 +48,11 @@ const BASE_OPTIONS = {
   automaticLayout: true,
   fontSize: 13,
   lineHeight: 20,
-  tabSize: 2,
+  tabSize: INDENT_SIZE,
+  insertSpaces: true,
+  detectIndentation: false,
+  formatOnType: false,
+  formatOnPaste: false,
   stickyScroll: { enabled: true },
   bracketPairColorization: { enabled: true },
 } as const;
@@ -71,6 +86,18 @@ const registerQuickFix = (monaco: Monaco) => {
   });
 };
 
+/**
+ * One Monaco model exists per file path and every editor on that file shares it. The editor wrapper disposes the model
+ * when its editor closes, which blanked the other side of a split; so the wrapper keeps models, and this drops a model
+ * only when no editor shows it any more (a count, checked after the closing editor has detached). A model the workspace
+ * keeps for code navigation (see workspace-models) is not dropped here; it goes when the last editor lets go.
+ */
+export const releaseModel = (monaco: Pick<Monaco, "editor">, model: { isDisposed: () => boolean; dispose: () => void; uri?: { toString: () => string } }) => {
+  if (model.isDisposed() || isOwnedModel(model)) return;
+  const stillShown = monaco.editor.getEditors().some((editor) => editor.getModel() === model);
+  if (!stillShown) model.dispose();
+};
+
 /** Where each package is imported: 1-based line and the columns of its name inside the quotes. */
 export const importLocations = (code: string, names: readonly string[]) =>
   code.split("\n").flatMap((line, index) => {
@@ -98,6 +125,8 @@ interface IWorkspaceEditorProps {
   ariaLabel?: string;
   /** Marks imports of packages that are not installed, with an "Add package" quick fix. */
   packages?: IPackageQuickFix;
+  /** Gives the TypeScript service every project file (Go to Definition, References, Rename across files); for workbench editors. */
+  navigation?: boolean;
   /** Monaco theme name; by default the OS light or dark theme. */
   theme?: string;
   /** Extra editor options (fonts, minimap, …) over the defaults. */
@@ -117,6 +146,7 @@ export const WorkspaceEditor = ({
   height = "100%",
   ariaLabel,
   packages,
+  navigation,
   theme,
   options,
   beforeMount,
@@ -155,25 +185,47 @@ export const WorkspaceEditor = ({
     };
   }, [mounted, missingKey, value]);
 
+  // On close, the file's model goes only when this was the last editor showing it.
+  useEffect(() => {
+    if (!mounted) return undefined;
+    const { editor, monaco } = mounted;
+    let model = editor.getModel();
+    const follow = editor.onDidChangeModel(() => {
+      model = editor.getModel();
+    });
+    return () => {
+      follow.dispose();
+      const closing = model;
+      if (closing) setTimeout(() => releaseModel(monaco, closing), 0);
+    };
+  }, [mounted]);
+
   return (
-    <Editor
-      path={`file:///${path}`}
-      language={language}
-      value={value}
-      height={height}
-      theme={theme ?? (resolvedTheme === "dark" ? "vs-dark" : "vs")}
-      beforeMount={(monaco) => {
-        configureTypeScript(monaco);
-        registerQuickFix(monaco);
-        beforeMount?.(monaco);
-      }}
-      onMount={(editor, monaco) => {
-        setMounted({ editor, monaco });
-        onMount?.(editor, monaco);
-      }}
-      onChange={(next) => onChange?.(next ?? "")}
-      options={{ ...BASE_OPTIONS, ...options, readOnly, ariaLabel }}
-    />
+    <>
+      {navigation && mounted && <WorkspaceModelSync monaco={mounted.monaco} />}
+      <Editor
+        keepCurrentModel
+        path={`file:///${path}`}
+        language={language}
+        value={value}
+        height={height}
+        theme={theme ?? (resolvedTheme === "dark" ? "vs-dark" : "vs")}
+        beforeMount={(monaco) => {
+          configureTypeScript(monaco);
+          registerQuickFix(monaco);
+          registerFormatters(monaco);
+          registerNavigation(monaco);
+          beforeMount?.(monaco);
+        }}
+        onMount={(editor, monaco) => {
+          setMounted({ editor, monaco });
+          revealPending(editor, path);
+          onMount?.(editor, monaco);
+        }}
+        onChange={(next) => onChange?.(next ?? "")}
+        options={{ ...BASE_OPTIONS, ...options, readOnly, ariaLabel }}
+      />
+    </>
   );
 };
 

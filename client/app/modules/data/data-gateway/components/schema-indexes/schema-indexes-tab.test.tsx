@@ -20,17 +20,14 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { SchemaIndexesTab } from "@/modules/data/data-gateway/components/schema-indexes/schema-indexes-tab";
+import { WithGrants } from "@/test-utils/test-providers/feature-access";
 
 const fields = [{ name: "email" }, { name: "lastName" }, { name: "age" }];
 
 function renderTab(schemaType = 1) {
   return render(
     <TooltipProvider>
-      <SchemaIndexesTab
-        schemaDefinitionItemId="schema-1"
-        schemaType={schemaType}
-        fields={fields}
-      />
+      <SchemaIndexesTab schemaDefinitionItemId="schema-1" schemaType={schemaType} fields={fields} />
     </TooltipProvider>,
   );
 }
@@ -240,5 +237,33 @@ describe("SchemaIndexesTab", () => {
 
     await waitFor(() => expect(showErrorToast).toHaveBeenCalled());
     expect(screen.getByText("email_1")).toBeInTheDocument();
+  });
+});
+
+describe("SchemaIndexesTab access (SPEC37 H13)", () => {
+  it("view only: no Add index", () => {
+    useSchemaIndexes.mockReturnValue({ data: { data: { indexes: [] } }, isLoading: false });
+    render(
+      <WithGrants grants={["data-gateway::view"]}>
+        <TooltipProvider>
+          <SchemaIndexesTab schemaDefinitionItemId="schema-1" schemaType={1} fields={fields} />
+        </TooltipProvider>
+      </WithGrants>,
+    );
+    expect(screen.queryByRole("button", { name: /Add index/i })).toBeNull();
+  });
+});
+
+describe("SchemaIndexesTab access with edit (SPEC37 H13)", () => {
+  it("data-gateway::edit brings Add index", () => {
+    useSchemaIndexes.mockReturnValue({ data: { data: { indexes: [] } }, isLoading: false });
+    render(
+      <WithGrants grants={["data-gateway::edit"]}>
+        <TooltipProvider>
+          <SchemaIndexesTab schemaDefinitionItemId="schema-1" schemaType={1} fields={fields} />
+        </TooltipProvider>
+      </WithGrants>,
+    );
+    expect(screen.getByRole("button", { name: /Add index/i })).toBeInTheDocument();
   });
 });

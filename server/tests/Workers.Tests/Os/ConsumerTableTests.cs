@@ -8,7 +8,7 @@ using Moq;
 
 namespace Workers.Tests.OsHost;
 
-/// <summary>Os.Worker equals the old os worker: its 13 consumers, its queues and topic (§9.1), its Genesis name.</summary>
+/// <summary>Os.Worker equals the old os worker (its 13 consumers, its queues and topic, §9.1, its Genesis name) plus the transfer jobs (story #258).</summary>
 public class ConsumerTableTests
 {
     public static readonly string[] ConsumedMessages =
@@ -17,6 +17,8 @@ public class ConsumerTableTests
         "UpdateResourceUsageCommand_Identifier", "CreateUserByEmailPostEvent", "MigrationCompletionEvent",
         "BuiltInNotificationConfigurationChangedEvent", "EmailTemplateCopyCommand", "EmailTemplateDeleteCommand",
         "BlocksAction", "WebhookFanOutRetry", "WebhookDeliveryJob",
+        // Story #258: the os transfer jobs (mail templates, notification configurations).
+        "DataTransferJobMessage",
     ];
 
     // Names verbatim; the topic is bound like a queue on RabbitMQ.
@@ -29,6 +31,7 @@ public class ConsumerTableTests
         "blocks_os_email_template_listener",
         "blocks_os_action_webhook_listener",
         "blocks_os_webhook_delivery_listener",
+        "blocks_os_data_transfer_listener",
     ];
 
     private const string Topic = "blocks_migration_topic";
@@ -44,14 +47,14 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Consumer_table_is_the_13_consumers_of_the_old_worker()
+    public void Consumer_table_is_the_13_consumers_of_the_old_worker_and_the_transfer_jobs()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "os");
 
         var routes = new RoutingTable(built.Services).Routes;
 
         routes.Keys.Should().BeEquivalentTo(ConsumedMessages);
-        routes.Should().HaveCount(13);
+        routes.Should().HaveCount(14);
     }
 
     [Fact]
@@ -77,13 +80,17 @@ public class ConsumerTableTests
     }
 
     [Fact]
-    public void Hosted_services_are_exactly_the_periodic_ping_and_the_notification_worker()
+    public void Hosted_services_are_exactly_the_periodic_ping_the_notification_worker_and_the_transfer_services()
     {
         using var built = WorkerHostFactory.BuildFor<global::Worker.Program>(modules: "os");
 
-        // NotificationWorker comes from AddBlocksNotifications (Genesis), as in the old host.
-        built.HostedServiceTypes.Select(t => t!.FullName).Should()
-            .Equal(typeof(PeriodicPingBackgroundService).FullName, "Blocks.Genesis.Notifications.NotificationWorker");
+        // NotificationWorker comes from AddBlocksNotifications (Genesis), as in the old host; for the transfer jobs
+        // (story #258) the heavy-job gate check and the one-handler-per-area check.
+        built.HostedServiceTypes.Select(t => t!.FullName).Should().Equal(
+            typeof(PeriodicPingBackgroundService).FullName,
+            "Blocks.Genesis.Notifications.NotificationWorker",
+            typeof(Blocks.Hosting.Workers.HeavyJobGateCheck).FullName,
+            "Blocks.DataTransfer.Jobs.TransferHandlerStartupCheck");
         built.HostedServiceTypes.Should().NotContain(typeof(Os.Worker.RestoreUnfinishedProjectBackgroundService));
     }
 
@@ -107,7 +114,7 @@ public class ConsumerTableTests
             .Where(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IConsumer<>))
             .Select(d => d.ServiceType)
             .ToList();
-        consumerTypes.Should().HaveCount(13);
+        consumerTypes.Should().HaveCount(14);
 
         // Each type's router, and behind it the handler of every queue it routes.
         foreach (var serviceType in consumerTypes.Concat(built.RoutedHandlers.Values.SelectMany(r => r.Values)).Distinct())

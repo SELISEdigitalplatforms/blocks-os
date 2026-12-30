@@ -125,4 +125,36 @@ describe("tenant query scope", () => {
     expect(tenantScopedQueryKeyHashFn(key)).toBe(a);
     expect(a).toBe(hashKey(key));
   });
+
+  // PlatformBannerStack: banners are the same for every tenant, so neither a project switch nor the first tenant
+  // change after a page load may refetch or cancel them.
+  it("leaves the live platform banner key unscoped and never treats it as another tenant's", () => {
+    const key = ["platform-banners", "active", "blocks-os"];
+    expect(isTenantAgnosticQueryKey(key)).toBe(true);
+
+    impersonateState.originalTenantId = null;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { queryKeyHashFn: tenantScopedQueryKeyHashFn } },
+    });
+    queryClient.setQueryData(key, []);
+    impersonateState.originalTenantId = "console-tenant";
+    impersonate("tenant-a");
+    const banners = queryClient.getQueryCache().find({ queryKey: key });
+
+    expect(banners).toBeDefined();
+    expect(isForeignTenantQuery(banners!)).toBe(false);
+    expect(tenantScopedQueryKeyHashFn(key)).toBe(hashKey(key));
+  });
+
+  it("keeps the platform admin's banner keys tenant scoped", () => {
+    const adminKey = ["identifier", "platform-admin", "banners", "list"];
+    expect(isTenantAgnosticQueryKey(adminKey)).toBe(false);
+    expect(isTenantAgnosticQueryKey(["identifier", "platform-banners"])).toBe(false);
+
+    impersonate("tenant-a");
+    const a = tenantScopedQueryKeyHashFn(adminKey);
+    impersonate("tenant-b");
+
+    expect(tenantScopedQueryKeyHashFn(adminKey)).not.toBe(a);
+  });
 });

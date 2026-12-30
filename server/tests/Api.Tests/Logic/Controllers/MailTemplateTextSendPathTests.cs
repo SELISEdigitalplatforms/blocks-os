@@ -34,10 +34,10 @@ namespace Api.Tests.Logic.Controllers
         {
             BlocksContext.SetContext(BlocksContext.Create("t1", [], "caller-user", true, "/api/mail", "default", DateTime.UtcNow.AddMinutes(5),
                 Caller, [], "caller", "", "Caller", "token", "t1"));
-            _repository.Setup(r => r.GetEmailAdressOfUsers(It.IsAny<IEnumerable<string>>()))
+            _repository.Setup(r => r.GetRecipientsOfUsers(It.IsAny<IEnumerable<string>>()))
                 .ReturnsAsync((IEnumerable<string> users) => users?.ToList() ?? []);
             ServeTemplateAndConfiguration();
-            _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(true);
+            _sender.Setup(s => s.ProcessSendMailAsync(It.IsAny<MailToBeSent>())).ReturnsAsync(MailSendResult.Success());
         }
 
         public void Dispose() => BlocksContext.ClearContext();

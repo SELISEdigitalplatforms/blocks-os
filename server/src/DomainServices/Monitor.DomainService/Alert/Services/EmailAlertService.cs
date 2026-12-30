@@ -33,8 +33,9 @@ namespace Monitor.DomainService.Alert.Services
                     monitorConfiguration.Name,
                     monitorConfiguration.Url);
 
-                _logger.LogInformation("Sending email to: {Emails}",
-                    string.Join(", ", monitorConfiguration.Emails));
+                // Recipients are logged by their position in the monitor's list, never by address.
+                _logger.LogInformation("Sending email to {RecipientCount} recipients",
+                    monitorConfiguration.Emails.Count);
 
                 string templateName = incident.IsResolved ?
                     "AlertResolved" : "AlertIncident";
@@ -74,32 +75,35 @@ namespace Monitor.DomainService.Alert.Services
 
                 bool allSuccess = true;
 
+                int recipientNumber = 0;
+
                 foreach (string email in monitorConfiguration.Emails)
                 {
+                    recipientNumber++;
                     bool sent = false;
 
                     _logger.LogInformation(
-                        "Sending {TemplateName} email to {Email} for monitor {MonitorName}",
+                        "Sending {TemplateName} email to recipient {RecipientNumber} for monitor {MonitorName}",
                         templateName,
-                        email,
+                        recipientNumber,
                         monitorConfiguration.Name);
 
                     if (mailConfig.SmtpClient == 0)
                     {
-                        sent = await SendUsingMailKitAsync(template, mailConfig, email, variables);
+                        sent = await SendUsingMailKitAsync(template, mailConfig, email, recipientNumber, monitorConfiguration.Name, variables);
                     }
                     else
                     {
-                        sent = await SendUsingSystemSmtpAsync(template, mailConfig, email, variables);
+                        sent = await SendUsingSystemSmtpAsync(template, mailConfig, email, recipientNumber, monitorConfiguration.Name, variables);
                     }
 
                     if (!sent)
                         allSuccess = false;
 
                     _logger.LogInformation(
-                        "Finished {TemplateName} email delivery to {Email} for monitor {MonitorName} with result {Result}",
+                        "Finished {TemplateName} email delivery to recipient {RecipientNumber} for monitor {MonitorName} with result {Result}",
                         templateName,
-                        email,
+                        recipientNumber,
                         monitorConfiguration.Name,
                         sent);
                 }
@@ -155,6 +159,8 @@ namespace Monitor.DomainService.Alert.Services
             EmailTemplate template,
             MailServerConfiguration config,
             string toEmail,
+            int recipientNumber,
+            string monitorName,
             Dictionary<string, string> variables)
         {
             try
@@ -190,14 +196,15 @@ namespace Monitor.DomainService.Alert.Services
 
                 await client.SendMailAsync(mail);
 
-                _logger.LogInformation("Sent using System.Net SMTP → {Email}", toEmail);
+                _logger.LogInformation("Sent using System.Net SMTP → recipient {RecipientNumber} for monitor {MonitorName}", recipientNumber, monitorName);
                 return true;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex,
-                    "System SMTP failed for {Email}",
-                    toEmail);
+                    "System SMTP failed for recipient {RecipientNumber} of monitor {MonitorName}",
+                    recipientNumber,
+                    monitorName);
 
                 return false;
             }
@@ -207,6 +214,8 @@ namespace Monitor.DomainService.Alert.Services
             EmailTemplate template,
             MailServerConfiguration config,
             string toEmail,
+            int recipientNumber,
+            string monitorName,
             Dictionary<string, string> variables)
         {
             try
@@ -238,14 +247,15 @@ namespace Monitor.DomainService.Alert.Services
                 await smtp.SendAsync(message);
                 await smtp.DisconnectAsync(true);
 
-                _logger.LogInformation("Sent using MailKit → {Email}", toEmail);
+                _logger.LogInformation("Sent using MailKit → recipient {RecipientNumber} for monitor {MonitorName}", recipientNumber, monitorName);
                 return true;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex,
-                    "MailKit failed for {Email}",
-                    toEmail);
+                    "MailKit failed for recipient {RecipientNumber} of monitor {MonitorName}",
+                    recipientNumber,
+                    monitorName);
 
                 return false;
             }

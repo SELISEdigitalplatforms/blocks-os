@@ -9,6 +9,27 @@
   {
     "area": "localization",
     "method": "GET",
+    "template": "api/Assistant/Models",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/AssistantController.cs (AssistantController, AI model setting #375)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
+    "template": "api/Assistant/Settings",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/AssistantController.cs (AssistantController, AI model setting #375)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Assistant/Settings",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/AssistantController.cs (AssistantController, AI model setting #375)"
+  },
+  {
+    "area": "localization",
+    "method": "GET",
     "template": "api/Config/GetCloudWebHook",
     "anonymous": false,
     "source": "blocks-localization/server/Api/Controllers/ConfigController.cs (ConfigController)"
@@ -453,5 +474,61 @@
     "template": "swagger/v1/swagger.json",
     "anonymous": true,
     "source": "Genesis ConfigureMicroserviceMiddleware UseSwagger/UseSwaggerUI (SwaggerOptions in blocks-localization/server/Api/appsettings.json, Version v1, default swagger route prefix); mapped before auth"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/GlossaryTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/GlossaryTransferController.cs (GlossaryTransferController, shared transfer #258)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/GlossaryTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/GlossaryTransferController.cs (GlossaryTransferController, shared transfer #258)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/GlossaryTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/GlossaryTransferController.cs (GlossaryTransferController, shared transfer #258)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/GlossaryTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/GlossaryTransferController.cs (GlossaryTransferController, shared transfer #258)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/LocalizationTransfer/Export",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/LocalizationTransferController.cs (LocalizationTransferController, shared transfer #258)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/LocalizationTransfer/ImportUploadUrl",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/LocalizationTransferController.cs (LocalizationTransferController, shared transfer #258)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/LocalizationTransfer/ImportPreview",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/LocalizationTransferController.cs (LocalizationTransferController, shared transfer #258)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/LocalizationTransfer/ImportApply",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/LocalizationTransferController.cs (LocalizationTransferController, shared transfer #258)"
   }
 ]

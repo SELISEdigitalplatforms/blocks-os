@@ -22,5 +22,8 @@ namespace Workflow.DomainService.Transfer
 
         // Apply row reason.
         public const string CreateNotAllowed = "CREATE_NOT_ALLOWED";
+
+        // Apply row reason of an updated row whose new version could not be published (the draft is updated).
+        public const string PublishFailed = "PUBLISH_FAILED";
     }
 }

@@ -7,7 +7,7 @@ vi.mock("@seliseblocks/genesis-os", () => ({
 }));
 const session = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("@/lib/http-client", () => ({
-  getRuntimeEnv: (key: string) => (key === "BLOCKS_FUNCTIONS_BASE_URL" ? "https://blocks.test/" : ""),
+  getRuntimeEnv: (key: string) => ({ BLOCKS_FUNCTIONS_BASE_URL: "https://blocks.test/", BLOCKS_X_BLOCKS_KEY: "ROOTKEY" })[key] ?? "",
   api: { logic: { withSessionLock: (fn: () => Promise<void>) => fn(), refreshWithinSessionLock: () => session.refresh() } },
 }));
 
@@ -28,7 +28,7 @@ describe("fn-service client", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("CallsTheProjectPath_WithTheProjectKeyAndTheSession", async () => {
+  it("CallsTheManagePath_WithTheRootKeyAndTheSession_LikeEveryConsoleCall", async () => {
     fetchMock.mockResolvedValue(json(202, { deployId: "d1" }));
 
     const answer = await fnRequest<{ deployId: string }>("/deploys", { method: "POST", body: { commitId: "c1" } });
@@ -38,7 +38,7 @@ describe("fn-service client", () => {
     expect(url).toBe("https://blocks.test/api/fn/manage/deploys");
     expect(init?.method).toBe("POST");
     expect(init?.credentials).toBe("include");
-    expect((init?.headers as Record<string, string>)["x-blocks-key"]).toBe("PROJ1");
+    expect((init?.headers as Record<string, string>)["x-blocks-key"]).toBe("ROOTKEY");
     expect(init?.body).toBe(JSON.stringify({ commitId: "c1" }));
   });
 
@@ -70,6 +70,20 @@ describe("fn-service client", () => {
     fetchMock.mockResolvedValue(json(409, { code: "FN_TENANT_CONFLICT", message: "Another change is running." }));
 
     expect(errorInfo(await fnRequest("/rollback", { method: "POST" }).catch((error: unknown) => error))).toMatchObject({ status: 409, message: "Another change is running." });
+  });
+
+  it("DeployRefusals_KeepTheRunningDeployAndTheRetryTime", async () => {
+    const active = { deployId: "d7", kind: "deploy", status: "running", stage: "building", createdAt: "2026-12-11T10:00:00Z" };
+    fetchMock.mockResolvedValueOnce(json(409, { code: "FN_DEPLOY_IN_PROGRESS", message: "A deploy is already running for this project.", activeDeploy: active }));
+    const busy = (await fnRequest("/deploys", { method: "POST", body: { commitId: "c1" } }).catch((error: unknown) => error)) as FnServiceError;
+    expect(busy.activeDeploy).toEqual(active);
+    expect(errorInfo(busy)).toMatchObject({ status: 409, code: "FN_DEPLOY_IN_PROGRESS", message: "A deploy is already running for this project." });
+
+    const limited = new Response(JSON.stringify({ code: "FN_DEPLOY_RATE_LIMIT", message: "This project has reached 20 builds in the last hour." }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "120" } });
+    fetchMock.mockResolvedValueOnce(limited);
+    const error = (await fnRequest("/deploys", { method: "POST", body: { commitId: "c1" } }).catch((error: unknown) => error)) as FnServiceError;
+    expect(error.retryAfterSeconds).toBe(120);
+    expect(errorInfo(error).message).toBe("This project has reached 20 builds in the last hour.");
   });
 
   it("NoAnswer_IsStatus0_WithAClearText", async () => {

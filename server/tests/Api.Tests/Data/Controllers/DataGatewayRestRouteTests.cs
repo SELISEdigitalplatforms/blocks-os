@@ -634,7 +634,7 @@ public sealed class DataGatewayRestRoutingTests(DataGatewayRestRoutingTests.Host
         }
 
         // Genesis's ApiRoutePrefixConvention: "api/" in front of every controller template.
-        private sealed class ApiPrefixConvention : IApplicationModelConvention
+        internal sealed class ApiPrefixConvention : IApplicationModelConvention
         {
             private readonly AttributeRouteModel _prefix = new(new RouteAttribute("api"));
 

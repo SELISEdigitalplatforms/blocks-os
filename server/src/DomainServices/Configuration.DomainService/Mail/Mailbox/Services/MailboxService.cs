@@ -12,7 +12,8 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
             MailStatus.Bounced,
             MailStatus.Complained,
             MailStatus.Rejected,
-            MailStatus.Received
+            MailStatus.Received,
+            MailStatus.Failed
         ];
 
         /// <summary>
@@ -20,6 +21,9 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
         /// Above it the page offers only the source download.
         /// </summary>
         internal const int PreviewMaxLength = 8_388_608;
+
+        /// <summary>The 400 text for a page below 1, the same on GetTemplates (story #373 §6.2).</summary>
+        public const string PageNumberError = "PageNumber must be 1 or greater.";
 
         private readonly IMailboxRepository _mailboxRepository;
 
@@ -30,18 +34,28 @@ namespace Configuration.DomainService.Mail.Mailbox.Services
 
         public async Task<GetMailBoxMailsResponse> GetMailBoxMailsAsync(GetMailBoxMailsRequest request)
         {
+            // Every field error at once, before any read (story #373 C2, C3).
+            var errors = new Dictionary<string, string>();
+            if (request.PageNumber < 1)
+            {
+                // 1-based (story #373): page 0 or below is refused; an omitted page is 1 (the request default).
+                errors.Add(nameof(GetMailBoxMailsRequest.PageNumber), PageNumberError);
+            }
+
             if (!string.IsNullOrEmpty(request.Status) &&
                 (!Enum.TryParse<MailStatus>(request.Status, true, out var status) ||
                  !AllowedFilterStatuses.Contains(status)))
             {
                 var allowed = string.Join(", ", AllowedFilterStatuses);
+                errors.Add(nameof(GetMailBoxMailsRequest.Status), $"Invalid status: {request.Status}. Allowed values are: {allowed}");
+            }
+
+            if (errors.Count > 0)
+            {
                 return new GetMailBoxMailsResponse
                 {
                     IsSuccess = false,
-                    Errors = new Dictionary<string, string>
-                    {
-                        { "Status", $"Invalid status: {request.Status}. Allowed values are: {allowed}" }
-                    }
+                    Errors = errors
                 };
             }
 

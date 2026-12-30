@@ -196,7 +196,9 @@ test.describe("Glossary — UX revamp and bulk re-check (SPEC8)", () => {
           await expect(page.getByText("No glossaries yet", { exact: true })).toBeVisible({
             timeout: 15_000,
           });
-          await expect(page.getByRole("table").getByRole("button")).toHaveCount(0);
+          // The empty state has no row actions. The header keeps its sort buttons (Name, Last updated;
+          // glossary-table.tsx since d7b38645), so only the body is checked.
+          await expect(page.getByRole("table").locator("tbody").getByRole("button")).toHaveCount(0);
           await glossary.openNewGlossaryDialog();
           await glossary.cancelEditor();
         } finally {

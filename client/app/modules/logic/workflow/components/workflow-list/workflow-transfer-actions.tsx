@@ -1,52 +1,52 @@
-import { Download, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { Download, FolderInput, Loader2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
-import { Button } from "@/components/ui-kits/button/button";
+import { TransferIconButton } from "@/components/data-transfer";
+import { WorkflowImportDialog } from "@/modules/logic/workflow/components/workflow-import-dialog";
 import { useWorkflowExport } from "@/modules/logic/workflow/hooks/use-workflow-transfer";
 
 type Props = {
   /** The workflows selected on this page. */
   selectedIds: string[];
-  /** False when the list is empty. */
-  canExportAll: boolean;
 };
 
-/** The list header's transfer buttons: Export selected (n), Export all. */
-export const WorkflowTransferActions = ({ selectedIds, canExportAll }: Props) => {
+/**
+ * The list header's transfer buttons, with an icon and a label: Import, and Export, which exports the
+ * selected workflows and is disabled while none is selected.
+ */
+export const WorkflowTransferActions = ({ selectedIds }: Props) => {
   const { t } = useT("logic.workflow");
+  const [importOpen, setImportOpen] = useState(false);
   const { startExport, pendingSelection } = useWorkflowExport();
-  const exportingSelected = !!pendingSelection && "workflowIds" in pendingSelection;
-  const exportingAll = !!pendingSelection && "all" in pendingSelection;
-  const icon = (running: boolean) =>
-    running ? (
-      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-    ) : (
-      <Download className="h-4 w-4" aria-hidden="true" />
-    );
+  const count = selectedIds.length;
 
   return (
     <>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="gap-2 text-primary hover:text-primary"
-        disabled={!selectedIds.length || exportingSelected}
+      <TransferIconButton
+        label={t("IMPORT_WORKFLOW.IMPORT")}
+        text={t("IMPORT_WORKFLOW.IMPORT")}
+        icon={<FolderInput className="h-3.5 w-3.5" aria-hidden="true" />}
+        onClick={() => setImportOpen(true)}
+      />
+      <TransferIconButton
+        label={
+          count
+            ? t("WORKFLOW_TRANSFER.EXPORT_SELECTED", { count })
+            : t("WORKFLOW_TRANSFER.SELECT_TO_EXPORT")
+        }
+        icon={
+          pendingSelection ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          )
+        }
+        text={t("WORKFLOW_TRANSFER.EXPORT")}
+        count={count}
+        disabled={!count || !!pendingSelection}
         onClick={() => void startExport({ workflowIds: selectedIds })}
-      >
-        {icon(exportingSelected)}
-        {t("WORKFLOW_TRANSFER.EXPORT_SELECTED", { count: selectedIds.length })}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="gap-2 text-primary hover:text-primary"
-        disabled={!canExportAll || exportingAll}
-        onClick={() => void startExport({ all: true })}
-      >
-        {icon(exportingAll)}
-        {t("WORKFLOW_TRANSFER.EXPORT_ALL")}
-      </Button>
+      />
+      <WorkflowImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </>
   );
 };

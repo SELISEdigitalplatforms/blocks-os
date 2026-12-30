@@ -7,7 +7,7 @@ import { FUNCTION_APP_MODULE } from "@/modules/logic/function-app/constants/func
 import { monacoThemeData, monacoThemeName, THEMES } from "@/modules/logic/function-app/components/workbench/state/themes";
 import { useWorkbenchTheme } from "@/modules/logic/function-app/components/workbench/state/use-workbench-theme";
 import { useCommit, useWorkspace } from "@/modules/logic/function-app/hooks/use-workspace";
-import { formatRelativeTime } from "@/modules/logic/functions/utils/format";
+import { formatRelativeTime } from "@/modules/logic/lib/format";
 import {
   conflictCount,
   parseConflicts,

@@ -58,7 +58,8 @@ public static class OrderToMongoSortConverter
     {
         if (order is null || order.Count == 0) return null;
 
-        var allowedFields = schema.Fields.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Exact case, as MongoDB matches names: another case is another stored field, which the schema does not declare.
+        var allowedFields = schema.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         var sortDoc = new BsonDocument();
 
         foreach (var item in order)

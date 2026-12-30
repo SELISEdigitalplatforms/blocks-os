@@ -57,6 +57,7 @@ import { useNarrowContainer } from "@blocks-idp/data-access/gateway/hooks/use-na
 import { useTransientStatus } from "@blocks-idp/data-access/gateway/hooks/use-transient-status";
 import { AccessEffectLine } from "./access-effect-line";
 import { AccessPresetList } from "./access-preset-list";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const I18N_MODULE = "os.idp.gateway";
 
@@ -342,6 +343,10 @@ export const SchemaAccessControlView = forwardRef<
   const { mutateAsync: updatePolicy } = useUpdatePolicy();
   const referenceSchemas = usePlatformReferenceSchemas();
   const systemOnlyReason = useSystemOnlyReason();
+  const can = useCan();
+  // SPEC37 Appendix B: policies need data-gateway::edit or data-access::manage; without either the
+  // rules can be read, not changed.
+  const canChangePolicies = can("data-gateway", "edit") || can("data-access", "manage");
 
   // Fetch when access is custom, including first paint (selectedAccessType is still "" until useEffect).
   // Also fetch when defaultAccessLevel is unknown and we haven't yet determined the type.
@@ -575,7 +580,7 @@ export const SchemaAccessControlView = forwardRef<
     // Policies and security levels are system-user only. A disabled fieldset switches off every
     // button and field inside it, so a limited caller can read the rules but not change them.
     <fieldset
-      disabled={Boolean(systemOnlyReason)}
+      disabled={Boolean(systemOnlyReason) || !canChangePolicies}
       className="m-0 flex min-h-0 min-w-0 flex-1 flex-col gap-4 border-0 p-0"
     >
       {systemOnlyReason && (

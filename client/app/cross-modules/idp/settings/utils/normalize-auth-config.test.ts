@@ -18,8 +18,7 @@ describe("normalizeAuthConfigResponse", () => {
       allowedGrantTypes: null as unknown as string[],
       getNumberOfWrongAttemptsToLockTheAccount: null as unknown as number,
       accountLockDurationInMinutes: null as unknown as number,
-      publicCertificatePath:
-        "https://blocksdev.blob.core.windows.net/***REMOVED***/cert.pfx",
+      publicCertificatePath: "https://blocksdev.blob.core.windows.net/***REMOVED***/cert.pfx",
       accountActivationPath: null as unknown as string,
       accountVerificationPath: null as unknown as string,
       recoverAccountPath: null as unknown as string,
@@ -65,6 +64,16 @@ describe("normalizeAuthConfigResponse", () => {
     expect(normalizeAuthConfigResponse({ ConfirmSsoSignUp: false }).confirmSsoSignUp).toBe(false);
     expect(normalizeAuthConfigResponse({ confirmSsoSignUp: true }).confirmSsoSignUp).toBe(true);
     expect(normalizeAuthConfigResponse({}).confirmSsoSignUp).toBe(true);
+  });
+
+  it("#414 C10: reads emailFirstSignIn in either casing and treats absent or non-boolean as off", () => {
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: true }).emailFirstSignIn).toBe(true);
+    expect(normalizeAuthConfigResponse({ EmailFirstSignIn: true }).emailFirstSignIn).toBe(true);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: false }).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({}).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: null }).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: "true" }).emailFirstSignIn).toBe(false);
+    expect(normalizeAuthConfigResponse({ emailFirstSignIn: 1 }).emailFirstSignIn).toBe(false);
   });
 
   it("defaults collectPasswordOnActivation to true when the server omits it", () => {

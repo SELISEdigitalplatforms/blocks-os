@@ -18,11 +18,15 @@ import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { Plus, Loader2, Notebook, LayoutTemplate, Smartphone } from "lucide-react";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
 import { useNotificationNavigation } from "@/cross-modules/communication/notification/hooks/use-notification-navigation";
+import { NotificationConfigTransferActions } from "@/cross-modules/communication/notification/components/notification-config-transfer-actions";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { useScopedPath } from "@seliseblocks/genesis-os/hooks";
 import { EmailOrganizationPicker } from "@blocks-communication/mail/components/email-service/email-organization-picker/email-organization-picker";
 import { ADD_WEBHOOK_QUERY_KEY } from "@/cross-modules/webhooks/constants/webhooks.constant";
 import { useGetWebhooks } from "@/cross-modules/webhooks/hooks/use-webhooks";
+import { WebhookTransferActions } from "@/cross-modules/webhooks/components/webhook-transfer-actions";
+import { ActionTransferActions } from "@/cross-modules/actions/components/action-transfer-actions";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 const KEY_ADD_CONFIGURATION = "SECRET_MANAGEMENT.ADD_CONFIGURATION";
 
@@ -51,8 +55,10 @@ function SecretManagementHeaderActions({
   const brandingHeader = useOidcBrandingHeaderOptional();
   const navigate = useNavigate();
   const scoped = useScopedPath();
+  // Header actions only for a member holding the operation they need (SPEC37 H13).
+  const can = useCan();
 
-  if (isOidcBranding && brandingHeader?.actions) {
+  if (isOidcBranding && brandingHeader?.actions && can("oidc", "manage")) {
     const { onSave, onUndo, isBusy, isDirty, isValid } = brandingHeader.actions;
     return (
       <>
@@ -81,7 +87,7 @@ function SecretManagementHeaderActions({
 
   return (
     <>
-      {!isOidcBranding && currentPath === "oidc" && (
+      {!isOidcBranding && currentPath === "oidc" && can("oidc", "manage") && (
         <>
           <Button
             type="button"
@@ -95,7 +101,7 @@ function SecretManagementHeaderActions({
           <CreateOIDC />
         </>
       )}
-      {currentPath === "client-credentials" && (
+      {currentPath === "client-credentials" && can("client-credentials", "manage") && (
         <Button size="sm" onClick={() => setIsClientCredentialOpen(true)}>
           <Plus className="h-5 w-5" />
           <span className="sr-only sm:not-sr-only sm:ml-2.5 sm:text-sm sm:whitespace-nowrap">
@@ -103,7 +109,7 @@ function SecretManagementHeaderActions({
           </span>
         </Button>
       )}
-      {currentPath === "identity-providers" && (
+      {currentPath === "identity-providers" && can("identity-providers", "manage") && (
         <Button size="sm" onClick={() => setIsAddIdpOpen(true)}>
           <Plus className="h-5 w-5" />
           <span className="sr-only sm:not-sr-only sm:ml-2.5 sm:text-sm sm:whitespace-nowrap">
@@ -111,7 +117,7 @@ function SecretManagementHeaderActions({
           </span>
         </Button>
       )}
-      {currentPath === "captcha" && (
+      {currentPath === "captcha" && can("captcha", "manage") && (
         <ConfigureCaptchaModal>
           <DialogTrigger asChild>
             <Button size="sm">
@@ -143,23 +149,26 @@ function SecretManagementHeaderActions({
               {t("SECRET_MANAGEMENT.SETUP_GUIDE")}
             </span>
           </Button>
-          <AddService />
+          {can("services", "register") && <AddService />}
         </>
       )}
       {currentPath === "email" && (
         <>
           {/* Multi-org projects only; the page lists the picked organization's configurations. */}
           <EmailOrganizationPicker />
-          <Button size="sm" onClick={() => setIsEmailConfigOpen(true)}>
-            <Plus className="h-5 w-5" />
-            <span className="sr-only sm:not-sr-only sm:ml-2.5 sm:text-sm sm:whitespace-nowrap">
-              {t(KEY_ADD_CONFIGURATION)}
-            </span>
-          </Button>
+          {can("email", "manage") && (
+            <Button size="sm" onClick={() => setIsEmailConfigOpen(true)}>
+              <Plus className="h-5 w-5" />
+              <span className="sr-only sm:not-sr-only sm:ml-2.5 sm:text-sm sm:whitespace-nowrap">
+                {t(KEY_ADD_CONFIGURATION)}
+              </span>
+            </Button>
+          )}
         </>
       )}
-      {currentPath === "notification" && (
+      {currentPath === "notification" && can("notification", "manage") && (
         <>
+          <NotificationConfigTransferActions />
           <Button variant="outline" size="sm" onClick={openNotificationPush}>
             <Smartphone className="h-4 w-4" />
             <span className="sr-only sm:not-sr-only sm:ml-2 sm:text-sm sm:whitespace-nowrap">
@@ -174,8 +183,14 @@ function SecretManagementHeaderActions({
           </Button>
         </>
       )}
-      {currentPath === "webhooks" && <AddWebhookHeaderButton onOpen={setIsAddWebhookOpen} />}
-      {currentPath === "secret" && <CreateSecretButton />}
+      {currentPath === "actions" && can("actions", "manage") && <ActionTransferActions />}
+      {currentPath === "webhooks" && can("webhooks", "manage") && (
+        <>
+          <WebhookTransferActions />
+          <AddWebhookHeaderButton onOpen={setIsAddWebhookOpen} />
+        </>
+      )}
+      {currentPath === "secret" && can("secrets", "edit") && <CreateSecretButton />}
     </>
   );
 }

@@ -15,6 +15,7 @@ import { Sheet } from "@/components/ui-kits/sheet/sheet";
 const inSheet = (ui: React.ReactElement) => <Sheet open>{ui}</Sheet>;
 
 const toasts = vi.hoisted(() => ({
+  showAccessDeniedToast: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
   showInfoToast: vi.fn(),

@@ -89,8 +89,35 @@ public class LogicMessageCompatTests
         // renamed or retyped, nested objects and enums included.
         var original = JsonNode.Parse(await File.ReadAllTextAsync(FixturePath(name)));
         var roundTripped = JsonNode.Parse(JsonSerializer.Serialize(payload, Messages[name]));
+        DropAddedNullProperties(name, roundTripped);
         JsonNode.DeepEquals(original, roundTripped).Should().BeTrue(
             $"{name}: expected {original!.ToJsonString()} but the new type wrote {roundTripped!.ToJsonString()}");
+    }
+
+    /// <summary>
+    /// Nullable properties a Genesis type gained after the cut-off. An old body has none of them, so the new type
+    /// writes them as null; only these, and only when null, are left out of the comparison.
+    /// </summary>
+    private static readonly Dictionary<string, (string Parent, string[] Properties)> AddedSinceCutOff = new()
+    {
+        // SeliseBlocks.Genesis.OS 4.7.1 (#378): the mail attempt fields of MailBoxEntity.
+        ["EmailTriggerEvent"] = ("Mail", ["MailId", "Purpose", "Language", "Provider", "FailureCode", "CorrelationId", "IsTestMail"]),
+    };
+
+    private static void DropAddedNullProperties(string name, JsonNode? roundTripped)
+    {
+        if (!AddedSinceCutOff.TryGetValue(name, out var added) || roundTripped?[added.Parent] is not JsonObject parent)
+        {
+            return;
+        }
+
+        foreach (var property in added.Properties)
+        {
+            if (parent.TryGetPropertyValue(property, out var value) && value is null)
+            {
+                parent.Remove(property);
+            }
+        }
     }
 
     [Fact]

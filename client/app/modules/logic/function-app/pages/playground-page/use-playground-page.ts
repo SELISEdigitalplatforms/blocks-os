@@ -9,7 +9,6 @@ import { useSavedRequestActions, useSavedRequests } from "@/modules/logic/functi
 import { useWorkspaceDiff } from "@/modules/logic/function-app/hooks/use-workspace";
 import { snapshotOf } from "@/modules/logic/function-app/hooks/use-workspace-snapshot";
 import type { BuilderTab } from "@/modules/logic/function-app/pages/playground-page/request/request-builder";
-import type { ISavedExample } from "@/modules/logic/function-app/types/playground.types";
 import { draftTexts } from "@/modules/logic/function-app/utils/playground/build-call";
 import { deployedFunctions, draftOfEntry, type ICollectionEntry, type IDeployedFunction } from "@/modules/logic/function-app/utils/playground/collections";
 import { addHistory, loadHistory, saveHistory, type IHistoryEntry } from "@/modules/logic/function-app/utils/playground/history";
@@ -19,26 +18,10 @@ import { toSavedInput } from "@/modules/logic/function-app/utils/playground/save
 import { loadVariables, missingVariables, saveVariables, variableValues, type IPlaygroundVariable } from "@/modules/logic/function-app/utils/playground/variables";
 import { errorInfo } from "@/modules/logic/function-app/utils/errors";
 
-const MAX_EXAMPLE_BYTES = 64 * 1024;
-
 /** History label of a run that has no HTTP status. */
 const historyLabel = (state: IRunState) => {
   if (state.phase === "failed") return "failed";
   return state.answer ? "" : "done";
-};
-
-/** The example a saved request keeps from an answer (cut to the server's size limit). */
-export const exampleOf = (state: IRunState): ISavedExample | null => {
-  const answer = state.answer;
-  if (!answer) return null;
-  const body = new TextEncoder().encode(answer.body).length > MAX_EXAMPLE_BYTES ? answer.body.slice(0, MAX_EXAMPLE_BYTES / 4) : answer.body;
-  return {
-    name: `${answer.status} · ${new Date(state.sentAt).toLocaleString()}`,
-    status: answer.status,
-    body,
-    headers: Object.entries(answer.headers).map(([name, value]) => ({ name, value, enabled: true })),
-    durationMs: answer.durationMs,
-  };
 };
 
 /** All state and actions of the Playground page (the view only renders). */
@@ -55,7 +38,7 @@ export const usePlaygroundPage = ({ tenantKey, userId, initial }: { tenantKey: s
   const [history, setHistory] = useState<IHistoryEntry[]>(() => loadHistory(tenantKey, userId));
   const [builderTab, setBuilderTab] = useState<BuilderTab>("params");
   const [pendingSend, setPendingSend] = useState<IRequestDraft | null>(null);
-  const [dialog, setDialog] = useState<"save" | "code" | null>(null);
+  const [dialog, setDialog] = useState<"save" | "code" | "curl" | null>(null);
   const values = useMemo(() => variableValues(variables), [variables]);
 
   const remember = (entry: IHistoryEntry) =>
@@ -110,32 +93,13 @@ export const usePlaygroundPage = ({ tenantKey, userId, initial }: { tenantKey: s
 
   const reportError = (error: unknown) => showErrorToast({ errors: errorInfo(error).message ?? t("PG.SAVE_FAILED") });
 
-  const saveActive = async (choice: { name: string; folderId: string | null; withExample: boolean }) => {
+  const saveActive = async (choice: { name: string; folderId: string | null }) => {
     const draft = active;
     try {
       const savedRequest = await savedActions.saveRequest.mutateAsync({ id: draft.savedId, input: toSavedInput(draft, choice.name, choice.folderId), version: draft.savedVersion });
-      let version = savedRequest.version;
-      const example = choice.withExample && runner.runs[draft.id] ? exampleOf(runner.runs[draft.id]) : null;
-      if (example) version = (await savedActions.addExample.mutateAsync({ id: savedRequest.id, example, version })).version;
-      tabs.markSaved(draft.id, { name: choice.name, folderId: choice.folderId, savedId: savedRequest.id, savedVersion: version });
+      tabs.markSaved(draft.id, { name: choice.name, folderId: choice.folderId, savedId: savedRequest.id, savedVersion: savedRequest.version });
       setDialog(null);
       showSuccessToast({ description: t("PG.SAVED") });
-    } catch (error) {
-      reportError(error);
-    }
-  };
-
-  const saveExample = async () => {
-    const draft = active;
-    const example = runner.runs[draft.id] ? exampleOf(runner.runs[draft.id]) : null;
-    if (!example || !draft.savedId || draft.savedVersion === null) {
-      setDialog("save");
-      return;
-    }
-    try {
-      const updated = await savedActions.addExample.mutateAsync({ id: draft.savedId, example, version: draft.savedVersion });
-      tabs.markSaved(draft.id, { savedVersion: updated.version });
-      showSuccessToast({ description: t("PG.EXAMPLE_SAVED") });
     } catch (error) {
       reportError(error);
     }
@@ -172,7 +136,6 @@ export const usePlaygroundPage = ({ tenantKey, userId, initial }: { tenantKey: s
     runSchedule,
     loadHistoryEntry,
     saveActive,
-    saveExample,
     reportError,
   };
 };

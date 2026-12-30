@@ -1,6 +1,10 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
-import { LocalizationApi, type ApiExportRecord } from "../../support/pages/translations.page";
+import {
+  LocalizationApi,
+  projectTenantId,
+  type ApiExportRecord,
+} from "../../support/pages/translations.page";
 
 // SPEC23 §10: the key export API against the deployed API and worker. The suite creates its own module
 // and keys, exports them, and removes the module afterwards. Export records and files are kept (retention:
@@ -17,26 +21,6 @@ type ExportResponse = {
   fileName?: string;
   errors?: Record<string, string>;
 };
-
-/** The project's tenant id, as the console keeps it for Storage calls (useProjectStore.selectedProject). */
-async function projectTenantId(page: Page): Promise<string> {
-  const tenantId = await page.evaluate(() => {
-    for (let i = 0; i < localStorage.length; i++) {
-      const raw = localStorage.getItem(localStorage.key(i) ?? "") ?? "";
-      if (!raw.includes("selectedProject")) continue;
-      try {
-        const parsed = JSON.parse(raw) as { state?: { selectedProject?: { tenantId?: string } } };
-        const id = parsed.state?.selectedProject?.tenantId;
-        if (id) return id;
-      } catch {
-        // not JSON; try the next entry
-      }
-    }
-    return "";
-  });
-  expect(tenantId, "the console has a selected project").not.toBe("");
-  return tenantId;
-}
 
 async function startExport(
   api: LocalizationApi,
@@ -158,7 +142,9 @@ test.describe("Key export API (SPEC23)", () => {
       [{ outputType: 0, languages: ["xx-XX"] }, "Languages", "NO_KNOWN_LANGUAGES"],
     ];
     for (const [body, field, code] of cases) {
-      const response = await api.uilmExport(body);
+      // The merged Api binds MessageCoRelationId as required (non-nullable string): without it every
+      // case is refused by model validation before the export codes are checked.
+      const response = await api.uilmExport({ messageCoRelationId: crypto.randomUUID(), ...body });
       expect(response.status()).toBe(400);
       expect(((await response.json()) as ExportResponse).errors?.[field]).toBe(code);
     }
@@ -175,17 +161,18 @@ test.describe("Key export API (SPEC23)", () => {
     page,
   }) => {
     await LocalizationApi.capture(page);
+    // #416 (A8): XLF of the default language alone is a valid export now, so a missing reference file
+    // makes the failed export instead of NO_TARGET_LANGUAGES.
     const started = await startExport(api, {
       outputType: 5,
       appIds: [moduleId],
       languages: [defaultLanguage],
+      referenceFileId: crypto.randomUUID(),
     });
     const failed = await api.waitForUilmExport(started.fileId!);
     expect(failed.status).toBe("Failed");
-    expect(failed.errorCode).toBe("NO_TARGET_LANGUAGES");
-    expect(failed.errorMessage).toBe(
-      "XLF needs at least one language besides the default language.",
-    );
+    expect(failed.errorCode).toBe("REFERENCE_FILE_NOT_FOUND");
+    expect(failed.errorMessage).toBe("The XLF reference file could not be read.");
 
     const ids = async (statuses?: string[]) =>
       (

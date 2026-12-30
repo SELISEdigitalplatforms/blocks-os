@@ -238,8 +238,9 @@ namespace Localization.DomainService.Tests.Services.Key
         public async Task C16_translate_keys_with_an_unconfigured_event_source_translates_from_the_tenant_default()
         {
             var keys = new Dictionary<string, BlocksLanguageKey> { ["k1"] = Key("k1", english: "Save", german: ""), ["k2"] = Key("k2", english: "Open", german: "") };
-            _keyRepository.Setup(r => r.GetUilmResourceKey(It.IsAny<Expression<Func<BlocksLanguageKey, bool>>>(), It.IsAny<string>()))
-                .ReturnsAsync((Expression<Func<BlocksLanguageKey, bool>> filter, string _) => keys.Values.First(filter.Compile()));
+            // Bulk translate reads its keys with one query (#347 H11).
+            _keyRepository.Setup(r => r.GetKeysByIdsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync((IReadOnlyCollection<string> ids) => ids.Select(id => keys[id]).ToList());
 
             var result = await _service.TranslateBlocksLanguageKeys(new TranslateBlocksLanguageKeysEvent
             {

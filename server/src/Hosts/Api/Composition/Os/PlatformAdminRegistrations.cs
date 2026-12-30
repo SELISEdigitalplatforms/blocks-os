@@ -1,7 +1,9 @@
 using Identifier.DomainService.PlatformAdmin.Access;
+using Identifier.DomainService.PlatformAdmin.Banners;
 using Identifier.DomainService.PlatformAdmin.Certificates;
 using Identifier.DomainService.PlatformAdmin.Tenants;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Api.Composition.Os;
 
@@ -21,8 +23,19 @@ internal static class PlatformAdminRegistrations
         services.AddScoped<IAuthorizationHandler, PlatformAdminAuthorizationHandler>();
         services.AddAuthorizationBuilder()
             .AddPolicy(PlatformAdminPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(new PlatformAdminRequirement()));
+
+        // [RootTenantGuard] (os Secrets, logic Secret): every area's controllers share this host's policies.
+        services.AddScoped<IAuthorizationHandler, RootTenantGuardAuthorizationHandler>();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(RootTenantGuardPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(new RootTenantGuardRequirement()));
         services.AddScoped<IPlatformTenantService, PlatformTenantService>();
         services.AddScoped<ITenantCertificateRenewalService, TenantCertificateRenewalService>();
+
+        // Banners: the live list is cached per instance (IMemoryCache), and every write on this instance clears it.
+        services.AddMemoryCache();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IActivePlatformBannerService, ActivePlatformBannerService>();
+        services.AddScoped<IPlatformBannerService, PlatformBannerService>();
         return services;
     }
 }

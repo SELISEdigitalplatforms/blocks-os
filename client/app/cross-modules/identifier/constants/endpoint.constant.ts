@@ -20,6 +20,19 @@ export const PEOPLE_ENDPOINTS = {
   SAVE_ACCESS_POLICY: `/api${PEOPLE_SUBPATH}/SaveAccessPolicy`,
 } as const;
 
+// ─── Project access endpoints (the owner's screen, SPEC36) ───────────────────
+
+const PROJECT_ACCESS_SUBPATH = "/ProjectAccess";
+
+export const PROJECT_ACCESS_ENDPOINTS = {
+  /** Everything that can be granted in the project's environments. Owner only. */
+  FEATURES: `/api${PROJECT_ACCESS_SUBPATH}/Features`,
+  /** Saves a person's project page and environment grants. Owner only. */
+  SAVE: `/api${PROJECT_ACCESS_SUBPATH}/Save`,
+  /** The project's access history (SPEC38). Owner only. */
+  HISTORY: `/api${PROJECT_ACCESS_SUBPATH}/History`,
+} as const;
+
 // ─── Project endpoints ────────────────────────────────────────────────────────
 
 const PROJECT_SUBPATH = "/Project";
@@ -58,6 +71,8 @@ export const DOMAIN_ENDPOINTS = {
   CONFIGURE: `/api${DOMAIN_SUBPATH}/Configure`,
   SETUP_GUIDE: `/api${DOMAIN_SUBPATH}/SetupGuide`,
   CONFIGURE_STREAM: `/api${DOMAIN_SUBPATH}/ConfigureStream`,
+  CERTIFICATES: `/api${DOMAIN_SUBPATH}/Certificates`,
+  RECHECK_CERTIFICATES: `/api${DOMAIN_SUBPATH}/RecheckCertificates`,
 } as const;
 
 // ─── Migration endpoints ──────────────────────────────────────────────────────
@@ -65,9 +80,11 @@ export const DOMAIN_ENDPOINTS = {
 const MIGRATION_SUBPATH = "/Migration";
 
 export const MIGRATION_ENDPOINTS = {
+  REVIEW: `${API_BASES.OS}${MIGRATION_SUBPATH}/Review`,
   MIGRATE: `${API_BASES.OS}${MIGRATION_SUBPATH}/Migrate`,
   VERIFY: `${API_BASES.OS}${MIGRATION_SUBPATH}/Verify`,
   GET_STATUS: `${API_BASES.OS}${MIGRATION_SUBPATH}/GetMigrationStatus`,
+  GET_MIGRATIONS: `${API_BASES.OS}${MIGRATION_SUBPATH}/GetMigrations`,
 } as const;
 
 // ─── Subscription endpoints ───────────────────────────────────────────────────

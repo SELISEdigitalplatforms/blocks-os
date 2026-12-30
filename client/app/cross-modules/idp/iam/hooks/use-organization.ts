@@ -125,11 +125,15 @@ export const useUpdateOrganization = () => {
   });
 };
 
-export const useGetOrganizationConfig = (projectKey: string) => {
+export const useGetOrganizationConfig = (
+  projectKey: string,
+  { enabled = true, meta }: { enabled?: boolean; meta?: Record<string, unknown> } = {},
+) => {
   return useQuery({
     queryKey: ["organization", "config", projectKey],
     queryFn: () => iamService.organization.getOrganizationConfig(projectKey),
-    enabled: !!projectKey,
+    enabled: !!projectKey && enabled,
+    meta,
   });
 };
 

@@ -59,13 +59,18 @@ async function openWizard(page: Page, translations: TranslationsPage) {
   await translations.openImportKeysModal();
 }
 
+// SPEC30 H1: one dialog width for every step. Drift 14a94f4e (900px) then 496cf731 (SPEC31 items 1-3, 760px):
+// the width is now `min(96vw, 760px)` (was 1100px).
+const DIALOG_MAX_WIDTH = 760;
+const DIALOG_WIDTH_CLASS = /w-\[min\(96vw,760px\)\]/;
+
 /**
- * SPEC30 H1/H2: every step has the same frame, `min(96vw, 1100px)` wide and centred. Polled so the dialog's
- * open animation (zoom-in-95) has settled.
+ * SPEC30 H1/H2: every step has the same frame, DIALOG_MAX_WIDTH wide (at most 96vw) and centred. Polled so the
+ * dialog's open animation (zoom-in-95) has settled.
  */
 async function expectStableFrame(page: Page, translations: TranslationsPage) {
   const viewport = page.viewportSize()!;
-  const width = Math.min(viewport.width * 0.96, 1100);
+  const width = Math.min(viewport.width * 0.96, DIALOG_MAX_WIDTH);
   const frame = async () =>
     (await translations.importDialog().boundingBox()) ?? { x: -1, width: -1 };
   await expect.poll(async () => Math.abs((await frame()).width - width)).toBeLessThanOrEqual(1);
@@ -148,7 +153,7 @@ test.describe("Import keys wizard", () => {
           await translations.openImportKeysModal();
         });
         const dialog = translations.importDialog();
-        await expect(dialog).toHaveClass(/w-\[min\(96vw,1100px\)\]/);
+        await expect(dialog).toHaveClass(DIALOG_WIDTH_CLASS);
         await expect(dialog).not.toHaveClass(/sm:max-w-\[640px\]/);
         await expectStableFrame(page, translations);
         await expect(page.getByRole("listitem").filter({ hasText: "Choose file" })).toHaveAttribute(
@@ -206,7 +211,7 @@ test.describe("Import keys wizard", () => {
           await held.release();
         }
         await translations.expectReviewLoaded();
-        await expect(translations.importDialog()).toHaveClass(/w-\[min\(96vw,1100px\)\]/);
+        await expect(translations.importDialog()).toHaveClass(DIALOG_WIDTH_CLASS);
         await expectStableFrame(page, translations);
         await expect(page.getByTestId("import-review-file-name")).toHaveText("mixed.json");
         await expect(page.getByTestId("import-review-summary")).toHaveText(

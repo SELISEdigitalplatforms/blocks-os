@@ -36,7 +36,23 @@ namespace DomainService.Configuration
             ArgumentNullException.ThrowIfNull(operation);
             using var scope = _scopeFactory.CreateScope();
             var secretService = scope.ServiceProvider.GetRequiredService<ISecretService>();
-            return await BlocksContext.ExecuteInContext(BuildServiceContext(tenantId), () => operation(secretService)).ConfigureAwait(false);
+
+            var ambient = BlocksContext.GetContext();
+            if (ambient is null || string.Equals(ambient.TenantId, tenantId, StringComparison.Ordinal))
+                return await BlocksContext.ExecuteInContext(BuildServiceContext(tenantId), () => operation(secretService)).ConfigureAwait(false);
+
+            // Another tenant's secret (a platform-managed row read in the root tenant). ExecuteInContext does not win
+            // over an authenticated HTTP identity: GetContext() would still return the caller, and the read would run
+            // in the caller's tenant and miss. changeContext: true makes this context the one GetContext() returns.
+            try
+            {
+                BlocksContext.SetContext(BuildServiceContext(tenantId), true);
+                return await operation(secretService).ConfigureAwait(false);
+            }
+            finally
+            {
+                BlocksContext.SetContext(ambient, true);
+            }
         }
 
         public static BlocksContext BuildServiceContext(string tenantId) =>

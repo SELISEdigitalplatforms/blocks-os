@@ -621,7 +621,7 @@ namespace Identifier.DomainService.Tests.Services
                 Applications = new List<Applications> { new() { Domain = "https://old.example.com" } }
             };
             _repo.Setup(r => r.GetByTenantIdAsync(It.IsAny<string>())).ReturnsAsync(tenant);
-            _repo.Setup(r => r.IsDomainUsedByAnotherProjectAsync("taken.example.com", "t1")).ReturnsAsync(true);
+            _repo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync("taken.example.com", "t1")).ReturnsAsync(true);
 
             var response = await Service().UpdateProjectAsync(new UpdateProjectRequest
             {
@@ -636,6 +636,32 @@ namespace Identifier.DomainService.Tests.Services
             _repo.Verify(r => r.UpdateProjectAsync(It.IsAny<Tenant>()), Times.Never);
         }
 
+        // Genesis drops the port and the path when it finds a tenant by domain, so these are the taken host.
+        [Theory]
+        [InlineData("https://taken.example.com:443", "example.com:443")]
+        [InlineData("https://taken.example.com/app", "taken.example.com/app")]
+        public async Task UpdateProjectAsync_DomainOfAnotherProjectWithAPortOrPath_IsRefused(string domain, string cookieDomain)
+        {
+            using var _ = new BlocksTestContext();
+            var tenant = new Tenant
+            { DbConnectionString = "mongodb://x", JwtTokenParameters = new JwtTokenParameters { IssueDate = System.DateTime.UtcNow, PrivateCertificatePassword = "pwd" },
+                TenantId = "t1",
+                Applications = new List<Applications>()
+            };
+            _repo.Setup(r => r.GetByTenantIdAsync(It.IsAny<string>())).ReturnsAsync(tenant);
+            _repo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync("taken.example.com", "t1")).ReturnsAsync(true);
+
+            var response = await Service().UpdateProjectAsync(new UpdateProjectRequest
+            {
+                Action = ApplicationAction.Add,
+                Application = new Application { Domain = domain, CookieDomain = cookieDomain }
+            });
+
+            response.Errors.Should().ContainKey("domain_in_use");
+            tenant.Applications.Should().BeEmpty();
+            _repo.Verify(r => r.UpdateProjectAsync(It.IsAny<Tenant>()), Times.Never);
+        }
+
         [Fact]
         public async Task UpdateProjectAsync_EditKeepingTheSameDomain_DoesNotCheckOtherProjects()
         {
@@ -646,7 +672,7 @@ namespace Identifier.DomainService.Tests.Services
                 Applications = new List<Applications> { new() { Domain = "https://shared.example.com" } }
             };
             _repo.Setup(r => r.GetByTenantIdAsync(It.IsAny<string>())).ReturnsAsync(tenant);
-            _repo.Setup(r => r.IsDomainUsedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
+            _repo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
             _tenants.Setup(t => t.UpdateTenantVersionAsync(It.IsAny<TenantCacheUpdateMessage>())).Returns(Task.CompletedTask);
 
             var response = await Service().UpdateProjectAsync(new UpdateProjectRequest
@@ -657,7 +683,7 @@ namespace Identifier.DomainService.Tests.Services
             });
 
             response.IsSuccess.Should().BeTrue();
-            _repo.Verify(r => r.IsDomainUsedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _repo.Verify(r => r.IsCustomDomainVerifiedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]

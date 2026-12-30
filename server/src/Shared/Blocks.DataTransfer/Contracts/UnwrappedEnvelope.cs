@@ -20,6 +20,9 @@ public sealed class UnwrappedEnvelope
 
     public IReadOnlyList<JsonObject> Items { get; set; } = [];
 
+    /// <summary>The file's item hashes in item order; empty for a legacy or older file, or when they do not match the items one to one.</summary>
+    public IReadOnlyList<string> ItemHashes { get; set; } = [];
+
     public IReadOnlyList<string> SecretNames { get; set; } = [];
 
     public IReadOnlyList<MaskedValue> MaskedValues { get; set; } = [];

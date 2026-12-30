@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, forwardRef } from "react";
-import { ArrowUp } from "lucide-react";
+import React, { useRef, useEffect, forwardRef, useCallback } from "react";
+import { ArrowUp, Square } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Textarea } from "@/components/ui-kits/textarea/textarea";
 import {
@@ -17,13 +17,24 @@ interface LMTQueryAgentChatInputProps {
   isThinking: boolean;
   onSubmit: (data: LmtQueryAgentForm) => void;
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** Shown instead of Send while a turn is active. */
+  onStop?: () => void;
 }
 export const LMTQueryAgentChatInput = forwardRef<HTMLTextAreaElement, LMTQueryAgentChatInputProps>(
-  ({ form, isThinking, onSubmit, onKeyDown }, _ref) => {
+  ({ form, isThinking, onSubmit, onKeyDown, onStop }, ref) => {
     const { t } = useT("os.ai");
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const currentQuery = form.watch("query");
     const isSubmitDisabled = isThinking || !currentQuery?.trim();
+    // The textarea keeps its own ref for auto-height; the forwarded ref lets the panel refocus it.
+    const setTextareaRef = useCallback(
+      (node: HTMLTextAreaElement | null) => {
+        textareaRef.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref],
+    );
     useEffect(() => {
       const textarea = textareaRef.current;
       if (!textarea) return;
@@ -47,7 +58,7 @@ export const LMTQueryAgentChatInput = forwardRef<HTMLTextAreaElement, LMTQueryAg
                     <FormControl>
                       <Textarea
                         {...field}
-                        ref={textareaRef}
+                        ref={setTextareaRef}
                         rows={1}
                         placeholder={t("LMT_QUERY_AGENT_CHAT_INPUT.TYPE_A_MESSAGE")}
                         className="max-h-[120px] min-h-fit w-full resize-none border-0 p-0 text-base text-medium-emphasis focus-visible:ring-0 focus-visible:ring-offset-0"
@@ -63,16 +74,29 @@ export const LMTQueryAgentChatInput = forwardRef<HTMLTextAreaElement, LMTQueryAg
                   </FormItem>
                 )}
               />
-              <Button
-                type="submit"
-                size="sm"
-                variant="ghost"
-                className="h-8 w-8 rounded-sm bg-secondary p-1.5"
-                disabled={isSubmitDisabled}
-                aria-label={t("LMT_QUERY_AGENT_CHAT_INPUT.SEND_MESSAGE")}
-              >
-                <ArrowUp className="aspect-square w-4" aria-hidden="true" />
-              </Button>
+              {isThinking && onStop ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 w-8 rounded-sm bg-secondary p-1.5"
+                  onClick={onStop}
+                  aria-label={t("LMT_QUERY_AGENT.STOP")}
+                >
+                  <Square className="aspect-square w-4" aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 w-8 rounded-sm bg-secondary p-1.5"
+                  disabled={isSubmitDisabled}
+                  aria-label={t("LMT_QUERY_AGENT_CHAT_INPUT.SEND_MESSAGE")}
+                >
+                  <ArrowUp className="aspect-square w-4" aria-hidden="true" />
+                </Button>
+              )}
             </div>
           </form>
         </Form>

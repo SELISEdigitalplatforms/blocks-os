@@ -37,6 +37,9 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import ApiSettingsPage from "./api-settings";
+vi.mock("@blocks-idp/api-settings/components/api-endpoint-settings-transfer-actions", () => ({
+  ApiEndpointSettingsTransferActions: () => <div data-testid="api-endpoint-settings-transfer" />,
+}));
 
 const endpoint = (over: Partial<IApiEndpoint> = {}): IApiEndpoint =>
   ({

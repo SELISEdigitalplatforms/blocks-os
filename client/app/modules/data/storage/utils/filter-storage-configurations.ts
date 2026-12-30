@@ -1,10 +1,9 @@
-import type {
-  IStorageConfiguration,
-  StorageStrategyType,
-} from "@/modules/data/storage/models/storage.model";
+import type { IStorageConfiguration } from "@/modules/data/storage/models/storage.model";
+import { getStorageProvider } from "@/modules/data/storage/utils/storage-provider";
 
 export type StorageFilterValues = {
   search: string;
+  /** Provider keys of the storage-provider helper (`aws`, `azure`, `sftp`, `s3compatible`). */
   providers: string[];
   types: string[];
 };
@@ -19,17 +18,19 @@ export const filterStorageConfigurations = (
   const normalizedSearch = normalizeValue(filters.search);
 
   return configurations.filter((configuration) => {
+    const provider = getStorageProvider(configuration.storageStrategy);
+
+    // The name and the label shown on the card; the raw stored value is not searched.
     const matchesSearch =
       normalizedSearch.length === 0 ||
-      [configuration.name, configuration.storageStrategy].some((value) =>
+      [configuration.name, provider.label].some((value) =>
         normalizeValue(value).includes(normalizedSearch),
       );
 
+    // "AWS" covers both AWS and legacy Amazon; an Other configuration shows only unfiltered.
     const matchesProvider =
       filters.providers.length === 0 ||
-      filters.providers.includes(
-        configuration.storageStrategy as StorageStrategyType,
-      );
+      (!provider.isOther && filters.providers.includes(provider.key));
 
     return matchesSearch && matchesProvider;
   });

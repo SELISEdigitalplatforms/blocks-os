@@ -253,6 +253,31 @@ describe("components/modals/export-key", () => {
     expect(body.outputType).toBe(0);
   });
 
+  it("#416 H1: offers JSON, XLSX, CSV and XLF, with the XLF helper line only while XLF is selected", async () => {
+    renderExport();
+    next();
+    next();
+    const formats = screen.getAllByRole("radio").map((radio) => radio.getAttribute("value"));
+    expect(formats).toEqual(["0", "3", "4", "5"]);
+    expect(screen.getByRole("radio", { name: "XLF" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "JSON" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByTestId("export-xlf-help")).not.toBeInTheDocument();
+
+    choose("XLF");
+    const help = screen.getByTestId("export-xlf-help");
+    expect(help).toHaveTextContent(
+      "A zip with one XLIFF 1.2 file per language, named messages.{code}.xlf.",
+    );
+    expect(screen.getByRole("radiogroup").getAttribute("aria-describedby")).toBe(help.id);
+
+    choose("CSV");
+    expect(screen.queryByTestId("export-xlf-help")).not.toBeInTheDocument();
+    choose("XLF");
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(exportAsync).toHaveBeenCalled());
+    expect(exportAsync.mock.calls[0][0].outputType).toBe(5);
+  });
+
   it("H4: the date range is sent as local start of the first day and local end of the last day", () => {
     const from = new Date(2026, 11, 1, 15, 30);
     const to = new Date(2026, 11, 3, 8, 0);

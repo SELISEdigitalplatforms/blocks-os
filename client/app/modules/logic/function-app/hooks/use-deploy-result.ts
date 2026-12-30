@@ -24,9 +24,9 @@ export const useRecordDeployResult = () => {
 
 /**
  * Follows one deploy or rollback (`useDeployProgress`) and, once it is over, records it in OS once (live commit and
- * lockfile of a success). A record that fails says so; the dashboard tries it again later (`useLiveCatchUp`).
+ * lockfile of a success; not when `shouldRecord` is false, a deploy opened only to look at it). A record that fails says so; the dashboard tries it again later (`useLiveCatchUp`).
  */
-export const useFollowDeploy = (deployId: string | null) => {
+export const useFollowDeploy = (deployId: string | null, shouldRecord = true) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   const progress = useDeployProgress(deployId);
   const record = useRecordDeployResult();
@@ -34,10 +34,10 @@ export const useFollowDeploy = (deployId: string | null) => {
   const finished = progress.outcome === "running" ? null : progress.record;
 
   useEffect(() => {
-    if (!deployId || !finished || handled.current === deployId) return;
+    if (!shouldRecord || !deployId || !finished || handled.current === deployId) return;
     handled.current = deployId;
     record(finished).catch(() => showErrorToast({ errors: t("DEPLOY.RECORD_FAILED") }));
-  }, [deployId, finished, record, t]);
+  }, [deployId, finished, record, shouldRecord, t]);
 
   return progress;
 };

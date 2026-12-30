@@ -2,32 +2,19 @@
 
 export type RequestKind = "http" | "action" | "schedule" | "websocket";
 export type BodyMode = "none" | "json" | "form" | "urlencoded" | "text";
-/** `cookie`: signed in as the viewer by the browser cookie (same host only); `none`: key only; `bearer`: a pasted token. */
-export type AuthMode = "cookie" | "none" | "bearer";
+/** `none`: key only; `bearer`: a pasted token (functions take only `Authorization: Bearer`). */
+export type AuthMode = "none" | "bearer";
 export type TestKind = "status" | "exists" | "equals" | "time";
 
 export const BODY_MODES: readonly BodyMode[] = ["none", "json", "form", "urlencoded", "text"];
-export const AUTH_MODES: readonly AuthMode[] = ["cookie", "none", "bearer"];
+export const AUTH_MODES: readonly AuthMode[] = ["none", "bearer"];
 
-/**
- * True when the Playground runs on the host that serves `/api/fn` (no public host set = the console's own host), so the
- * browser's sign-in cookie reaches the function. Cookies are never sent to another domain.
- */
-export const isSameFunctionHost = (publicHost: string, origin: string = globalThis.location?.origin ?? ""): boolean => {
-  if (!publicHost) return true;
-  try {
-    return new URL(publicHost).host === new URL(origin).host;
-  } catch {
-    return false;
-  }
-};
-
-/** "Signed in as me" when the cookie can work, else "Key only". */
-export const defaultAuthMode = (sameHost: boolean): AuthMode => (sameHost ? "cookie" : "none");
+/** Old saved requests and history may hold the removed `cookie` mode (or anything else): only `none` stays, the rest is Bearer token. */
+export const normalizeAuthMode = (value: unknown): AuthMode => (value === "none" ? "none" : "bearer");
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const;
 
-export const DEFAULT_TIMEOUT_MS = 30_000;
-export const TIMEOUT_CHOICES_MS = [5_000, 10_000, 30_000, 60_000, 120_000] as const;
+/** Kept only because saved requests store it: the Playground sets no call time limit (0), and a stored value is ignored. */
+export const DEFAULT_TIMEOUT_MS = 0;
 
 export interface IKeyValue {
   id: string;
@@ -103,7 +90,6 @@ export const newDraft = (patch: Partial<IRequestDraft> = {}): IRequestDraft => (
   bodyMode: "none",
   body: "",
   formFields: [],
-  authMode: "cookie",
   token: "",
   actionName: null,
   scheduleIndex: null,
@@ -113,6 +99,7 @@ export const newDraft = (patch: Partial<IRequestDraft> = {}): IRequestDraft => (
   savedVersion: null,
   folderId: null,
   ...patch,
+  authMode: normalizeAuthMode(patch.authMode ?? "bearer"),
 });
 
 /** GET and HEAD calls carry no body. */
@@ -122,17 +109,45 @@ export const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
 export const changesData = (draft: Pick<IRequestDraft, "kind" | "method">) =>
   draft.kind === "action" || draft.kind === "schedule" || (draft.kind === "http" && hasBody(draft.method));
 
-const PARAM = /:([A-Za-z_]\w*)/g;
+/** `:name`, or `:name?` (optional) when the `?` ends the path or is followed by `/` or another `?` (else it starts the query). */
+const PARAM = /(\/?):([A-Za-z_]\w*)(\?(?=$|[/?]))?/g;
 
-/** The `:name` params of a path, in order, each once (`/orders/:id` → `["id"]`). */
-export const routeParams = (path: string): string[] => {
-  const names = [...path.split("?")[0].matchAll(PARAM)].map((match) => match[1]);
-  return [...new Set(names)];
+/** Where the query of a typed address starts: the first `?` that is not the mark of an optional `:name?`. -1 when none. */
+const queryStart = (address: string) => {
+  const marks = new Set([...address.matchAll(PARAM)].filter((match) => match[3]).map((match) => match.index + match[0].length - 1));
+  for (let at = address.indexOf("?"); at >= 0; at = address.indexOf("?", at + 1)) {
+    if (!marks.has(at)) return at;
+  }
+  return -1;
 };
 
-/** The path with each `:name` replaced by its value (URL-encoded); a param without value stays as written. */
-export const fillPath = (path: string, values: Readonly<Record<string, string>>) =>
-  path.replaceAll(PARAM, (whole, name: string) => (values[name] ? encodeURIComponent(values[name]) : whole));
+/** The `:name` params of a path, in order, each once, with whether it is optional (`/orders/:id?`). */
+export const routeParamList = (path: string): { name: string; optional: boolean }[] => {
+  const list = new Map<string, boolean>();
+  const at = queryStart(path);
+  for (const match of (at < 0 ? path : path.slice(0, at)).matchAll(PARAM)) {
+    if (!list.has(match[2])) list.set(match[2], !!match[3]);
+  }
+  return [...list].map(([name, optional]) => ({ name, optional }));
+};
+
+/** The `:name` params of a path, in order, each once (`/orders/:id` → `["id"]`). */
+export const routeParams = (path: string): string[] => routeParamList(path).map((param) => param.name);
+
+/**
+ * The path with each `:name` replaced by its value (URL-encoded); a param without value stays as written.
+ * An optional `:name?` without value is dropped with its `/` (and so are the optional params after it).
+ */
+export const fillPath = (path: string, values: Readonly<Record<string, string>>) => {
+  let dropped = false;
+  return path.replaceAll(PARAM, (whole, slash: string, name: string, optional?: string) => {
+    if (optional && (dropped || !values[name])) {
+      dropped = true;
+      return "";
+    }
+    return values[name] ? `${slash}${encodeURIComponent(values[name])}` : whole;
+  });
+};
 
 /** The enabled rows that have a name. */
 export const activeRows = (rows: readonly IKeyValue[]) => rows.filter((row) => row.enabled && row.name.trim() !== "");
@@ -164,7 +179,7 @@ export const queryToRows = (query: string): IKeyValue[] =>
 
 /** Splits a typed address into the path and its query rows. */
 export const splitAddress = (address: string): { path: string; params: IKeyValue[] | null } => {
-  const at = address.indexOf("?");
+  const at = queryStart(address);
   if (at < 0) return { path: address, params: null };
   return { path: address.slice(0, at), params: queryToRows(address.slice(at + 1)) };
 };
@@ -179,8 +194,9 @@ export const queryOf = (rows: readonly IKeyValue[]) => {
 
 /** What the address bar shows: path plus the enabled query params (variables not filled). */
 export const addressOf = (draft: Pick<IRequestDraft, "path" | "params">) => {
-  const path = draft.path.startsWith("/") ? draft.path : `/${draft.path}`;
-  const query = activeRows(draft.params)
+  const raw = typeof draft.path === "string" ? draft.path : "";
+  const path = raw.startsWith("/") ? raw : `/${raw}`;
+  const query = activeRows(Array.isArray(draft.params) ? draft.params : [])
     .map((row) => `${row.name.trim()}=${row.value}`)
     .join("&");
   return query ? `${path}?${query}` : path;

@@ -12,6 +12,7 @@ import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { EllipsisVertical, Pencil, Power, PowerOff } from "lucide-react";
 import { UpdateOrganization } from "../update-organization";
 import { ToggleOrganizationStatus } from "../toggle-organization-status";
+import { useCan } from "@/lib/feature-access/feature-access-context";
 
 type OrganizationActionsProps = {
   organization: IOrganization;
@@ -21,10 +22,14 @@ export const OrganizationActions = ({ organization }: OrganizationActionsProps) 
   const { t } = useT("os.idp.organizations");
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [isToggleStatusModalOpen, setIsToggleStatusModalOpen] = useState(false);
+  // Rename and enable/disable change the organization (SPEC37 H13).
+  const canManage = useCan()("organizations", "manage");
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
   };
+
+  if (!canManage) return null;
 
   return (
     <div onClick={handleClick}>

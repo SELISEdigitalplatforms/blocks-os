@@ -279,8 +279,10 @@ public sealed partial class SecretService
         DeletedBy = secret.DeletedBy,
 
         // Pre-evaluated so a UI can enable or disable reveal without a speculative call that
-        // would otherwise show up in the audit log as a denial.
-        CanReadValue = _authorization.CheckValueRead(caller, secret) is null
+        // would otherwise show up in the audit log as a denial. A service secret is never readable
+        // through the API (SecretApiValueReader), so it is never offered.
+        CanReadValue = !string.Equals(secret.Type, SecretTypes.Service, StringComparison.Ordinal)
+            && _authorization.CheckValueRead(caller, secret) is null
     };
 
     private static SecretAuditLogResult ToAuditResult(SecretAuditLog log) => new()
