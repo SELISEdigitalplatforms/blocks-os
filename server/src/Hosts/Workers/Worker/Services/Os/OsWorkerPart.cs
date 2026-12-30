@@ -59,7 +59,7 @@ public sealed class OsWorkerPart : IWorkerPart
         #region Identifier Service Consumers
         // The project setup's billing hook, before AddApplicationServices (which adds its no-op only when none is
         // registered), when billing is configured. The billing driver it calls is registered by Program beside the parts
-        // (WorkerBilling); without Billing:TenantId neither is, and the no-op stays.
+        // (WorkerBilling); without Billing:Enabled neither is, and the no-op stays.
         if (global::Worker.WorkerBilling.IsConfigured(areaConfiguration))
         {
             services.AddSingleton<IProjectBilling, ProjectBillingAdapter>();

@@ -1,28 +1,35 @@
+using Api.Composition.BillingGuard;
 using BillingDriver;
+using Blocks.Billing;
 using Blocks.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Worker;
 
 /// <summary>
-/// Billing in the composed worker: the os part's project setup hook (<c>Os.Worker.ProjectBillingAdapter</c>) calls the
-/// in-process billing driver. Registered beside the parts (not through an area view: billing reads its own <c>Billing:</c>
-/// section of the root configuration), only when the os part runs and <c>Billing:TenantId</c> is set: billing works on the
-/// database of <c>Billing:TenantId</c>, the root project's tenant (the same value as <c>RootTenantId</c>), and without it would
+/// Billing in the composed worker: the os part's project setup hook (<c>Os.Worker.ProjectBillingAdapter</c>) and the logic
+/// part's billing guard (the workflow AI agent node, <see cref="IBillingGuardClient"/>) call the in-process billing driver.
+/// Registered beside the parts (not through an area view: billing reads its own <c>Billing:</c> section of the root
+/// configuration), only when the os or the logic part runs and <c>Billing:Enabled</c> is true: billing works on the
+/// root tenant's database, which its driver finds itself. Without the switch nothing is registered; it would
 /// fall back to Genesis's default database. Unconfigured, the os part keeps the no-op hook. No billing background work runs
 /// here: the billing worker does that.
 /// </summary>
 internal static partial class WorkerBilling
 {
-    public const string TenantIdKey = "Billing:TenantId";
+    /// <summary>The switch of billing in this host, in its settings document (<c>KeyValueStores</c>); off unless it is true.</summary>
+    public const string EnabledKey = "Billing:Enabled";
 
-    /// <summary>True when <c>Billing:TenantId</c> is set, so billing is registered.</summary>
+    /// <summary>True when <c>Billing:Enabled</c> is true, so billing is registered.</summary>
     public static bool IsConfigured(IConfiguration configuration) =>
-        !string.IsNullOrWhiteSpace(configuration?[TenantIdKey]);
+        bool.TryParse(configuration?[EnabledKey], out var enabled) && enabled;
 
     /// <summary>Registers billing and <see cref="IBillingDriverService"/> when configured. Startup code, no sync context.</summary>
     public static void Register(IServiceCollection services, IConfiguration configuration)
     {
         if (!IsConfigured(configuration)) return;
+        // The billing guard asks this driver (the workflow AI agent node); unconfigured, the guard lets everything through.
+        services.TryAddSingleton<IBillingGuardBackend, DriverBillingGuardBackend>();
         services.RegisterBlocksBillingServicesAsync(configuration).GetAwaiter().GetResult();
     }
 

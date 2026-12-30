@@ -127,6 +127,34 @@ namespace Identifier.DomainService.Tests.Services
                 .AddInMemoryCollection(new Dictionary<string, string?> { { "CnameRecordDomain", label } })
                 .Build();
 
+        [Theory]
+        [InlineData("starter", "starter")]
+        [InlineData(" growth ", "growth")]
+        [InlineData(null, null)]
+        [InlineData("Bad Plan", null)]
+        public async Task SaveProjectAsync_NewGroup_KeepsTheChosenBillingPlanWithTheGroup(string? chosen, string? kept)
+        {
+            using var _ = new BlocksTestContext();
+            TenantAsset? asset = null;
+            _repo.Setup(r => r.UpdateTenantAssetAsync(It.IsAny<TenantAsset>()))
+                 .Callback<TenantAsset>(a => asset = a)
+                 .Returns(Task.CompletedTask);
+            var request = new CreateProjectRequest
+            {
+                Name = "Proj",
+                BillingPlanCode = chosen,
+                applicationContexts = new List<ApplicationContext>
+                {
+                    new() { Environment = "dev", Domain = "https://dev.example.com" }
+                }
+            };
+
+            var response = await Service().SaveProjectAsync(request);
+
+            response.IsSuccess.Should().BeTrue();
+            asset!.BillingPlanCode.Should().Be(kept);
+        }
+
         [Fact]
         public async Task SaveProjectAsync_NewGroup_InsertsProjectsAndReturnsGroupId()
         {
@@ -190,6 +218,26 @@ namespace Identifier.DomainService.Tests.Services
             await Service().SaveProjectAsync(request);
 
             inserted!.DbConnectionString.Should().Be(MainConnection);
+        }
+
+        /// <summary>A token without a user name left the creator row's e-mail empty: it is read from the user record by user id.</summary>
+        [Fact]
+        public async Task SaveProjectAsync_NewGroup_TakesTheCreatorsEmailFromTheUserRecord()
+        {
+            using var _ = new BlocksTestContext(userId: "creator-1", userName: "");
+            _repo.Setup(r => r.GetUserEmailAsync("creator-1")).ReturnsAsync("creator@blocks.com");
+            var written = new List<ProjectPeople>();
+            _repo.Setup(r => r.InsertPeopleAsync(It.IsAny<ProjectPeople>()))
+                 .Callback<ProjectPeople>(written.Add)
+                 .Returns(Task.CompletedTask);
+
+            await Service().SaveProjectAsync(new CreateProjectRequest
+            {
+                Name = "Proj",
+                applicationContexts = new List<ApplicationContext> { new() { Environment = "dev", Domain = "https://dev.example.com" } }
+            });
+
+            written.Should().ContainSingle().Which.Email.Should().Be("creator@blocks.com");
         }
 
         [Fact]
@@ -1644,6 +1692,51 @@ namespace Identifier.DomainService.Tests.Services
             told.OwnerUserId.Should().Be("owner-1");
             told.OwnerEmail.Should().Be("owner@example.com");
             told.Environments.Select(e => (e.TenantId, e.IsProduction)).Should().BeEquivalentTo(new[] { ("t0", true), ("t1", false) });
+        }
+
+        [Fact]
+        public async Task ConfigureProjectAsync_TellsBillingTheOwnersEmailFromTheUserRecordWhenTheCreatorRowHasNone()
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            _repo.Setup(r => r.GetGroupOwnerAsync("group-1")).ReturnsAsync(new ProjectPeople { UserId = "owner-1", Email = "" });
+            _repo.Setup(r => r.GetUserEmailAsync("owner-1")).ReturnsAsync("owner@example.com");
+            var billing = new Mock<IProjectBilling>();
+            ProjectBillingInfo? told = null;
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .Callback<ProjectBillingInfo, System.Threading.CancellationToken>((info, _) => told = info)
+                   .Returns(Task.CompletedTask);
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            told!.OwnerUserId.Should().Be("owner-1");
+            told.OwnerEmail.Should().Be("owner@example.com");
+        }
+
+        [Theory]
+        [InlineData("starter", "starter")]
+        [InlineData(null, null)]
+        [InlineData("Not A Code", null)]
+        public async Task ConfigureProjectAsync_TellsBillingThePlanChosenAtCreation(string? stored, string? told)
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            _repo.Setup(r => r.GetTenantAssetByGroupIdAsync("group-1"))
+                 .ReturnsAsync(new TenantAsset { TenantGroupId = "group-1", Resources = [], BillingPlanCode = stored });
+            var billing = new Mock<IProjectBilling>();
+            ProjectBillingInfo? info = null;
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .Callback<ProjectBillingInfo, System.Threading.CancellationToken>((i, _) => info = i)
+                   .Returns(Task.CompletedTask);
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            info.Should().NotBeNull();
+            info!.PlanCode.Should().Be(told);
         }
 
         [Fact]

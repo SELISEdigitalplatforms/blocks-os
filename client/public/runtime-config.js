@@ -42,6 +42,8 @@ window.__BLOCKS_ENV__ = {
     BLOCKS_STUDIO_CLIENT_ID: "__BLOCKS_STUDIO_CLIENT_ID__",
     // Host of the blocks-functions user API (/api/fn); empty = this origin.
     BLOCKS_FUNCTIONS_BASE_URL: "__BLOCKS_FUNCTIONS_BASE_URL__",
+    // Billing's host (its public checkout API, /checkout/v1), e.g. https://billing.example.com.
+    BLOCKS_BILLING_BASE_URL: "__BLOCKS_BILLING_BASE_URL__",
     BLOCKS_ALLOWED_SERVICES: "__BLOCKS_ALLOWED_SERVICES__",
     BLOCKS_ROLLBAR_CLIENT_TOKEN: "__BLOCKS_ROLLBAR_CLIENT_TOKEN__",
     BLOCKS_ROLLBAR_ENV: "__BLOCKS_ROLLBAR_ENV__",

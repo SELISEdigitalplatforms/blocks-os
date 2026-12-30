@@ -9,7 +9,7 @@ import {
   IChangePlanPayload,
   subscriptionUsageService,
 } from "@/pages/subscription-usage/subscription-usage.service";
-import { sortPlans } from "@/pages/subscription-usage/subscription-usage.utils";
+import { currentSubscription, planPreviewsByCode, sortPlans } from "@/pages/subscription-usage/subscription-usage.utils";
 
 /**
  * Shares its root with the key other features invalidate when a project's members or
@@ -29,14 +29,34 @@ export const useBillingPlans = (enabled = true) =>
     staleTime: 5 * 60 * 1000,
   });
 
-/** The project's billing subject and its subscriptions. */
-export const useProjectSubscription = (tenantGroupId?: string) =>
+/** What each plan costs and includes, by plan code, in `currency` (missing: the default plan's). */
+export const usePlanPreviews = (currency?: string | null, enabled = true) =>
+  useQuery({
+    queryKey: [...SUBSCRIPTION_USAGE_KEY, "plan-previews", currency ?? ""],
+    queryFn: () => subscriptionUsageService.getPlanPreviews(currency),
+    select: (response) => planPreviewsByCode(response.data),
+    enabled,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+
+const SETUP_POLL_MS = 2000;
+
+/**
+ * The project's billing subject and its subscriptions. With `waitForSetup` (a project just created) it asks again
+ * until the project has a live subscription: billing is set up in the background.
+ */
+export const useProjectSubscription = (tenantGroupId?: string, waitForSetup = false) =>
   useQuery({
     queryKey: [...SUBSCRIPTION_USAGE_KEY, "subscription", tenantGroupId],
     queryFn: () => subscriptionUsageService.getProjectSubscription(tenantGroupId as string),
     select: (response) => response.data ?? null,
     enabled: Boolean(tenantGroupId),
     retry: false,
+    refetchInterval: (query) =>
+      waitForSetup && !currentSubscription(query.state.data?.data?.subscriptions)
+        ? SETUP_POLL_MS
+        : false,
   });
 
 /** The project's usage per meter and environment over the UTC days [from, to). */

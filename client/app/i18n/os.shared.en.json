@@ -228,6 +228,7 @@
   "USE_PROJECT.YOUR_PROJECT_HAS_BEEN_CREATED": "Your project has been created.",
   "USE_TOAST.FAILED": "Failed",
   "USE_TOAST.INFO": "Info",
+  "USE_TOAST.UPGRADE_PLAN": "Upgrade plan",
   "MERGE_ANNOUNCEMENT.AFTER_FEATURES_TEXT": "Workflows, data, translations and monitoring are all in Blocks OS.",
   "MERGE_ANNOUNCEMENT.AFTER_INTRO": "Since 28 November 2026, Logic, Data, Localization and Monitor have become part of Blocks OS (os.seliseblocks.com).",
   "MERGE_ANNOUNCEMENT.AFTER_LEAD": "Logic, Data, Localization and Monitor are now part of Blocks OS (os.seliseblocks.com).",

@@ -26,7 +26,15 @@ namespace Identifier.DomainService.Projects
         string Name,
         string? OwnerUserId,
         string? OwnerEmail,
-        IReadOnlyList<ProjectBillingEnvironment> Environments);
+        IReadOnlyList<ProjectBillingEnvironment> Environments)
+    {
+        /// <summary>
+        /// The plan the creator chose for the project (a billing plan code, see <see cref="ProjectBillingIds.PlanCode"/>), or null
+        /// for the catalog's default plan. Only the project's first subscription uses it: once the subject exists it is ignored.
+        /// A plan that must be paid first does not start here: the project is on the default plan until the billing team changes it (or its owner has paid for it).
+        /// </summary>
+        public string? PlanCode { get; init; }
+    }
 
     /// <summary>One environment of a project.</summary>
     /// <param name="TenantId">The environment's tenant id (the scope is its lower-case form, see <see cref="ProjectBillingIds.Scope"/>).</param>
@@ -46,6 +54,25 @@ namespace Identifier.DomainService.Projects
 #pragma warning disable CA1308
     public static class ProjectBillingIds
     {
+        private static readonly System.Text.RegularExpressions.Regex _code = new(
+            "^[a-z0-9][a-z0-9-]{0,62}$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+            TimeSpan.FromMilliseconds(100));
+
+        /// <summary>
+        /// A plan code as billing accepts it (<c>^[a-z0-9][a-z0-9-]{0,62}$</c>, surrounding blanks trimmed), or null when
+        /// <paramref name="code"/> is blank or not a code. A null plan means the catalog's default plan.
+        /// </summary>
+        public static string? PlanCode(string? code)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return null;
+            var trimmed = code.Trim();
+            return _code.IsMatch(trimmed) ? trimmed : null;
+        }
+
+        /// <summary>Whether <paramref name="code"/> is blank (the default plan) or a plan code billing accepts.</summary>
+        public static bool IsBlankOrPlanCode(string? code) => string.IsNullOrWhiteSpace(code) || PlanCode(code) is not null;
+
         /// <summary>The subject's external id: the tenant group id, lower case.</summary>
         public static string SubjectExternalId(string tenantGroupId)
         {

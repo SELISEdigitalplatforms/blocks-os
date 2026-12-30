@@ -117,6 +117,37 @@ describe("useProjectForm", () => {
     expect(h.showErrorToast).not.toHaveBeenCalled();
   });
 
+  it("sends the billing plan the creator picked", async () => {
+    h.createProject.mockResolvedValue({ isSuccess: true, tenantGroupId: "tg-1", errors: null });
+    h.getProjects.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useProjectForm(), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.saveProject("starter");
+    });
+
+    expect(h.createProject.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ billingPlanCode: "starter" }),
+    );
+  });
+
+  it("goes to the billing page with a plan that must be paid first", async () => {
+    h.createProject.mockResolvedValue({ isSuccess: true, tenantGroupId: "tg-1", errors: null });
+    h.getProjects.mockResolvedValue([]);
+    const { result } = renderHook(() => useProjectForm(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await result.current.saveProject("starter", true);
+    });
+
+    expect(h.navigate).toHaveBeenCalledWith("/app/project/tg-1/subscription-usage", {
+      state: { startPlan: "starter" },
+    });
+  });
+
   it("shows an error toast and does not navigate when isSuccess is false", async () => {
     h.createProject.mockResolvedValue({
       isSuccess: false,

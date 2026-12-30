@@ -1,3 +1,4 @@
+using Blocks.Billing;
 ﻿
 using Blocks.Genesis;
 using Localization.DomainService.Services;
@@ -23,6 +24,7 @@ namespace Api.Controllers.Localization
         
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::assistant::getTranslationsuggestion")]
+        [BillingGuard(BillingOperations.AiUse)]
         public async Task<IActionResult> GetTranslationSuggestion([FromBody] SuggestLanguageRequest request)
         {
             // Checked before any read or AI call; only the first failing field is reported.

@@ -6,11 +6,12 @@
  * - `os.ai` (115 keys): cross-modules/ai
  * - `os.ai-credits` (46 keys): cross-modules/ai-credits
  * - `os.api-settings` (24 keys): pages/api-settings
+ * - `os.billing-checkout` (27 keys): pages/billing-checkout
  * - `os.communication.mail` (330 keys): cross-modules/communication/mail
  * - `os.communication.notification` (372 keys): cross-modules/communication/notification
  * - `os.connect` (64 keys): pages/connect
- * - `os.create-project` (63 keys): pages/create-project, components/create-project, components/project-card, components/repository-selection-modal
- * - `os.dashboard` (172 keys): pages/dashboard
+ * - `os.create-project` (70 keys): pages/create-project, components/create-project, components/project-card, components/repository-selection-modal
+ * - `os.dashboard` (173 keys): pages/dashboard
  * - `os.data-gateway` (40 keys): cross-modules/data-gateway
  * - `os.data-transfer` (27 keys): components/data-transfer (the shared transfer jobs: toasts)
  * - `os.devops` (2 keys): cross-modules/devops
@@ -48,18 +49,19 @@
  * - `os.secret-management` (8 keys): pages/secret-management
  * - `os.secrets` (203 keys): cross-modules/secrets
  * - `os.settings` (24 keys): pages/settings
- * - `os.shared` (260 keys): components (except those listed under feature modules), hooks, layouts, lib, routes, constants (navigation, breadcrumb, environment options, lmt/secret/auth nav)
+ * - `os.shared` (261 keys): components (except those listed under feature modules), hooks, layouts, lib, routes, constants (navigation, breadcrumb, environment options, lmt/secret/auth nav)
  * - `os.storage` (84 keys): cross-modules/storage
- * - `os.subscription-usage` (81 keys): pages/subscription-usage
+ * - `os.subscription-usage` (82 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
  * - `os.webhooks` (104 keys): cross-modules/webhooks
- * Total: 5378 keys.
+ * Total: 5413 keys.
  */
 import { registerTranslations } from "@seliseblocks/genesis-os";
 import osActions from "./os.actions.en.json";
 import osAi from "./os.ai.en.json";
 import osAiCredits from "./os.ai-credits.en.json";
 import osApiSettings from "./os.api-settings.en.json";
+import osBillingCheckout from "./os.billing-checkout.en.json";
 import osCommunicationMail from "./os.communication.mail.en.json";
 import osCommunicationNotification from "./os.communication.notification.en.json";
 import osConnect from "./os.connect.en.json";
@@ -112,6 +114,7 @@ registerTranslations("os.actions", osActions);
 registerTranslations("os.ai", osAi);
 registerTranslations("os.ai-credits", osAiCredits);
 registerTranslations("os.api-settings", osApiSettings);
+registerTranslations("os.billing-checkout", osBillingCheckout);
 registerTranslations("os.communication.mail", osCommunicationMail);
 registerTranslations("os.communication.notification", osCommunicationNotification);
 registerTranslations("os.connect", osConnect);

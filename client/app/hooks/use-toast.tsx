@@ -1,5 +1,6 @@
 import * as React from "react";
-import type { ToastActionElement, ToastProps } from "@/components/ui-kits/toaster/toast";
+import { ToastAction, type ToastActionElement, type ToastProps } from "@/components/ui-kits/toaster/toast";
+import { isBillingRefusal, openSubscriptionUsage } from "@/lib/billing-refusal";
 import { handleErrorMessages } from "@/lib/error";
 import { tStatic } from "@seliseblocks/genesis-os";
 
@@ -175,8 +176,19 @@ export const showErrorToast = ({ title, errors, customMessages }: ErrorToastOpti
     description: Array.isArray(message)
       ? message.map((item, index) => <div key={index}>{item}</div>)
       : message,
+    // The project's plan refused the operation: billing's message says why, the button leads to the
+    // page where the plan is changed.
+    action: isBillingRefusal(errors) ? <UpgradePlanAction /> : undefined,
   });
 };
+function UpgradePlanAction() {
+  const label = tStatic(I18N_MODULE, "USE_TOAST.UPGRADE_PLAN");
+  return (
+    <ToastAction altText={label} onClick={openSubscriptionUsage}>
+      {label}
+    </ToastAction>
+  );
+}
 function useToast() {
   const [state, setState] = React.useState<State>(memoryState);
   React.useEffect(() => {

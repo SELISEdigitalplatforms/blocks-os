@@ -1,4 +1,5 @@
-﻿using Identifier.DomainService.Access;
+﻿using Blocks.Billing;
+using Identifier.DomainService.Access;
 using Identifier.DomainService.Access.Services;
 using Identifier.DomainService.People;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::people::invite")]
         [ProjectPolicy("people::invite")]
+        [BillingGuard(BillingOperations.MemberAdd, TenantGroupFrom = nameof(InviteRequest.GroupId))]
         public async Task<IActionResult> Invite([FromBody] InviteRequest requests)
         {
             if (requests.Invitations.Count == 0) return BadRequest(new InviteResponse());
@@ -75,6 +77,7 @@ namespace Api.Controllers.Os
         [HttpPost]
         [ProtectedEndPoint("blocks-os::people::transfer-owner")]
         [ProjectPolicy(OwnerOnly = true)]
+        [BillingGuard(BillingOperations.MemberAdd, TenantGroupFrom = nameof(TransferOwnershipRequest.TenantGroupId))]
         public async Task<IActionResult> TransferOwnerShip([FromBody] TransferOwnershipRequest request)
         {
             var result = await _peopleService.TransferOwnershipAsync(request);

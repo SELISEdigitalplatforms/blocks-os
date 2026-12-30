@@ -43,6 +43,8 @@ export type RuntimeKey =
   /** Host of the blocks-functions user API (`/api/fn`); empty = this origin. */
   | "BLOCKS_FUNCTIONS_BASE_URL"
   | "BLOCKS_CNAME_BASE_URL"
+  /** Billing's host: the checkout page calls its public checkout API (`/checkout/v1`). */
+  | "BLOCKS_BILLING_BASE_URL"
   // data console (modules/data)
   | "BLOCKS_GRAPHQL_PUBLIC_URL"
   | "BLOCKS_GRAPHQL_DEPRECATED_SINCE"

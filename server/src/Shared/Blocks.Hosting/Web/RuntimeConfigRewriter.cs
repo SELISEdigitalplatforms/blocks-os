@@ -60,6 +60,8 @@ public static class RuntimeConfigRewriter
         // the blocks-functions user API host the console calls directly (/api/fn)
         "BLOCKS_FUNCTIONS_BASE_URL",
         "BLOCKS_CNAME_BASE_URL",
+        // billing's host: the console's checkout page calls its public checkout API (/checkout/v1)
+        "BLOCKS_BILLING_BASE_URL",
         "BLOCKS_ALLOWED_SERVICES",
         "BLOCKS_ROLLBAR_CLIENT_TOKEN",
         "BLOCKS_ROLLBAR_ENV",

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useImpersonateStore, tStatic } from "@seliseblocks/genesis-os";
 import { projectService as crossProjectService } from "@blocks-identifier/services/project.service";
 import { parseSSEBuffer } from "@blocks-ai/shared/utils/parse-sse";
+import { isBillingRefusal } from "@/lib/billing-refusal";
 import type {
   DomainSetupStepId,
   DomainSetupStepStatus,
@@ -44,6 +45,16 @@ const initialSteps = (): DomainSetupSteps => ({
 
 const connectionLostMessage = () => tStatic("os.shared", "USE_DOMAIN_SETUP.CONNECTION_LOST");
 
+/** The `errors` of a request the server answered with a refusal (an `HttpError` with a status), or null. */
+const refusalErrors = (thrown: unknown): Record<string, string> | null => {
+  if (typeof thrown !== "object" || thrown === null) return null;
+  const { status, errors } = thrown as { status?: unknown; errors?: unknown };
+  if (typeof status !== "number" || status < 400 || status >= 500) return null;
+  return errors && typeof errors === "object" && !Array.isArray(errors)
+    ? (errors as Record<string, string>)
+    : null;
+};
+
 const firstErrorMessage = (errors?: Record<string, string> | null) =>
   (errors && Object.values(errors)[0]) || tStatic("os.shared", "USE_DOMAIN_SETUP.SETUP_FAILED");
 
@@ -57,6 +68,9 @@ export const useDomainSetupStream = () => {
   const [phase, setPhase] = useState<DomainSetupPhase>("idle");
   const [steps, setSteps] = useState<DomainSetupSteps>(initialSteps);
   const [error, setError] = useState<string | null>(null);
+  // True when billing refused the setup (the project's plan does not include it): the dialog then
+  // offers the plan upgrade instead of another try.
+  const [billingRefused, setBillingRefused] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -70,8 +84,12 @@ export const useDomainSetupStream = () => {
       setPhase("running");
       setSteps(initialSteps());
       setError(null);
+      setBillingRefused(false);
 
       let result: IDomainSetupResult | null = null;
+      // The server's refusal before the stream started (HTTP 4xx, e.g. billing's 403): genesis's
+      // HttpClient throws it with the body's `errors`.
+      let refusal: Record<string, string> | null = null;
 
       try {
         const stream = await crossProjectService.configureDomainStream(
@@ -104,8 +122,9 @@ export const useDomainSetupStream = () => {
             }
           }
         }
-      } catch {
-        // Handled below: no result means the outcome is unknown to us
+      } catch (thrown) {
+        // Handled below: no result and no refusal means the outcome is unknown to us
+        refusal = refusalErrors(thrown);
       }
 
       if (controller.signal.aborted) return;
@@ -117,7 +136,11 @@ export const useDomainSetupStream = () => {
         return;
       }
 
-      setError(result ? firstErrorMessage(result.errors) : connectionLostMessage());
+      if (result) setError(firstErrorMessage(result.errors));
+      else if (refusal) {
+        setError(firstErrorMessage(refusal));
+        setBillingRefused(isBillingRefusal(refusal));
+      } else setError(connectionLostMessage());
       setPhase("failed");
     },
     [queryClient],
@@ -129,7 +152,8 @@ export const useDomainSetupStream = () => {
     setPhase("idle");
     setSteps(initialSteps());
     setError(null);
+    setBillingRefused(false);
   }, []);
 
-  return { phase, steps, error, start, reset };
+  return { phase, steps, error, billingRefused, start, reset };
 };

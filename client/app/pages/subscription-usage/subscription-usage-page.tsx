@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -45,12 +45,16 @@ import {
 import { showSuccessToast } from "@/hooks/use-toast";
 import { useProjectPermissions } from "@/hooks/use-project-access";
 import { useT } from "@seliseblocks/genesis-os";
-import type {
-  IBillingInvoice,
-  IBillingMeterUsage,
-  IBillingPlanEntry,
-  IBillingSubscription,
+import {
+  planCheckoutUrl,
+  type IBillingInvoice,
+  type IBillingMeterUsage,
+  type IBillingPlanEntry,
+  type IBillingSubscription,
+  type IBillingTermsChange,
 } from "./subscription-usage.service";
+import { PlanPickerDialog } from "@/components/plan-picker-dialog/plan-picker-dialog";
+import { navigateTo } from "@/pages/billing-checkout/checkout-key";
 import {
   CHANGE_KINDS,
   INVOICE_PAYMENT_STATUSES,
@@ -60,11 +64,14 @@ import {
   UsageRangeId,
   billingEnumName,
   billingErrorMessage,
+  contactSalesHref,
   currentSubscription,
   formatBillingDate,
   formatMinor,
   httpStatusOf,
   isBillingNotConfigured,
+  isCustomPlan,
+  latestInvoice,
   pendingPlanChange,
   summarizePlanChange,
   toNumber,
@@ -321,14 +328,14 @@ function PlanCard({
   planDescription,
   pending,
   canChangePlan,
-  onManage,
+  onUpgrade,
 }: {
   subscription: IBillingSubscription | null;
   planName?: string;
   planDescription?: string | null;
   pending?: { plan: string; at: string } | null;
   canChangePlan: boolean;
-  onManage: () => void;
+  onUpgrade: () => void;
 }) {
   const { t } = useT(I18N_MODULE);
   const icon = (
@@ -388,8 +395,8 @@ function PlanCard({
           </div>
         </div>
         {canChangePlan && (
-          <Button size="sm" className="shrink-0" onClick={onManage}>
-            {t(`${K}.MANAGE_PACKAGE`)}
+          <Button size="sm" className="shrink-0" onClick={onUpgrade}>
+            {t(`${K}.UPGRADE_PLAN`)}
           </Button>
         )}
       </div>
@@ -473,7 +480,20 @@ function PlansGrid({
                 ))}
               </ul>
             )}
-            {canChangePlan && !isCurrent && (
+            {canChangePlan && !isCurrent && isCustomPlan(plan) && (
+              <div className="mt-auto pt-4">
+                {contactSalesHref(plan.pricingPage?.contactSalesUrl) ? (
+                  <Button size="sm" variant="outline" className="w-full" asChild>
+                    <a href={contactSalesHref(plan.pricingPage?.contactSalesUrl)} target="_blank" rel="noopener noreferrer">
+                      {t(`${K}.CONTACT_SALES`)}
+                    </a>
+                  </Button>
+                ) : (
+                  <p className="text-center text-xs text-muted-foreground">{t(`${K}.CONTACT_SALES_TO_SWITCH`)}</p>
+                )}
+              </div>
+            )}
+            {canChangePlan && !isCurrent && !isCustomPlan(plan) && (
               <div className="mt-auto pt-4">
                 <Button
                   size="sm"
@@ -519,28 +539,36 @@ function ChangePlanDialog({
     previewChange({ tenantGroupId, plan: planCode, subscriptionId: subscription.id });
   }, [previewChange, tenantGroupId, planCode, subscription.id]);
 
-  const summary = preview.data?.data
-    ? summarizePlanChange(preview.data.data, subscription.currency)
-    : null;
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const previewed = preview.data?.data;
+  const summary =
+    previewed && !planCheckoutUrl(previewed)
+      ? summarizePlanChange(previewed as IBillingTermsChange, subscription.currency)
+      : null;
 
+  // A change that must be paid first answers billing's checkout: the plan changes only once the payment succeeds.
   const confirm = () =>
     change.mutate(payload, {
-      onSuccess: () => {
+      onSuccess: (response) => {
+        const url = planCheckoutUrl(response.data);
+        if (url) {
+          setCheckoutUrl(url);
+          navigateTo(url);
+          return;
+        }
         showSuccessToast({ description: t(`${K}.PLAN_CHANGED`, { plan: planName }) });
         onClose();
       },
     });
+  const busy = change.isPending || Boolean(checkoutUrl);
 
-  let totalText = "";
-  if (summary) {
-    if (summary.lines.length === 0) totalText = t(`${K}.NO_CHARGE_FOR_CHANGE`);
-    else if (summary.total < 0)
-      totalText = t(`${K}.CREDITED`, { amount: formatMinor(-summary.total, summary.currency) });
-    else totalText = t(`${K}.CHARGED`, { amount: formatMinor(summary.total, summary.currency) });
-  }
+  const totalText =
+    summary && summary.dueNow > 0
+      ? t(`${K}.CHARGED`, { amount: formatMinor(summary.dueNow, summary.currency) })
+      : t(`${K}.NO_CHARGE_FOR_CHANGE`);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !change.isPending && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(`${K}.CHANGE_PLAN_TITLE`, { plan: planName })}</DialogTitle>
@@ -588,6 +616,14 @@ function ChangePlanDialog({
             <p className="font-medium" data-testid="plan-change-total">
               {totalText}
             </p>
+            {summary.credit > 0 && (
+              <div className="text-xs text-muted-foreground" data-testid="plan-change-credit">
+                <p>
+                  {t(`${K}.CREDITED`, { amount: formatMinor(summary.credit, summary.currency) })}
+                </p>
+                <p>{t(`${K}.CREDIT_NOTE`)}</p>
+              </div>
+            )}
           </div>
         )}
         {change.isError && (
@@ -595,16 +631,108 @@ function ChangePlanDialog({
             {billingErrorMessage(change.error) ?? t(`${K}.CHANGE_FAILED`)}
           </p>
         )}
+        {checkoutUrl && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(`${K}.REDIRECTING_TO_CHECKOUT`)}
+          </p>
+        )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={change.isPending}>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
             {t("common:CANCEL")}
           </Button>
-          <Button onClick={confirm} disabled={!summary || change.isPending}>
-            {change.isPending && <Loader className="mr-2 h-4 w-4 animate-spin" />}
+          <Button onClick={confirm} disabled={!summary || busy}>
+            {busy && <Loader className="mr-2 h-4 w-4 animate-spin" />}
             {t(`${K}.CONFIRM_CHANGE`)}
           </Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** How long a new project's billing may take to be set up before the owner is told to come back. */
+const SETUP_TIMEOUT_MS = 60_000;
+
+/**
+ * The end of creating a project on a paid plan: waits until billing has set the project up, then opens the checkout for
+ * the plan. The project is on its default plan until the payment succeeds, so leaving or failing here loses nothing.
+ */
+function StartPlanDialog({
+  tenantGroupId,
+  planCode,
+  planName,
+  subscription,
+  onClose,
+}: {
+  tenantGroupId: string;
+  planCode: string;
+  planName: string;
+  subscription: IBillingSubscription | null;
+  onClose: () => void;
+}) {
+  const { t } = useT(I18N_MODULE);
+  const { mutate: changePlan, ...change } = useChangePlan();
+  const [slow, setSlow] = useState(false);
+  const started = useRef(false);
+  const ready = Boolean(subscription);
+
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setSlow(true), SETUP_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
+
+  useEffect(() => {
+    if (!subscription || started.current) return;
+    started.current = true;
+    if (subscription.plan === planCode) {
+      onClose();
+      return;
+    }
+    changePlan(
+      { tenantGroupId, plan: planCode, subscriptionId: subscription.id },
+      {
+        onSuccess: (response) => {
+          const url = planCheckoutUrl(response.data);
+          if (url) {
+            navigateTo(url);
+            return;
+          }
+          showSuccessToast({ description: t(`${K}.PLAN_CHANGED`, { plan: planName }) });
+          onClose();
+        },
+      },
+    );
+  }, [subscription, changePlan, tenantGroupId, planCode, planName, onClose, t]);
+
+  const stopped = change.isError || (slow && !ready);
+  return (
+    <Dialog open onOpenChange={(open) => !open && stopped && onClose()}>
+      <DialogContent hideCloseButton={!stopped}>
+        <DialogHeader>
+          <DialogTitle>{t(`${K}.START_PLAN_TITLE`, { plan: planName })}</DialogTitle>
+          <DialogDescription>{t(`${K}.START_PLAN_DESCRIPTION`)}</DialogDescription>
+        </DialogHeader>
+        {stopped ? (
+          <p role="alert" className="text-sm text-destructive">
+            {change.isError
+              ? (billingErrorMessage(change.error) ?? t(`${K}.START_PLAN_FAILED`))
+              : t(`${K}.START_PLAN_SLOW`)}
+          </p>
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader className="h-4 w-4 animate-spin" />
+            {t(`${K}.START_PLAN_WAITING`)}
+          </p>
+        )}
+        {stopped && (
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              {t("common:CLOSE")}
+            </Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -620,9 +748,21 @@ export function SubscriptionUsagePage() {
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [rangeId, setRangeId] = useState<UsageRangeId>("THIS_MONTH");
   const [target, setTarget] = useState<IBillingPlanEntry | null>(null);
+  const [pickingPlan, setPickingPlan] = useState(false);
   const { from, to } = usageRange(rangeId);
 
-  const subscriptionQuery = useProjectSubscription(projectId);
+  // Set by project creation when the chosen plan must be paid first. Dropped from the history entry at once, so that
+  // reloading or coming back to the page does not open the checkout again.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const requestedPlan = (location.state as { startPlan?: string } | null)?.startPlan;
+  const [startPlan, setStartPlan] = useState(requestedPlan ?? null);
+  const closeStartPlan = useCallback(() => setStartPlan(null), []);
+  useEffect(() => {
+    if (requestedPlan) navigate(location.pathname, { replace: true, state: null });
+  }, [requestedPlan, navigate, location.pathname]);
+
+  const subscriptionQuery = useProjectSubscription(projectId, Boolean(startPlan));
   const usageQuery = useProjectUsage(projectId, from, to);
   const invoicesQuery = useProjectInvoices(projectId);
   const plansQuery = useBillingPlans(Boolean(projectId));
@@ -689,6 +829,18 @@ export function SubscriptionUsagePage() {
     );
   }
 
+  const startPlanDialog = startPlan && (
+    <StartPlanDialog
+      tenantGroupId={tenantGroupId}
+      planCode={startPlan}
+      planName={
+        plansQuery.data?.find(({ plan }) => plan.code === startPlan)?.plan.name || startPlan
+      }
+      subscription={currentSubscription(subscriptionQuery.data?.subscriptions)}
+      onClose={closeStartPlan}
+    />
+  );
+
   // The project has no billing subject yet (the Worker sets it up with the project).
   if (httpStatusOf(subscriptionQuery.error) === 404) {
     return (
@@ -699,6 +851,7 @@ export function SubscriptionUsagePage() {
           title={t(`${K}.NO_BILLING_ACCOUNT`)}
           description={t(`${K}.NO_BILLING_ACCOUNT_DESCRIPTION`)}
         />
+        {startPlanDialog}
       </main>
     );
   }
@@ -713,11 +866,13 @@ export function SubscriptionUsagePage() {
     ? { plan: planOf(pendingCode)?.name || pendingCode, at: pendingEvent.effectiveAt }
     : null;
   // The server lets only the owner change the plan, and only a live subscription can change.
-  const canChangePlan = isOwner && Boolean(subscription);
+  // An offline (invoiced) project's plan is changed by our team; the server refuses it here too.
+  const offline = Boolean(subscriptionQuery.data?.offline);
+  const canChangePlan = isOwner && Boolean(subscription) && !offline;
 
   const meters = (usageQuery.data?.meters ?? []).map(toUsageRow);
   const invoices = invoicesQuery.data ?? [];
-  const latestInvoice = invoices[0];
+  const latest = latestInvoice(invoices);
   const remaining = (invoice: IBillingInvoice) =>
     toNumber(invoice.amountRemaining ?? invoice.amountDue);
   const outstanding = invoices.filter(
@@ -740,8 +895,7 @@ export function SubscriptionUsagePage() {
 
   let latestText = "—";
   if (invoicesQuery.isLoading) latestText = "…";
-  else if (latestInvoice)
-    latestText = formatMinor(toNumber(latestInvoice.total), latestInvoice.currency);
+  else if (latest) latestText = formatMinor(toNumber(latest.total), latest.currency);
 
   let planSection: React.ReactNode;
   if (subscriptionQuery.isLoading) {
@@ -764,9 +918,7 @@ export function SubscriptionUsagePage() {
         planDescription={currentPlan?.pricingPage?.tagline || currentPlan?.description}
         pending={pending}
         canChangePlan={canChangePlan}
-        onManage={() =>
-          document.getElementById("billing-plans")?.scrollIntoView?.({ behavior: "smooth" })
-        }
+        onUpgrade={() => setPickingPlan(true)}
       />
     );
   }
@@ -841,7 +993,11 @@ export function SubscriptionUsagePage() {
   else
     plansBody = (
       <>
-        {!isOwner && <p className="mb-3 text-xs text-muted-foreground">{t(`${K}.OWNER_ONLY`)}</p>}
+        {offline ? (
+          <p className="mb-3 text-xs text-muted-foreground">{t(`${K}.OFFLINE_PLAN_CHANGE`)}</p>
+        ) : (
+          !isOwner && <p className="mb-3 text-xs text-muted-foreground">{t(`${K}.OWNER_ONLY`)}</p>
+        )}
         <PlansGrid
           plans={plans}
           currentPlan={subscription?.plan}
@@ -912,6 +1068,26 @@ export function SubscriptionUsagePage() {
         <SectionTitle>{t(`${K}.AVAILABLE_PLANS`)}</SectionTitle>
         {plansBody}
       </div>
+
+      {startPlanDialog}
+
+      {pickingPlan && subscription && (
+        <PlanPickerDialog
+          open
+          mode="upgrade"
+          plans={plans}
+          isLoading={plansQuery.isLoading}
+          isUnavailable={plansQuery.isError || (plansQuery.isSuccess && plans.length === 0)}
+          currency={subscription.currency}
+          currentPlan={subscription.plan}
+          currentOption={subscription.option}
+          onConfirm={(planCode) => {
+            setPickingPlan(false);
+            setTarget(plans.find((entry) => entry.plan.code === planCode) ?? null);
+          }}
+          onCancel={() => setPickingPlan(false)}
+        />
+      )}
 
       {target && subscription && (
         <ChangePlanDialog

@@ -576,6 +576,48 @@
   {
     "area": "os",
     "method": "GET",
+    "template": "api/Billing/Plans",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Billing/PlanPreviews",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Billing/ProjectSubscription",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Billing/ProjectUsage",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Billing/ProjectInvoices",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Billing/ChangePlan",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
     "template": "api/PlatformAdmin/Me",
     "anonymous": false,
     "source": "blocks-os-net-react platform admin (PlatformAdminController)"

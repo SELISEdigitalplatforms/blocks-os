@@ -37,6 +37,51 @@ namespace Identifier.DomainService.Tests.Validators
         }
 
         [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("free")]
+        [InlineData("starter")]
+        [InlineData(" growth ")]
+        [InlineData("plan-2")]
+        public async Task Validate_BlankOrPlanCodeBillingPlan_IsValid(string? planCode)
+        {
+            var request = ValidRequest();
+            request.BillingPlanCode = planCode;
+
+            var result = await CreateValidator().ValidateAsync(request);
+
+            result.Errors.Should().NotContain(e => e.PropertyName == nameof(CreateProjectRequest.BillingPlanCode));
+        }
+
+        [Theory]
+        [InlineData("Starter")]
+        [InlineData("-starter")]
+        [InlineData("starter plan")]
+        [InlineData("ext:starter")]
+        [InlineData("{\"$ne\":null}")]
+        public async Task Validate_MalformedBillingPlan_Fails(string planCode)
+        {
+            var request = ValidRequest();
+            request.BillingPlanCode = planCode;
+
+            var result = await CreateValidator().ValidateAsync(request);
+
+            result.IsValid.Should().BeFalse();
+            result.Errors.Should().Contain(e => e.PropertyName == nameof(CreateProjectRequest.BillingPlanCode));
+        }
+
+        [Fact]
+        public async Task Validate_TooLongBillingPlan_Fails()
+        {
+            var request = ValidRequest();
+            request.BillingPlanCode = "a" + new string('b', 63);
+
+            var result = await CreateValidator().ValidateAsync(request);
+
+            result.Errors.Should().Contain(e => e.PropertyName == nameof(CreateProjectRequest.BillingPlanCode));
+        }
+
+        [Theory]
         [InlineData("")]
         [InlineData("ab")]
         public async Task Validate_ShortOrEmptyName_Fails(string name)

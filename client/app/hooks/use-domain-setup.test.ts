@@ -138,6 +138,36 @@ describe("useDomainSetupStream", () => {
     expect(result.current.error).toMatch(/lost the connection/);
   });
 
+  it("shows billing's message and flags the refusal when the plan does not include domains", async () => {
+    vi.mocked(crossProjectService.configureDomainStream).mockRejectedValue(
+      Object.assign(new Error("refused"), {
+        status: 403,
+        errors: { billing: "Custom domains are not in your plan. Upgrade to Starter." },
+      }),
+    );
+
+    const { result } = renderHook(() => useDomainSetupStream(), { wrapper: createWrapper() });
+
+    await act(() => result.current.start("app.example.com"));
+
+    expect(result.current.phase).toBe("failed");
+    expect(result.current.error).toBe("Custom domains are not in your plan. Upgrade to Starter.");
+    expect(result.current.billingRefused).toBe(true);
+  });
+
+  it("shows another refusal's message without the billing flag", async () => {
+    vi.mocked(crossProjectService.configureDomainStream).mockRejectedValue(
+      Object.assign(new Error("bad"), { status: 400, errors: { cookieDomain: "Invalid domain" } }),
+    );
+
+    const { result } = renderHook(() => useDomainSetupStream(), { wrapper: createWrapper() });
+
+    await act(() => result.current.start("app.example.com"));
+
+    expect(result.current.error).toBe("Invalid domain");
+    expect(result.current.billingRefused).toBe(false);
+  });
+
   it("returns to idle on reset", async () => {
     vi.mocked(crossProjectService.configureDomainStream).mockResolvedValue(
       sseStream(event("result", { isSuccess: false, errors: { x: "nope" } })),

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Form, FormField, FormItem, FormMessage } from "@/components/ui-kits/form/form";
 import {
@@ -11,10 +12,18 @@ import { Button } from "@/components/ui-kits/button/button";
 import { useCreateProjectFormState } from "../../utils";
 import { useProjectForm } from "@/hooks/use-project";
 import { useT } from "@seliseblocks/genesis-os";
+import { useBillingPlans } from "@/pages/subscription-usage/use-subscription-usage";
+import { PlanPickerDialog } from "@/components/plan-picker-dialog/plan-picker-dialog";
 export const CreateProjectEnvironmentsForm = () => {
   const { t } = useT("os.create-project");
   const { isPending, saveProject } = useProjectForm();
   const { formData, setFormData } = useCreateProjectFormState();
+  // The plan the project starts on is picked last, in a dialog. Without plans (billing not
+  // configured on the host, no permission, an error) the project is created on the default plan.
+  const plansQuery = useBillingPlans();
+  const plans = plansQuery.data ?? [];
+  const plansUnavailable = plansQuery.isError || (plansQuery.isSuccess && plans.length === 0);
+  const [pickingPlan, setPickingPlan] = useState(false);
   const form = useForm({
     defaultValues: formData[2],
     resolver: zodResolver(createCreateProjectEnvironmentFormSchema()),
@@ -28,7 +37,15 @@ export const CreateProjectEnvironmentsForm = () => {
       },
     );
     setFormData(2, { ...values, environments: sortedEnvironments });
-    saveProject();
+    if (plansUnavailable) {
+      saveProject();
+      return;
+    }
+    setPickingPlan(true);
+  };
+  const createOnPlan = async (planCode: string | null, payFirst?: boolean) => {
+    await saveProject(planCode, payFirst);
+    setPickingPlan(false);
   };
   const { isValid } = form.formState;
   return (
@@ -76,6 +93,19 @@ export const CreateProjectEnvironmentsForm = () => {
           </Button>
         </div>
       </form>
+      {pickingPlan && (
+        <PlanPickerDialog
+          open
+          plans={plans}
+          isLoading={plansQuery.isLoading}
+          isUnavailable={plansUnavailable}
+          isCreating={isPending}
+          // OS creates every project's billing account as offline (the Worker's ProjectBillingAdapter).
+          payByInvoice
+          onConfirm={createOnPlan}
+          onCancel={() => setPickingPlan(false)}
+        />
+      )}
     </Form>
   );
 };

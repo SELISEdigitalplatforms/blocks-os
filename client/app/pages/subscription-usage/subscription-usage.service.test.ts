@@ -181,14 +181,18 @@ describe("subscription usage mapping", () => {
         scheduledEvent: { id: "", effectiveAt: "2027-01-01T00:00:00Z" },
         intents: [
           {
+            kind: "CREDIT_NOTE",
+            currency: "EUR",
+            periodStart: "2026-12-10",
+            periodEnd: "2027-01-01",
+            lines: [{ charge: "base", start: "2026-12-10", end: "2027-01-01", amount: -1200 }],
+          },
+          {
             kind: "Adjustment",
             currency: "EUR",
             periodStart: "2026-12-10",
             periodEnd: "2027-01-01",
-            lines: [
-              { charge: "base", start: "2026-12-10", end: "2027-01-01", amount: -1200 },
-              { charge: "base", start: "2026-12-10", end: "2027-01-01", amount: 300 },
-            ],
+            lines: [{ charge: "base", start: "2026-12-10", end: "2027-01-01", amount: 300 }],
           },
         ],
       },
@@ -198,11 +202,14 @@ describe("subscription usage mapping", () => {
       kind: "Downgrade",
       effectiveAt: "2027-01-01T00:00:00Z",
       currency: "EUR",
-      total: -900,
+      // The credit does not lower the charge: billing gives it apart.
+      dueNow: 300,
+      credit: 1200,
     });
     expect(summary.lines).toHaveLength(2);
     expect(summarizePlanChange(null, "USD")).toMatchObject({
-      total: 0,
+      dueNow: 0,
+      credit: 0,
       lines: [],
       currency: "USD",
     });

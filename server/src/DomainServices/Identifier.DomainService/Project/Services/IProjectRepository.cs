@@ -48,6 +48,12 @@ namespace Identifier.DomainService.Projects
         /// </summary>
         Task<ProjectPeople?> GetGroupOwnerAsync(string tenantGroupId);
 
+        /// <summary>
+        /// A user's e-mail address from their IAM user record (root <c>Users</c>, by user id: the source of truth), else their
+        /// user name when that is the address; null when the user is unknown or has neither.
+        /// </summary>
+        Task<string?> GetUserEmailAsync(string? userId);
+
         Task InsertPeopleAsync(ProjectPeople projectPeople);
         Task<bool> SaveTenantCertificateAsync(TenantCertificate tenantCertificate);
         Task<Tenant> GetByTenantIdAsync(string tenantId);

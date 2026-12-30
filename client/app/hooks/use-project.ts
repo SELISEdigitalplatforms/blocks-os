@@ -277,7 +277,11 @@ export const useProjectForm = () => {
   const { setTenantGroup, setSelectedProject } = useProjectStore();
   const queryClient = useQueryClient();
 
-  const saveProject = async () => {
+  /**
+   * Creates the project; `billingPlanCode` is the plan it starts on (omitted: the default plan). With `payFirst` the
+   * project begins on the default plan and its billing page takes the owner to the checkout for the chosen one.
+   */
+  const saveProject = async (billingPlanCode?: string | null, payFirst = false) => {
     try {
       const environments = formData[2]?.environments || [];
       const assets = formData[1]?.assets || [];
@@ -289,6 +293,7 @@ export const useProjectForm = () => {
           isUseBlocksExclusively: formData[0].isUseBlocksExclusively,
           environments,
           assets,
+          billingPlanCode,
         }),
       );
       if (response?.isSuccess) {
@@ -316,7 +321,14 @@ export const useProjectForm = () => {
           showErrorToast({ errors: response.errors });
         }
 
-        navigate(`/app/project/${response.tenantGroupId}/environments`);
+        if (billingPlanCode && payFirst) {
+          // Router state, not the address: a link must not be able to start a plan change.
+          navigate(`/app/project/${response.tenantGroupId}/subscription-usage`, {
+            state: { startPlan: billingPlanCode },
+          });
+        } else {
+          navigate(`/app/project/${response.tenantGroupId}/environments`);
+        }
         resetFormData();
       } else {
         showErrorToast({ errors: response.errors });

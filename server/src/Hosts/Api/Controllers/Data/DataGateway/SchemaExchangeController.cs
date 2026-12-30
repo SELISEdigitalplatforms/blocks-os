@@ -1,3 +1,4 @@
+using Blocks.Billing;
 using Blocks.Genesis;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Import;
@@ -77,6 +78,7 @@ namespace Api.Controllers.Data
         /// <returns>Acknowledged=true when queued; 400 PREVIEW_REQUIRED, SELECTION_INVALID or DEPENDENCY_NOT_SELECTED;
         /// 409 FILE_CHANGED or SCHEMA_CHANGED_AFTER_PREVIEW; 404/413 as the preview.</returns>
         [HttpPost("import")]
+        [BillingGuard(BillingOperations.SchemaCreate)]
         [ProtectedEndPoint("blocks-data::schema-exchange::import-schemas")]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]

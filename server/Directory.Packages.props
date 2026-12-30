@@ -12,8 +12,8 @@
        property out; 4.6.6 added EXISTS_IN / NOT_EXISTS_IN and PolicyRule.Reference for cross-schema access policies;
        4.6.5 added MessageContext.Queue, which the merged worker routes by) and
        SeliseBlocks.ReleaseDriver.OS 4.0.5 are the highest.
-       SeliseBlocks.BillingDriver.OS 1.0.2: billing in-process (Api and Worker), like the Release driver; needs Genesis.OS 4.7.0
-       and MongoDB.Driver 3.8.0 or later (its emails go through the mail queue, so it brings no MailKit). Built locally until it is on the feed (Directory.Build.props).
+       SeliseBlocks.BillingDriver.OS 4.0.0: billing in-process (Api and Worker), like the Release driver; needs Genesis.OS 4.7.0
+       and MongoDB.Driver 3.8.0 or later (its emails go through the mail queue, so it brings no MailKit).
        Microsoft.OpenApi 2.13.0 (was 2.7.5): the billing driver brings Microsoft.AspNetCore.OpenApi 10.0.15, which needs 2.13.0 or
        later; same major version, Swashbuckle 10.2.3 needs only 2.x.
        Pins without a direct reference (kept on purpose; see the old repos' notes):
@@ -73,7 +73,7 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageVersion Include="Parquet.Net" Version="5.3.0" />
     <PackageVersion Include="PdfSharp" Version="6.2.4" />
-    <PackageVersion Include="SeliseBlocks.BillingDriver.OS" Version="1.0.2" />
+    <PackageVersion Include="SeliseBlocks.BillingDriver.OS" Version="4.0.0" />
     <PackageVersion Include="SeliseBlocks.ConfigurationDriver" Version="10.0.0-preview.1" />
     <PackageVersion Include="SeliseBlocks.Genesis.OS" Version="4.7.0" />
     <PackageVersion Include="SeliseBlocks.Localization.OS" Version="4.0.2" />

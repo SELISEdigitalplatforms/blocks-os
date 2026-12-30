@@ -4,7 +4,10 @@ import {
   BillingDecimal,
   BillingEnum,
   IBillingIntent,
+  IBillingPlan,
   IBillingPlanEntry,
+  IBillingPlanPreview,
+  IBillingPricingPage,
   IBillingScheduledEvent,
   IBillingSubscription,
   IBillingTermsChange,
@@ -32,6 +35,8 @@ export const INVOICE_PAYMENT_STATUSES = [
   "Carried",
 ] as const;
 export const CHANGE_KINDS = ["Upgrade", "Downgrade", "Lateral"] as const;
+const INTENT_KINDS = ["Opening", "Renewal", "Adjustment", "CreditNote", "Final"] as const;
+export const PLAN_TYPES = ["Standard", "Free", "Custom"] as const;
 const SCHEDULED_EVENT_TYPES = [
   "PlanChange",
   "Cancel",
@@ -66,6 +71,17 @@ export const toNumber = (value: BillingDecimal | null | undefined): number => {
 
 const OVER: readonly string[] = ["Cancelled", "Aborted", "Ended"];
 
+/**
+ * The newest invoice: the latest issue date (else creation time), and on the same day the later id (billing's ids grow
+ * with time). Billing lists invoices oldest first, so the first one is not the latest.
+ */
+export function latestInvoice<T extends { id: string; issueDate?: string | null; createdAt?: string | null }>(
+  invoices: readonly T[],
+): T | undefined {
+  const keyOf = (invoice: T) => `${invoice.issueDate ?? invoice.createdAt ?? ""}|${invoice.id}`;
+  return invoices.reduce<T | undefined>((latest, invoice) => (!latest || keyOf(invoice) > keyOf(latest) ? invoice : latest), undefined);
+}
+
 /** The project's live subscription (billing lists newest first), or null when none is live. */
 export function currentSubscription(
   subscriptions: IBillingSubscription[] | null | undefined,
@@ -90,6 +106,35 @@ export function pendingPlanChange(
   );
 }
 
+/** Whether a plan is custom (priced by sales): it cannot be picked in the console. */
+export function isCustomPlan(plan: IBillingPlan): boolean {
+  return billingEnumName(plan.type, PLAN_TYPES) === "Custom";
+}
+
+/**
+ * Whether a new project pays for the plan before it starts on it. Every project begins on the default plan, so only
+ * another, standard plan has something to pay; `price` is its fee when known (a plan without one starts at once).
+ */
+export function mustBePaidFirst(entry: IBillingPlanEntry, price?: number | null): boolean {
+  return (
+    !entry.isDefault &&
+    billingEnumName(entry.plan.type ?? "Standard", PLAN_TYPES) === "Standard" &&
+    price !== 0
+  );
+}
+
+/** A contact-sales link the page may open: an absolute http(s) URL or a mailto, else none. */
+export function contactSalesHref(url?: string | null): string | undefined {
+  const value = url?.trim();
+  if (!value) return undefined;
+  try {
+    const parsed = new URL(value);
+    return ["http:", "https:", "mailto:"].includes(parsed.protocol) ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The plans in the catalog's order: the pricing page's order, then the ladder rank, then the name. */
 export function sortPlans(entries: IBillingPlanEntry[] | null | undefined): IBillingPlanEntry[] {
   const order = (e: IBillingPlanEntry) => e.plan.pricingPage?.order ?? Number.MAX_SAFE_INTEGER;
@@ -99,6 +144,43 @@ export function sortPlans(entries: IBillingPlanEntry[] | null | undefined): IBil
       (a.plan.ladderRank ?? 0) - (b.plan.ladderRank ?? 0) ||
       a.plan.name.localeCompare(b.plan.name),
   );
+}
+
+/** A plan's preview and the currency its prices are in. */
+export type PlanPreview = IBillingPlanPreview & { currency: string };
+
+export function planPreviewsByCode(
+  pages: IBillingPricingPage[] | null | undefined,
+): Record<string, PlanPreview> {
+  return Object.fromEntries(
+    (pages ?? []).flatMap((page) =>
+      page.plans.map((plan) => [plan.code, { ...plan, currency: page.currency }] as const),
+    ),
+  );
+}
+
+// Billing numbers a cadence by its length in months, not by position.
+const CADENCES: Record<string, string> = {
+  "1": "MONTHLY",
+  "3": "QUARTERLY",
+  "6": "SEMIANNUAL",
+  "12": "ANNUAL",
+};
+
+/** `MONTHLY`, `QUARTERLY`, `SEMIANNUAL` or `ANNUAL`, from billing's name or number. */
+export const cadenceName = (cadence: BillingEnum): string =>
+  CADENCES[String(cadence)] ?? String(cadence).toUpperCase();
+
+/** A unit price in major units, with every decimal it has (`CHF 0.0005`). */
+export function formatUnitPrice(value: BillingDecimal, currency: string): string {
+  const code = currency.toUpperCase();
+  const digits = fractionDigits(code);
+  return formatUiNumber(toNumber(value), {
+    style: "currency",
+    currency: code,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: Math.max(digits, 10),
+  });
 }
 
 /** How many minor units make a major one (2 for USD, 0 for JPY); the digits do not depend on the language. */
@@ -205,8 +287,13 @@ export interface IPlanChangeSummary {
   /** When the change takes effect; null when it is immediate. */
   effectiveAt: string | null;
   currency: string;
-  /** The sum of every line billed by the change (minor units); negative is a credit. */
-  total: number;
+  /** What the change charges at once (minor units), before any credit. */
+  dueNow: number;
+  /**
+   * What is given back for the unused time of the old plan (minor units, positive). It is a credit note of its own: it goes
+   * to the invoice it corrects when that is unpaid, else to the balance, and does not lower `dueNow`.
+   */
+  credit: number;
   lines: { charge: string; start: string; end: string; amount: number }[];
 }
 
@@ -216,6 +303,10 @@ export function summarizePlanChange(
   fallbackCurrency = "",
 ): IPlanChangeSummary {
   const intents: IBillingIntent[] = change?.intents ?? [];
+  const sumOf = (some: IBillingIntent[]) =>
+    some.flatMap((intent) => intent.lines ?? []).reduce((sum, l) => sum + toNumber(l.amount), 0);
+  const isCreditNote = (intent: IBillingIntent) =>
+    billingEnumName(intent.kind, INTENT_KINDS) === "CreditNote";
   const lines = intents.flatMap((intent) =>
     (intent.lines ?? []).map((line) => ({
       charge: line.charge,
@@ -229,7 +320,8 @@ export function summarizePlanChange(
     kind: billingEnumName(change?.classification, CHANGE_KINDS),
     effectiveAt,
     currency: intents[0]?.currency || change?.subscription?.currency || fallbackCurrency,
-    total: lines.reduce((sum, line) => sum + line.amount, 0),
+    dueNow: Math.max(0, sumOf(intents.filter((intent) => !isCreditNote(intent)))),
+    credit: Math.max(0, -sumOf(intents.filter(isCreditNote))),
     lines,
   };
 }

@@ -1,3 +1,4 @@
+using Blocks.Billing;
 using System.Text.Json;
 using System.Threading.Channels;
 using Blocks.Genesis;
@@ -32,6 +33,7 @@ namespace Api.Controllers.Os
   }
 
   [ProtectedEndPoint("blocks-os::project::mutate-domain")]
+  [BillingGuard(BillingOperations.DomainConfigure)]
   [HttpPost]
   public async Task<BaseResponse> Configure([FromBody] ConfigureDomainRequest request)
   {
@@ -59,6 +61,7 @@ namespace Api.Controllers.Os
   /// that goes away mid-run leaves it to finish, and the domain's status shows the outcome.
   /// </summary>
   [ProtectedEndPoint("blocks-os::project::mutate-domain")]
+  [BillingGuard(BillingOperations.DomainConfigure)]
   [HttpPost]
   public async Task ConfigureStream([FromBody] ConfigureDomainRequest request)
   {

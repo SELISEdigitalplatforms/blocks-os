@@ -143,14 +143,24 @@ namespace Identifier.DomainService.Projects
                 }
 
                 var owner = await _projectRepository.GetGroupOwnerAsync(project.TenantGroupId).ConfigureAwait(false);
+                var ownerUserId = owner?.UserId ?? project.CreatedBy;
+                // A creator row written without an e-mail (an older row, or a token with no user name): the user record has it.
+                var ownerEmail = string.IsNullOrWhiteSpace(owner?.Email)
+                    ? await _projectRepository.GetUserEmailAsync(ownerUserId).ConfigureAwait(false)
+                    : owner.Email;
                 var name = stored.FirstOrDefault(t => t.TenantId == project.TenantId)?.Name ?? project.Name;
+                // The plan chosen at creation; billing uses it only when it creates the project's subject.
+                var asset = await _projectRepository.GetTenantAssetByGroupIdAsync(project.TenantGroupId).ConfigureAwait(false);
 
                 await _projectBilling.ProjectConfiguredAsync(new ProjectBillingInfo(
                     project.TenantGroupId,
                     string.IsNullOrWhiteSpace(name) ? project.TenantGroupId : name,
-                    owner?.UserId ?? project.CreatedBy,
-                    string.IsNullOrWhiteSpace(owner?.Email) ? null : owner.Email,
-                    [.. environments.DistinctBy(e => e.TenantId)])).ConfigureAwait(false);
+                    ownerUserId,
+                    string.IsNullOrWhiteSpace(ownerEmail) ? null : ownerEmail,
+                    [.. environments.DistinctBy(e => e.TenantId)])
+                {
+                    PlanCode = ProjectBillingIds.PlanCode(asset?.BillingPlanCode),
+                }).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Billing must never fail the project setup: any failure is logged and ignored.
             catch (Exception ex)
@@ -249,15 +259,30 @@ namespace Identifier.DomainService.Projects
             // a no-op — and a permanent guard if that ever changes.
             var groupOwner = await _projectRepository.GetGroupOwnerAsync(project.TenantGroupId);
 
+            var ownerUserId = groupOwner?.UserId ?? project.CreatedBy;
             await InsertCreatorRowAsync(project,
-                groupOwner?.UserId ?? project.CreatedBy,
+                ownerUserId,
                 // Taken from the owner's existing row rather than the caller's context: on the
                 // restore path those are two different people, which used to stamp the
-                // restorer's address onto the creator's row.
-                groupOwner?.Email ?? BlocksContext.GetContext()?.UserName ?? "");
+                // restorer's address onto the creator's row. An empty one is read from the
+                // owner's user record.
+                await OwnerEmailAsync(ownerUserId, groupOwner?.Email));
 
             statusTracer.InsertedIntoProjectPeople = true;
 
+        }
+
+        /// <summary>
+        /// The owner's e-mail for their creator row: the one already known (the group owner's row), else the address on the
+        /// owner's user record (looked up by user id, the source of truth), else the caller's user name, else empty. The caller's
+        /// context alone left it empty for users whose token carries no user name, and billing then had no owner e-mail.
+        /// </summary>
+        private async Task<string> OwnerEmailAsync(string? ownerUserId, string? known)
+        {
+            if (!string.IsNullOrWhiteSpace(known)) return known;
+            var fromUser = await _projectRepository.GetUserEmailAsync(ownerUserId).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(fromUser)) return fromUser;
+            return BlocksContext.GetContext()?.UserName ?? string.Empty;
         }
 
         /// <summary>
@@ -516,7 +541,7 @@ namespace Identifier.DomainService.Projects
                 // where it is, which is what the worker's GetGroupOwnerAsync goes on to do.
                 if (isNewGroup)
                 {
-                    await InsertCreatorRowAsync(tenant, tenant.CreatedBy, BlocksContext.GetContext()?.UserName ?? "");
+                    await InsertCreatorRowAsync(tenant, tenant.CreatedBy, await OwnerEmailAsync(tenant.CreatedBy, null));
                 }
 
                 await Task.WhenAll(_messageClient.SendToConsumerAsync(new ConsumerMessage<Tenant> { ConsumerName = IdentifierConstants.IdentifierQueueName, Payload = tenant }));
@@ -580,6 +605,8 @@ namespace Identifier.DomainService.Projects
                 ItemId = Guid.NewGuid().ToString(),
                 TenantGroupId = groupId,
                 Resources = createProjectRequest.Resources ?? [],
+                // Kept with the group so the Worker can start the first subscription on it (TellBillingAsync).
+                BillingPlanCode = ProjectBillingIds.PlanCode(createProjectRequest.BillingPlanCode),
                 CreatedDate = DateTime.UtcNow,
                 LastUpdatedDate = DateTime.UtcNow,
                 CreatedBy = BlocksContext.GetContext()?.UserId,

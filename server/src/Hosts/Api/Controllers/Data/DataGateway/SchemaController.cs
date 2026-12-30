@@ -1,3 +1,4 @@
+using Blocks.Billing;
 ﻿using Blocks.Genesis;
 using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Models;
@@ -163,6 +164,7 @@ namespace Api.Controllers.Data
         /// <returns>Returns the created schema definition or an error message if the operation fails.</returns>
         [HttpPost("define")]
         [ProtectedEndPoint("blocks-data::schema::create-schema-definition")]
+        [BillingGuard(BillingOperations.SchemaCreate)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
@@ -179,6 +181,7 @@ namespace Api.Controllers.Data
         /// <returns>Returns a success response if the fields are saved, or an error message if the operation fails.</returns>
         [HttpPost("info")]
         [ProtectedEndPoint("blocks-data::schema::create-schema")]
+        [BillingGuard(BillingOperations.SchemaCreate)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
