@@ -12,6 +12,7 @@ import type {
   GlossaryHistoryAction,
   GlossaryHistorySource,
 } from "@/modules/localization/models/glossary-history";
+import { formatUiDate, type UiDateFormat } from "@/lib/ui-locale";
 
 /** Changed-field labels shown in a row before "+N more" (SPEC41 H2). */
 export const HISTORY_SUMMARY_FIELDS = 3;
@@ -152,13 +153,24 @@ export const getStatusChange = (entry: Pick<IGlossaryHistoryEntry, "changes">) =
   };
 };
 
+/** English keeps "Dec 12, 2026" (US order); other languages use their own locale with the same fields. */
+const HISTORY_DATE: UiDateFormat = {
+  englishLocale: "en-US",
+  intl: { year: "numeric", month: "short", day: "numeric" },
+};
+/** English keeps "09:41 AM"; other languages use their own locale with the same fields. */
+const HISTORY_TIME: UiDateFormat = {
+  englishLocale: "en-US",
+  intl: { hour: "2-digit", minute: "2-digit" },
+};
+
 /** Same format as the key timeline (`timeline.tsx` callers): "Dec 12, 2026" and "09:41 AM", local time. */
 export const formatHistoryDate = (iso: string) => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return { date: iso, time: "", iso };
   return {
-    date: date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }),
-    time: date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+    date: formatUiDate(date, HISTORY_DATE),
+    time: formatUiDate(date, HISTORY_TIME),
     iso: date.toISOString(),
   };
 };
