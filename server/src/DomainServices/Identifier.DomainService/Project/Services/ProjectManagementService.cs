@@ -561,7 +561,7 @@ namespace Identifier.DomainService.Projects
                 applications.Add(new Applications
                 {
                     Domain = domain,
-                    CookieDomain = IdentifierConstants.ConstructCookieDomain,
+                    CookieDomain = IdentifierHelper.BuildPlatformCookieDomain(_configuration["KbtclIdentifier"] ?? string.Empty),
                     IsDomainVerified = true,
                     DomainType = DomainType.PlatformSubdomain
                 });
@@ -1377,7 +1377,7 @@ namespace Identifier.DomainService.Projects
                 project.Applications.Add(new Applications
                 {
                     Domain = domain,
-                    CookieDomain = IdentifierConstants.ConstructCookieDomain,
+                    CookieDomain = IdentifierHelper.BuildPlatformCookieDomain(identifier),
                     IsDomainVerified = true,
                     DomainType = DomainType.PlatformSubdomain
                 });

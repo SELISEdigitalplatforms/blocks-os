@@ -174,6 +174,14 @@ namespace Identifier.DomainService.Shared
             .ToLowerInvariant();
 
         /// <summary>
+        /// The cookie domain of the hosts <see cref="BuildPlatformSubdomain"/> generates: the same
+        /// identifier without its leading dot (".dev.slsblx.com" gives "dev.slsblx.com"). It covers the
+        /// generated hosts and the environment's own API host, and no other environment's.
+        /// </summary>
+        public static string BuildPlatformCookieDomain(string identifier) =>
+            identifier.TrimStart('.').ToLowerInvariant();
+
+        /// <summary>
         /// Whether a registrable domain belongs to the platform rather than to a customer.
         /// Hosts under these are provisioned by Blocks and served by shared infrastructure, so
         /// they are verified on sight and never treated as customer-owned.
