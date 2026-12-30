@@ -26,6 +26,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -69,9 +70,13 @@ export const SaveStorageConfiguration = ({
     resolver: zodResolver(storageConfigurationFormSchema),
   });
   const { isPending, mutateAsync } = useSaveStorageConfiguration();
+  const storageStrategy = form.watch("storageStrategy") as StorageStrategyType;
+  // The platform's own configuration uses the platform's server, so a project has no key to set.
+  const showHostKeyFingerprint =
+    storageStrategy === "SftpStorage" && !configuration?.isPlatformManaged;
   const onFormSubmitHandler = async (values: z.infer<typeof storageConfigurationFormSchema>) => {
     try {
-      const { maxFileSizeInMb, ...rest } = values;
+      const { maxFileSizeInMb, hostKeyFingerprint, ...rest } = values;
       // The settings below are the only ones an update may change. Everything else - the name, the
       // provider and its credentials - is fixed once a configuration exists and is discarded by the
       // server on an update, so an update request simply doesn't carry it. Secrets are sent only
@@ -81,6 +86,7 @@ export const SaveStorageConfiguration = ({
         downloadUrlExpirySeconds: Number(values.downloadUrlExpirySeconds),
         maxFileSizeInBytes: Math.round(Number(maxFileSizeInMb) * 1024 * 1024),
         uploadCompletionRequiredFor: values.uploadCompletionRequiredFor,
+        ...(showHostKeyFingerprint && { hostKeyFingerprint }),
       };
       const payload: IStorageConfigurationSavePayload = configuration
         ? {
@@ -111,7 +117,6 @@ export const SaveStorageConfiguration = ({
       showErrorToast({ errors: t("SAVE_STORAGE_CONFIGURATION.SOMETHING_WENT_WRONG") });
     }
   };
-  const storageStrategy = form.watch("storageStrategy") as StorageStrategyType;
   return (
     <DialogContent className="max-h-[90vh] overflow-y-auto rounded-md sm:max-w-[700px]">
       <DialogHeader>
@@ -426,6 +431,25 @@ export const SaveStorageConfiguration = ({
                   </>
                 )}
               </div>
+            )}
+
+            {showHostKeyFingerprint && (
+              <FormField
+                name="hostKeyFingerprint"
+                control={form.control}
+                render={({ field }) => (
+                  <FormItem className="text-left text-sm">
+                    <FormLabel>{t("SAVE_STORAGE_CONFIGURATION.HOST_KEY_FINGERPRINT")}</FormLabel>
+                    <FormControl>
+                      <Input placeholder="SHA256:..." autoComplete="off" {...field} />
+                    </FormControl>
+                    <FormDescription className="text-xs">
+                      {t("SAVE_STORAGE_CONFIGURATION.HOST_KEY_FINGERPRINT_DESCRIPTION")}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             )}
 
             <Separator className="mt-2" />

@@ -5,6 +5,7 @@ namespace Configuration.DomainService.Storage
     {
         public const string NameNotUnique = "Name should be unique";
         public const string HostNotPublic = "Host must be a server with a public address.";
+        public const string HostKeyFingerprintInvalid = "HostKeyFingerprint must be one or more SHA-256 fingerprints (SHA256:...), separated by commas.";
         public const string NotFound = "Storage configuration not found.";
     }
 }

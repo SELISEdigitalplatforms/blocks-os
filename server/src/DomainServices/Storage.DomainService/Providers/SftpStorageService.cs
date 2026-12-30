@@ -12,6 +12,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Blocks.Genesis.Entities.Data;
+using DomainService.Configuration;
 
 namespace DomainService.Storage.Services
 {
@@ -24,6 +25,7 @@ namespace DomainService.Storage.Services
         private readonly string _sftpPassword;
         private readonly string _remoteBasePath;
         private readonly string _sftpSecretKey;
+        private readonly string? _hostKeyFingerprint;
         private readonly IConfiguration _configuration;
         private readonly ILogger<SftpStorageService> _logger;
 
@@ -47,13 +49,22 @@ namespace DomainService.Storage.Services
             _sftpPassword = storageConfiguration.Password;
             _remoteBasePath = (storageConfiguration.RemoteBasePath ?? string.Empty).TrimEnd('/');
             _sftpSecretKey = storageConfiguration.SftpSecretKey;
+            _hostKeyFingerprint = (storageConfiguration as ResolvedStorageConfiguration)?.HostKeyFingerprint;
             _configuration = configuration;
         }
 
         private SftpClient CreateSftpClient()
         {
             int port = int.TryParse(_sftpPort, out var parsedPort) && parsedPort > 0 ? parsedPort : 22;
-            return new SftpClient(_sftpHost, port, _sftpUsername, _sftpPassword);
+            var client = new SftpClient(_sftpHost, port, _sftpUsername, _sftpPassword);
+            client.HostKeyReceived += (_, key) =>
+            {
+                // Raised before the login: a server that is not trusted gets neither the password nor a file.
+                key.CanTrust = SftpHostKey.IsTrusted(_hostKeyFingerprint, key.FingerPrintSHA256);
+                if (!key.CanTrust)
+                    _logger.LogError("SFTP connection refused: the server's host key (SHA256:{Fingerprint}) is not one the storage configuration expects", key.FingerPrintSHA256);
+            };
+            return client;
         }
 
         /// <summary>

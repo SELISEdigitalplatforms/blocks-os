@@ -80,7 +80,7 @@ namespace Configuration.DomainService.Storage.Services
         }
 
         /// <summary>
-        /// Changes only the expiry, size and upload-completion settings: name, provider and secrets are fixed once a
+        /// Changes only the expiry, size, upload-completion and SFTP host key settings: name, provider and secrets are fixed once a
         /// configuration exists (a direct API call sending them is not trusted). An old document not migrated yet is
         /// written as a row with its own secrets, so nothing is lost.
         /// </summary>
@@ -103,6 +103,18 @@ namespace Configuration.DomainService.Storage.Services
             settings.DownloadUrlExpirySeconds = request.DownloadUrlExpirySeconds;
             settings.MaxFileSizeInBytes = request.MaxFileSizeInBytes;
             settings.UploadCompletionRequiredFor = request.UploadCompletionRequiredFor?.ToList();
+            ApplyHostKeyFingerprint(settings, request.HostKeyFingerprint);
+        }
+
+        /// <summary>
+        /// Unlike the other settings, an omitted fingerprint is kept: a caller that does not know the field must not turn
+        /// the check off. A platform-managed row uses the platform's server, so it has none of its own.
+        /// </summary>
+        private static void ApplyHostKeyFingerprint(StorageSettings settings, string? fingerprint)
+        {
+            if (fingerprint is null || settings.IsPlatformManaged || !StorageTypes.IsLocal(settings.StorageStrategy))
+                return;
+            settings.HostKeyFingerprint = string.IsNullOrWhiteSpace(fingerprint) ? null : fingerprint.Trim();
         }
 
         public async Task<List<StorageConfigurationResponse>> GetAllAsync()
