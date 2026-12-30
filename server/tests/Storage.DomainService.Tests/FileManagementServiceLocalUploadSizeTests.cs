@@ -83,6 +83,52 @@ public sealed class FileManagementServiceLocalUploadSizeTests : IDisposable
             .Setup(p => p.GetByStrategyAsync("SftpStorage", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StorageConfiguration { Name = "Sftp", MaxFileSizeInBytes = maxFileSizeInBytes });
 
+    public static TheoryData<string, string> UnusableConfigurations => new()
+    {
+        { "Typo", "configuration_not_found" },
+        { "Cloud", "configuration_is_not_sftp" },
+    };
+
+    private void GivenAFirstSftpAndACloudConfiguration()
+    {
+        GivenSftpConfiguration(null);
+        _configurationProvider
+            .Setup(p => p.GetByNameAsync("Cloud", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StorageConfiguration { Name = "Cloud", StorageStrategy = "Azure" });
+        ProviderReturns(true);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnusableConfigurations))]
+    public async Task An_upload_to_a_name_that_is_not_an_sftp_configuration_is_refused_and_goes_to_no_other_one(string name, string error)
+    {
+        GivenAFirstSftpAndACloudConfiguration();
+        var newFile = Upload(1);
+        var newVersion = NewVersionUpload(1);
+        newFile.ConfigurationName = newVersion.ConfigurationName = name;
+
+        foreach (var request in new[] { newFile, newVersion })
+        {
+            var response = await CreateSut().UploadFileToLocalStorageAsync(request);
+
+            response.IsSuccess.Should().BeFalse();
+            response.Errors.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>("Configuration", error));
+        }
+
+        NothingWritten();
+    }
+
+    [Theory]
+    [MemberData(nameof(UnusableConfigurations))]
+    public async Task A_download_from_a_name_that_is_not_an_sftp_configuration_is_refused(string name, string error)
+    {
+        GivenAFirstSftpAndACloudConfiguration();
+
+        var response = await CreateSut().DownloadFileFromLocalStorageAsync(new DownloadFileRequest { ConfigurationName = name, Signature = "any" });
+
+        response.Errors.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>("Configuration", error));
+    }
+
     private void ProviderReturns(bool success) =>
         _storageService
             .Setup(s => s.UploadFileToSftpAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IFormFile>()))
@@ -213,7 +259,7 @@ public sealed class FileManagementServiceLocalUploadSizeTests : IDisposable
     {
         _configurationProvider
             .Setup(p => p.GetByNameAsync("Big", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new StorageConfiguration { Name = "Big", MaxFileSizeInBytes = 20 * MiB });
+            .ReturnsAsync(new StorageConfiguration { Name = "Big", StorageStrategy = "SftpStorage", MaxFileSizeInBytes = 20 * MiB });
         var request = Upload(20 * MiB + 1);
         request.ConfigurationName = "Big";
 
