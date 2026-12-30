@@ -2303,6 +2303,38 @@ namespace Identifier.DomainService.Tests.Services
             typeof(Application).GetProperty("DomainType").Should().BeNull();
         }
 
+        // The KbtclIdentifier of dev, stg and prod. Prod must stay "slsblx.com".
+        [Theory]
+        [InlineData(".dev.slsblx.com", "dev.slsblx.com")]
+        [InlineData(".stg.slsblx.com", "stg.slsblx.com")]
+        [InlineData(".slsblx.com", "slsblx.com")]
+        public async Task SaveProjectAsync_GivesGeneratedHostsTheCookieDomainOfTheEnvironment(string identifier, string cookieDomain)
+        {
+            using var _ = new BlocksTestContext();
+            Tenant? inserted = null;
+            _repo.Setup(r => r.InsertProjectAsync(It.IsAny<Tenant>()))
+                 .Callback<Tenant>(t => inserted = t)
+                 .Returns(Task.CompletedTask);
+            var configuration = new ConfigurationBuilder()
+                .AddConfiguration(_configuration)
+                .AddInMemoryCollection(new Dictionary<string, string?> { { "KbtclIdentifier", identifier } })
+                .Build();
+
+            var response = await Service(configuration).SaveProjectAsync(new CreateProjectRequest
+            {
+                Name = "Proj",
+                applicationContexts = [new() { Environment = "dev", Domain = "https://dev.example.com" }]
+            });
+
+            response.IsSuccess.Should().BeTrue();
+            var generated = inserted!.Applications.Single(a => a.DomainType == DomainType.PlatformSubdomain);
+            generated.Domain.Should().EndWith(identifier);
+            generated.CookieDomain.Should().Be(cookieDomain);
+            IdentifierHelper.IsCookieDomainValidFor(generated.Domain, generated.CookieDomain).Should().BeTrue();
+            // IAM keeps its own configured cookie domain.
+            inserted.Applications.Single(a => a.DomainType == DomainType.PlatformDefault).CookieDomain.Should().Be("blocks.dev");
+        }
+
         [Fact]
         public async Task AddAssetAsync_RegistersTheGeneratedHostInEveryEnvironment()
         {
@@ -2341,6 +2373,8 @@ namespace Identifier.DomainService.Tests.Services
             dev.Applications.Single().Domain.Should().Be("https://dggggg-aaaaa.blocks.dev");
             dev.Applications.Single().DomainType.Should().Be(DomainType.PlatformSubdomain);
             prod.Applications.Single().Domain.Should().Be("https://pggggg-aaaaa.blocks.dev");
+            dev.Applications.Single().CookieDomain.Should().Be("blocks.dev");
+            prod.Applications.Single().CookieDomain.Should().Be("blocks.dev");
 
             // The allow-list is read from the tenant cache, so an environment that is saved but
             // not republished carries on refusing the host it was just given.
