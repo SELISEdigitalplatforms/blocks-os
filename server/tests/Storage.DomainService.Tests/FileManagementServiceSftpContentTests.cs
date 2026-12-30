@@ -112,7 +112,7 @@ public sealed class FileManagementServiceSftpContentTests : IDisposable
         });
         return CreateSut().DownloadFileFromLocalStorageAsync(new DownloadFileRequest
         {
-            ConfigurationName = "Sftp", Signature = AesEncryptionHelper.Encrypt(signature, _configuration.SftpSecretKey),
+            ConfigurationName = "Sftp", Signature = DownloadLinkToken.Create(signature, _configuration.SftpSecretKey),
         });
     }
 
