@@ -436,7 +436,10 @@ describe("Data tab import (#386)", () => {
     });
 
     it.each([
-      ['{"Name":"A"}', "The file must be a JSON array of records, like the sample."],
+      [
+        '{"Name":"A"}',
+        "The file must be a JSON array of records, like the sample, or a data export of this schema.",
+      ],
       ["[]", "The file has no records."],
       ['[{"Name":', "This file isn't valid JSON."],
       [
@@ -650,6 +653,28 @@ describe("Data tab import (#386)", () => {
         expect(screen.getByTestId("location")).toHaveTextContent("/p1/storage?directoryId=dir-9"),
       );
       expect(getFile).toHaveBeenCalledWith({ itemId: "f-1", projectKey: "project-1" });
+    });
+
+    it("imports a data export of the schema and says how many records already existed", async () => {
+      renderTab();
+      const exported = {
+        format: "blocks.data.schema-data-export",
+        formatVersion: 1,
+        schemaName: "Product",
+        count: 2,
+        piiFieldsOmitted: [],
+        records: [
+          { ItemId: "1", Name: "A" },
+          { ItemId: "2", Name: "B" },
+        ],
+      };
+      await startImport(userEvent.setup(), jsonFile(JSON.stringify(exported), "Product_data.json"));
+      notify(resultOf(correlationId(), { ImportedCount: 0, SkippedCount: 2 }));
+      await waitFor(() =>
+        expect(toastTexts()).toEqual([
+          "Success | No new records to import. 2 records already existed and were skipped.",
+        ]),
+      );
     });
 
     it("ignores another import's notification and unreadable ones (C7, example 5)", async () => {

@@ -802,6 +802,18 @@ data part (`DataImportEventConsumer`, gated kind `DataImport`) imports the JSON 
   the gate). A value below 1 or not a whole number stops the worker at startup naming the setting.
 - **(c) Transactions are required.** The import writes in one MongoDB transaction, so the project's data source must be a
   replica set. A standalone data source answers 501 `ATOMIC_NOT_SUPPORTED` and nothing is queued.
+- **Export files can be imported.** Besides a plain JSON array, the import reads the file the schema data export writes
+  (`format` `blocks.data.schema-data-export`, `formatVersion` 1), for the same schema name only. Records whose ItemId is
+  already stored, soft-deleted ones included, are skipped and never changed (`SkippedCount` in the notification).
+  The limit of 1000 records and 10 MB applies. Deploy the worker before (or with) the console: an older worker answers `INVALID_FILE`.
+- **System fields can be imported,** from either kind of file: `CreatedDate`, `CreatedBy`, `LastUpdatedDate`,
+  `LastUpdatedBy` and the `Create`, `Read`, `Update`, `Delete` access lists are stored as the file gives them; those it
+  leaves out are stamped as on any insert. `IsDeleted` and `DeletedDate` are still refused, and so are all of these on
+  REST and GraphQL inserts. User ids are not checked to exist. The request log still names who ran the import.
+- **Missing values never block an import.** A field left out, null or empty is accepted even when the schema requires it
+  or a validation rule would refuse it; the record is stored without it (or with its default). Values that are given are
+  still checked. A unique field is the exception MongoDB makes:
+  its unique index allows only one stored record without a value, so a second one is still refused.
 - **(d) Files are kept.** Imported files stay in the project's Storage (Data Gateway folder, Private) until someone deletes
   them by hand; they count against Storage.
 - The worker now hosts the gateway engine, its transactions and the after-write queue (a hosted service) for the data
@@ -829,7 +841,7 @@ repeats paid work, so no job lock was added; the notification or webhook at the 
 | data schema import (`SchemaImportEventConsumer`) | The review (`POST .../schema-exchange/import/preview`) is read-only: it writes nothing, no change log and no audit row. The apply (`POST .../schema-exchange/import`) checks the selection (file hash, each schema's fingerprint, blocked rows, required schemas) and queues the event with the per-part hashes and the planned `IsUniqueData` index operations (`UniqueIndexOps`) it checked. The job runs the analysis again and resumes per part: a part already equal to the file is done and skipped, a part still equal to what the apply checked is written, anything else skips that schema as `changedAfterPreview`. Policies and validations are written as diffs; index drops and creates are idempotent (an index already there or already gone is not an error), and the `UniqueIndexOps` are replayed from the event, so a crash after the schema write is finished on redelivery. A second delivery reports the schemas as unchanged and writes no change log and no audit row. An event queued before the review existed (no `Items`) imports every schema of the file as before. | data unchanged; a no-op redelivery adds no change log or audit row; notification sent again |
 | data schema export (`SchemaExportEventConsumer`) | uploads the same file to the same `FileId` again | idempotent; notification sent again |
 | LMT archive restore (`ArchiveRestoreConsumer`) | `TryBeginProcessingAsync` claims the request with one conditional update (not in progress, not finished): a duplicate delivery loses and does nothing. A pod killed mid-restore leaves the request `InProgress`, so it is not resumed; ask for the restore again | never runs twice; an interrupted restore is requested again, as before |
-| data import into a schema (`DataImportEventConsumer`, #385) | runs the import again: records without ItemIds are inserted a second time; records with supplied ItemIds fail the second run with duplicate errors (`VALIDATION_FAILED`) and nothing more is written | accepted (story #362, D23); a second notification is sent (a failure one when ItemIds were supplied) |
+| data import into a schema (`DataImportEventConsumer`, #385) | runs the import again: records without ItemIds are inserted a second time; records with supplied ItemIds fail the second run with duplicate errors (`VALIDATION_FAILED`) and nothing more is written; the records of an export file are skipped as already stored | accepted (story #362, D23); a second notification is sent (a failure one when ItemIds were supplied) |
 | logic workflow import (`WorkflowImportConsumer`) | imports again with new ids | known, unchanged (logic part section; follow-up in `docs/follow-ups.md`) |
 
 During a rolling deploy of the schema-import review (Phase 3), an old worker pod can take an import queued by a new Api pod and process it the old way: every schema in the file, no stale check, no index sync. This is accepted and matches the import before this change. Phase 3 and its console change (Phase 4) are promoted together; rolling back one means rolling back both.

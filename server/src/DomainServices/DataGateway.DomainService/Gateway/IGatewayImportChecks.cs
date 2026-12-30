@@ -14,10 +14,10 @@ namespace DataGateway.DomainService.Gateway;
 public interface IGatewayImportChecks
 {
     /// <summary>
-    /// For every record: the organisation rule, the required fields and validation rules (with the schema's default
-    /// values applied first, as the insert does: the records are changed), then across the file the reference rules
-    /// (ItemIds the file supplies count as existing, as in a batch), the unique fields and the supplied ItemIds
-    /// (<see cref="CheckUniquenessAsync"/>).
+    /// For every record: the organisation rule and the validation rules of the values it has, with the schema's default
+    /// values applied first, as the insert does (the records are changed). A field without a value is never an error,
+    /// required or not. Then across the file the reference rules (ItemIds the file supplies count as existing, as in a
+    /// batch), the unique fields and the supplied ItemIds (<see cref="CheckUniquenessAsync"/>).
     /// </summary>
     Task<IReadOnlyList<GatewayRecordError>> ValidateInsertsAsync(EntityModel entity, IReadOnlyList<Dictionary<string, object?>?> records);
 
@@ -27,6 +27,12 @@ public interface IGatewayImportChecks
     /// soft-deleted records included. One query for the unique fields and one for the ItemIds.
     /// </summary>
     Task<IReadOnlyList<GatewayRecordError>> CheckUniquenessAsync(EntityModel entity, IReadOnlyList<Dictionary<string, object?>?> records);
+
+    /// <summary>
+    /// Those of <paramref name="itemIds"/> that are already stored, soft-deleted records included, whether stored as a
+    /// string or as an ObjectId (the data export writes both as text). One query.
+    /// </summary>
+    Task<IReadOnlySet<string>> FindStoredItemIdsAsync(EntityModel entity, IReadOnlyCollection<string> itemIds);
 }
 
 /// <summary>

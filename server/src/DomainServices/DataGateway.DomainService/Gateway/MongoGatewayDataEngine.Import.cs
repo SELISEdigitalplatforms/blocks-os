@@ -1,3 +1,4 @@
+using System.Collections;
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess;
 using Blocks.Genesis.DataAccess.Evaluation;
@@ -61,6 +62,24 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
         return errors;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> FindStoredItemIdsAsync(EntityModel entity, IReadOnlyCollection<string> itemIds)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(itemIds);
+        if (itemIds.Count == 0)
+            return new HashSet<string>();
+        using var _ = GatewayOperationActivity.Measure(GatewayPhase.Validation);
+
+        var ids = new BsonArray(itemIds);
+        foreach (var itemId in itemIds)
+        {
+            if (ObjectId.TryParse(itemId, out var objectId))
+                ids.Add(objectId);
+        }
+        return await StoredIdsAsync(entity.Schema, ids);
+    }
+
     private static List<(int Index, Dictionary<string, object?> Input)> Parsed(IReadOnlyList<Dictionary<string, object?>?> records) =>
         records.Select((input, index) => (index, input)).Where(r => r.input is not null).Select(r => (r.index, r.input!)).ToList();
 
@@ -79,29 +98,56 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
 
     /// <summary>
     /// The insert's row checks for one record (<see cref="ValidateMutationInputOrThrow"/>), collected instead of thrown:
-    /// the required fields, then the field validation rules; a rule repeating a required field's error is left out.
+    /// the field validation rules on the values the record has. A field without a value is not an error in an import,
+    /// so the required fields are not checked.
     /// </summary>
     private static void CollectRowErrors(Dictionary<string, object?> input, SchemaDefinitionExtended schema, DateTime now, int index, List<GatewayRecordError> errors)
     {
-        var found = new List<GatewayRecordError>();
         // As the insert: markup is cleaned first, so the checks below see the text that is stored.
         var markup = MarkupGuard.Clean(input);
-        if (schema.SchemaType == SchemaType.Entity)
-        {
-            var required = new DataValidationResult();
-            ValidateRequiredFields(schema.Fields, input, string.Empty, isInsert: true, required);
-            found.AddRange(required.Errors.Select(e => new GatewayRecordError(index, e.FieldName, e.Message, e.ValidationType)));
-        }
+        errors.AddRange(WithoutMissingValueErrors(input.Validate(schema, null, now), input).Errors
+            .Select(e => new GatewayRecordError(index, e.FieldName, e.Message, e.ValidationType))
+            .Distinct());
+        errors.AddRange(markup.RefusedPaths
+            .Select(path => new GatewayRecordError(index, path, MarkupGuard.ErrorMessage(path), MarkupGuard.ValidationType)));
+    }
 
-        foreach (var error in input.Validate(schema, null, now).Errors)
+    /// <summary><paramref name="result"/> without the errors that only say a field has no value: a NotEmpty rule's, or any rule's on such a field.</summary>
+    private static DataValidationResult WithoutMissingValueErrors(DataValidationResult result, Dictionary<string, object?> input)
+    {
+        var kept = new DataValidationResult();
+        foreach (var error in result.Errors)
         {
-            var candidate = new GatewayRecordError(index, error.FieldName, error.Message, error.ValidationType);
-            if (!found.Contains(candidate))
-                found.Add(candidate);
+            if (error.ValidationType != nameof(ValidationType.NotEmpty) && !HasNoValue(input, error.FieldName.Split('.')))
+                kept.AddError(error.FieldName, error.Message, error.ValidationType);
         }
-        foreach (var path in markup.RefusedPaths)
-            found.Add(new GatewayRecordError(index, path, MarkupGuard.ErrorMessage(path), MarkupGuard.ValidationType));
-        errors.AddRange(found);
+        return kept;
+    }
+
+    /// <summary>Whether nothing is given at <paramref name="path"/> below <paramref name="value"/>; for a list, in none of its items.</summary>
+    private static bool HasNoValue(object? value, ReadOnlySpan<string> path)
+    {
+        if (IsEmptyRequiredValue(value))
+            return true;
+        if (path.IsEmpty)
+            return false;
+        if (TryGetDictionary(value, out var fields))
+        {
+            // A path may name a list's item: Items[2].Name.
+            var name = path[0].Split('[')[0];
+            // The parsed input carries an ItemId as _id.
+            if (name == ItemIdFieldName && !fields.ContainsKey(name))
+                name = GraphQlConstant.DbEntityIdFieldName;
+            return !fields.TryGetValue(name, out var child) || HasNoValue(child, path[1..]);
+        }
+        if (value is not IEnumerable items || value is string)
+            return false;
+        foreach (var item in items)
+        {
+            if (!HasNoValue(item, path))
+                return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -158,17 +204,22 @@ public sealed partial class MongoGatewayDataEngine : IGatewayImportChecks
         if (firsts.Count == 0)
             return;
 
-        var ids = new BsonArray(firsts.Select(first => first.Id));
+        var existing = await StoredIdsAsync(schema, new BsonArray(firsts.Select(first => first.Id)));
+        errors.AddRange(firsts
+            .Where(first => existing.Contains(first.Id))
+            .Select(first => new GatewayRecordError(first.Index, ItemIdFieldName, ItemIdExistsMessage, UniqueValidationType)));
+    }
+
+    /// <summary>Those of <paramref name="ids"/> the collection holds as an <c>_id</c>, as text.</summary>
+    private async Task<HashSet<string>> StoredIdsAsync(SchemaDefinitionExtended schema, BsonArray ids)
+    {
         var rows = await _repository.GetItemsAsync(
             schema.CollectionName,
             new BsonDocument(GraphQlConstant.DbEntityIdFieldName, new BsonDocument("$in", ids)),
             sort: null,
             projection: new BsonDocument(GraphQlConstant.DbEntityIdFieldName, 1),
             skip: 0,
-            limit: firsts.Count);
-        var existing = rows.Select(row => row[GraphQlConstant.DbEntityIdFieldName].ToString()).ToHashSet(StringComparer.Ordinal);
-        errors.AddRange(firsts
-            .Where(first => existing.Contains(first.Id))
-            .Select(first => new GatewayRecordError(first.Index, ItemIdFieldName, ItemIdExistsMessage, UniqueValidationType)));
+            limit: ids.Count);
+        return rows.Select(row => row[GraphQlConstant.DbEntityIdFieldName].ToString()!).ToHashSet(StringComparer.Ordinal);
     }
 }

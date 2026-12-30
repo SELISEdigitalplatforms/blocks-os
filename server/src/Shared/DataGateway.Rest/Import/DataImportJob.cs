@@ -27,12 +27,18 @@ public interface IDataImportJob
 /// <list type="number">
 /// <item>the file, read as the message's caller from the event's project, at most 10 MB (<c>FILE_NOT_FOUND</c>,
 /// <c>FILE_TOO_LARGE</c>); it is never changed or deleted;</item>
-/// <item>UTF-8 JSON (a BOM allowed): an array of 1 to 1000 items (<c>INVALID_FILE</c>);</item>
+/// <item>UTF-8 JSON (a BOM allowed): an array of 1 to 1000 items, or a schema data export holding as many
+/// (<c>INVALID_FILE</c>) of this schema (<c>EXPORT_SCHEMA_MISMATCH</c>) in the known format version
+/// (<c>EXPORT_VERSION_NOT_SUPPORTED</c>);</item>
 /// <item>from here as the caller in the event's project with the console session's access: the principal is root, so
 /// row and column rules do not apply (D4, D14), schema validation does;</item>
 /// <item>the schema live now (<c>SCHEMA_NOT_LIVE</c>), transactions on the pinned data source (<c>ATOMIC_NOT_SUPPORTED</c>);</item>
+/// <item>of an export file only: the records whose ItemId is already stored, soft-deleted ones included, are skipped and
+/// counted, never changed;</item>
+/// <item>the system fields a record gives (audit fields and access lists, <see cref="ImportSystemFields"/>), checked and
+/// stored as sent; those it leaves out are stamped as on any insert;</item>
 /// <item>every record read as REST <c>insertMany</c> reads it and checked with the engine's own checks, every error
-/// collected (<c>VALIDATION_FAILED</c>);</item>
+/// collected (<c>VALIDATION_FAILED</c>); a field without a value is never an error, required or not;</item>
 /// <item>one transaction around the engine's <c>InsertManyAsync</c>; its after-write work runs only after the commit.</item>
 /// </list>
 /// Logs carry ids, counts, the outcome code and the duration, never a value of the file.
@@ -49,8 +55,6 @@ public sealed partial class DataImportJob(
     public const int MaxRecords = 1000;
 
     private readonly ILogger<DataImportJob> _logger = logger;
-
-    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
 
     public async Task<DataImportOutcome> RunAsync(DataImportEvent importEvent, CancellationToken cancellationToken = default)
     {
@@ -94,39 +98,16 @@ public sealed partial class DataImportJob(
             return (Failed(ex.Code), 0);
         }
 
-        using var document = Parse(bytes);
-        if (document is null)
-            return (Failed(DataImportCodes.InvalidFile), 0);
+        var (parsed, parseError) = DataImportFile.Parse(bytes, importEvent.SchemaName);
+        if (parsed is null)
+            return (Failed(parseError ?? DataImportCodes.InvalidFile), 0);
 
-        var items = document.RootElement.EnumerateArray().ToList();
-        var outcome = await RunAsCallerAsync(importEvent, () => ImportRecordsAsync(importEvent, items, cancellationToken));
-        return (outcome, items.Count);
+        using var file = parsed;
+        var outcome = await RunAsCallerAsync(importEvent, () => ImportRecordsAsync(importEvent, file, cancellationToken));
+        return (outcome, file.Items.Count);
     }
 
-    /// <summary>The file as a JSON array of 1 to <see cref="MaxRecords"/> items; null when it is not.</summary>
-    internal static JsonDocument? Parse(byte[] bytes)
-    {
-        var content = bytes.AsMemory();
-        if (content.Span.StartsWith(Utf8Bom))
-            content = content[Utf8Bom.Length..];
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = JsonRecordReader.MaxDepth + 1 });
-        }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
-        {
-            return null;
-        }
-
-        var root = document.RootElement;
-        if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() is > 0 and <= MaxRecords)
-            return document;
-        document.Dispose();
-        return null;
-    }
-
-    private async Task<DataImportOutcome> ImportRecordsAsync(DataImportEvent importEvent, IReadOnlyList<JsonElement> items, CancellationToken cancellationToken)
+    private async Task<DataImportOutcome> ImportRecordsAsync(DataImportEvent importEvent, DataImportFile file, CancellationToken cancellationToken)
     {
         // Schema drift is judged now (Rule 15): the version live when the job runs.
         var entity = SchemaNameRules.IsValid(importEvent.SchemaName) ? await models.GetAsync(importEvent.ProjectKey, importEvent.SchemaName) : null;
@@ -135,31 +116,67 @@ public sealed partial class DataImportJob(
 
         var operationName = RestRouteNames.OperationName(RestOperation.InsertMany, entity.Schema.SchemaName);
         var log = BeginRequestLog(importEvent, entity, operationName);
-        var outcome = await transactions.RunPinnedAsync(() => ValidateAndWriteAsync(entity, items, operationName, cancellationToken));
+        var outcome = await transactions.RunPinnedAsync(() => ImportFileAsync(entity, file, operationName, cancellationToken));
         EndRequestLog(log, outcome);
         return outcome;
     }
 
-    private async Task<DataImportOutcome> ValidateAndWriteAsync(EntityModel entity, IReadOnlyList<JsonElement> items, string operationName, CancellationToken cancellationToken)
+    private async Task<DataImportOutcome> ImportFileAsync(EntityModel entity, DataImportFile file, string operationName, CancellationToken cancellationToken)
     {
         if (await transactions.CheckAtomicSupportAsync(cancellationToken) == AtomicBatchSupport.NotAvailable)
             return Failed(DataImportCodes.AtomicNotSupported);
+        return file.IsExport
+            ? await ImportExportAsync(entity, file, operationName, cancellationToken)
+            : await ValidateAndWriteAsync(entity, file.Items, operationName, cancellationToken);
+    }
 
+    /// <summary>
+    /// The records of an export file that are not stored yet. The errors keep the records' numbers in the file.
+    /// </summary>
+    private async Task<DataImportOutcome> ImportExportAsync(EntityModel entity, DataImportFile file, string operationName, CancellationToken cancellationToken)
+    {
+        var ids = file.Items.Select(DataImportFile.ItemIdOf).ToList();
+        var stored = await checks.FindStoredItemIdsAsync(entity, ids.OfType<string>().Distinct(StringComparer.Ordinal).ToList());
+        var positions = Enumerable.Range(0, file.Items.Count).Where(index => ids[index] is not { } id || !stored.Contains(id)).ToList();
+        var skipped = file.Items.Count - positions.Count;
+        if (positions.Count == 0)
+            return DataImportOutcome.Success(0, skipped);
+
+        var items = positions.Select(position => file.Items[position]).ToList();
+        var outcome = await ValidateAndWriteAsync(entity, items, operationName, cancellationToken);
+        return outcome.IsSuccess
+            ? outcome with { SkippedCount = skipped }
+            : outcome with { Errors = outcome.Errors.Select(error => InFile(error, positions)).ToList() };
+    }
+
+    /// <summary>An error with its record's number in the file.</summary>
+    private static DataImportError InFile(DataImportError error, IReadOnlyList<int> positions) =>
+        error.Record is { } record && record >= 1 && record <= positions.Count
+            ? error with { Record = positions[record - 1] + 1 }
+            : error;
+
+    private async Task<DataImportOutcome> ValidateAndWriteAsync(EntityModel entity, IReadOnlyList<JsonElement> items, string operationName, CancellationToken cancellationToken)
+    {
         // Read and check on copies the checks may change (defaults); the write reads the file again.
-        var (records, readErrors) = ReadRecords(items, entity);
+        var systemFields = ImportSystemFields.Of(entity);
+        var split = items.Select(item => ImportSystemFields.Split(item, systemFields)).ToList();
+        var bodies = split.Select(item => item.Body).ToList();
+        var (records, readErrors) = ReadRecords(bodies, entity);
         var found = new List<GatewayRecordError>(readErrors);
+        found.AddRange(split.SelectMany((item, index) => item.Errors.Select(e => new GatewayRecordError(index, e.Field, e.Message, e.ValidationType))));
         found.AddRange(await checks.ValidateInsertsAsync(entity, records));
         if (found.Count > 0)
             return DataImportOutcome.Invalid(ToErrors(found, items));
 
+        var systemValues = split.Select(item => item.Values).ToList();
         try
         {
             var inserted = await transactions.RunAtomicAsync(async _ =>
             {
                 // Each attempt reads the records again: an aborted attempt may have changed the ones it wrote.
-                var fresh = ReadRecords(items, entity).Records.Select(r => r!).ToList();
+                var fresh = ReadRecords(bodies, entity).Records.Select(r => r!).ToList();
                 var response = await engine.InsertManyAsync(entity,
-                    new InsertManyCommand(operationName, new Lazy<List<Dictionary<string, object?>>>(() => fresh)));
+                    new InsertManyCommand(operationName, new Lazy<List<Dictionary<string, object?>>>(() => fresh), systemValues, AllowMissingValues: true));
                 return response.TotalImpactedData;
             }, cancellationToken);
             return DataImportOutcome.Success((int)inserted);
@@ -171,7 +188,7 @@ public sealed partial class DataImportJob(
         catch (GatewayException ex) when (ex.FieldErrors is { Count: > 0 })
         {
             // Another write took a unique value or an ItemId after the checks (D22): name the records where possible.
-            var again = await checks.CheckUniquenessAsync(entity, ReadRecords(items, entity).Records);
+            var again = await checks.CheckUniquenessAsync(entity, ReadRecords(bodies, entity).Records);
             var errors = again.Count > 0
                 ? ToErrors(again, items)
                 : ex.FieldErrors.Select(e => Clean(new DataImportError(RecordOf(ex.ItemIndex, e.Message), e.Field, e.Message, e.ValidationType), items)).ToList();
