@@ -27,6 +27,8 @@ vi.mock("@/modules/localization/hooks/use-language-manager", () => ({
   useGetKeysByGlossaryId: vi.fn(),
   useSaveGlossary: vi.fn(),
   useFetchLatestGlossary: vi.fn(),
+  useGetGlossaryHistory: vi.fn(),
+  useRestoreGlossaryVersion: vi.fn(),
 }));
 vi.mock("@/modules/localization/hooks/use-glossary-term-suggestion", () => ({
   useGlossaryTermSuggestion: () => ({ suggest: vi.fn(), pendingCodes: new Set() }),
@@ -58,6 +60,15 @@ const setDefaults = () => {
   } as never);
   h.useSaveGlossary.mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never);
   h.useFetchLatestGlossary.mockReturnValue(vi.fn() as never);
+  // SPEC41: the History card's request; no entries unless a test sets them.
+  h.useGetGlossaryHistory.mockReturnValue({
+    data: { totalCount: 0, items: [], lastApproval: null },
+    isLoading: false,
+    isError: false,
+    isFetching: false,
+    refetch: vi.fn(),
+  } as never);
+  h.useRestoreGlossaryVersion.mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never);
 };
 
 describe("components/glossary/glossary-details", () => {
@@ -819,5 +830,90 @@ describe("components/glossary/glossary-details text direction (SPEC13 issue 28)"
       "dir",
       "rtl",
     );
+  });
+});
+
+describe("components/glossary/glossary-details history (SPEC41)", () => {
+  const term = (status: string) => ({
+    itemId: "g1",
+    name: "Workspace",
+    isGlobal: true,
+    status,
+    schemaVersion: 2,
+    version: 5,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setDefaults();
+  });
+
+  it("C10: requests the term's history while the term itself is still loading", () => {
+    h.useGetGlossaryById.mockReturnValue({ data: undefined, isLoading: true } as never);
+    renderWithProviders(<GlossaryDetails itemId="g1" />);
+    expect(h.useGetGlossaryHistory).toHaveBeenCalledWith(
+      { glossaryId: "g1", pageNumber: 0, pageSize: 20 },
+      true,
+    );
+  });
+
+  it("H1: renders the History card after the Tagged keys card", () => {
+    h.useGetGlossaryById.mockReturnValue({ data: term("draft"), isLoading: false } as never);
+    renderWithProviders(<GlossaryDetails itemId="g1" />);
+    const taggedKeys = screen.getByText("Keys");
+    const history = screen.getByText("History");
+    expect(
+      taggedKeys.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("C6: a failed history keeps the term's cards on screen", () => {
+    h.useGetGlossaryById.mockReturnValue({ data: term("draft"), isLoading: false } as never);
+    h.useGetGlossaryHistory.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      isFetching: false,
+      refetch: vi.fn(),
+    } as never);
+    renderWithProviders(<GlossaryDetails itemId="g1" />);
+    expect(screen.getByText("The history couldn't be loaded.")).toBeInTheDocument();
+    expect(screen.getByText("Translations")).toBeInTheDocument();
+    expect(screen.getByText("Keys")).toBeInTheDocument();
+  });
+
+  it("H6 / Example 4: an approved term shows who approved it in the Details card", () => {
+    h.useGetGlossaryById.mockReturnValue({ data: term("approved"), isLoading: false } as never);
+    h.useGetGlossaryHistory.mockReturnValue({
+      data: {
+        totalCount: 0,
+        items: [],
+        lastApproval: {
+          userId: "u1",
+          userName: "Dana Rai",
+          date: "2026-12-12T09:41:00Z",
+          historyItemId: "h1",
+        },
+      },
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      refetch: vi.fn(),
+    } as never);
+    renderWithProviders(<GlossaryDetails itemId="g1" />);
+    expect(screen.getByText("Approval")).toBeInTheDocument();
+    expect(screen.getByText("Approved by Dana Rai on Dec 12, 2026")).toBeInTheDocument();
+  });
+
+  it("C8: an approved term without a recorded approval says so; a draft term shows no approval line", () => {
+    h.useGetGlossaryById.mockReturnValue({ data: term("approved"), isLoading: false } as never);
+    const { unmount } = renderWithProviders(<GlossaryDetails itemId="g1" />);
+    expect(screen.getByText("Approval not recorded")).toBeInTheDocument();
+    unmount();
+
+    h.useGetGlossaryById.mockReturnValue({ data: term("draft"), isLoading: false } as never);
+    renderWithProviders(<GlossaryDetails itemId="g1" />);
+    expect(screen.queryByText("Approval")).toBeNull();
+    expect(screen.queryByText("Approval not recorded")).toBeNull();
   });
 });

@@ -14,6 +14,7 @@ const getSectionTitles = (t: (key: string) => string): BreadcrumbTitles => ({
   "/app/services/language/export-history": t("BREADCRUMB.EXPORT_HISTORY"),
   "/app/services/modules": t("NAVIGATION.MODULES"),
   "/app/services/glossary": t("NAVIGATION.GLOSSARY"),
+  "/app/services/glossary/history": t("BREADCRUMB.GLOSSARY_HISTORY"),
   "/app/services/configure": t("NAVIGATION.CONFIGURATION"),
 });
 

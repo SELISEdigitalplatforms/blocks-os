@@ -1235,4 +1235,62 @@ describe("LanguageManagerService", () => {
       expect(http.post).toHaveBeenCalledWith(CONFIG_ENDPOINTS.SAVE_WEBHOOK, payload);
     });
   });
+
+  // ─── glossary history (SPEC41) ───────────────────────────────────────────
+  describe("getGlossaryHistory", () => {
+    it("GETs one term's first page with only the given filters", async () => {
+      const response = { totalCount: 0, items: [], lastApproval: null };
+      vi.mocked(http.get).mockResolvedValue(response);
+
+      await expect(
+        service.getGlossaryHistory({ glossaryId: "g1", pageNumber: 0, pageSize: 20 }),
+      ).resolves.toBe(response);
+
+      expect(http.get).toHaveBeenCalledWith(
+        `${GLOSSARY_ENDPOINTS.HISTORY}?PageNumber=0&PageSize=20&GlossaryId=g1`,
+      );
+    });
+
+    it("repeats Actions and adds the status, user and date filters", async () => {
+      vi.mocked(http.get).mockResolvedValue({ totalCount: 0, items: [], lastApproval: null });
+
+      await service.getGlossaryHistory({
+        actions: ["deleted", "updated"],
+        userId: "u1",
+        statusChangesOnly: true,
+        from: "2026-12-01T00:00:00.000Z",
+        to: "2026-12-31T00:00:00.000Z",
+        pageNumber: 2,
+        pageSize: 50,
+      });
+
+      const url = vi.mocked(http.get).mock.calls[0][0] as string;
+      const params = new URLSearchParams(url.split("?")[1]);
+      expect(url.startsWith(`${GLOSSARY_ENDPOINTS.HISTORY}?`)).toBe(true);
+      expect(params.getAll("Actions")).toEqual(["deleted", "updated"]);
+      expect(params.get("UserId")).toBe("u1");
+      expect(params.get("StatusChangesOnly")).toBe("true");
+      expect(params.get("From")).toBe("2026-12-01T00:00:00.000Z");
+      expect(params.get("To")).toBe("2026-12-31T00:00:00.000Z");
+      expect(params.get("PageNumber")).toBe("2");
+      expect(params.get("PageSize")).toBe("50");
+      expect(params.has("GlossaryId")).toBe(false);
+    });
+  });
+
+  describe("restoreGlossaryVersion", () => {
+    it("POSTs the history entry and the term's current version", async () => {
+      const response = { success: true, errorMessage: null, validationErrors: [] };
+      vi.mocked(http.post).mockResolvedValue(response);
+
+      await expect(
+        service.restoreGlossaryVersion({ historyItemId: "h7", version: 5 }),
+      ).resolves.toBe(response);
+
+      expect(http.post).toHaveBeenCalledWith(GLOSSARY_ENDPOINTS.RESTORE, {
+        historyItemId: "h7",
+        version: 5,
+      });
+    });
+  });
 });

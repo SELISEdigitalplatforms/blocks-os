@@ -280,4 +280,20 @@ describe("GlossaryTable access (SPEC37 H13)", () => {
     );
     expect(screen.getByRole("button", { name: /New Glossary/ })).toBeTruthy();
   });
+
+  it("SPEC41 H10: anyone who sees the glossary gets the History button to the project history", () => {
+    mockGlossaries.mockReturnValue({
+      data: { items: [], totalCount: 0 },
+      isLoading: false,
+    } as never);
+    renderWithProviders(
+      <WithGrants grants={["glossary::view"]}>
+        <GlossaryTable />
+      </WithGrants>,
+    );
+    expect(screen.getByRole("link", { name: "History" })).toHaveAttribute(
+      "href",
+      "/scoped/services/glossary/history",
+    );
+  });
 });

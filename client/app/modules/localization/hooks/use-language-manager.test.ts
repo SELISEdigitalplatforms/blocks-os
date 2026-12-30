@@ -61,6 +61,8 @@ vi.mock("@/modules/localization/services/language-manager.service", () => ({
     getGlossaryById: vi.fn(),
     getGlossariesByIds: vi.fn(),
     getGlossaryUsage: vi.fn(),
+    getGlossaryHistory: vi.fn(),
+    restoreGlossaryVersion: vi.fn(),
     getWebhook: vi.fn(),
     saveWebhook: vi.fn(),
     getAiModels: vi.fn(),
@@ -2053,5 +2055,104 @@ describe("localization/hooks/use-language-manager — publish status (SPEC19)", 
       ),
     ).toHaveLength(1);
     expect(localStorage.getItem(MARKER)).toBeNull();
+  });
+});
+
+describe("glossary history hooks (SPEC41)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    project.tenantId = "tenant-1";
+  });
+
+  it("useGetGlossaryHistory requests the given page and filters under the tenant's history key", async () => {
+    const response = { totalCount: 0, items: [], lastApproval: null };
+    svc.getGlossaryHistory.mockResolvedValue(response);
+    const { queryClient, wrapper } = createQueryWrapper();
+    const params = { glossaryId: "g1", pageNumber: 0, pageSize: 20 as const };
+
+    const { result } = renderHook(() => hooks.useGetGlossaryHistory(params), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBe(response));
+    expect(svc.getGlossaryHistory).toHaveBeenCalledWith(params);
+    expect(
+      queryClient.getQueryData(localizationQueryKeys.glossaries.history("tenant-1", params)),
+    ).toBe(response);
+  });
+
+  it("useGetGlossaryHistory waits for a project", () => {
+    project.tenantId = "";
+    renderQ(() => hooks.useGetGlossaryHistory({ glossaryId: "g1", pageNumber: 0, pageSize: 20 }));
+    expect(svc.getGlossaryHistory).not.toHaveBeenCalled();
+  });
+
+  it("useGetGlossaryHistory never shows another term's history while a new term loads", async () => {
+    svc.getGlossaryHistory.mockImplementation(
+      async ({ glossaryId }) =>
+        ({ totalCount: 1, items: [{ itemId: `h-${glossaryId}` }], lastApproval: null }) as never,
+    );
+    const { wrapper } = createQueryWrapper();
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) =>
+        hooks.useGetGlossaryHistory({ glossaryId: id, pageNumber: 0, pageSize: 20 }),
+      { wrapper, initialProps: { id: "g1" } },
+    );
+    await waitFor(() => expect(result.current.data?.items[0].itemId).toBe("h-g1"));
+
+    svc.getGlossaryHistory.mockReturnValue(new Promise(() => undefined));
+    rerender({ id: "g2" });
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it("useGetGlossaryHistory keeps the term's previous page on screen while the next one loads", async () => {
+    svc.getGlossaryHistory.mockResolvedValue({ totalCount: 30, items: [], lastApproval: null });
+    const { wrapper } = createQueryWrapper();
+    const { result, rerender } = renderHook(
+      ({ page }: { page: number }) =>
+        hooks.useGetGlossaryHistory({ glossaryId: "g1", pageNumber: page, pageSize: 20 }),
+      { wrapper, initialProps: { page: 0 } },
+    );
+    await waitFor(() => expect(result.current.data?.totalCount).toBe(30));
+
+    svc.getGlossaryHistory.mockReturnValue(new Promise(() => undefined));
+    rerender({ page: 1 });
+    expect(result.current.data?.totalCount).toBe(30);
+    expect(result.current.isPlaceholderData).toBe(true);
+  });
+
+  it("useRestoreGlossaryVersion posts the entry and refreshes the term, every history and the glossary lists", async () => {
+    svc.restoreGlossaryVersion.mockResolvedValue({
+      success: true,
+      errorMessage: null,
+      validationErrors: [],
+    });
+    const { queryClient, wrapper } = createQueryWrapper();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => hooks.useRestoreGlossaryVersion(), { wrapper });
+    await result.current.mutateAsync({ historyItemId: "h7", version: 5 });
+
+    expect(svc.restoreGlossaryVersion).toHaveBeenCalledWith({ historyItemId: "h7", version: 5 });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    hooks.GLOSSARY_CACHE_PREFIXES.forEach((prefix) => expect(keys).toContainEqual(prefix));
+    // The term and every history key live under `detailPrefix`.
+    expect(localizationQueryKeys.glossaries.detail("tenant-1", "g1").slice(0, 1)).toEqual(
+      localizationQueryKeys.glossaries.detailPrefix,
+    );
+    expect(localizationQueryKeys.glossaries.historyPrefix.slice(0, 1)).toEqual(
+      localizationQueryKeys.glossaries.detailPrefix,
+    );
+  });
+
+  it("useRestoreGlossaryVersion refreshes nothing when the restore is refused", async () => {
+    svc.restoreGlossaryVersion.mockRejectedValue({ status: 400, errors: { Version: "changed" } });
+    const { queryClient, wrapper } = createQueryWrapper();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => hooks.useRestoreGlossaryVersion(), { wrapper });
+    await expect(result.current.mutateAsync({ historyItemId: "h7", version: 4 })).rejects.toEqual({
+      status: 400,
+      errors: { Version: "changed" },
+    });
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });
