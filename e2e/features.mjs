@@ -202,6 +202,12 @@ export const OS_FEATURES = [
     spec: "os/tests/04-identity-and-access/09-user-status-actions.spec.ts",
   },
   {
+    id: "sign-out-all-589",
+    name: "Identity & Access — Sign out all sessions of a person (#589)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/12-sign-out-all-sessions-589.spec.ts",
+  },
+  {
     id: "organizations",
     name: "Identity & Access — Organizations (merged into users)",
     enabled: false,

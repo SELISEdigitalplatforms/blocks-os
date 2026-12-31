@@ -77,9 +77,13 @@ describe("SecurityService", () => {
 
       await service.getSummary("user 1");
 
-      expect(http.get).toHaveBeenCalledWith(`${SECURITY_ENDPOINTS.SUMMARY}?uid=user%201`, undefined, {
-        absoluteUrl: true,
-      });
+      expect(http.get).toHaveBeenCalledWith(
+        `${SECURITY_ENDPOINTS.SUMMARY}?uid=user%201`,
+        undefined,
+        {
+          absoluteUrl: true,
+        },
+      );
     });
 
     it("should throw when the API call fails", async () => {
@@ -164,6 +168,37 @@ describe("SecurityService", () => {
       vi.mocked(http.post).mockRejectedValue(new Error("Network error"));
 
       await expect(service.revokeSession("session-1")).rejects.toThrow("Network error");
+    });
+  });
+
+  // ─── revokeUserSessions ────────────────────────────────────────────────────
+  describe("revokeUserSessions", () => {
+    it("should POST only the reason to the user's revoke endpoint with the id encoded", async () => {
+      vi.mocked(http.post).mockResolvedValue({ revokedSessions: 2, failedSessions: 0 });
+
+      const result = await service.revokeUserSessions("user/1 a", "Lost laptop");
+
+      expect(http.post).toHaveBeenCalledWith(
+        SECURITY_ENDPOINTS.REVOKE_USER_SESSIONS.replace("{userId}", "user%2F1%20a"),
+        { reason: "Lost laptop" },
+        undefined,
+        { absoluteUrl: true },
+      );
+      expect(result).toEqual({ revokedSessions: 2, failedSessions: 0 });
+    });
+
+    it("should target POST /security/users/{userId}/sessions/revoke", () => {
+      expect(SECURITY_ENDPOINTS.REVOKE_USER_SESSIONS).toMatch(
+        /\/security\/users\/\{userId\}\/sessions\/revoke$/,
+      );
+    });
+
+    it("should throw when the API call fails", async () => {
+      vi.mocked(http.post).mockRejectedValue(new Error("Network error"));
+
+      await expect(service.revokeUserSessions("user-1", "Lost laptop")).rejects.toThrow(
+        "Network error",
+      );
     });
   });
 

@@ -1,4 +1,6 @@
 import { createWrapper } from "@/test-utils/test-providers/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockToastFactory } from "@/test-utils/__mocks__";
@@ -9,6 +11,7 @@ import {
   useSessionDetails,
   useRevokeSession,
   useRevokeRefreshToken,
+  useRevokeUserSessions,
   useActivities,
 } from "./index";
 
@@ -19,6 +22,7 @@ vi.mock("../services/security.service", () => ({
     getSessionDetails: vi.fn(),
     revokeSession: vi.fn(),
     revokeRefreshToken: vi.fn(),
+    revokeUserSessions: vi.fn(),
     getActivities: vi.fn(),
   },
 }));
@@ -211,6 +215,49 @@ describe("Security Hooks", () => {
     });
   });
 
+  // ─── useRevokeUserSessions ─────────────────────────────────────────────────
+  describe("useRevokeUserSessions", () => {
+    const withClient = () => {
+      const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children);
+      return { invalidate, wrapper };
+    };
+
+    it("should send the reason for the user and refresh the same four queries as useRevokeSession", async () => {
+      vi.mocked(securityService.revokeUserSessions).mockResolvedValue({
+        revokedSessions: 2,
+        failedSessions: 0,
+      });
+      const { invalidate, wrapper } = withClient();
+
+      const { result } = renderHook(() => useRevokeUserSessions("user-1"), { wrapper });
+      result.current.mutate("Lost laptop");
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(securityService.revokeUserSessions).toHaveBeenCalledWith("user-1", "Lost laptop");
+      expect(result.current.data).toEqual({ revokedSessions: 2, failedSessions: 0 });
+      expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+        ["security-summary"],
+        ["security-sessions"],
+        ["session-details"],
+        ["security-activities"],
+      ]);
+    });
+
+    it("should surface errors without refreshing anything", async () => {
+      vi.mocked(securityService.revokeUserSessions).mockRejectedValue(new Error("boom"));
+      const { invalidate, wrapper } = withClient();
+
+      const { result } = renderHook(() => useRevokeUserSessions("user-1"), { wrapper });
+      result.current.mutate("Lost laptop");
+
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(invalidate).not.toHaveBeenCalled();
+    });
+  });
+
   // ─── useActivities ─────────────────────────────────────────────────────────
   describe("useActivities", () => {
     it("should fetch activities forwarding the payload", async () => {
@@ -228,10 +275,9 @@ describe("Security Hooks", () => {
     it("should not fetch when disabled", async () => {
       vi.mocked(securityService.getActivities).mockResolvedValue(mockActivitiesResponse);
 
-      const { result } = renderHook(
-        () => useActivities({ pageSize: 10 }, { enabled: false }),
-        { wrapper: createWrapper() },
-      );
+      const { result } = renderHook(() => useActivities({ pageSize: 10 }, { enabled: false }), {
+        wrapper: createWrapper(),
+      });
 
       expect(result.current.fetchStatus).toBe("idle");
       expect(securityService.getActivities).not.toHaveBeenCalled();

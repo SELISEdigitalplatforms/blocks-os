@@ -4,6 +4,7 @@ import type {
   IActivityPageResponseApi,
   IGetActivitiesPayload,
   IRevokeSessionResponseApi,
+  IRevokeUserSessionsResponseApi,
   ISecuritySummaryApi,
   ISessionDetailsApi,
   IUserSessionApi,
@@ -44,6 +45,16 @@ export class SecurityService {
     return http.post<IRevokeSessionResponseApi>(
       SECURITY_ENDPOINTS.REVOKE_SESSION.replace("{sessionId}", encodeURIComponent(sessionId)),
       { ...(reason ? { reason } : {}), ...(userId ? { userId } : {}) },
+      undefined,
+      { absoluteUrl: true },
+    );
+  }
+
+  /** Ends every session of `userId` with a reason; blocks-iam decides who may do it. */
+  revokeUserSessions(userId: string, reason: string): Promise<IRevokeUserSessionsResponseApi> {
+    return http.post<IRevokeUserSessionsResponseApi>(
+      SECURITY_ENDPOINTS.REVOKE_USER_SESSIONS.replace("{userId}", encodeURIComponent(userId)),
+      { reason },
       undefined,
       { absoluteUrl: true },
     );

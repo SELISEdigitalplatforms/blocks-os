@@ -51,5 +51,19 @@
   "SESSION_MAPPER.STATUS_REVOKED": "Revoked",
   "SESSION_MAPPER.UNKNOWN_BROWSER": "Unknown browser",
   "SESSION_MAPPER.UNKNOWN_DEVICE": "Unknown device",
-  "SESSION_MAPPER.UNKNOWN_OS": "Unknown OS"
+  "SESSION_MAPPER.UNKNOWN_OS": "Unknown OS",
+  "SIGN_OUT_ALL.BUTTON": "Sign out all sessions",
+  "SIGN_OUT_ALL.DIALOG_DESCRIPTION": "This ends all sessions of {{person}}.",
+  "SIGN_OUT_ALL.DIALOG_TITLE": "Sign out all sessions?",
+  "SIGN_OUT_ALL.ERROR_FORBIDDEN": "You don't have permission to sign out all sessions of this person.",
+  "SIGN_OUT_ALL.ERROR_GENERIC": "Something went wrong. Try again.",
+  "SIGN_OUT_ALL.OWN_ACCOUNT": "To sign yourself out, use \"Sign out everywhere\" on the Sessions tab of your profile.",
+  "SIGN_OUT_ALL.PARTIAL": "{{ended}} ended, {{failed}} could not be ended. Try again.",
+  "SIGN_OUT_ALL.REASON_HINT": "Required. Saved in the audit record and sent to this person in a notification.",
+  "SIGN_OUT_ALL.REASON_LABEL": "Reason",
+  "SIGN_OUT_ALL.REASON_PLACEHOLDER": "Why are you signing this person out?",
+  "SIGN_OUT_ALL.REASON_TOO_LONG": "Keep the reason to 500 characters or fewer.",
+  "SIGN_OUT_ALL.REASON_TOO_SHORT": "Enter a reason of at least 3 characters.",
+  "SIGN_OUT_ALL.SUCCESS_one": "{{count}} session ended.",
+  "SIGN_OUT_ALL.SUCCESS_other": "{{count}} sessions ended."
 }
