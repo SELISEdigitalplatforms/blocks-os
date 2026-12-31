@@ -89,6 +89,8 @@ namespace Api.Controllers.Os
 
         [HttpPost]
         [ProtectedEndPoint("blocks-os::project::mutate-project")]
+        // Saving a new custom domain asks billing; other changes add none and are not checked (CustomDomainUsageCounter).
+        [BillingGuard(BillingOperations.DomainConfigure)]
         public async Task<BaseResponse> UpdateProject([FromBody] UpdateProjectRequest request)
         {
             var validationResult = await _updateProjectValidator.ValidateAsync(request);
