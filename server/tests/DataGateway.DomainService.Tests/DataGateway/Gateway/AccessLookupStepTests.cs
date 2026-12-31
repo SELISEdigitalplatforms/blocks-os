@@ -164,7 +164,11 @@ public class AccessLookupStepTests
         var repo = new Mock<IGqlDbRepository>(MockBehavior.Strict);
         repo.Setup(r => r.GetAccessLookupValuesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<BsonDocument>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Returns(gate.Task);
-        var step = Step(repo, new DefaultHttpContext());
+        var httpContext = new DefaultHttpContext();
+        // DefaultHttpContext creates Items lazily and is not thread-safe; in a real request the pipeline
+        // has created it before resolvers run, so do the same here rather than race its first read.
+        _ = httpContext.Items;
+        var step = Step(repo, httpContext);
 
         var calls = Enumerable.Range(0, 4)
             .Select(_ => Task.Run(() => step.ResolveAsync(new EntityModel(schema, null), [PolicyOperation.READ], CancellationToken.None)))
