@@ -51,6 +51,7 @@ public sealed class BillingController(IConfiguration configuration, IBillingDriv
     /// <summary>The catalog's active (published) plans.</summary>
     [HttpGet]
     [ProtectedEndPoint("blocks-billing::catalog::read")]
+    [RootConsoleApi]
     [ActionName("Plans")]
     public async Task<IActionResult> PlansAsync(CancellationToken cancellationToken)
     {
@@ -67,6 +68,7 @@ public sealed class BillingController(IConfiguration configuration, IBillingDriv
     /// </summary>
     [HttpGet]
     [ProtectedEndPoint("blocks-billing::catalog::read")]
+    [RootConsoleApi]
     [ActionName("PlanPreviews")]
     public async Task<IActionResult> PlanPreviewsAsync([FromQuery] string? currency, CancellationToken cancellationToken)
     {
@@ -99,6 +101,7 @@ public sealed class BillingController(IConfiguration configuration, IBillingDriv
     [HttpGet]
     [ProtectedEndPoint("blocks-billing::subscriptions::read")]
     [ProjectPolicy("settings::view")]
+    [RootConsoleApi]
     [ActionName("ProjectSubscription")]
     public async Task<IActionResult> ProjectSubscriptionAsync([FromQuery] string? tenantGroupId, CancellationToken cancellationToken)
     {
@@ -135,6 +138,7 @@ public sealed class BillingController(IConfiguration configuration, IBillingDriv
     [HttpGet]
     [ProtectedEndPoint("blocks-billing::usage::read")]
     [ProjectPolicy("settings::view")]
+    [RootConsoleApi]
     [ActionName("ProjectUsage")]
     public async Task<IActionResult> ProjectUsageAsync(
         [FromQuery] string? tenantGroupId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] bool byScope = false,
@@ -158,6 +162,7 @@ public sealed class BillingController(IConfiguration configuration, IBillingDriv
     [HttpGet]
     [ProtectedEndPoint("blocks-billing::invoices::read")]
     [ProjectPolicy("settings::view")]
+    [RootConsoleApi]
     [ActionName("ProjectInvoices")]
     public async Task<IActionResult> ProjectInvoicesAsync(
         [FromQuery] string? tenantGroupId, [FromQuery] string? after, [FromQuery] int? limit, CancellationToken cancellationToken)
@@ -186,6 +191,7 @@ public sealed class BillingController(IConfiguration configuration, IBillingDriv
     [HttpPost]
     [ProtectedEndPoint("blocks-billing::subscriptions::write")]
     [ProjectPolicy(OwnerOnly = true)]
+    [RootConsoleApi]
     [ActionName("ChangePlan")]
     public async Task<IActionResult> ChangePlanAsync([FromBody] ChangeProjectPlanRequest request, CancellationToken cancellationToken)
     {
