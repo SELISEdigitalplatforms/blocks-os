@@ -99,6 +99,8 @@ export interface ISettingsSignupConfig {
   isSignUpEnable: boolean;
   isEmailPasswordSignUpEnabled: boolean;
   isSSoSignUpEnabled: boolean;
+  /** Email code (OTP) sign-up. Absent or not a boolean: false. */
+  isEmailOtpSignUpEnabled: boolean;
   defaultRolesForNewUser: string[];
   defaultPermissionsForNewUser: string[];
 }
@@ -107,6 +109,8 @@ export interface ISettingsSaveSignupConfigPayload {
   isSignUpEnable: boolean;
   isEmailPasswordSignUpEnabled: boolean;
   isSSoSignUpEnabled: boolean;
+  /** Always sent: IAM keeps the stored value only when it is omitted. */
+  isEmailOtpSignUpEnabled: boolean;
   defaultRolesForNewUserOnSignUp: string[];
   defaultPermissionsForNewUserOnSignUp: string[];
 }

@@ -1210,6 +1210,7 @@ describe("CreateOIDC", () => {
             allowOidc: true,
             allowPassword: true,
             allowSocial: true,
+            allowEmailOtp: false,
             ...overrides,
           },
         },

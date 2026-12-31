@@ -4,6 +4,11 @@ export interface ITenantLoginPolicy {
   allowOidc: boolean;
   allowPassword: boolean;
   allowSocial: boolean;
+  /**
+   * Email code (OTP) sign-in from the app's own login form. Off until an admin turns it on; it
+   * never counts as the method that must stay on (see `locksEveryone`).
+   */
+  allowEmailOtp: boolean;
 }
 
 export interface IGetTenantLoginPolicyResponse {
