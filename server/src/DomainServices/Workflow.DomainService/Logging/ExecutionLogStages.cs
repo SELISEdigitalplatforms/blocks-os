@@ -86,6 +86,7 @@ namespace Workflow.DomainService.Logging
         public const string AgentCall = "node.agent.call";
         public const string AgentResponse = "node.agent.response";
         public const string AgentNotLogged = "node.agent.notLogged";
+        public const string AgentBillingDenied = "node.agent.billingDenied";
 
         /// <summary>Per-item lines written by network-bound nodes before switching to the summary only.</summary>
         public const int PerItemLineCap = 50;

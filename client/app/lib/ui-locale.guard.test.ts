@@ -172,7 +172,6 @@ const BASELINE: Record<string, Counts> = {
   "modules/monitor/components/incident/incident-list.tsx": { p1: 2, p2: 0, p3: 0 },
   "modules/monitor/components/monitor/export/export-report-dialog.tsx": { p1: 0, p2: 1, p3: 0 },
   "pages/lmt/usage.tsx": { p1: 2, p2: 0, p3: 0 },
-  "pages/subscription-usage/subscription-usage-page.tsx": { p1: 1, p2: 0, p3: 0 },
 };
 
 describe("ui-locale guard: no new language-blind date or number formatting", () => {

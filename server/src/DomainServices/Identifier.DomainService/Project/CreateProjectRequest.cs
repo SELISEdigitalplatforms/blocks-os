@@ -11,6 +11,12 @@ namespace Identifier.DomainService.Projects
         public string? TenantGroupId { get; set; }
         public List<Resource>? Resources { get; set; }
         public List<ApplicationContext> applicationContexts { get; set; }
+
+        /// <summary>
+        /// The billing plan a brand-new project starts on (a plan code such as <c>starter</c>), or blank for the catalog's
+        /// default plan. Ignored when <see cref="TenantGroupId"/> is set: an existing project keeps its subscription.
+        /// </summary>
+        public string? BillingPlanCode { get; set; }
     }
 
     public class ApplicationContext

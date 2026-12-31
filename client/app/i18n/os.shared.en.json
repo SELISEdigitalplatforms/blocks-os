@@ -243,5 +243,6 @@
   "USE_DOMAIN_SETUP.SETUP_FAILED": "Domain setup failed. Please try again.",
   "USE_PROJECT.YOUR_PROJECT_HAS_BEEN_CREATED": "Your project has been created.",
   "USE_TOAST.FAILED": "Failed",
-  "USE_TOAST.INFO": "Info"
+  "USE_TOAST.INFO": "Info",
+  "USE_TOAST.UPGRADE_PLAN": "Upgrade plan"
 }

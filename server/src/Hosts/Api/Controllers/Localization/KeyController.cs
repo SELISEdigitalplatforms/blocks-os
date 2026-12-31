@@ -1,3 +1,4 @@
+using Blocks.Billing;
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Services;
@@ -422,6 +423,7 @@ namespace Api.Controllers.Localization
         /// <returns>An <see cref="IActionResult"/> indicating the success or failure of the translation request.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::translateall")]
+        [BillingGuard(BillingOperations.AiUse)]
         public async Task<IActionResult> TranslateAll(TranslateAllRequest request)
         {
             if (request == null) return BadRequest(new BaseMutationResponse());
@@ -437,6 +439,7 @@ namespace Api.Controllers.Localization
         /// <returns>An <see cref="IActionResult"/> indicating the success or failure of the translation request.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::translatekey")]
+        [BillingGuard(BillingOperations.AiUse)]
         public async Task<IActionResult> TranslateKey(TranslateBlocksLanguageKeyRequest request)
         {
             if (request == null) return BadRequest(new BaseMutationResponse());;
@@ -464,6 +467,7 @@ namespace Api.Controllers.Localization
         /// under Errors["Target"] when the target can't be acted on.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::translatekeys")]
+        [BillingGuard(BillingOperations.AiUse)]
         public async Task<IActionResult> TranslateKeys(TranslateBlocksLanguageKeysRequest request)
         {
             if (request == null) return BadRequest(new BaseMutationResponse());

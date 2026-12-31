@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The billing guard's host-independent part: the helper every guarded operation calls (IBillingGuardClient), its
+       fail-open rules, the standard 403 refusal and the [BillingGuard] action filter. It has no reference to the billing
+       driver package: the Api and the Worker plug the driver in through IBillingGuardBackend (Api/Composition/BillingGuard). -->
+  <PropertyGroup>
+    <RootNamespace>Blocks.Billing</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="SeliseBlocks.Genesis.OS" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shared.Tests" />
+  </ItemGroup>
+</Project>

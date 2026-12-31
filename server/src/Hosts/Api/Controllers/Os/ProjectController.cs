@@ -1,3 +1,4 @@
+using Blocks.Billing;
 using Blocks.Genesis;
 using Identifier.DomainService.Access;
 using Identifier.DomainService.Dtos;
@@ -35,6 +36,9 @@ namespace Api.Controllers.Os
         // yet. When a group IS supplied this appends an environment to it, and only the
         // owner may do that.
         [ProjectPolicy(OwnerOnly = true)]
+        // Adding environments to an existing project asks billing first (one per environment; billing counts the
+        // project's scopes). A brand-new project (no TenantGroupId) is checked against the default plan it starts on.
+        [BillingGuard(BillingOperations.EnvironmentCreate, TenantGroupFrom = nameof(CreateProjectRequest.TenantGroupId), QuantityFrom = nameof(CreateProjectRequest.applicationContexts))]
         [RootConsoleApi]
         public async Task<CreateProjectResponse> Create([FromBody] CreateProjectRequest request)
         {

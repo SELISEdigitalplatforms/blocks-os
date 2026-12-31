@@ -9,6 +9,7 @@ const { stream } = vi.hoisted(() => ({
   stream: {
     phase: "idle" as DomainSetupPhase,
     error: null as string | null,
+    billingRefused: false,
     steps: {} as DomainSetupSteps,
     start: vi.fn(),
     reset: vi.fn(),
@@ -17,6 +18,9 @@ const { stream } = vi.hoisted(() => ({
 
 vi.mock("@/hooks/use-domain-setup", () => ({
   useDomainSetupStream: () => stream,
+}));
+vi.mock("@/lib/billing-refusal", () => ({
+  openSubscriptionUsage: vi.fn(),
 }));
 vi.mock("@seliseblocks/genesis-os/components", () => ({
   LoadingButton: ({
@@ -30,6 +34,7 @@ vi.mock("@seliseblocks/genesis-os/components", () => ({
   ),
 }));
 
+import { openSubscriptionUsage } from "@/lib/billing-refusal";
 import { DomainSetupDialog } from "./domain-setup-dialog";
 
 const pendingSteps = (): DomainSetupSteps => ({
@@ -176,6 +181,21 @@ describe("DomainSetupDialog", () => {
 
     await user.click(screen.getByRole("button", { name: /Back to records/ }));
     expect(stream.reset).toHaveBeenCalled();
+  });
+
+  it("offers the plan upgrade instead of a retry when billing refused the setup", async () => {
+    stream.phase = "failed";
+    stream.error = "Custom domains are not in your plan. Upgrade to Starter.";
+    stream.billingRefused = true;
+    stream.steps = pendingSteps();
+    const user = userEvent.setup();
+    const { onOpenChange } = renderDialog();
+
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
+    expect(openSubscriptionUsage).toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    stream.billingRefused = false;
   });
 
   it("opens a verified domain straight on connect, without steps", () => {

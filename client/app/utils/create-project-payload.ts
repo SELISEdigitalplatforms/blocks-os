@@ -18,6 +18,8 @@ export type BuildCreateProjectPayloadInput = {
   assets?: CreateProjectAsset[];
   baseDomain?: string;
   shortGuid?: string;
+  /** The billing plan the project starts on (a plan code); omitted means the catalog's default plan. */
+  billingPlanCode?: string | null;
 };
 
 export type CreateProjectPayload = {
@@ -26,6 +28,7 @@ export type CreateProjectPayload = {
   isUseBlocksExclusively: boolean;
   resources: { name: string; link: string; resourceId: string }[];
   applicationContexts: { environment: string; domain: string; cookieDomain: string }[];
+  billingPlanCode?: string;
 };
 
 /**
@@ -41,6 +44,7 @@ export const buildCreateProjectPayload = ({
   assets = [],
   baseDomain = getRuntimeEnv("BLOCKS_BASE_DOMAIN") || "seliseblocks.com",
   shortGuid = shortGuidGenerator(5),
+  billingPlanCode,
 }: BuildCreateProjectPayloadInput): CreateProjectPayload => ({
   name,
   isAcceptBlocksTerms,
@@ -56,4 +60,5 @@ export const buildCreateProjectPayload = ({
       domain: `https://${env.value === "main" ? "" : env.value}-${shortGuid}.${baseDomain}`,
       cookieDomain: baseDomain,
     })) || [],
+  ...(billingPlanCode ? { billingPlanCode } : {}),
 });
