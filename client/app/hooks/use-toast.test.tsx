@@ -174,6 +174,16 @@ describe("toast helpers", () => {
     }
   });
 
+  it("showErrorToast shows the reason of a failed request passed as a whole, with the button when billing refused", async () => {
+    const reason = "Your Free plan allows 3 members, and 1 is in use; this needs 3 more.";
+    const failure = Object.assign(new Error("Request failed"), { status: 403, errors: { billing: reason } });
+    const { result } = renderHook(() => useToast());
+    act(() => showErrorToast({ errors: failure }));
+    await waitFor(() => expect(result.current.toasts[0]?.action).toBeDefined());
+    render(<>{result.current.toasts[0]?.description}</>);
+    expect(screen.getByText(reason)).toBeTruthy();
+  });
+
   it("showErrorToast adds no button for other errors", async () => {
     const { result } = renderHook(() => useToast());
     act(() => showErrorToast({ errors: { name: "taken" } }));
