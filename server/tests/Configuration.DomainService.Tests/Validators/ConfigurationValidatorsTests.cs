@@ -127,6 +127,49 @@ namespace Configuration.DomainService.Tests.Validators
             result.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Host must not be empty.");
         }
 
+        /// <summary>Each field is empty in turn, sent as "" and left out. The API answers with one message per field.</summary>
+        [Theory]
+        [InlineData("SftpStorage", "Name", "Name must not be empty.")]
+        [InlineData("SftpStorage", "Host", "Host must not be empty.")]
+        [InlineData("SftpStorage", "UserName", "UserName must not be empty.")]
+        [InlineData("SftpStorage", "Password", "Password must not be empty.")]
+        [InlineData("SftpStorage", "RemoteBasePath", "RemoteBasePath must not be empty.")]
+        [InlineData("Azure", "ConnectionString", "ConnectionString must not be empty.")]
+        [InlineData("AWS", "AccessKey", "AccessKey must not be empty.")]
+        [InlineData("AWS", "SecretKey", "SecretKey must not be empty.")]
+        [InlineData("AWS", "CloudStorageRegionEndPoint", "CloudStorageRegionEndPoint must not be empty.")]
+        [InlineData("S3Compatible", "Host", "Host must not be empty.")]
+        [InlineData("S3Compatible", "AccessKey", "AccessKey must not be empty.")]
+        [InlineData("S3Compatible", "SecretKey", "SecretKey must not be empty.")]
+        public async Task Validate_Create_AnEmptyField_ReportsOneErrorForThatField(string strategy, string field, string message)
+        {
+            foreach (var empty in new[] { null, "", " " })
+            {
+                var request = HostRequest(strategy, strategy == "S3Compatible" ? "https://s3.example.com" : "sftp.example.com");
+                request.ConnectionString = "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=a2V5;EndpointSuffix=core.windows.net";
+                request.CloudStorageRegionEndPoint = "eu-central-1";
+                typeof(SaveStorageConfigurationRequest).GetProperty(field)!.SetValue(request, empty);
+
+                var result = await Validator().ValidateAsync(request);
+
+                var error = result.Errors.Should().ContainSingle().Subject;
+                error.PropertyName.Should().Be(field);
+                error.ErrorMessage.Should().Be(message);
+            }
+        }
+
+        [Theory]
+        [InlineData("SftpStorage", 5)]
+        [InlineData("Azure", 2)]
+        [InlineData("AWS", 4)]
+        [InlineData("S3Compatible", 4)]
+        public async Task Validate_Create_NothingFilledIn_ReportsEveryFieldOnce(string strategy, int fields)
+        {
+            var result = await Validator().ValidateAsync(new SaveStorageConfigurationRequest { StorageStrategy = strategy });
+
+            result.Errors.Select(e => e.PropertyName).Should().OnlyHaveUniqueItems().And.HaveCount(fields);
+        }
+
         [Fact]
         public async Task Validate_Update_DoesNotCheckTheHost()
         {

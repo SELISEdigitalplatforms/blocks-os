@@ -53,6 +53,17 @@ namespace Configuration.DomainService.Tests.Services
         }
 
         [Fact]
+        public async Task Save_SeveralErrorsOnOneField_ReturnsTheFirst()
+        {
+            _validator.Setup(v => v.ValidateAsync(It.IsAny<SaveStorageConfigurationRequest>(), It.IsAny<CancellationToken>()))
+                      .ReturnsAsync(new ValidationResult(new[] { new ValidationFailure("Host", "empty"), new ValidationFailure("Host", "invalid"), new ValidationFailure("Name", "bad") }));
+
+            var response = await Service().SaveAsync(new SaveStorageConfigurationRequest());
+
+            response.Errors.Should().BeEquivalentTo(new Dictionary<string, string> { ["Host"] = "empty", ["Name"] = "bad" });
+        }
+
+        [Fact]
         public async Task Create_SendsSecretsToTheStoreNotTheSettings_AndPublishesTheFolderEvent()
         {
             StorageSettings? settings = null;
