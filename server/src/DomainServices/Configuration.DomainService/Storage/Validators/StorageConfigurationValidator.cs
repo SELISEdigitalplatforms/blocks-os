@@ -2,6 +2,8 @@ using Configuration.DomainService.Storage.Repositories;
 using Configuration.DomainService.Storage.RequestModel;
 using Configuration.DomainService.Webhooks;
 using FluentValidation;
+using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
@@ -114,6 +116,10 @@ namespace Configuration.DomainService.Storage.Validators
                     .WithMessage(StorageConfigurationMessages.HostNotPublic);
 
                 //Empty Port will result in 22 (sftp) by default inside service.
+                RuleFor(config => config.Port)
+                    .Must(IsPort)
+                    .WithMessage(StorageConfigurationMessages.PortInvalid)
+                    .When(config => !string.IsNullOrWhiteSpace(config.Port));
 
                 RuleFor(config => config.UserName)
                     .NotEmpty().WithMessage("UserName must not be empty.")
@@ -171,6 +177,10 @@ namespace Configuration.DomainService.Storage.Validators
                 .WithMessage(StorageConfigurationMessages.HostNotPublic);
             });
         }
+
+        /// <summary>Digits only: a sign, a decimal point or spaces inside would be read as the default port on a connection.</summary>
+        private static bool IsPort(string? value) =>
+            int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= IPEndPoint.MaxPort;
 
         /// <summary>One or more <c>SHA256:</c> fingerprints (32 bytes in Base64, as ssh-keygen prints them), comma-separated.</summary>
         private static bool HaveOnlySha256Fingerprints(string? value) =>
