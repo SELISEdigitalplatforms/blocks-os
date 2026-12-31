@@ -1,3 +1,4 @@
+using Api.Composition.Os;
 using Blocks.Genesis;
 using Configuration.DomainService.Captcha.RequestModel;
 using Configuration.DomainService.Captcha.ResponseModel;
@@ -24,6 +25,7 @@ namespace Api.Controllers.Os;
 /// </remarks>
 [ApiController]
 [Route("captcha")]
+[CaptchaRequiredByApiRulesFilter]
 public class CaptchaConfigController : ControllerBase
 {
     private readonly ICaptchaConfigService _service;

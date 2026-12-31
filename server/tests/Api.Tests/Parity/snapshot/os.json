@@ -1602,5 +1602,33 @@
     "template": "api/IntegrationTransfer/Export",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/IntegrationTransferController.cs (IntegrationTransferController, shared transfer #258)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/api-verification-rules/list",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiVerificationRulesController.cs (ApiVerificationRulesController, #633)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/api-verification-rules/get",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiVerificationRulesController.cs (ApiVerificationRulesController, #633)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/api-verification-rules/save",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiVerificationRulesController.cs (ApiVerificationRulesController, #633)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/api-verification-rules/delete",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiVerificationRulesController.cs (ApiVerificationRulesController, #633)"
   }
 ]

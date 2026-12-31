@@ -1,4 +1,5 @@
 ﻿using Configuration.DomainService.Notification.Services;
+using Configuration.DomainService.ApiVerification;
 using FluentValidation;
 using Blocks.DataAccess;
 using Microsoft.Extensions.Configuration;
@@ -73,6 +74,9 @@ namespace Configuration.DomainService.Shared.Utilities
             // because they read the request-scoped BlocksContext. A Singleton here would either
             // fail to resolve (scope validation) or capture the first request's identity forever.
             serviceCollection.AddScoped<ICaptchaConfigService, CaptchaConfigService>();
+
+            // API Verification rules, and the captcha check that keeps a configuration they need.
+            serviceCollection.AddApiVerificationRules();
 
             // Mobile push settings: scoped because the secret writer uses the scoped ISecretService.
             serviceCollection.TryAddSingleton(TimeProvider.System);

@@ -41,6 +41,7 @@ namespace Configuration.DomainService.Captcha.Services
         private readonly ISecretAuthorizationService _authorization;
         private readonly IValidator<SaveCaptchaConfigRequest> _validator;
         private readonly ILogger<CaptchaConfigService> _logger;
+        private readonly ICaptchaApiRuleGuard? _apiRuleGuard;
 
         public CaptchaConfigService(
             IKeyValueStore store,
@@ -48,7 +49,8 @@ namespace Configuration.DomainService.Captcha.Services
             ISecretAuditService audit,
             ISecretAuthorizationService authorization,
             IValidator<SaveCaptchaConfigRequest> validator,
-            ILogger<CaptchaConfigService> logger)
+            ILogger<CaptchaConfigService> logger,
+            ICaptchaApiRuleGuard? apiRuleGuard = null)
         {
             _store = store;
             _secretService = secretService;
@@ -56,6 +58,7 @@ namespace Configuration.DomainService.Captcha.Services
             _authorization = authorization;
             _validator = validator;
             _logger = logger;
+            _apiRuleGuard = apiRuleGuard;
         }
 
         public async Task<CaptchaConfigResult> SaveAsync(SaveCaptchaConfigRequest request, CancellationToken cancellationToken = default)
@@ -83,6 +86,12 @@ namespace Configuration.DomainService.Captcha.Services
                 }
 
                 existing = item.Value;
+            }
+
+            // Before anything is written, the linked secret included: API Verification rules may need this configuration.
+            if (_apiRuleGuard is not null)
+            {
+                await _apiRuleGuard.EnsureSaveAllowedAsync(request, existing, cancellationToken).ConfigureAwait(false);
             }
 
             var secretId = existing?.SecretId;
@@ -221,6 +230,11 @@ namespace Configuration.DomainService.Captcha.Services
                 // Idempotent: deleting a configuration that was never saved, or was already
                 // deleted, is a no-op rather than an error.
                 return;
+            }
+
+            if (_apiRuleGuard is not null)
+            {
+                await _apiRuleGuard.EnsureDeleteAllowedAsync(id, cancellationToken).ConfigureAwait(false);
             }
 
             var secretId = item.Value.SecretId;

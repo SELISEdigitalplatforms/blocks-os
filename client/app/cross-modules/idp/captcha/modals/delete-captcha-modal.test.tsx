@@ -54,6 +54,22 @@ describe("DeleteCaptchaModal", () => {
     render(<DeleteCaptchaModal configuration={config} />);
     fireEvent.click(screen.getByRole("button", { name: /Delete/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, delete" }));
-    await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors: { general: "x" } }));
+    await waitFor(() =>
+      expect(h.showErrorToast).toHaveBeenCalledWith({ errors: { general: "x" } }),
+    );
+  });
+
+  it("says that one API needs captcha when the delete is refused for it (H11)", async () => {
+    h.mutateAsync.mockRejectedValueOnce({
+      errors: { code: "captcha_required_by_api_rules", count: "1" },
+    });
+    render(<DeleteCaptchaModal configuration={config} />);
+    fireEvent.click(screen.getByRole("button", { name: /Delete/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, delete" }));
+    await waitFor(() =>
+      expect(h.showErrorToast).toHaveBeenCalledWith({
+        errors: "1 API needs a captcha. Switch it off for it on the API Verification page first.",
+      }),
+    );
   });
 });

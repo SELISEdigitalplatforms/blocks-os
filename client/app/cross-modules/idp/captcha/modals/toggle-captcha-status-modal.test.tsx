@@ -69,6 +69,24 @@ describe("ToggleCaptchaStatusModal", () => {
     render(<ToggleCaptchaStatusModal configuration={config} />);
     fireEvent.click(screen.getByRole("button", { name: /Disable/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
-    await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors: { general: "x" } }));
+    await waitFor(() =>
+      expect(h.showErrorToast).toHaveBeenCalledWith({ errors: { general: "x" } }),
+    );
+  });
+
+  it("says how many APIs need captcha when the server keeps the configuration for them (H11)", async () => {
+    h.mutateAsync.mockRejectedValueOnce({
+      status: 409,
+      errors: { code: "captcha_required_by_api_rules", count: "3" },
+    });
+    render(<ToggleCaptchaStatusModal configuration={config} />);
+    fireEvent.click(screen.getByRole("button", { name: /Disable/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    await waitFor(() =>
+      expect(h.showErrorToast).toHaveBeenCalledWith({
+        errors: "3 APIs need a captcha. Switch it off for them on the API Verification page first.",
+      }),
+    );
+    expect(h.showSuccessToast).not.toHaveBeenCalled();
   });
 });

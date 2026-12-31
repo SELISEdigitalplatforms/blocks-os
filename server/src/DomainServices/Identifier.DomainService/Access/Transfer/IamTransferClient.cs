@@ -64,6 +64,9 @@ public sealed class IamTransferClient(
 {
     public const string HttpClientName = nameof(IamTransferClient);
 
+    /// <summary>blocks-iam's refusal to switch MFA off while API Verification rules need it: <c>{ error, count }</c>.</summary>
+    public const string MfaRequiredByApiRules = "mfa_required_by_api_rules";
+
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     private async Task<IamTransferResult> WriteAsync(string path, object body, CancellationToken ct) =>
@@ -113,7 +116,7 @@ public sealed class IamTransferClient(
         }
 
         var ok = response.IsSuccessStatusCode && (!answersSuccess || answer?.IsSuccess == true);
-        return (new IamTransferResult(ok, answer?.ItemId, answer?.Errors), answer);
+        return (new IamTransferResult(ok, answer?.ItemId, ErrorsOf(ok, answer)), answer);
     }
 
     /// <summary>
@@ -147,6 +150,19 @@ public sealed class IamTransferClient(
         return request;
     }
 
+    // Besides { errors }, a refusal can be { error, count } (the MFA refusal of blocks-iam): read as { error: count }.
+    private static Dictionary<string, string>? ErrorsOf(bool ok, MutationDto? answer)
+    {
+        if (ok || answer is null || answer.Errors is not null || answer.Error is not { ValueKind: JsonValueKind.String } error
+            || string.IsNullOrWhiteSpace(error.GetString()))
+        {
+            return answer?.Errors;
+        }
+
+        var count = answer.Count is { ValueKind: JsonValueKind.Number or JsonValueKind.String } value ? value.ToString() : string.Empty;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { [error.GetString()!] = count };
+    }
+
     private static string Bearer(string token) => token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? token : $"Bearer {token}";
 
     private sealed class MutationDto
@@ -156,5 +172,10 @@ public sealed class IamTransferClient(
         public string? ItemId { get; set; }
 
         public Dictionary<string, string>? Errors { get; set; }
+
+        // Read loosely, so that another shape of these two fields never makes a known answer unreadable.
+        public JsonElement? Error { get; set; }
+
+        public JsonElement? Count { get; set; }
     }
 }

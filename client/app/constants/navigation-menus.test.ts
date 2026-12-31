@@ -2,6 +2,10 @@ import { logicMenuGroup } from "@/modules/logic/nav";
 import { localizationMenuGroup } from "@/modules/localization/nav";
 import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { navigationMenus } from "./navigation-menus";
+import { SECRET_MANAGEMENT_NAV_GROUPS } from "./secret-management-nav";
+import { leafMenus, menusForAccess } from "@/lib/feature-access/menu-access";
+import { accessFromGrants } from "@/lib/feature-access/feature-access";
+import { featureName, operationName } from "@/pages/people/project-access/access-labels";
 
 describe("navigationMenus Identity & Access section", () => {
   const section = navigationMenus.find(
@@ -89,13 +93,17 @@ describe("navigationMenus Monitor section", () => {
 });
 
 describe("navigationMenus Data section", () => {
-  const section = navigationMenus.find((menu) => menu.type === "menu" && menu.id === "service-data");
+  const section = navigationMenus.find(
+    (menu) => menu.type === "menu" && menu.id === "service-data",
+  );
 
   it("lists Data Gateway and Storage at the data console's own paths (not the secret-management embeds)", () => {
     if (section?.type !== "menu") throw new Error("section is not a menu");
     const children = (section.children ?? []).filter((child) => child.type === "menu");
 
-    expect(children.map((child) => (child.type === "menu" ? [child.name, child.path] : []))).toEqual([
+    expect(
+      children.map((child) => (child.type === "menu" ? [child.name, child.path] : [])),
+    ).toEqual([
       ["Data Gateway", "/app/data-gateway"],
       ["Storage", "/app/storage"],
     ]);
@@ -115,5 +123,77 @@ describe("navigationMenus Logic section", () => {
     const index = navigationMenus.indexOf(logicMenuGroup);
     expect(index).toBeGreaterThan(0);
     expect(navigationMenus[index - 1]).toEqual({ type: "separator", id: "separator-logic" });
+  });
+});
+
+describe("navigationMenus Secrets & Configs: API Verification (#633 H10)", () => {
+  const group = navigationMenus.find(
+    (menu) =>
+      menu.type === "menu" &&
+      (menu.children ?? []).some((child) => child.type === "menu" && child.feature === "captcha"),
+  );
+  const children = group?.type === "menu" ? (group.children ?? []) : [];
+  const ids = children.map((child) => (child.type === "menu" ? child.id : child.type));
+
+  it("puts API Verification directly after Captcha, with its own feature and description", () => {
+    expect(ids.indexOf("api-verification")).toBe(ids.indexOf("captcha") + 1);
+    const entry = leafMenus(navigationMenus).find((menu) => menu.id === "api-verification");
+    expect(entry?.name).toBe("API Verification");
+    expect(entry?.feature).toBe("api-verification");
+    expect(entry?.path).toBe("/app/secret-management/api-verification");
+    expect(entry?.desc).toBe("Choose which APIs need a captcha or an MFA code.");
+  });
+
+  it("shows it to members with any api-verification operation, not to those with only Permissions or Captcha", () => {
+    const shown = (grants: string[]) =>
+      leafMenus(menusForAccess(navigationMenus, accessFromGrants(grants, false).holdsAny)).some(
+        (menu) => menu.id === "api-verification",
+      );
+    expect(shown(["api-verification::view"])).toBe(true);
+    expect(shown(["api-verification::delete"])).toBe(true);
+    expect(
+      shown(["permissions::view", "permissions::manage", "captcha::view", "captcha::manage"]),
+    ).toBe(false);
+    expect(
+      leafMenus(menusForAccess(navigationMenus, () => true)).some(
+        (m) => m.id === "api-verification",
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps every other entry and feature of the section as it was", () => {
+    expect(ids).toEqual([
+      ...ids.slice(0, ids.indexOf("api-verification")),
+      "api-verification",
+      ...ids.slice(ids.indexOf("api-verification") + 1),
+    ]);
+    const features = leafMenus(navigationMenus)
+      .map((menu) => menu.feature)
+      .filter((feature): feature is string => Boolean(feature));
+    expect(features.filter((feature) => feature === "api-verification")).toHaveLength(1);
+    expect(features).toEqual(expect.arrayContaining(["captcha", "mfa", "permissions", "actions"]));
+    const oldApiSettings = navigationMenus.find(
+      (menu) => menu.type === "menu" && menu.id === "service-identity__api-settings",
+    );
+    expect(oldApiSettings?.type === "menu" && oldApiSettings.disabled).toBe(true);
+  });
+
+  it("shows the same title and description on the page header", () => {
+    const entry = SECRET_MANAGEMENT_NAV_GROUPS.flatMap((section) => section.items).find(
+      (navItem) => navItem.id === "api-verification",
+    );
+    expect(entry?.label).toBe("API Verification");
+    expect(entry?.desc).toBe("Choose which APIs need a captcha or an MFA code.");
+  });
+
+  it("names the feature and its three operations on the project access page", () => {
+    expect(featureName({ id: "api-verification", label: "x" })).toBe("API Verification");
+    expect(operationName("api-verification", { id: "view", label: "x" })).toBe("View settings");
+    expect(operationName("api-verification", { id: "save", label: "x" })).toBe(
+      "Switch checks and options on or off",
+    );
+    expect(operationName("api-verification", { id: "delete", label: "x" })).toBe(
+      "Switch off the last check",
+    );
   });
 });

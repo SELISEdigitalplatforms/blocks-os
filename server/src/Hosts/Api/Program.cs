@@ -48,6 +48,8 @@ await services.AddDataAreaAsync(areas, vaultType);
 services.AddMonitorArea(builder.Configuration, areas);
 services.AddLogicArea(builder.Configuration, areas);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
+// Captcha and MFA per named API (API Verification); ConfigureMiddleware adds the check after member access.
+services.AddApiVerificationCheck();
 
 // The console's web root (the published client; tests point it at a temp folder). None created here: without one the
 // Api serves no console.
