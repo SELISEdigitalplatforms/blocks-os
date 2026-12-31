@@ -8,6 +8,8 @@ import { tStatic } from "@seliseblocks/genesis-os";
 const I18N_MODULE = "os.shared";
 const TOAST_LIMIT = 1;
 const TOAST_REMOVE_DELAY = 1000000;
+/** A plan refusal has a reason to read and a button to reach, so it stays longer than the default 5 seconds. */
+const BILLING_REFUSAL_TOAST_MS = 15_000;
 type ToasterToast = ToastProps & {
   id: string;
   title?: React.ReactNode;
@@ -195,6 +197,7 @@ export const showErrorToast = ({ title, errors: failure, customMessages }: Error
     return;
   }
   const message = handleErrorMessages(errors, customMessages);
+  const refusedByPlan = isBillingRefusal(errors);
   toast({
     variant: "destructive",
     title: title ?? tStatic(I18N_MODULE, "USE_TOAST.FAILED"),
@@ -203,7 +206,8 @@ export const showErrorToast = ({ title, errors: failure, customMessages }: Error
       : message,
     // The project's plan refused the operation: billing's message says why, the button leads to the
     // page where the plan is changed.
-    action: isBillingRefusal(errors) ? <UpgradePlanAction /> : undefined,
+    action: refusedByPlan ? <UpgradePlanAction /> : undefined,
+    duration: refusedByPlan ? BILLING_REFUSAL_TOAST_MS : undefined,
   });
 };
 function UpgradePlanAction() {
