@@ -1150,6 +1150,13 @@
   },
   {
     "area": "os",
+    "method": "POST",
+    "template": "api/Storage/TestConnection",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "os",
     "method": "GET",
     "template": "api/Trace/GetBlocksServices",
     "anonymous": false,

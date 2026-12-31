@@ -3,6 +3,8 @@ import {
   IStorageConfiguration,
   IStorageConfigurationDeletePayload,
   IStorageConfigurationSavePayload,
+  IStorageConnectionTestPayload,
+  IStorageConnectionTestResponse,
 } from "../models/storage.model";
 import { STORAGE_CONFIG_ENDPOINTS } from "../constants/endpoint.constant";
 
@@ -65,6 +67,11 @@ export class StorageConfiguration {
     const payload = { ...resetValues, ...values };
 
     return http.post(url, payload);
+  }
+
+  /** Tries the connection of an SFTP configuration. Saves nothing. */
+  testConnection(payload: IStorageConnectionTestPayload): Promise<IStorageConnectionTestResponse> {
+    return http.post(STORAGE_CONFIG_ENDPOINTS.TEST_CONNECTION, payload);
   }
 
   delete(payload: IStorageConfigurationDeletePayload): Promise<{

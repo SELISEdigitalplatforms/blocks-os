@@ -43,6 +43,7 @@ import {
   StorageStrategyType,
 } from "@blocks-storage/models/storage.model";
 import { isErrorWithErrors } from "@/lib/error";
+import { SftpConnectionTest } from "./sftp-connection-test";
 import { cn } from "@/lib/utils";
 type SaveStorageConfigurationProps = {
   configuration?: IStorageConfiguration;
@@ -450,6 +451,10 @@ export const SaveStorageConfiguration = ({
                   </FormItem>
                 )}
               />
+            )}
+
+            {showHostKeyFingerprint && (
+              <SftpConnectionTest form={form} configurationId={configuration?.itemId} />
             )}
 
             <Separator className="mt-2" />

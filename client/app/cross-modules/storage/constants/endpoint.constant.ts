@@ -6,6 +6,7 @@ const STORAGE_SUBPATH = "/Storage";
 export const STORAGE_CONFIG_ENDPOINTS = {
   GET_CONFIGS: `/api${STORAGE_SUBPATH}/Gets`,
   SAVE_CONFIG: `/api${STORAGE_SUBPATH}/Save`,
+  TEST_CONNECTION: `/api${STORAGE_SUBPATH}/TestConnection`,
   DELETE_CONFIG: `/api${STORAGE_SUBPATH}/Delete`,
 } as const;
 
