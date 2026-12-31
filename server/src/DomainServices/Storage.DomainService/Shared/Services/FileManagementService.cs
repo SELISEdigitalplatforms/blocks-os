@@ -1428,13 +1428,19 @@ namespace Storage.DomainService.Services
             var context = BlocksContext.GetContext();
             var tenantId = context?.TenantId ?? string.Empty;
             // Validate signature
-            if (!ValidateSignature(request.Signature, tenantId, configuration.SftpSecretKey, out var signatureString, out var signatureError))
+            var isLegacyLink = TryReadLegacyLink(request.Signature, configuration.SftpSecretKey, out var signatureString);
+            if (!isLegacyLink
+                && !ValidateSignature(request.Signature, tenantId, configuration.SftpSecretKey, out signatureString, out var signatureError))
                 return CreateErrorResponse<DownloadFileResponse>(signatureError.field, signatureError.message);
 
             if (string.IsNullOrEmpty(signatureString.ItemId))
                 return CreateErrorResponse<DownloadFileResponse>("signature", "wrong_signature");
 
             var existingFile = await _fileRepository.GetFileByItemIdAsync(signatureString.ItemId);
+
+            // One answer for every refused older link: a more precise one would help to guess a changed link.
+            if (isLegacyLink && existingFile?.AccessModifier != AccessModifier.Public)
+                return CreateErrorResponse<DownloadFileResponse>("signature", "wrong_signature");
 
             if (existingFile == null)
                 return CreateErrorResponse<DownloadFileResponse>("file_not_found", $"file_with_id_{signatureString.ItemId}_not_exist");
@@ -1481,6 +1487,30 @@ namespace Storage.DomainService.Services
             return configuration;
         }
 
+        /// <summary>
+        /// Reads a link from before <see cref="DownloadLinkToken"/>. Those are encrypted but not authenticated, so what one
+        /// says cannot be trusted. Links to public files never expired and may have been saved, so they are still opened,
+        /// for a file that is public now; links to private files lasted 30 minutes and are refused.
+        /// </summary>
+        private static bool TryReadLegacyLink(string signature, string sftpSecretKey, out SignatureString link)
+        {
+            link = null!;
+            if (DownloadLinkToken.IsCurrentFormat(signature)
+                || !AesEncryptionHelper.TryDecrypt(signature, sftpSecretKey, out var content))
+                return false;
+
+            try
+            {
+                link = JsonSerializer.Deserialize<SignatureString>(content)!;
+                return link is not null;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Reads a link's signature; one that was changed, or that has the older format, is <c>wrong_signature</c>.</summary>
         public static bool ValidateSignature(
             string signature,
             string? projectKey,
@@ -1491,7 +1521,7 @@ namespace Storage.DomainService.Services
             signatureString = null!;
             errorMessage = default;
 
-            if (!AesEncryptionHelper.TryDecrypt(signature, sftpSecretKey, out string result))
+            if (!DownloadLinkToken.TryRead(signature, sftpSecretKey, out string result))
             {
                 errorMessage = ("signature", "wrong_signature");
                 return false;
@@ -1553,6 +1583,7 @@ namespace Storage.DomainService.Services
             if (!string.IsNullOrEmpty(configuratioName) && signatureString.ConfiguratioName != configuratioName)
             {
                 errorMessage = ("signature", "invalid_configuration");
+                return false;
             }
 
             return true;
