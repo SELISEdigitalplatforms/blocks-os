@@ -29,7 +29,7 @@ namespace Configuration.DomainService.Storage.Services
             ArgumentNullException.ThrowIfNull(request);
             var validationResult = await _validator.ValidateAsync(request);
             if (!validationResult.IsValid)
-                return new BaseMutationResponse { IsSuccess = false, Errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage) };
+                return new BaseMutationResponse { IsSuccess = false, Errors = validationResult.Errors.DistinctBy(e => e.PropertyName).ToDictionary(e => e.PropertyName, e => e.ErrorMessage) };
 
             var saved = request.UpdateRequest ? await UpdateAsync(request) : await CreateAsync(request);
             if (!saved.IsSuccess)

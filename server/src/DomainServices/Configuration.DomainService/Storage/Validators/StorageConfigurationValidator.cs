@@ -36,6 +36,10 @@ namespace Configuration.DomainService.Storage.Validators
             _repository = repository;
             _addressGuard = new WebhookAddressGuard(resolver ?? new SystemDnsResolver());
 
+            // One error per field: the first rule that fails. The rules after a NotEmpty read the value and need it to be
+            // there, and the response has room for one message per field.
+            RuleLevelCascadeMode = CascadeMode.Stop;
+
             // An update only ever changes the Phase 1 upload/verification settings below. The configuration
             // name, the provider identity and its credentials are fixed once a configuration exists -
             // StorageConfigurationService ignores them on an update - so requiring them here would only reject
@@ -46,7 +50,6 @@ namespace Configuration.DomainService.Storage.Validators
                 RuleFor(config => config.ItemId)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("ItemId should not be empty");
             });
 
@@ -56,7 +59,6 @@ namespace Configuration.DomainService.Storage.Validators
                 RuleFor(config => config.Name)
                     .Cascade(CascadeMode.Stop)
                     .NotEmpty()
-                    .NotNull()
                     .WithMessage("Name must not be empty.")
                     .MustAsync(IsUniqueNameAsync)
                     .WithMessage(StorageConfigurationMessages.NameNotUnique);
@@ -119,7 +121,6 @@ namespace Configuration.DomainService.Storage.Validators
 
                 RuleFor(config => config.Password)
                     .NotEmpty()
-                    .NotNull()
                     .WithMessage("Password must not be empty.");
 
                 RuleFor(config => config.RemoteBasePath)
@@ -142,29 +143,24 @@ namespace Configuration.DomainService.Storage.Validators
             {
                 RuleFor(config => config.SecretKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("SecretKey must not be empty.");
 
                 RuleFor(config => config.AccessKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("AccessKey must not be empty.");
 
                 RuleFor(config => config.CloudStorageRegionEndPoint)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("CloudStorageRegionEndPoint must not be empty.");
             });
             When(config => !config.UpdateRequest && config.StorageStrategy == "S3Compatible", () =>
             {
                 RuleFor(config => config.SecretKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("SecretKey must not be empty.");
 
                 RuleFor(config => config.AccessKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("AccessKey must not be empty.");
 
                 RuleFor(config => config.Host)
