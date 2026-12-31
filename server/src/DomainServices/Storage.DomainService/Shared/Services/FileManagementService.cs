@@ -47,6 +47,7 @@ namespace Storage.DomainService.Services
         private readonly IUploadVerificationService _uploadVerificationService;
 
         private const string ConfigurationNotFound = "configuration_not_found";
+        private const string ConfigurationNotSftp = "configuration_is_not_sftp";
 
         public FileManagementService( // NOSONAR S107 — DI-resolved public constructor (Api, StorageDriver consumers); a parameter object would change that public surface
             IFileRepository fileRepository,
@@ -1335,10 +1336,10 @@ namespace Storage.DomainService.Services
 
         private async Task<LocalStorageUploadResponse> HandleExistingFileForLocalStorageAsync(LocalStorageUploadRequest request, File existingFile)
         {
-            var configuration = await GetLocalStorageConfiguration(request.ConfigurationName);
+            var (configuration, configurationError) = await GetLocalStorageConfiguration(request.ConfigurationName);
             if (configuration == null)
             {
-                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", ConfigurationNotFound);
+                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", configurationError);
             }
 
             if (ValidateLocalFileSize(request, configuration) is { } sizeError)
@@ -1376,10 +1377,10 @@ namespace Storage.DomainService.Services
             if (string.IsNullOrEmpty(request.ItemId))
                 request.ItemId = Guid.NewGuid().ToString();
 
-            var configuration = await GetLocalStorageConfiguration(request.ConfigurationName);
+            var (configuration, configurationError) = await GetLocalStorageConfiguration(request.ConfigurationName);
             if (configuration == null)
             {
-                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", ConfigurationNotFound);
+                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", configurationError);
             }
 
             if (ValidateLocalFileSize(request, configuration) is { } sizeError)
@@ -1420,21 +1421,27 @@ namespace Storage.DomainService.Services
                 return CreateErrorResponse<DownloadFileResponse>("download_url", "invalid");
             }
 
-            var configuration = await GetLocalStorageConfiguration(request.ConfigurationName);
+            var (configuration, configurationError) = await GetLocalStorageConfiguration(request.ConfigurationName);
             if (configuration == null)
             {
-                return CreateErrorResponse<DownloadFileResponse>("Configuration", ConfigurationNotFound);
+                return CreateErrorResponse<DownloadFileResponse>("Configuration", configurationError);
             }
             var context = BlocksContext.GetContext();
             var tenantId = context?.TenantId ?? string.Empty;
             // Validate signature
-            if (!ValidateSignature(request.Signature, tenantId, configuration.SftpSecretKey, out var signatureString, out var signatureError))
+            var isLegacyLink = TryReadLegacyLink(request.Signature, configuration.SftpSecretKey, out var signatureString);
+            if (!isLegacyLink
+                && !ValidateSignature(request.Signature, tenantId, configuration.SftpSecretKey, out signatureString, out var signatureError))
                 return CreateErrorResponse<DownloadFileResponse>(signatureError.field, signatureError.message);
 
             if (string.IsNullOrEmpty(signatureString.ItemId))
                 return CreateErrorResponse<DownloadFileResponse>("signature", "wrong_signature");
 
             var existingFile = await _fileRepository.GetFileByItemIdAsync(signatureString.ItemId);
+
+            // One answer for every refused older link: a more precise one would help to guess a changed link.
+            if (isLegacyLink && existingFile?.AccessModifier != AccessModifier.Public)
+                return CreateErrorResponse<DownloadFileResponse>("signature", "wrong_signature");
 
             if (existingFile == null)
                 return CreateErrorResponse<DownloadFileResponse>("file_not_found", $"file_with_id_{signatureString.ItemId}_not_exist");
@@ -1469,18 +1476,46 @@ namespace Storage.DomainService.Services
             };
         }
 
-        private async Task<StorageConfiguration?> GetLocalStorageConfiguration(string? configurationName)
+        /// <summary>
+        /// The named SFTP configuration. A name that is unknown, or that belongs to another provider, is an error and never
+        /// another configuration: the file would silently go to, or be looked for on, a different server. Only without a
+        /// name (older links and callers) is the project's first SFTP configuration used.
+        /// </summary>
+        private async Task<(StorageConfiguration? Configuration, string Error)> GetLocalStorageConfiguration(string? configurationName)
         {
-            // Retrieve configuration (custom first, fallback to default sftp)
-            var configuration = !string.IsNullOrEmpty(configurationName)
-                ? await _configurationProvider.GetByNameAsync(configurationName)
-                : null;
+            if (string.IsNullOrWhiteSpace(configurationName))
+                return (await _configurationProvider.GetByStrategyAsync("SftpStorage"), ConfigurationNotFound);
 
-            configuration ??= await _configurationProvider.GetByStrategyAsync("SftpStorage");
-
-            return configuration;
+            var configuration = await _configurationProvider.GetByNameAsync(configurationName);
+            return configuration is null || IsLocalStorage(configuration)
+                ? (configuration, ConfigurationNotFound)
+                : (null, ConfigurationNotSftp);
         }
 
+        /// <summary>
+        /// Reads a link from before <see cref="DownloadLinkToken"/>. Those are encrypted but not authenticated, so what one
+        /// says cannot be trusted. Links to public files never expired and may have been saved, so they are still opened,
+        /// for a file that is public now; links to private files lasted 30 minutes and are refused.
+        /// </summary>
+        private static bool TryReadLegacyLink(string signature, string sftpSecretKey, out SignatureString link)
+        {
+            link = null!;
+            if (DownloadLinkToken.IsCurrentFormat(signature)
+                || !AesEncryptionHelper.TryDecrypt(signature, sftpSecretKey, out var content))
+                return false;
+
+            try
+            {
+                link = JsonSerializer.Deserialize<SignatureString>(content)!;
+                return link is not null;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Reads a link's signature; one that was changed, or that has the older format, is <c>wrong_signature</c>.</summary>
         public static bool ValidateSignature(
             string signature,
             string? projectKey,
@@ -1491,7 +1526,7 @@ namespace Storage.DomainService.Services
             signatureString = null!;
             errorMessage = default;
 
-            if (!AesEncryptionHelper.TryDecrypt(signature, sftpSecretKey, out string result))
+            if (!DownloadLinkToken.TryRead(signature, sftpSecretKey, out string result))
             {
                 errorMessage = ("signature", "wrong_signature");
                 return false;
@@ -1553,6 +1588,7 @@ namespace Storage.DomainService.Services
             if (!string.IsNullOrEmpty(configuratioName) && signatureString.ConfiguratioName != configuratioName)
             {
                 errorMessage = ("signature", "invalid_configuration");
+                return false;
             }
 
             return true;

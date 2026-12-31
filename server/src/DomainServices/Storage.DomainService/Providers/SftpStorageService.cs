@@ -286,7 +286,7 @@ namespace DomainService.Storage.Services
 
             string raw = JsonSerializer.Serialize(signatureString);
 
-            string signature = AesEncryptionHelper.Encrypt(raw, _sftpSecretKey);
+            string signature = DownloadLinkToken.Create(raw, _sftpSecretKey);
 
             var queryParams = new List<string>
             {

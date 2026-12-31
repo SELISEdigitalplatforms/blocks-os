@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Web;
 using Blocks.Genesis.Entities.Data;
 using DataGateway.DomainService.Tests.Infrastructure;
@@ -27,6 +29,7 @@ public sealed class SftpDownloadLinkTests : IDisposable
     private readonly List<StorageConfiguration> _configurations = [Sftp("First"), Sftp("Second"), Sftp("Client A & B/#1")];
     private readonly Mock<IStorageServiceFactory> _storageServiceFactory = new();
     private readonly string _tenantId;
+    private AccessModifier _fileAccess = AccessModifier.Private;
 
     public SftpDownloadLinkTests()
     {
@@ -60,7 +63,7 @@ public sealed class SftpDownloadLinkTests : IDisposable
     {
         var files = new Mock<IFileRepository>();
         files.Setup(r => r.GetFileByItemIdAsync("file-1"))
-            .ReturnsAsync(new File { ItemId = "file-1", Name = "a.txt", TenantId = _tenantId });
+            .ReturnsAsync(() => new File { ItemId = "file-1", Name = "a.txt", TenantId = _tenantId, AccessModifier = _fileAccess });
         var versions = new Mock<IFileVersionRepository>();
         versions.Setup(r => r.GetFileVersions("file-1"))
             .Returns([FileVersion.CreateNew("file-1", 1, new FileVersionOptions { ItemId = "v1", TenantId = _tenantId, Language = "en" })]);
@@ -105,4 +108,70 @@ public sealed class SftpDownloadLinkTests : IDisposable
         response.IsSuccess.Should().BeTrue();
         _storageServiceFactory.Verify(f => f.GetStorageService(configuration), Times.Once);
     }
+
+    private Task<DownloadFileResponse> OpenAsync(string signature) =>
+        CreateSut().DownloadFileFromLocalStorageAsync(new DownloadFileRequest { ConfigurationName = "First", Signature = signature });
+
+    /// <summary>A signature as links had it before they were authenticated.</summary>
+    private string LegacySignature(AccessModifier access, string itemId = "file-1", TimeSpan? lifetime = null) =>
+        AesEncryptionHelper.Encrypt(
+            JsonSerializer.Serialize(new SignatureString
+            {
+                ItemId = itemId, FileVersion = 1, ConfiguratioName = "First", ProjectKey = _tenantId, AccessModifier = access.ToString(),
+                ExpiryUtc = DateTime.UtcNow.Add(lifetime ?? TimeSpan.FromMinutes(5)).ToString("o", CultureInfo.InvariantCulture),
+            }),
+            _configurations[0].SftpSecretKey);
+
+    private void RefusedAsWrongSignature(DownloadFileResponse response)
+    {
+        response.IsSuccess.Should().BeFalse();
+        response.FileStream.Should().BeNull();
+        response.Errors.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>("signature", "wrong_signature"));
+        _storageServiceFactory.Verify(f => f.GetStorageService(It.IsAny<StorageConfiguration>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.1)]
+    [InlineData(0.5)]
+    [InlineData(0.9)]
+    public async Task A_changed_link_is_refused(double position)
+    {
+        _fileAccess = AccessModifier.Public;
+        var signature = HttpUtility.ParseQueryString(new Uri(await CreateLinkAsync(_configurations[0])).Query)[nameof(DownloadFileRequest.Signature)]!;
+        var changed = signature.ToCharArray();
+        var index = 3 + (int)((signature.Length - 4) * position);
+        changed[index] = changed[index] == 'A' ? 'B' : 'A';
+
+        RefusedAsWrongSignature(await OpenAsync(new string(changed)));
+    }
+
+    [Fact]
+    public async Task An_older_link_to_a_public_file_still_opens()
+    {
+        _fileAccess = AccessModifier.Public;
+
+        // Links to public files were created with no lifetime, and it was never checked.
+        (await OpenAsync(LegacySignature(AccessModifier.Public, lifetime: TimeSpan.Zero))).IsSuccess.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(AccessModifier.Private, "file-1")]
+    [InlineData(AccessModifier.Public, "file-1")]
+    [InlineData(AccessModifier.Public, "no-such-file")]
+    [InlineData(AccessModifier.Public, "")]
+    public async Task An_older_link_opens_no_other_file_whatever_it_says(AccessModifier claimed, string itemId) =>
+        RefusedAsWrongSignature(await OpenAsync(LegacySignature(claimed, itemId)));
+
+    [Theory]
+    [InlineData("v2.")]
+    [InlineData("v2.AAAA")]
+    [InlineData("v2.not base64!")]
+    [InlineData("garbage")]
+    public async Task A_malformed_link_is_refused(string signature) => RefusedAsWrongSignature(await OpenAsync(signature));
+
+    [Fact]
+    public void A_link_that_names_another_configuration_is_refused() =>
+        FileManagementService.ValidateAccess(_tenantId, "Second", new SignatureString { ConfiguratioName = "First", AccessModifier = "Public" }, out var error)
+            .Should().BeFalse(error.message);
 }
