@@ -184,6 +184,12 @@ export const OS_FEATURES = [
     spec: "os/tests/02-secrets-and-configs/19-email-domain-sso-409.spec.ts",
   },
   {
+    id: "api-verification",
+    name: "Secrets & Configs — API Verification: captcha and MFA per API (#617)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/20-api-verification-617.spec.ts",
+  },
+  {
     id: "users",
     name: "Identity & Access — Users & Organizations",
     enabled: true,
