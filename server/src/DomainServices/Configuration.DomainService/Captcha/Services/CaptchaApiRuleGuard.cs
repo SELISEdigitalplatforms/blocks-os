@@ -57,7 +57,7 @@ namespace Configuration.DomainService.Captcha.Services
         public Task EnsureSaveAllowedAsync(SaveCaptchaConfigRequest request, CaptchaConfigResult? existing, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
-            var id = string.IsNullOrWhiteSpace(request.Id) ? NewRecordId : request.Id!;
+            var id = string.IsNullOrWhiteSpace(request.Id) ? NewRecordId : request.Id;
             // A sent value becomes the active secret (rotated in, or a new one); otherwise the linked secret stays.
             var sendsSecret = !string.IsNullOrEmpty(request.CaptchaSecret);
             var changed = new CaptchaCandidate(

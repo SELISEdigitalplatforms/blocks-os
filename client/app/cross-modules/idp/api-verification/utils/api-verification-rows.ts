@@ -108,12 +108,20 @@ export const switchBlock = (
   if (isDelete) return permissions.canDelete ? null : "needs-delete";
   if (!permissions.canSave) return "delete-only";
   if (on) return null;
-  if (field === "requireCaptcha" || field === "requireMfa") {
-    if (!supports(api, field)) return "only-off";
-    const available =
-      field === "requireCaptcha" ? availability.captchaAvailable : availability.mfaAvailable;
-    return available ? null : "not-configured";
-  }
+  if (field === "requireCaptcha" || field === "requireMfa")
+    return checkOnBlock(api, field, availability);
   // An option of an API that left the list can only go off.
   return api.inCatalog ? null : "only-off";
+};
+
+/** Switching a check on: it must be supported and configured. */
+const checkOnBlock = (
+  api: IApiVerificationItem,
+  field: CheckField,
+  availability: ApiVerificationAvailability,
+): SwitchBlock => {
+  if (!supports(api, field)) return "only-off";
+  const available =
+    field === "requireCaptcha" ? availability.captchaAvailable : availability.mfaAvailable;
+  return available ? null : "not-configured";
 };

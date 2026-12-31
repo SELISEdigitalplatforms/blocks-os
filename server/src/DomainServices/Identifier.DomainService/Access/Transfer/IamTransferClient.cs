@@ -105,18 +105,20 @@ public sealed class IamTransferClient(
         using var request = await RequestAsync(method, path, ct).ConfigureAwait(false);
         request.Content = JsonContent.Create(body, options: _json);
         using var response = await clients.CreateClient(HttpClientName).SendAsync(request, ct).ConfigureAwait(false);
+        JsonNode? raw = null;
         MutationDto? answer = null;
         try
         {
-            answer = await response.Content.ReadFromJsonAsync<MutationDto>(_json, ct).ConfigureAwait(false);
+            raw = await response.Content.ReadFromJsonAsync<JsonNode>(_json, ct).ConfigureAwait(false);
+            answer = raw?.Deserialize<MutationDto>(_json);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             // Not IAM's answer shape (e.g. an error page): refused without a reason.
         }
 
         var ok = response.IsSuccessStatusCode && (!answersSuccess || answer?.IsSuccess == true);
-        return (new IamTransferResult(ok, answer?.ItemId, ErrorsOf(ok, answer)), answer);
+        return (new IamTransferResult(ok, answer?.ItemId, answer?.Errors ?? (ok ? null : RefusalOf(raw))), answer);
     }
 
     /// <summary>
@@ -151,16 +153,18 @@ public sealed class IamTransferClient(
     }
 
     // Besides { errors }, a refusal can be { error, count } (the MFA refusal of blocks-iam): read as { error: count }.
-    private static Dictionary<string, string>? ErrorsOf(bool ok, MutationDto? answer)
+    private static Dictionary<string, string>? RefusalOf(JsonNode? raw)
     {
-        if (ok || answer is null || answer.Errors is not null || answer.Error is not { ValueKind: JsonValueKind.String } error
-            || string.IsNullOrWhiteSpace(error.GetString()))
+        if (raw is not JsonObject body || body["error"] is not JsonValue error || !error.TryGetValue<string>(out var code)
+            || string.IsNullOrWhiteSpace(code))
         {
-            return answer?.Errors;
+            return null;
         }
 
-        var count = answer.Count is { ValueKind: JsonValueKind.Number or JsonValueKind.String } value ? value.ToString() : string.Empty;
-        return new Dictionary<string, string>(StringComparer.Ordinal) { [error.GetString()!] = count };
+        var count = body["count"] is JsonValue value && value.GetValueKind() is JsonValueKind.Number or JsonValueKind.String
+            ? value.ToString()
+            : string.Empty;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { [code] = count };
     }
 
     private static string Bearer(string token) => token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? token : $"Bearer {token}";
@@ -173,9 +177,5 @@ public sealed class IamTransferClient(
 
         public Dictionary<string, string>? Errors { get; set; }
 
-        // Read loosely, so that another shape of these two fields never makes a known answer unreadable.
-        public JsonElement? Error { get; set; }
-
-        public JsonElement? Count { get; set; }
     }
 }

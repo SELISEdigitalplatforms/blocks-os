@@ -96,34 +96,10 @@ public sealed class ApiVerificationService(
 
         var old = Choice.Of(existing);
         var wanted = new Choice(request.RequireCaptcha, request.RequireMfa, request.AllowUserless, request.AllowBackground);
-
-        // Only what this save switches on is tested, so a check that is already on never blocks switching the other off.
-        var captchaOn = wanted.Captcha && !old.Captcha;
-        var mfaOn = wanted.Mfa && !old.Mfa;
-        if ((captchaOn && entry?.SupportsCaptcha != true) || (mfaOn && entry?.SupportsMfa != true))
+        var refusal = SupportRefusal(entry, old, wanted) ?? await ConfigurationRefusalAsync(old, wanted, cancellationToken).ConfigureAwait(false);
+        if (refusal is not null)
         {
-            return Refused(OutcomeStatus.BadRequest, ApiVerificationErrorCodes.CheckNotSupported);
-        }
-
-        var optionOn = (wanted.Userless && !old.Userless) || (wanted.Background && !old.Background);
-        var publicOption = entry?.IsPublic == true && (wanted.Userless || wanted.Background);
-        if (publicOption || (entry is null && optionOn))
-        {
-            return Refused(OutcomeStatus.BadRequest, ApiVerificationErrorCodes.OptionNotSupported);
-        }
-
-        if (captchaOn)
-        {
-            var records = await captcha.ReadRecordsAsync(cancellationToken).ConfigureAwait(false);
-            if (!await captcha.IsUsableAsync(records, cancellationToken).ConfigureAwait(false))
-            {
-                return Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.CaptchaNotConfigured);
-            }
-        }
-
-        if (mfaOn && !await mfa.IsEnabledAsync(cancellationToken).ConfigureAwait(false))
-        {
-            return Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.MfaNotEnabled);
+            return refusal;
         }
 
         var context = BlocksContext.GetContext();
@@ -141,7 +117,7 @@ public sealed class ApiVerificationService(
             LastUpdatedBy = context?.UserId ?? string.Empty,
         };
 
-        await WithChangeRecordAsync(ActionSave, rule.ApiName, rule.Service, key, old, wanted, now, context,
+        await WithChangeRecordAsync(new Change(ActionSave, rule.ApiName, rule.Service, old, wanted, now),
             () => rules.SaveAsync(rule, cancellationToken), cancellationToken).ConfigureAwait(false);
         return ServiceOutcome<ApiVerificationItem>.Ok(ItemOf(entry, rule));
     }
@@ -163,8 +139,8 @@ public sealed class ApiVerificationService(
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        await WithChangeRecordAsync(ActionDelete, existing.ApiName, existing.Service, key, Choice.Of(existing), Choice.Off, now,
-            BlocksContext.GetContext(), () => rules.DeleteAsync(key, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var change = new Change(ActionDelete, existing.ApiName, existing.Service, Choice.Of(existing), Choice.Off, now);
+        await WithChangeRecordAsync(change, () => rules.DeleteAsync(key, cancellationToken), cancellationToken).ConfigureAwait(false);
         return ServiceOutcome<bool>.Ok(true);
     }
 
@@ -172,26 +148,25 @@ public sealed class ApiVerificationService(
     /// Writes the change record, then the rule. Without the record the rule is not changed; when the rule write fails,
     /// the record is removed as far as possible and the failure is passed on.
     /// </summary>
-    private async Task WithChangeRecordAsync(
-        string action, string apiName, string service, string key, Choice old, Choice wanted, DateTime now, BlocksContext? context,
-        Func<Task> write, CancellationToken cancellationToken)
+    private async Task WithChangeRecordAsync(Change change, Func<Task> write, CancellationToken cancellationToken)
     {
+        var context = BlocksContext.GetContext();
         var detail = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["apiName"] = apiName,
-            ["service"] = service,
-            ["old"] = JsonSerializer.Serialize(old.ToDetail(), _detailJson),
-            ["new"] = JsonSerializer.Serialize(wanted.ToDetail(), _detailJson),
+            ["apiName"] = change.ApiName,
+            ["service"] = change.Service,
+            ["old"] = JsonSerializer.Serialize(change.Old.ToDetail(), _detailJson),
+            ["new"] = JsonSerializer.Serialize(change.New.ToDetail(), _detailJson),
         };
         var record = AuditLogDocument.Build(
-            action,
+            change.Action,
             AuditLogDocument.ResourceTypeDataRecord,
-            ResourceIdPrefix + key,
+            ResourceIdPrefix + ApiVerificationRule.KeyOf(change.ApiName),
             context?.UserId ?? string.Empty,
             context?.TenantId ?? string.Empty,
             detail,
             organizationId: context?.OrganizationId,
-            nowUtc: now);
+            nowUtc: change.Now);
         var recordId = await rules.AddChangeRecordAsync(record, cancellationToken).ConfigureAwait(false);
         try
         {
@@ -210,6 +185,43 @@ public sealed class ApiVerificationService(
 
             throw;
         }
+    }
+
+    /// <summary>
+    /// Whether the catalog entry allows what this save switches on (spec §6.4). Only what is switched on is tested, so a
+    /// check that is already on never blocks switching the other off; an API that left the catalog can only switch off.
+    /// </summary>
+    private static ServiceOutcome<ApiVerificationItem>? SupportRefusal(ApiVerificationCatalogEntry? entry, Choice old, Choice wanted)
+    {
+        var captchaOn = wanted.Captcha && !old.Captcha;
+        var mfaOn = wanted.Mfa && !old.Mfa;
+        if ((captchaOn && entry?.SupportsCaptcha != true) || (mfaOn && entry?.SupportsMfa != true))
+        {
+            return Refused(OutcomeStatus.BadRequest, ApiVerificationErrorCodes.CheckNotSupported);
+        }
+
+        var optionOn = (wanted.Userless && !old.Userless) || (wanted.Background && !old.Background);
+        var publicOption = entry?.IsPublic == true && (wanted.Userless || wanted.Background);
+        return publicOption || (entry is null && optionOn)
+            ? Refused(OutcomeStatus.BadRequest, ApiVerificationErrorCodes.OptionNotSupported)
+            : null;
+    }
+
+    /// <summary>A check switched on needs a usable captcha configuration, or MFA enabled.</summary>
+    private async Task<ServiceOutcome<ApiVerificationItem>?> ConfigurationRefusalAsync(Choice old, Choice wanted, CancellationToken cancellationToken)
+    {
+        if (wanted.Captcha && !old.Captcha)
+        {
+            var records = await captcha.ReadRecordsAsync(cancellationToken).ConfigureAwait(false);
+            if (!await captcha.IsUsableAsync(records, cancellationToken).ConfigureAwait(false))
+            {
+                return Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.CaptchaNotConfigured);
+            }
+        }
+
+        return wanted.Mfa && !old.Mfa && !await mfa.IsEnabledAsync(cancellationToken).ConfigureAwait(false)
+            ? Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.MfaNotEnabled)
+            : null;
     }
 
     private async Task<ApiVerificationCatalogEntry?> FindEntryAsync(string key, CancellationToken cancellationToken) =>
@@ -233,6 +245,9 @@ public sealed class ApiVerificationService(
         AllowUserless = rule?.AllowUserless == true,
         AllowBackground = rule?.AllowBackground == true,
     };
+
+    /// <summary>One change of a rule, as its change record names it.</summary>
+    private sealed record Change(string Action, string ApiName, string Service, Choice Old, Choice New, DateTime Now);
 
     /// <summary>The four choices of one API; no rule is all false.</summary>
     private readonly record struct Choice(bool Captcha, bool Mfa, bool Userless, bool Background)

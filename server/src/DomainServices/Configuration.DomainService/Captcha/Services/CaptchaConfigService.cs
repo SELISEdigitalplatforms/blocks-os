@@ -89,10 +89,7 @@ namespace Configuration.DomainService.Captcha.Services
             }
 
             // Before anything is written, the linked secret included: API Verification rules may need this configuration.
-            if (_apiRuleGuard is not null)
-            {
-                await _apiRuleGuard.EnsureSaveAllowedAsync(request, existing, cancellationToken).ConfigureAwait(false);
-            }
+            await EnsureSaveAllowedAsync(request, existing, cancellationToken).ConfigureAwait(false);
 
             var secretId = existing?.SecretId;
 
@@ -169,6 +166,9 @@ namespace Configuration.DomainService.Captcha.Services
 
             return record;
         }
+
+        private Task EnsureSaveAllowedAsync(SaveCaptchaConfigRequest request, CaptchaConfigResult? existing, CancellationToken cancellationToken) =>
+            _apiRuleGuard?.EnsureSaveAllowedAsync(request, existing, cancellationToken) ?? Task.CompletedTask;
 
         /// <summary>
         /// Overwrites the stored record in place, retiring a secret this save created if the write

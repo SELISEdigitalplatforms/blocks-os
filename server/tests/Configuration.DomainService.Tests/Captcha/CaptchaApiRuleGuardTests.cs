@@ -150,8 +150,8 @@ public sealed class CaptchaApiRuleGuardTests : IDisposable
         Record("b");
         _rules.With("os.secret.set", captcha: true);
 
-        await Guard().EnsureSaveAllowedAsync(Disable("a"), null, CancellationToken.None);
-        await Guard().EnsureDeleteAllowedAsync("a", CancellationToken.None);
+        await FluentActions.Awaiting(() => Guard().EnsureSaveAllowedAsync(Disable("a"), null, CancellationToken.None)).Should().NotThrowAsync();
+        await FluentActions.Awaiting(() => Guard().EnsureDeleteAllowedAsync("a", CancellationToken.None)).Should().NotThrowAsync();
     }
 
     [Fact]
@@ -161,8 +161,8 @@ public sealed class CaptchaApiRuleGuardTests : IDisposable
         Record("b");
         _rules.With("os.secret.set", captcha: true);
 
-        await Guard().EnsureDeleteAllowedAsync("b", CancellationToken.None);
-        await Guard().EnsureSaveAllowedAsync(Disable("b"), null, CancellationToken.None);
+        await FluentActions.Awaiting(() => Guard().EnsureDeleteAllowedAsync("b", CancellationToken.None)).Should().NotThrowAsync();
+        await FluentActions.Awaiting(() => Guard().EnsureSaveAllowedAsync(Disable("b"), null, CancellationToken.None)).Should().NotThrowAsync();
     }
 
     [Fact]
