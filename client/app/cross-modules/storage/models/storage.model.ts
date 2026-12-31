@@ -131,6 +131,32 @@ export interface IStorageConfigurationUpdatePayload extends IStorageConfiguratio
 
 export type IStorageConfigurationSavePayload =
   IStorageConfigurationCreatePayload | IStorageConfigurationUpdatePayload;
+/** What a connection test needs: the typed address and login, or the id of a saved configuration. */
+export type IStorageConnectionTestPayload = { hostKeyFingerprint: string } & (
+  | {
+      updateRequest: false;
+      storageStrategy: "SftpStorage";
+      host: string | null;
+      port: string | null;
+      userName: string | null;
+      password: string | null;
+      remoteBasePath: string | null;
+    }
+  | { updateRequest: true; itemId: string }
+);
+
+export type StorageConnectionTestStatus =
+  "connected" | "server_not_reached" | "host_key_refused" | "login_refused" | "folder_not_writable";
+
+export interface IStorageConnectionTestResponse {
+  isSuccess: boolean;
+  /** Null when a field was refused before a connection was tried; see `errors`. */
+  status: StorageConnectionTestStatus | null;
+  /** The host key the server presented. */
+  hostKeyFingerprint: string | null;
+  errors: Record<string, string> | null;
+}
+
 export interface IStorageConfigurationDeletePayload {
   projectKey: string;
   configurationName: string;

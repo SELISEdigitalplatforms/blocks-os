@@ -65,6 +65,8 @@ namespace Configuration.DomainService.Shared.Utilities
             serviceCollection.AddBlocksStorageConfiguration();
             serviceCollection.AddSingleton<IStorageConfigurationRepository, StorageConfigurationRepository>();
             serviceCollection.AddSingleton<IStorageConfigurationService, StorageConfigurationService>();
+            serviceCollection.AddSingleton<global::DomainService.Storage.Services.ISftpConnectionTester, global::DomainService.Storage.Services.SftpConnectionTester>();
+            serviceCollection.AddSingleton<IStorageConnectionTestService, StorageConnectionTestService>();
 
             // Scoped, unlike the services above: it depends on Blocks.Secrets' ISecretService/
             // ISecretAuditService/ISecretAuthorizationService, which are themselves Scoped

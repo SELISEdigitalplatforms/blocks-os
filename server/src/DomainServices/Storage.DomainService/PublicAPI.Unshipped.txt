@@ -214,3 +214,18 @@ Storage.DomainService.Services.FileRepository.FindFilesForAccessCheckAsync(Stora
 Storage.DomainService.Services.FileRepository.GetFilesInfoByIdsAsync(System.Collections.Generic.IReadOnlyCollection<string!>! itemIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Storage.DomainService.Dtos.GetFile!>!>!
 Storage.DomainService.Enums.DirectoryOperationStatus.StorageDeleteFailed = 8 -> Storage.DomainService.Enums.DirectoryOperationStatus
 Storage.DomainService.Services.TrashOperationStatus.StorageDeleteFailed = 3 -> Storage.DomainService.Services.TrashOperationStatus
+DomainService.Storage.Services.ISftpConnectionTester
+DomainService.Storage.Services.ISftpConnectionTester.TestAsync(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, System.Net.IPAddress! address, string? expectedHostKeyFingerprint, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Storage.Services.SftpConnectionTestResult!>!
+DomainService.Storage.Services.SftpConnectionTester
+DomainService.Storage.Services.SftpConnectionTester.SftpConnectionTester() -> void
+DomainService.Storage.Services.SftpConnectionTester.TestAsync(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, System.Net.IPAddress! address, string? expectedHostKeyFingerprint, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Storage.Services.SftpConnectionTestResult!>!
+DomainService.Storage.Services.SftpConnectionTestResult
+DomainService.Storage.Services.SftpConnectionTestResult.SftpConnectionTestResult(DomainService.Storage.Services.SftpConnectionTestStatus status, string? hostKeyFingerprint) -> void
+DomainService.Storage.Services.SftpConnectionTestResult.Status.get -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestResult.HostKeyFingerprint.get -> string?
+DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.Connected = 0 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.ServerNotReached = 1 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.HostKeyRefused = 2 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.LoginRefused = 3 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.FolderNotWritable = 4 -> DomainService.Storage.Services.SftpConnectionTestStatus

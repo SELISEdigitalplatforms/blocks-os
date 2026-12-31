@@ -26,6 +26,12 @@ export const useSaveStorageConfiguration = () => {
     },
   });
 };
+export const useTestStorageConnection = () =>
+  useMutation({
+    mutationKey: ["storage", "configuration", "test-connection"],
+    mutationFn: storageService.configuration.testConnection,
+  });
+
 export const useDeleteStorageConfiguration = () => {
   const queryClient = useQueryClient();
   return useMutation({
