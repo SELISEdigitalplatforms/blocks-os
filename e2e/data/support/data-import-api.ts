@@ -23,6 +23,7 @@ export type DataImportPayload = {
   FileId?: string;
   CorrelationId?: string;
   ImportedCount?: number;
+  SkippedCount?: number;
   ErrorCode?: string | null;
   TotalErrorCount?: number;
   Errors?: DataImportError[];

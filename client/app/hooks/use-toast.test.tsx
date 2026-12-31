@@ -1,5 +1,7 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/ui-kits/toaster/toast";
+import { setBillingUpgradeNavigator, SUBSCRIPTION_USAGE_PATH } from "@/lib/billing-refusal";
 import {
   reducer,
   toast,
@@ -153,5 +155,29 @@ describe("toast helpers", () => {
       }),
     );
     await waitFor(() => expect(result.current.toasts[0]?.variant).toBe("destructive"));
+  });
+
+  it("showErrorToast adds an Upgrade plan button that opens Subscription & usage when billing refused", async () => {
+    const navigate = vi.fn();
+    setBillingUpgradeNavigator(navigate);
+    try {
+      const { result } = renderHook(() => useToast());
+      act(() =>
+        showErrorToast({ errors: { billing: "Your plan allows 1 environment. Upgrade to Starter for more." } }),
+      );
+      await waitFor(() => expect(result.current.toasts[0]?.action).toBeDefined());
+      render(<ToastProvider>{result.current.toasts[0]?.action}</ToastProvider>);
+      fireEvent.click(screen.getByRole("button", { name: "Upgrade plan" }));
+      expect(navigate).toHaveBeenCalledWith(SUBSCRIPTION_USAGE_PATH);
+    } finally {
+      setBillingUpgradeNavigator(null);
+    }
+  });
+
+  it("showErrorToast adds no button for other errors", async () => {
+    const { result } = renderHook(() => useToast());
+    act(() => showErrorToast({ errors: { name: "taken" } }));
+    await waitFor(() => expect(result.current.toasts[0]?.variant).toBe("destructive"));
+    expect(result.current.toasts[0]?.action).toBeUndefined();
   });
 });

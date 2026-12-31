@@ -74,7 +74,7 @@ export class DmsDirectoryService {
   deleteDirectory(payload: DeleteDirectoryDto): Promise<{ directoryId: string }> {
     return http.post(FOLDER_ENDPOINTS.DELETE, {
       directoryId: payload.directoryId,
-      permanent: payload.permanent ?? true,
+      permanent: payload.permanent ?? false,
     });
   }
 }

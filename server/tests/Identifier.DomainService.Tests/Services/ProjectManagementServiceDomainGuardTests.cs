@@ -210,7 +210,7 @@ namespace Identifier.DomainService.Tests.Services
             // C14
             using var _ = new BlocksTestContext();
             var tenant = GuardedTenant();
-            _repo.Setup(r => r.IsDomainUsedByAnotherProjectAsync("taken.example.online", "t1")).ReturnsAsync(true);
+            _repo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync("taken.example.online", "t1")).ReturnsAsync(true);
 
             var response = await Service().UpdateProjectAsync(new UpdateProjectRequest
             {

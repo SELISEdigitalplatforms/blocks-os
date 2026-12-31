@@ -19,6 +19,7 @@ using Blocks.Genesis.Entities.Data;
 using Blocks.Genesis.Entities.Os;
 using Blocks.Notifications;
 using Blocks.DataAccess.Notifications;
+using Microsoft.Extensions.Logging;
 
 namespace Identifier.DomainService.Projects
 {
@@ -38,6 +39,12 @@ namespace Identifier.DomainService.Projects
         private readonly IBuiltInNotificationSender? _notificationSender;
         private readonly ITenantDbConnectionProtector _connectionProtector;
         private readonly IRepositoryDomainUsage _repositoryDomainUsage;
+        private readonly IProjectBilling _projectBilling;
+        private readonly ILogger<ProjectManagementService>? _logger;
+
+        private static readonly Action<ILogger, string, string, Exception?> _billingNotTold = LoggerMessage.Define<string, string>(
+            LogLevel.Warning, new EventId(1, "ProjectBillingNotTold"),
+            "Billing was not told about project {TenantGroupId} (environment {TenantId}); the setup goes on.");
         private readonly ProviderLinkGuard _providerLinkGuard;
 
         private const string _tenantTokenPublicCertificateCachePrefix = "tetocertpublic::";
@@ -64,8 +71,12 @@ namespace Identifier.DomainService.Projects
                                         ITenantDbConnectionProtector connectionProtector,
                                         IRepositoryDomainUsage repositoryDomainUsage,
                                         IBuiltInNotificationSender? notificationSender = null,
+                                        IProjectBilling? projectBilling = null,
+                                        ILogger<ProjectManagementService>? logger = null,
                                         ProviderLinkGuard? providerLinkGuard = null)
         {
+            _projectBilling = projectBilling ?? new NoProjectBilling();
+            _logger = logger;
             _providerLinkGuard = providerLinkGuard ?? new ProviderLinkGuard();
             _connectionProtector = connectionProtector;
             _repositoryDomainUsage = repositoryDomainUsage;
@@ -100,11 +111,65 @@ namespace Identifier.DomainService.Projects
                                    _projectRepository.CreateDefaultConfigurationAsync(projectStatus, project));
 
                 await AnnounceTenantUpdateIfNeeded(project);
+
+                // Last, once the environment is set up; never throws, so billing cannot fail the setup.
+                await TellBillingAsync(project).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 await HandleConfigurationErrorAsync(projectStatus, ex.Message);
                 await NotifyProjectSetupFailedAsync(project);
+            }
+        }
+
+        /// <summary>
+        /// Tells billing the project (tenant group) has this environment: its account, its subject and one scope per live
+        /// environment of the group (<see cref="IProjectBilling"/>). Runs for every environment set up, so adding an
+        /// environment to an existing project adds its scope. A failure is logged and ignored: billing never fails the setup.
+        /// </summary>
+        private async Task TellBillingAsync(Tenant project)
+        {
+            // Hosts without the billing driver (the Api) keep the no-op: nothing to read for it.
+            if (_projectBilling is NoProjectBilling || string.IsNullOrWhiteSpace(project.TenantGroupId)) return;
+
+            try
+            {
+                var stored = await _projectRepository.GetByGroupIdAsync(project.TenantGroupId).ConfigureAwait(false) ?? [];
+                var environments = stored
+                    .Where(t => !string.IsNullOrWhiteSpace(t.TenantId))
+                    .Select(t => new ProjectBillingEnvironment(t.TenantId, t.Environment ?? string.Empty))
+                    .ToList();
+                // This run's environment, also when the read does not show it (yet).
+                if (!string.IsNullOrWhiteSpace(project.TenantId) && environments.All(e => e.TenantId != project.TenantId))
+                {
+                    environments.Add(new ProjectBillingEnvironment(project.TenantId, project.Environment ?? string.Empty));
+                }
+
+                var owner = await _projectRepository.GetGroupOwnerAsync(project.TenantGroupId).ConfigureAwait(false);
+                var ownerUserId = owner?.UserId ?? project.CreatedBy;
+                // A creator row written without an e-mail (an older row, or a token with no user name): the user record has it.
+                var ownerEmail = string.IsNullOrWhiteSpace(owner?.Email)
+                    ? await _projectRepository.GetUserEmailAsync(ownerUserId).ConfigureAwait(false)
+                    : owner.Email;
+                var name = stored.FirstOrDefault(t => t.TenantId == project.TenantId)?.Name ?? project.Name;
+                // The plan chosen at creation; billing uses it only when it creates the project's subject.
+                var asset = await _projectRepository.GetTenantAssetByGroupIdAsync(project.TenantGroupId).ConfigureAwait(false);
+
+                await _projectBilling.ProjectConfiguredAsync(new ProjectBillingInfo(
+                    project.TenantGroupId,
+                    string.IsNullOrWhiteSpace(name) ? project.TenantGroupId : name,
+                    ownerUserId,
+                    string.IsNullOrWhiteSpace(ownerEmail) ? null : ownerEmail,
+                    [.. environments.DistinctBy(e => e.TenantId)])
+                {
+                    PlanCode = ProjectBillingIds.PlanCode(asset?.BillingPlanCode),
+                }).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Billing must never fail the project setup: any failure is logged and ignored.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (_logger is not null) _billingNotTold(_logger, project.TenantGroupId, project.TenantId, ex);
             }
         }
 
@@ -197,15 +262,30 @@ namespace Identifier.DomainService.Projects
             // a no-op — and a permanent guard if that ever changes.
             var groupOwner = await _projectRepository.GetGroupOwnerAsync(project.TenantGroupId);
 
+            var ownerUserId = groupOwner?.UserId ?? project.CreatedBy;
             await InsertCreatorRowAsync(project,
-                groupOwner?.UserId ?? project.CreatedBy,
+                ownerUserId,
                 // Taken from the owner's existing row rather than the caller's context: on the
                 // restore path those are two different people, which used to stamp the
-                // restorer's address onto the creator's row.
-                groupOwner?.Email ?? BlocksContext.GetContext()?.UserName ?? "");
+                // restorer's address onto the creator's row. An empty one is read from the
+                // owner's user record.
+                await OwnerEmailAsync(ownerUserId, groupOwner?.Email));
 
             statusTracer.InsertedIntoProjectPeople = true;
 
+        }
+
+        /// <summary>
+        /// The owner's e-mail for their creator row: the one already known (the group owner's row), else the address on the
+        /// owner's user record (looked up by user id, the source of truth), else the caller's user name, else empty. The caller's
+        /// context alone left it empty for users whose token carries no user name, and billing then had no owner e-mail.
+        /// </summary>
+        private async Task<string> OwnerEmailAsync(string? ownerUserId, string? known)
+        {
+            if (!string.IsNullOrWhiteSpace(known)) return known;
+            var fromUser = await _projectRepository.GetUserEmailAsync(ownerUserId).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(fromUser)) return fromUser;
+            return BlocksContext.GetContext()?.UserName ?? string.Empty;
         }
 
         /// <summary>
@@ -464,7 +544,7 @@ namespace Identifier.DomainService.Projects
                 // where it is, which is what the worker's GetGroupOwnerAsync goes on to do.
                 if (isNewGroup)
                 {
-                    await InsertCreatorRowAsync(tenant, tenant.CreatedBy, BlocksContext.GetContext()?.UserName ?? "");
+                    await InsertCreatorRowAsync(tenant, tenant.CreatedBy, await OwnerEmailAsync(tenant.CreatedBy, null));
                 }
 
                 await Task.WhenAll(_messageClient.SendToConsumerAsync(new ConsumerMessage<Tenant> { ConsumerName = IdentifierConstants.IdentifierQueueName, Payload = tenant }));
@@ -528,6 +608,8 @@ namespace Identifier.DomainService.Projects
                 ItemId = Guid.NewGuid().ToString(),
                 TenantGroupId = groupId,
                 Resources = createProjectRequest.Resources ?? [],
+                // Kept with the group so the Worker can start the first subscription on it (TellBillingAsync).
+                BillingPlanCode = ProjectBillingIds.PlanCode(createProjectRequest.BillingPlanCode),
                 CreatedDate = DateTime.UtcNow,
                 LastUpdatedDate = DateTime.UtcNow,
                 CreatedBy = BlocksContext.GetContext()?.UserId,
@@ -561,7 +643,7 @@ namespace Identifier.DomainService.Projects
                 applications.Add(new Applications
                 {
                     Domain = domain,
-                    CookieDomain = IdentifierConstants.ConstructCookieDomain,
+                    CookieDomain = IdentifierHelper.BuildPlatformCookieDomain(_configuration["KbtclIdentifier"] ?? string.Empty),
                     IsDomainVerified = true,
                     DomainType = DomainType.PlatformSubdomain
                 });
@@ -971,17 +1053,20 @@ namespace Identifier.DomainService.Projects
             return new BaseResponse { IsSuccess = true };
         }
 
-        // A request without a tenant key finds its tenant by domain, and the first match wins, so
-        // two projects on one domain would send requests to the wrong one. Only a new or changed
-        // domain is checked; duplicates saved before this check are left as they are.
+        // A custom domain belongs to the project that verified it. One that is only added elsewhere is
+        // a claim and blocks nobody; DomainManagementService asks again before it verifies a domain, so
+        // only one of the claims can win. Only a new or changed domain is checked.
         private async Task<BaseResponse?> RejectDomainOfAnotherProjectAsync(Tenant project, UpdateProjectRequest request)
         {
             var domain = NormalizeDomain(request.Application?.Domain);
             var isNewDomain = request.Action == ApplicationAction.Add
                 || (request.Action == ApplicationAction.Edit && domain != NormalizeDomain(request.ApplicationDomain));
 
-            if (!isNewDomain || domain.Length == 0
-                || !await _projectRepository.IsDomainUsedByAnotherProjectAsync(domain, project.TenantId))
+            // Genesis finds a tenant by host alone, so a port or a path must not hide a taken host.
+            var host = domain.Split('/')[0].Split(':')[0];
+
+            if (!isNewDomain || host.Length == 0
+                || !await _projectRepository.IsCustomDomainVerifiedByAnotherProjectAsync(host, project.TenantId))
             {
                 return null;
             }
@@ -1374,7 +1459,7 @@ namespace Identifier.DomainService.Projects
                 project.Applications.Add(new Applications
                 {
                     Domain = domain,
-                    CookieDomain = IdentifierConstants.ConstructCookieDomain,
+                    CookieDomain = IdentifierHelper.BuildPlatformCookieDomain(identifier),
                     IsDomainVerified = true,
                     DomainType = DomainType.PlatformSubdomain
                 });

@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createWrapper } from "@/test-utils/test-providers/query-client";
@@ -230,6 +231,24 @@ describe("Storage File Hooks", () => {
         mockDeleteFilePayload,
         expect.anything(),
       );
+    });
+  });
+
+  describe("useDeleteFile listings", () => {
+    it("refreshes the directory listing and the trash", async () => {
+      vi.mocked(storageService.file.deleteFileByFileId).mockResolvedValue(
+        mockDeleteSuccessResponse,
+      );
+      const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+
+      const { result } = renderHook(() => useDeleteFile(), { wrapper: createWrapper() });
+      result.current.mutate(mockDeleteFilePayload);
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey?.slice(0, 2));
+      expect(keys).toContainEqual(["dms", "children"]);
+      expect(keys).toContainEqual(["dms", "trash"]);
+      invalidate.mockRestore();
     });
   });
 

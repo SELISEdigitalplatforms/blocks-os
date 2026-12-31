@@ -101,6 +101,15 @@ public class FileVersionSharedKeyQueryTests
     }
 
     [Fact]
+    public async Task GetFileVersions_reads_the_key_the_sftp_download_needs()
+    {
+        await AddAsync(_tenantA, "F1", "V1", 1, "T/F1/1/a.pdf");
+
+        _repositoryA.GetFileVersions("F1").Select(v => (v.ItemId, v.No, v.StorageKey))
+            .Should().Equal(("V1", 1L, "T/F1/1/a.pdf"));
+    }
+
+    [Fact]
     public async Task Performance_the_shared_key_query_is_StorageKey_in_and_FileId_ne_and_uses_the_StorageKey_index()
     {
         var collection = _tenantA.GetCollection<FileVersion>(Collection);

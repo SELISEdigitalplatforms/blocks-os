@@ -9,6 +9,7 @@ using DataGateway.DomainService.Models.Responses;
 using DataGateway.DomainService.Services;
 using DataGateway.DomainService.Validators;
 using DataGateway.Rest.Entities;
+using DataGateway.Rest.Errors;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -25,9 +26,9 @@ public interface IDataImportRequestService
 /// <summary>
 /// The import-data endpoint's checks (spec #385 §6.1), the first failure answering and nothing queued on any failure:
 /// <list type="number">
-/// <item>the caller: the <c>x-blocks-key</c> header and a valid token (401 <c>AUTH_NOT_AUTHENTICATED</c>), and the
-/// token must be the console's impersonated project session, because the job writes as root (403
-/// <c>IMPORT_NOT_ALLOWED</c>, D25);</item>
+/// <item>the caller: the <c>x-blocks-key</c> header and a valid token (401 <c>AUTH_NOT_AUTHENTICATED</c>), within
+/// the gateway's rate limit (429 <c>RATE_LIMITED</c>), and the token must be the console's impersonated project
+/// session, because the job writes as root (403 <c>IMPORT_NOT_ALLOWED</c>, D25);</item>
 /// <item>the body (400 <c>INVALID_REQUEST</c>, one error per field);</item>
 /// <item>the schema in the project's live version (404 <c>SCHEMA_NOT_LIVE</c>) and its write access level (401);</item>
 /// <item>the file, from its Storage record only, as the caller (404 <c>FILE_NOT_FOUND</c>, 413 <c>FILE_TOO_LARGE</c>);</item>
@@ -84,6 +85,10 @@ public sealed class DataImportRequestService(
         try
         {
             caller = await GatewayOperationSteps.AuthenticateAsync(http);
+        }
+        catch (GatewayException ex) when (ex.Code == GatewayProblemMapper.RateLimitedCode)
+        {
+            return Error(StatusCodes.Status429TooManyRequests, DataImportCodes.RateLimited);
         }
         catch (GatewayException)
         {

@@ -172,7 +172,7 @@ export const FilePreviewModal = ({
               <Skeleton className="h-full w-full" />
             </div>
           ) : (
-            <pre className="whitespace-pre-wrap wrap-break-word font-mono text-sm">{textContent}</pre>
+            <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-sm">{textContent}</pre>
           )}
         </ScrollArea>
       );
@@ -191,7 +191,7 @@ export const FilePreviewModal = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl gap-0 overflow-hidden p-0">
+      <DialogContent className="max-w-5xl grid-cols-1 gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b bg-muted/30 px-6 py-5 pr-12">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">

@@ -111,7 +111,6 @@ export const navigationMenus: Menu[] = [
     get desc() {
       return navText("NAVIGATION_MENUS.VIEW_SUBSCRIPTION_DETAILS_AND_USAGE");
     },
-    disabled: true, // Temporarily disabled
   },
   { type: "separator", id: "separator-identity" },
   {

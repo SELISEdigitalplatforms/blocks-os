@@ -661,7 +661,20 @@ namespace Api.Tests.Os.Controllers
     public class StorageControllerTests
     {
         private readonly Mock<IStorageConfigurationService> _service = new();
-        private StorageController Controller() => new(_service.Object);
+        private readonly Mock<IStorageConnectionTestService> _connectionTest = new();
+        private StorageController Controller() => new(_service.Object, _connectionTest.Object);
+
+        [Fact]
+        public async Task TestConnection_DelegatesToTheTest_AndSavesNothing()
+        {
+            var request = new SaveStorageConfigurationRequest();
+            var expected = new TestStorageConnectionResponse { IsSuccess = true, Status = StorageConnectionTestStatus.Connected };
+            _connectionTest.Setup(s => s.TestAsync(request, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
+
+            (await Controller().TestConnection(request, CancellationToken.None)).Should().BeSameAs(expected);
+
+            _service.VerifyNoOtherCalls();
+        }
 
         [Fact]
         public async Task Save_DelegatesToService()

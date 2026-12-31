@@ -1,3 +1,5 @@
+using DataGateway.Rest.Errors;
+
 namespace DataGateway.Rest.Import;
 
 /// <summary>
@@ -11,6 +13,7 @@ public static class DataImportCodes
     public const string NotAuthenticated = "AUTH_NOT_AUTHENTICATED";
     public const string ImportNotAllowed = "IMPORT_NOT_ALLOWED";
     public const string ImportNotQueued = "IMPORT_NOT_QUEUED";
+    public const string RateLimited = GatewayProblemMapper.RateLimitedCode;
 
     // ---- the endpoint and the job ----
     public const string SchemaNotLive = "SCHEMA_NOT_LIVE";
@@ -21,6 +24,8 @@ public static class DataImportCodes
     // ---- the job ----
     public const string ValidationFailed = "VALIDATION_FAILED";
     public const string InvalidFile = "INVALID_FILE";
+    public const string ExportSchemaMismatch = "EXPORT_SCHEMA_MISMATCH";
+    public const string ExportVersionNotSupported = "EXPORT_VERSION_NOT_SUPPORTED";
     public const string TransactionConflict = "TRANSACTION_CONFLICT";
     public const string TransactionTimeout = "TRANSACTION_TIMEOUT";
     public const string TransactionTooLarge = "TRANSACTION_TOO_LARGE";
@@ -39,7 +44,9 @@ public static class DataImportCodes
     /// <summary>The server's text for each job-level code (logged; the console words them from the code).</summary>
     public static string MessageFor(string code) => code switch
     {
-        InvalidFile => "The file must be a JSON array of 1 to 1000 record objects.",
+        InvalidFile => "The file must be a JSON array of 1 to 1000 record objects, or a data export with as many.",
+        ExportSchemaMismatch => "The file was exported from another schema.",
+        ExportVersionNotSupported => "The export file's version is not supported.",
         FileNotFound => "The import file was not found in Storage.",
         FileTooLarge => "The import file is larger than 10 MB.",
         SchemaNotLive => "The schema is not live.",

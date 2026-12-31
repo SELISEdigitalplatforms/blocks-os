@@ -113,6 +113,50 @@ namespace Api.Tests.Data
             file.FileDownloadName.Should().Be("report.pdf");
         }
 
+        private void GivenAPublicFile(string? name, bool found = true) =>
+            _files.Setup(f => f.DownloadPublicFileAsync(It.IsAny<DownloadFileRequest>()))
+                  .ReturnsAsync(new DownloadFileResponse
+                  {
+                      FileStream = found ? new MemoryStream(Encoding.UTF8.GetBytes("payload")) : null, FileName = name!,
+                      Errors = found ? null : new Dictionary<string, string> { ["file"] = "not_found" },
+                  });
+
+        [Theory]
+        [InlineData("logo.png", "image/png", "")]
+        [InlineData("Photo.JPG", "image/jpeg", "")]
+        [InlineData("photo.jpeg", "image/jpeg", "")]
+        [InlineData("a.gif", "image/gif", "")]
+        [InlineData("a.webp", "image/webp", "")]
+        [InlineData("logo.svg", "image/svg+xml", "")]
+        [InlineData("page.html", "application/octet-stream", "page.html")]
+        [InlineData("report.pdf", "application/octet-stream", "report.pdf")]
+        [InlineData("noextension", "application/octet-stream", "noextension")]
+        public async Task PublicFile_ShowsImages_DownloadsTheRest_AndNeverLetsAScriptRun(string name, string contentType, string downloadName)
+        {
+            GivenAPublicFile(name);
+            _sut.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+
+            var file = (await _sut.PublicFile(new DownloadFileRequest())).Should().BeOfType<FileStreamResult>().Subject;
+
+            file.ContentType.Should().Be(contentType);
+            file.FileDownloadName.Should().Be(downloadName);
+            _sut.Response.Headers.XContentTypeOptions.ToString().Should().Be("nosniff");
+            _sut.Response.Headers.ContentSecurityPolicy.ToString().Should().Contain("default-src 'none'").And.EndWith("sandbox");
+        }
+
+        [Fact]
+        public async Task PublicFile_IsAnonymous_AndGivesNoReasonWhenRefused()
+        {
+            GivenAPublicFile(null, found: false);
+
+            (await _sut.PublicFile(new DownloadFileRequest())).Should().BeOfType<NotFoundResult>();
+
+            var method = typeof(FileController).GetMethod(nameof(FileController.PublicFile))!;
+            System.Attribute.GetCustomAttribute(method, typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute)).Should().NotBeNull();
+            var download = typeof(FileController).GetMethod(nameof(FileController.DownloadFile))!;
+            System.Attribute.GetCustomAttribute(download, typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute)).Should().BeNull("private files need a login");
+        }
+
         [Fact]
         public async Task DownloadFile_ReturnsNotFoundWithTheErrorsWhenThereIsNoStream()
         {

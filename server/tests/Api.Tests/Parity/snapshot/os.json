@@ -604,6 +604,13 @@
   {
     "area": "os",
     "method": "GET",
+    "template": "api/Billing/Plans",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
     "template": "api/ProjectAccess/Features",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ProjectAccessController.cs (ProjectAccessController, #542)"
@@ -611,9 +618,44 @@
   {
     "area": "os",
     "method": "GET",
+    "template": "api/Billing/PlanPreviews",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Billing/ProjectSubscription",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Billing/ProjectUsage",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/Billing/ProjectInvoices",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
     "template": "api/ProjectAccess/History",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ProjectAccessController.cs (ProjectAccessController, #575)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Billing/ChangePlan",
+    "anonymous": false,
+    "source": "blocks-os-net-react project billing (BillingController)"
   },
   {
     "area": "os",
@@ -1145,6 +1187,13 @@
     "area": "os",
     "method": "POST",
     "template": "api/Storage/Save",
+    "anonymous": false,
+    "source": "blocks-os/server/Api/Controllers/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/Storage/TestConnection",
     "anonymous": false,
     "source": "blocks-os/server/Api/Controllers/StorageController.cs (StorageController)"
   },

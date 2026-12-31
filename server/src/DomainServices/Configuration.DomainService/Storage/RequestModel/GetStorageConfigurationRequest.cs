@@ -22,6 +22,9 @@ namespace Configuration.DomainService.Storage.RequestModel
         public string? Port { get; set; }
         public string? UserName { get; set; }
         public string? RemoteBasePath { get; set; }
+
+        /// <summary>SFTP only: the host key fingerprints the server may present; null when its key is not checked.</summary>
+        public string? HostKeyFingerprint { get; set; }
         public int? UploadUrlExpirySeconds { get; set; }
         public int? DownloadUrlExpirySeconds { get; set; }
         public long? MaxFileSizeInBytes { get; set; }
@@ -63,6 +66,7 @@ namespace Configuration.DomainService.Storage.RequestModel
                 Port = settings.Port,
                 UserName = settings.UserName,
                 RemoteBasePath = settings.RemoteBasePath,
+                HostKeyFingerprint = settings.HostKeyFingerprint,
                 UploadUrlExpirySeconds = settings.UploadUrlExpirySeconds,
                 DownloadUrlExpirySeconds = settings.DownloadUrlExpirySeconds,
                 MaxFileSizeInBytes = settings.MaxFileSizeInBytes,

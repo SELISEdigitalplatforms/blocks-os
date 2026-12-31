@@ -127,6 +127,34 @@ namespace Identifier.DomainService.Tests.Services
                 .AddInMemoryCollection(new Dictionary<string, string?> { { "CnameRecordDomain", label } })
                 .Build();
 
+        [Theory]
+        [InlineData("starter", "starter")]
+        [InlineData(" growth ", "growth")]
+        [InlineData(null, null)]
+        [InlineData("Bad Plan", null)]
+        public async Task SaveProjectAsync_NewGroup_KeepsTheChosenBillingPlanWithTheGroup(string? chosen, string? kept)
+        {
+            using var _ = new BlocksTestContext();
+            TenantAsset? asset = null;
+            _repo.Setup(r => r.UpdateTenantAssetAsync(It.IsAny<TenantAsset>()))
+                 .Callback<TenantAsset>(a => asset = a)
+                 .Returns(Task.CompletedTask);
+            var request = new CreateProjectRequest
+            {
+                Name = "Proj",
+                BillingPlanCode = chosen,
+                applicationContexts = new List<ApplicationContext>
+                {
+                    new() { Environment = "dev", Domain = "https://dev.example.com" }
+                }
+            };
+
+            var response = await Service().SaveProjectAsync(request);
+
+            response.IsSuccess.Should().BeTrue();
+            asset!.BillingPlanCode.Should().Be(kept);
+        }
+
         [Fact]
         public async Task SaveProjectAsync_NewGroup_InsertsProjectsAndReturnsGroupId()
         {
@@ -190,6 +218,26 @@ namespace Identifier.DomainService.Tests.Services
             await Service().SaveProjectAsync(request);
 
             inserted!.DbConnectionString.Should().Be(MainConnection);
+        }
+
+        /// <summary>A token without a user name left the creator row's e-mail empty: it is read from the user record by user id.</summary>
+        [Fact]
+        public async Task SaveProjectAsync_NewGroup_TakesTheCreatorsEmailFromTheUserRecord()
+        {
+            using var _ = new BlocksTestContext(userId: "creator-1", userName: "");
+            _repo.Setup(r => r.GetUserEmailAsync("creator-1")).ReturnsAsync("creator@blocks.com");
+            var written = new List<ProjectPeople>();
+            _repo.Setup(r => r.InsertPeopleAsync(It.IsAny<ProjectPeople>()))
+                 .Callback<ProjectPeople>(written.Add)
+                 .Returns(Task.CompletedTask);
+
+            await Service().SaveProjectAsync(new CreateProjectRequest
+            {
+                Name = "Proj",
+                applicationContexts = new List<ApplicationContext> { new() { Environment = "dev", Domain = "https://dev.example.com" } }
+            });
+
+            written.Should().ContainSingle().Which.Email.Should().Be("creator@blocks.com");
         }
 
         [Fact]
@@ -573,7 +621,7 @@ namespace Identifier.DomainService.Tests.Services
                 Applications = new List<Applications> { new() { Domain = "https://old.example.com" } }
             };
             _repo.Setup(r => r.GetByTenantIdAsync(It.IsAny<string>())).ReturnsAsync(tenant);
-            _repo.Setup(r => r.IsDomainUsedByAnotherProjectAsync("taken.example.com", "t1")).ReturnsAsync(true);
+            _repo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync("taken.example.com", "t1")).ReturnsAsync(true);
 
             var response = await Service().UpdateProjectAsync(new UpdateProjectRequest
             {
@@ -588,6 +636,32 @@ namespace Identifier.DomainService.Tests.Services
             _repo.Verify(r => r.UpdateProjectAsync(It.IsAny<Tenant>()), Times.Never);
         }
 
+        // Genesis drops the port and the path when it finds a tenant by domain, so these are the taken host.
+        [Theory]
+        [InlineData("https://taken.example.com:443", "example.com:443")]
+        [InlineData("https://taken.example.com/app", "taken.example.com/app")]
+        public async Task UpdateProjectAsync_DomainOfAnotherProjectWithAPortOrPath_IsRefused(string domain, string cookieDomain)
+        {
+            using var _ = new BlocksTestContext();
+            var tenant = new Tenant
+            { DbConnectionString = "mongodb://x", JwtTokenParameters = new JwtTokenParameters { IssueDate = System.DateTime.UtcNow, PrivateCertificatePassword = "pwd" },
+                TenantId = "t1",
+                Applications = new List<Applications>()
+            };
+            _repo.Setup(r => r.GetByTenantIdAsync(It.IsAny<string>())).ReturnsAsync(tenant);
+            _repo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync("taken.example.com", "t1")).ReturnsAsync(true);
+
+            var response = await Service().UpdateProjectAsync(new UpdateProjectRequest
+            {
+                Action = ApplicationAction.Add,
+                Application = new Application { Domain = domain, CookieDomain = cookieDomain }
+            });
+
+            response.Errors.Should().ContainKey("domain_in_use");
+            tenant.Applications.Should().BeEmpty();
+            _repo.Verify(r => r.UpdateProjectAsync(It.IsAny<Tenant>()), Times.Never);
+        }
+
         [Fact]
         public async Task UpdateProjectAsync_EditKeepingTheSameDomain_DoesNotCheckOtherProjects()
         {
@@ -598,7 +672,7 @@ namespace Identifier.DomainService.Tests.Services
                 Applications = new List<Applications> { new() { Domain = "https://shared.example.com" } }
             };
             _repo.Setup(r => r.GetByTenantIdAsync(It.IsAny<string>())).ReturnsAsync(tenant);
-            _repo.Setup(r => r.IsDomainUsedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
+            _repo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
             _tenants.Setup(t => t.UpdateTenantVersionAsync(It.IsAny<TenantCacheUpdateMessage>())).Returns(Task.CompletedTask);
 
             var response = await Service().UpdateProjectAsync(new UpdateProjectRequest
@@ -609,7 +683,7 @@ namespace Identifier.DomainService.Tests.Services
             });
 
             response.IsSuccess.Should().BeTrue();
-            _repo.Verify(r => r.IsDomainUsedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _repo.Verify(r => r.IsCustomDomainVerifiedByAnotherProjectAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
@@ -1604,6 +1678,110 @@ namespace Identifier.DomainService.Tests.Services
             _repo.Verify(r => r.InsertPeopleAsync(It.IsAny<ProjectPeople>()), Times.Never);
         }
 
+        private ProjectManagementService ServiceWithBilling(IProjectBilling billing) => new(
+            _repo.Object, _blocksSecret.Object, _messageClient.Object, _configuration,
+            _storage.Object, _tenants.Object, _certManager.Object, _encoding.Object, _cache.Object,
+            new CryptoService(),
+            HttpFactoryStub.Unreachable(),
+            Blocks.TestSupport.TestTenantDbKeys.NoKey(),
+            _domainUsage.Object,
+            projectBilling: billing);
+
+        [Fact]
+        public async Task ConfigureProjectAsync_TellsBillingTheProjectWithEveryEnvironmentAndItsOwner()
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            project.Name = "Proj";
+            project.Environment = "dev";
+            var prod = NewTenantForConfigure();
+            prod.TenantId = "t0";
+            prod.TenantGroupId = "group-1";
+            prod.Environment = "prod";
+            prod.Name = "Proj";
+            _repo.Setup(r => r.GetByGroupIdAsync("group-1")).ReturnsAsync(new List<Tenant> { prod });
+            _repo.Setup(r => r.GetGroupOwnerAsync("group-1"))
+                 .ReturnsAsync(new ProjectPeople { UserId = "owner-1", Email = "owner@example.com" });
+            var billing = new Mock<IProjectBilling>();
+            ProjectBillingInfo? told = null;
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .Callback<ProjectBillingInfo, System.Threading.CancellationToken>((info, _) => told = info)
+                   .Returns(Task.CompletedTask);
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            told.Should().NotBeNull();
+            told!.TenantGroupId.Should().Be("group-1");
+            told.Name.Should().Be("Proj");
+            told.OwnerUserId.Should().Be("owner-1");
+            told.OwnerEmail.Should().Be("owner@example.com");
+            told.Environments.Select(e => (e.TenantId, e.IsProduction)).Should().BeEquivalentTo(new[] { ("t0", true), ("t1", false) });
+        }
+
+        [Fact]
+        public async Task ConfigureProjectAsync_TellsBillingTheOwnersEmailFromTheUserRecordWhenTheCreatorRowHasNone()
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            _repo.Setup(r => r.GetGroupOwnerAsync("group-1")).ReturnsAsync(new ProjectPeople { UserId = "owner-1", Email = "" });
+            _repo.Setup(r => r.GetUserEmailAsync("owner-1")).ReturnsAsync("owner@example.com");
+            var billing = new Mock<IProjectBilling>();
+            ProjectBillingInfo? told = null;
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .Callback<ProjectBillingInfo, System.Threading.CancellationToken>((info, _) => told = info)
+                   .Returns(Task.CompletedTask);
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            told!.OwnerUserId.Should().Be("owner-1");
+            told.OwnerEmail.Should().Be("owner@example.com");
+        }
+
+        [Theory]
+        [InlineData("starter", "starter")]
+        [InlineData(null, null)]
+        [InlineData("Not A Code", null)]
+        public async Task ConfigureProjectAsync_TellsBillingThePlanChosenAtCreation(string? stored, string? told)
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            _repo.Setup(r => r.GetTenantAssetByGroupIdAsync("group-1"))
+                 .ReturnsAsync(new TenantAsset { TenantGroupId = "group-1", Resources = [], BillingPlanCode = stored });
+            var billing = new Mock<IProjectBilling>();
+            ProjectBillingInfo? info = null;
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .Callback<ProjectBillingInfo, System.Threading.CancellationToken>((i, _) => info = i)
+                   .Returns(Task.CompletedTask);
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            info.Should().NotBeNull();
+            info!.PlanCode.Should().Be(told);
+        }
+
+        [Fact]
+        public async Task ConfigureProjectAsync_BillingFailure_DoesNotFailTheSetup()
+        {
+            using var _ = new BlocksTestContext();
+            SetupCertificatePipeline();
+            var project = NewTenantForConfigure();
+            project.TenantGroupId = "group-1";
+            var billing = new Mock<IProjectBilling>();
+            billing.Setup(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()))
+                   .ThrowsAsync(new System.InvalidOperationException("billing down"));
+
+            await ServiceWithBilling(billing.Object).ConfigureProjectAsync(project);
+
+            _repo.Verify(r => r.SaveStatusTracerAsync(It.Is<ProjectStatusTracer>(t => t.ErrorMessage != null)), Times.Never);
+            billing.Verify(b => b.ProjectConfiguredAsync(It.IsAny<ProjectBillingInfo>(), It.IsAny<System.Threading.CancellationToken>()), Times.Once);
+        }
+
         [Fact]
         public async Task ConfigureProjectAsync_AnnouncesTenantUpdate_SoCachedCopiesAreReplaced()
         {
@@ -2277,6 +2455,38 @@ namespace Identifier.DomainService.Tests.Services
             typeof(Application).GetProperty("DomainType").Should().BeNull();
         }
 
+        // The KbtclIdentifier of dev, stg and prod. Prod must stay "slsblx.com".
+        [Theory]
+        [InlineData(".dev.slsblx.com", "dev.slsblx.com")]
+        [InlineData(".stg.slsblx.com", "stg.slsblx.com")]
+        [InlineData(".slsblx.com", "slsblx.com")]
+        public async Task SaveProjectAsync_GivesGeneratedHostsTheCookieDomainOfTheEnvironment(string identifier, string cookieDomain)
+        {
+            using var _ = new BlocksTestContext();
+            Tenant? inserted = null;
+            _repo.Setup(r => r.InsertProjectAsync(It.IsAny<Tenant>()))
+                 .Callback<Tenant>(t => inserted = t)
+                 .Returns(Task.CompletedTask);
+            var configuration = new ConfigurationBuilder()
+                .AddConfiguration(_configuration)
+                .AddInMemoryCollection(new Dictionary<string, string?> { { "KbtclIdentifier", identifier } })
+                .Build();
+
+            var response = await Service(configuration).SaveProjectAsync(new CreateProjectRequest
+            {
+                Name = "Proj",
+                applicationContexts = [new() { Environment = "dev", Domain = "https://dev.example.com" }]
+            });
+
+            response.IsSuccess.Should().BeTrue();
+            var generated = inserted!.Applications.Single(a => a.DomainType == DomainType.PlatformSubdomain);
+            generated.Domain.Should().EndWith(identifier);
+            generated.CookieDomain.Should().Be(cookieDomain);
+            IdentifierHelper.IsCookieDomainValidFor(generated.Domain, generated.CookieDomain).Should().BeTrue();
+            // IAM keeps its own configured cookie domain.
+            inserted.Applications.Single(a => a.DomainType == DomainType.PlatformDefault).CookieDomain.Should().Be("blocks.dev");
+        }
+
         [Fact]
         public async Task AddAssetAsync_RegistersTheGeneratedHostInEveryEnvironment()
         {
@@ -2315,6 +2525,8 @@ namespace Identifier.DomainService.Tests.Services
             dev.Applications.Single().Domain.Should().Be("https://dggggg-aaaaa.blocks.dev");
             dev.Applications.Single().DomainType.Should().Be(DomainType.PlatformSubdomain);
             prod.Applications.Single().Domain.Should().Be("https://pggggg-aaaaa.blocks.dev");
+            dev.Applications.Single().CookieDomain.Should().Be("blocks.dev");
+            prod.Applications.Single().CookieDomain.Should().Be("blocks.dev");
 
             // The allow-list is read from the tenant cache, so an environment that is saved but
             // not republished carries on refusing the host it was just given.

@@ -25,6 +25,13 @@ namespace Configuration.DomainService.Storage.RequestModel
         public string? Password { get; set; }
         public string? RemoteBasePath { get; set; }
 
+        /// <summary>
+        /// SFTP only, optional: the SHA-256 fingerprints (<c>SHA256:...</c>, comma-separated) of the host keys the server
+        /// may present. Can be changed later, for when the server gets a new key: on an update null keeps the stored
+        /// value and an empty text removes it, which turns the check off.
+        /// </summary>
+        public string? HostKeyFingerprint { get; set; }
+
         #endregion
 
         #region Phase1UploadSecurity

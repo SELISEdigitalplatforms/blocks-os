@@ -2,6 +2,8 @@ using Configuration.DomainService.Storage.Repositories;
 using Configuration.DomainService.Storage.RequestModel;
 using Configuration.DomainService.Webhooks;
 using FluentValidation;
+using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
@@ -18,6 +20,12 @@ namespace Configuration.DomainService.Storage.Validators
         /// <summary>Upper bound for a configured maximum file size (100 MB), matching the client form's own limit.</summary>
         private const long MaxFileSizeInBytesLimit = 100 * 1024 * 1024;
 
+        /// <summary>Room for the keys of a server and their replacements.</summary>
+        private const int MaxHostKeyFingerprintLength = 1000;
+
+        /// <summary>32 bytes in Base64, without padding.</summary>
+        private const int Sha256Base64Length = 43;
+
         /// <summary>The only access modifiers <c>UploadCompletionRequiredFor</c> may name, matching blocks-data's <c>AccessModifierValidation</c>.</summary>
         private static readonly string[] AllowedUploadCompletionAccessModifiers = { "Public", "Private" };
 
@@ -30,6 +38,10 @@ namespace Configuration.DomainService.Storage.Validators
             _repository = repository;
             _addressGuard = new WebhookAddressGuard(resolver ?? new SystemDnsResolver());
 
+            // One error per field: the first rule that fails. The rules after a NotEmpty read the value and need it to be
+            // there, and the response has room for one message per field.
+            RuleLevelCascadeMode = CascadeMode.Stop;
+
             // An update only ever changes the Phase 1 upload/verification settings below. The configuration
             // name, the provider identity and its credentials are fixed once a configuration exists -
             // StorageConfigurationService ignores them on an update - so requiring them here would only reject
@@ -40,7 +52,6 @@ namespace Configuration.DomainService.Storage.Validators
                 RuleFor(config => config.ItemId)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("ItemId should not be empty");
             });
 
@@ -50,7 +61,6 @@ namespace Configuration.DomainService.Storage.Validators
                 RuleFor(config => config.Name)
                     .Cascade(CascadeMode.Stop)
                     .NotEmpty()
-                    .NotNull()
                     .WithMessage("Name must not be empty.")
                     .MustAsync(IsUniqueNameAsync)
                     .WithMessage(StorageConfigurationMessages.NameNotUnique);
@@ -87,6 +97,15 @@ namespace Configuration.DomainService.Storage.Validators
                 .WithMessage($"UploadCompletionRequiredFor may only contain unique values from: {string.Join(", ", AllowedUploadCompletionAccessModifiers)}.")
                 .When(config => config.UploadCompletionRequiredFor != null);
 
+            // On a create and an update: the server's key can change, the rest of its address cannot.
+            RuleFor(config => config.HostKeyFingerprint)
+                .Cascade(CascadeMode.Stop)
+                .MaximumLength(MaxHostKeyFingerprintLength)
+                .WithMessage(StorageConfigurationMessages.HostKeyFingerprintInvalid)
+                .Must(HaveOnlySha256Fingerprints)
+                .WithMessage(StorageConfigurationMessages.HostKeyFingerprintInvalid)
+                .When(config => !string.IsNullOrWhiteSpace(config.HostKeyFingerprint));
+
             When(config => !config.UpdateRequest && config.StorageStrategy == "SftpStorage", () =>
             {
                 RuleFor(config => config.Host)
@@ -97,6 +116,10 @@ namespace Configuration.DomainService.Storage.Validators
                     .WithMessage(StorageConfigurationMessages.HostNotPublic);
 
                 //Empty Port will result in 22 (sftp) by default inside service.
+                RuleFor(config => config.Port)
+                    .Must(IsPort)
+                    .WithMessage(StorageConfigurationMessages.PortInvalid)
+                    .When(config => !string.IsNullOrWhiteSpace(config.Port));
 
                 RuleFor(config => config.UserName)
                     .NotEmpty().WithMessage("UserName must not be empty.")
@@ -104,7 +127,6 @@ namespace Configuration.DomainService.Storage.Validators
 
                 RuleFor(config => config.Password)
                     .NotEmpty()
-                    .NotNull()
                     .WithMessage("Password must not be empty.");
 
                 RuleFor(config => config.RemoteBasePath)
@@ -127,29 +149,24 @@ namespace Configuration.DomainService.Storage.Validators
             {
                 RuleFor(config => config.SecretKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("SecretKey must not be empty.");
 
                 RuleFor(config => config.AccessKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("AccessKey must not be empty.");
 
                 RuleFor(config => config.CloudStorageRegionEndPoint)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("CloudStorageRegionEndPoint must not be empty.");
             });
             When(config => !config.UpdateRequest && config.StorageStrategy == "S3Compatible", () =>
             {
                 RuleFor(config => config.SecretKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("SecretKey must not be empty.");
 
                 RuleFor(config => config.AccessKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("AccessKey must not be empty.");
 
                 RuleFor(config => config.Host)
@@ -159,6 +176,21 @@ namespace Configuration.DomainService.Storage.Validators
                 .MustAsync((host, cancellationToken) => IsPublicHostAsync(HostOfUrl(host), cancellationToken))
                 .WithMessage(StorageConfigurationMessages.HostNotPublic);
             });
+        }
+
+        /// <summary>Digits only: a sign, a decimal point or spaces inside would be read as the default port on a connection.</summary>
+        private static bool IsPort(string? value) =>
+            int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= IPEndPoint.MaxPort;
+
+        /// <summary>One or more <c>SHA256:</c> fingerprints (32 bytes in Base64, as ssh-keygen prints them), comma-separated.</summary>
+        private static bool HaveOnlySha256Fingerprints(string? value) =>
+            (value ?? string.Empty).Split(',', StringSplitOptions.TrimEntries).All(IsSha256Fingerprint);
+
+        private static bool IsSha256Fingerprint(string text)
+        {
+            const string prefix = "SHA256:";
+            var encoded = text.StartsWith(prefix, StringComparison.Ordinal) ? text[prefix.Length..].TrimEnd('=') : string.Empty;
+            return encoded.Length == Sha256Base64Length && encoded.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/');
         }
 
         /// <summary>

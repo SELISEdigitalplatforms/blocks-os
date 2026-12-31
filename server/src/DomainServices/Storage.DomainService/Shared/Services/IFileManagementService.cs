@@ -23,6 +23,13 @@ namespace Storage.DomainService.Services
         Task<BaseResponse> DeleteFileForDirectoryCascadeAsync(DeleteFileRequest deleteFileRequest);
         Task<LocalStorageUploadResponse> UploadFileToLocalStorageAsync(LocalStorageUploadRequest request);
         Task<DownloadFileResponse> DownloadFileFromLocalStorageAsync(DownloadFileRequest request);
+
+        /// <summary>
+        /// The content behind the link of a public SFTP file, for a caller without a login. The link is the authority: only
+        /// one that Blocks made for a public file, while that file is public and not in the trash. Everything else gets the
+        /// same answer, without a reason.
+        /// </summary>
+        Task<DownloadFileResponse> DownloadPublicFileAsync(DownloadFileRequest request);
         Task<GetFilesInfoResponse> GetFilesInfoAsync(GetFilesInfoRequest query);
         Task<BlobClient> GetBlobClientAsync(string tenantId);
 

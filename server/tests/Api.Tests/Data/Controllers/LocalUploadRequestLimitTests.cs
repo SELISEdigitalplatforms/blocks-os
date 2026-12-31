@@ -56,6 +56,25 @@ public sealed class LocalUploadRequestLimitTests : IClassFixture<LocalUploadRequ
         _host.ReceivedLengths.Should().Equal(20 * MiB);
     }
 
+    // #438: the console uploads at a storage's root with an empty parent.
+    [Fact]
+    public async Task An_empty_parent_directory_reaches_the_service_as_an_empty_value()
+    {
+        using var response = await _host.Client.PostAsync(Route, Form(1, parentDirectoryId: ""));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _host.ReceivedParents.Should().Equal("");
+    }
+
+    [Fact]
+    public async Task A_missing_parent_directory_is_still_refused()
+    {
+        using var response = await _host.Client.PostAsync(Route, Form(1, parentDirectoryId: null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _host.ServiceCalls.Should().Be(0);
+    }
+
     [Fact]
     public async Task H9_C16_a_100_MiB_file_reaches_the_service_with_its_full_length_and_bounded_allocations()
     {
@@ -196,18 +215,20 @@ public sealed class LocalUploadRequestLimitTests : IClassFixture<LocalUploadRequ
         return document.RootElement.Clone();
     }
 
-    private static MultipartFormDataContent Form(long fileLength, long afterBytes = -1, Action? onReached = null)
+    private static MultipartFormDataContent Form(long fileLength, long afterBytes = -1, Action? onReached = null, string? parentDirectoryId = "dir-1")
     {
         var file = new GeneratedContent(fileLength, afterBytes, onReached);
         file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
-        return new MultipartFormDataContent
+        var form = new MultipartFormDataContent
         {
             { new StringContent("report.txt"), "Name" },
-            { new StringContent("dir-1"), "ParentDirectoryId" },
             { new StringContent("[]"), "Tags" },
             { new StringContent("{}"), "MetaData" },
             { file, "File", "report.txt" },
         };
+        if (parentDirectoryId is not null)
+            form.Add(new StringContent(parentDirectoryId), "ParentDirectoryId");
+        return form;
     }
 
     /// <summary>Streams <c>length</c> bytes from one reused buffer, optionally running a callback once <c>afterBytes</c> were sent.</summary>
@@ -247,12 +268,14 @@ public sealed class LocalUploadRequestLimitTests : IClassFixture<LocalUploadRequ
         private int _serviceCalls;
         private int _permissionChecks;
         private readonly List<long> _receivedLengths = [];
+        private readonly List<string> _receivedParents = [];
 
         public HttpClient Client { get; private set; } = null!;
         public bool DenyPermission { get; set; }
         public int ServiceCalls => Volatile.Read(ref _serviceCalls);
         public int PermissionChecks => Volatile.Read(ref _permissionChecks);
         public IReadOnlyList<long> ReceivedLengths { get { lock (_receivedLengths) return _receivedLengths.ToList(); } }
+        public IReadOnlyList<string> ReceivedParents { get { lock (_receivedParents) return _receivedParents.ToList(); } }
 
         public void Reset()
         {
@@ -260,6 +283,7 @@ public sealed class LocalUploadRequestLimitTests : IClassFixture<LocalUploadRequ
             Interlocked.Exchange(ref _serviceCalls, 0);
             Interlocked.Exchange(ref _permissionChecks, 0);
             lock (_receivedLengths) _receivedLengths.Clear();
+            lock (_receivedParents) _receivedParents.Clear();
         }
 
         public async Task InitializeAsync()
@@ -271,6 +295,7 @@ public sealed class LocalUploadRequestLimitTests : IClassFixture<LocalUploadRequ
                 {
                     Interlocked.Increment(ref _serviceCalls);
                     lock (_receivedLengths) _receivedLengths.Add(request.File.Length);
+                    lock (_receivedParents) _receivedParents.Add(request.ParentDirectoryId);
                     return new LocalStorageUploadResponse { IsSuccess = true, FileId = "file-1", FileVersion = 1 };
                 });
 

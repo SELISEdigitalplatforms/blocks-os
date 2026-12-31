@@ -8,6 +8,8 @@ using Workflow.DomainService.Entities;
 using Workflow.DomainService.Nodes;
 using Workflow.DomainService.Nodes.ActionAIAgentV1;
 using Blocks.Genesis.Entities.Logic;
+using Blocks.Billing;
+using Moq;
 
 namespace Workflow.DomainService.Tests
 {
@@ -69,12 +71,16 @@ namespace Workflow.DomainService.Tests
             public FakeAgentNode(Func<HttpRequestMessage, HttpResponseMessage> respond, params string[] frames)
                 : this(respond, () => new FakeSocket(frames)) { }
 
+            public FakeAgentNode(IBillingGuardClient billingGuard, Func<HttpRequestMessage, HttpResponseMessage> respond, params string[] frames)
+                : this(respond, () => new FakeSocket(frames), billingGuard: billingGuard) { }
+
             public FakeAgentNode(
                 Func<HttpRequestMessage, HttpResponseMessage> respond,
                 Func<FakeSocket> socket,
                 string? agentsBaseUrl = "https://agent.test",
-                string? widgetBaseUrl = "https://widget.test")
-                : base(Configuration(agentsBaseUrl, widgetBaseUrl))
+                string? widgetBaseUrl = "https://widget.test",
+                IBillingGuardClient? billingGuard = null)
+                : base(Configuration(agentsBaseUrl, widgetBaseUrl), billingGuard)
             {
                 _respond = respond;
                 _socket = socket;
@@ -158,6 +164,48 @@ namespace Workflow.DomainService.Tests
             var output = result.OutputItems.Should().ContainSingle().Subject.Data.Output.AsBsonDocument;
             output["error"].AsBoolean.Should().BeTrue();
             return output["message"].AsString;
+        }
+
+        private static Mock<IBillingGuardClient> Guard(GuardOutcome outcome)
+        {
+            var guard = new Mock<IBillingGuardClient>(MockBehavior.Strict);
+            guard.Setup(g => g.CheckTenantAsync("tenant-1", BillingOperations.AiUse, 1, null, It.IsAny<CancellationToken>())).ReturnsAsync(outcome);
+            return guard;
+        }
+
+        [Fact]
+        public async Task Billing_denial_fails_the_node_before_any_agent_call()
+        {
+            var denied = new BillingGuardDecision(false, "plan_limit", BillingOperations.AiUse, Feature: "ai_credits", Limit: 100, Used: 100, Requested: 1,
+                Message: "Your plan's AI credits for this month are used up.", UpgradeHint: "growth");
+            var guard = Guard(GuardOutcome.Deny(denied));
+            var node = new FakeAgentNode(guard.Object, Agent(), Frame("LLM_ANSWER", "ok"), Frame("END_OF_STREAM"));
+
+            var result = await node.RunAsync(Context());
+
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Be("Your plan's AI credits for this month are used up.");
+            node.Requests.Should().BeEmpty("no agent call is made once billing refused");
+            node.Socket.Should().BeNull();
+            guard.VerifyAll();
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Billing_allowing_or_failing_open_lets_the_agent_run(bool billingAnswered)
+        {
+            var guard = Guard(billingAnswered
+                ? GuardOutcome.Allow(new BillingGuardDecision(true, "allowed", BillingOperations.AiUse))
+                : GuardOutcome.Proceed);
+            var node = new FakeAgentNode(guard.Object, Agent(), Frame("LLM_ANSWER", "ok"), Frame("END_OF_STREAM"));
+
+            var result = await node.RunAsync(Context());
+
+            result.IsSuccess.Should().BeTrue();
+            result.OutputItems.Should().ContainSingle().Which.Data.Output.AsString.Should().Be("ok");
+            node.Requests.Should().HaveCount(2);
+            guard.VerifyAll();
         }
 
         [Fact]

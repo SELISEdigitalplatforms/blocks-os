@@ -1,3 +1,4 @@
+using Blocks.Billing;
 using Blocks.Genesis;
 using DataGateway.DomainService.Models;
 using DataGateway.DomainService.Models.Import;
@@ -87,7 +88,7 @@ namespace Api.Controllers.Data
         /// <param name="dataImportService">The data import service (from the action, so the constructor stays unchanged).</param>
         /// <param name="cancellationToken">Cancelled when the caller goes away.</param>
         /// <returns>Acknowledged=true and the fileId; 400 INVALID_REQUEST; 401 AUTH_NOT_AUTHENTICATED; 403 IMPORT_NOT_ALLOWED;
-        /// 404 SCHEMA_NOT_LIVE or FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 501 ATOMIC_NOT_SUPPORTED; 500 IMPORT_NOT_QUEUED.</returns>
+        /// 404 SCHEMA_NOT_LIVE or FILE_NOT_FOUND; 413 FILE_TOO_LARGE; 429 RATE_LIMITED; 501 ATOMIC_NOT_SUPPORTED; 500 IMPORT_NOT_QUEUED.</returns>
         [HttpPost("import-data")]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status400BadRequest)]
@@ -95,6 +96,7 @@ namespace Api.Controllers.Data
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status403Forbidden)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status413PayloadTooLarge)]
+        [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status500InternalServerError)]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status501NotImplemented)]
         public async Task<IActionResult> ImportData(
@@ -133,6 +135,7 @@ namespace Api.Controllers.Data
         /// <returns>Acknowledged=true when queued; 400 PREVIEW_REQUIRED, SELECTION_INVALID or DEPENDENCY_NOT_SELECTED;
         /// 409 FILE_CHANGED or SCHEMA_CHANGED_AFTER_PREVIEW; 404/413 as the preview.</returns>
         [HttpPost("import")]
+        [BillingGuard(BillingOperations.SchemaCreate)]
         [ProtectedEndPoint("blocks-data::schema-exchange::import-schemas")]
         [ProducesResponseType(typeof(ServiceResponse<ActionResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]

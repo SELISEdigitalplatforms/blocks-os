@@ -364,6 +364,8 @@ public sealed partial class MongoGatewayDataEngine
         return (int)Math.Clamp(next, 1, BulkDeleteMaxDocs);
     }
 
+    private static readonly IReadOnlyDictionary<string, object?> NoSystemValues = new Dictionary<string, object?>();
+
     /// <inheritdoc />
     public async Task<BulkActionResponse> InsertManyAsync(EntityModel entity, InsertManyCommand command)
     {
@@ -390,7 +392,7 @@ public sealed partial class MongoGatewayDataEngine
         {
             try
             {
-                ValidateMutationInputOrThrow(inputs[i], schema, OperationLabelCreate, now);
+                ValidateMutationInputOrThrow(inputs[i], schema, OperationLabelCreate, now, allowMissingValues: command.AllowMissingValues);
             }
             catch (GatewayException ex) when (ex.FieldErrors is not null && ex.ItemIndex is null)
             {
@@ -415,6 +417,9 @@ public sealed partial class MongoGatewayDataEngine
             input.InjectDefaultValueOnInsert();
             MutationInputHelper.EnsureDefaultListsForInsert(input);
             MutationInputHelper.AddRequesterToAccessLists(input, schema);
+            // Last, so they replace what was just stamped.
+            foreach (var (name, value) in command.SystemValues?[i] ?? NoSystemValues)
+                input[name] = value;
             documents.Add(InputToBsonDocument(input));
         }
 
@@ -953,11 +958,14 @@ public sealed partial class MongoGatewayDataEngine
         return defaults;
     }
 
-    private void ValidateMutationInputOrThrow(Dictionary<string, object?> input, SchemaDefinitionExtended schema, string operationLabel, DateTime nowUtc, BsonDocument? storedDocument = null)
+    private void ValidateMutationInputOrThrow(Dictionary<string, object?> input, SchemaDefinitionExtended schema, string operationLabel, DateTime nowUtc, BsonDocument? storedDocument = null, bool allowMissingValues = false)
     {
         var markup = CleanMarkup(input, schema, operationLabel);
-        ValidateRequiredFieldsOrThrow(input, schema, operationLabel);
+        if (!allowMissingValues)
+            ValidateRequiredFieldsOrThrow(input, schema, operationLabel);
         var r = input.Validate(schema, storedDocument is null ? null : WriteRules.ToRecord(storedDocument), nowUtc);
+        if (allowMissingValues)
+            r = WithoutMissingValueErrors(r, input);
         MarkupGuard.AddErrors(markup, r);
         if (!r.IsValid) { _logger.LogWarning("Validation failed for {Op} on schema {SchemaName}: {Errors}", operationLabel, schema.SchemaName, r.ErrorMessage); GatewayValidationError.Throw(r); }
     }

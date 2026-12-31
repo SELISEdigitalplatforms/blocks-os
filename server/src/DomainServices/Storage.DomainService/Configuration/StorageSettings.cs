@@ -19,6 +19,14 @@ namespace DomainService.Configuration
         public string? Port { get; set; }
         public string? UserName { get; set; }
         public string? RemoteBasePath { get; set; }
+
+        /// <summary>
+        /// SFTP only: the SHA-256 fingerprints (<c>SHA256:...</c>, comma-separated) of the host keys the server may
+        /// present. A server with any other key is not connected to. Null = the server's key is not checked.
+        /// </summary>
+        [BsonIgnoreIfNull]
+        public string? HostKeyFingerprint { get; set; }
+
         public int? UploadUrlExpirySeconds { get; set; }
         public int? DownloadUrlExpirySeconds { get; set; }
         public long? MaxFileSizeInBytes { get; set; }
@@ -80,8 +88,9 @@ namespace DomainService.Configuration
         /// A Genesis <see cref="StorageConfiguration"/> with these settings and no secret value. The reader fills the
         /// values in memory; the result must never be stored.
         /// </summary>
-        public StorageConfiguration ToConfiguration() => new()
+        public StorageConfiguration ToConfiguration() => new ResolvedStorageConfiguration
         {
+            HostKeyFingerprint = HostKeyFingerprint,
             ItemId = ItemId ?? string.Empty,
             Name = Name,
             StorageStrategy = StorageStrategy!,

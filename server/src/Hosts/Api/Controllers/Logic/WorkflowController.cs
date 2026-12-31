@@ -1,3 +1,4 @@
+using Blocks.Billing;
 using Microsoft.AspNetCore.Mvc;
 using Blocks.Genesis;
 using Workflow.DomainService.Dtos;
@@ -68,6 +69,7 @@ namespace Api.Controllers.Logic
         /// <summary><c>POST</c> — creates a workflow. 201 on success.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::workflow::manage")]
+        [BillingGuard(BillingOperations.WorkflowCreate)]
         public async Task<IActionResult> Create([FromBody] WorkflowCreateRequestDto dto)
         {
             var tenantId = GetTenantId();
@@ -78,6 +80,7 @@ namespace Api.Controllers.Logic
         /// <summary><c>POST</c> — copies an existing workflow into a new one. 201 on success.</summary>
         [HttpPost]
         [ProtectedEndPoint("blocks-logic::workflow::manage")]
+        [BillingGuard(BillingOperations.WorkflowCreate)]
         public async Task<IActionResult> Duplicate([FromBody] WorkflowDuplicateRequestDto dto)
         {
             var tenantId = GetTenantId();
@@ -178,6 +181,7 @@ namespace Api.Controllers.Logic
         /// </summary>
         [HttpPost]
         [Authorize]
+        [BillingGuard(BillingOperations.WorkflowCreate)]
         [DataTransferErrorFilter]
         [DataTransferRequestSizeLimit]
         public Task<IActionResult> ImportApply([FromBody] TransferApplyRequest? request, [FromServices] ITransferImportService importService, CancellationToken ct)

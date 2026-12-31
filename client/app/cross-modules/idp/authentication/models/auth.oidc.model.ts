@@ -104,7 +104,7 @@ export interface ISaveOidcCredentialResponse {
 /** Top-level fields of the save response body (it is not wrapped in `data`). */
 export interface ISaveOidcCredentialResult {
   itemId?: string | null;
-  /** Set on create only (not for device-flow clients): the one time the new secret is returned. */
+  /** Set on create only (not for public clients): the one time the new secret is returned. */
   clientSecret?: string | null;
 }
 
@@ -264,6 +264,8 @@ export interface IOidcUiTemplate {
       footerText: string;
       helpPrompt: string;
       supportLinkText: string;
+      /** Where the support link points: a web address, or `mailto:` and an email address. Null falls back to the Blocks default. */
+      supportLinkUrl: string | null;
     };
   };
   layout: {

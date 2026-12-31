@@ -318,15 +318,15 @@ test.describe.serial("feature: Data Gateway JSON import console (#362, ticket #3
     await expectNoSaveDialog();
   });
 
-  test("step 5: 60 records without Name list 50 errors and +10 more, and write nothing (H9)", async () => {
+  test("step 5: 60 records with a bad Price list 50 errors and +10 more, and write nothing (H9)", async () => {
     const before = (await listRecords()).length;
     const filePath = writeFile(
-      "missing-name.json",
-      JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ Price: i + 1 }))),
+      "bad-price.json",
+      JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ Name: `I${ts}_${i}`, Price: "x" }))),
     );
     await openDataTab();
     await modal.open();
-    await modal.choose(filePath, "missing-name.json");
+    await modal.choose(filePath, "bad-price.json");
     await modal.submit().click();
     await expect(
       toasts(page).filter({ hasText: "Import failed" }),
@@ -335,7 +335,7 @@ test.describe.serial("feature: Data Gateway JSON import console (#362, ticket #3
       timeout: 60_000,
     });
     await expect(toasts(page).filter({ hasText: "Import failed" })).toContainText(
-      "Record 1 · Name ·",
+      "Record 1 · Price ·",
     );
     await expect(modal.failure()).toBeVisible();
     await expect(modal.failureItems()).toHaveCount(50);
@@ -378,7 +378,11 @@ test.describe.serial("feature: Data Gateway JSON import console (#362, ticket #3
   test("step 7: [], {}, 1001 records and broken JSON are refused in the browser (C3)", async () => {
     const cases: Array<[string, string, string]> = [
       ["empty.json", "[]", "The file has no records."],
-      ["object.json", "{}", "The file must be a JSON array of records, like the sample."],
+      [
+        "object.json",
+        "{}",
+        "The file must be a JSON array of records, like the sample, or a data export of this schema.",
+      ],
       [
         "too-many.json",
         JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({ Name: `T${i}` }))),

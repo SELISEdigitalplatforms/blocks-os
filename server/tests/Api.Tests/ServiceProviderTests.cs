@@ -49,6 +49,14 @@ public sealed class ServiceProviderTests(ApiFactory api)
     }
 
     [Fact]
+    public void Billing_driver_is_registered_and_started_once()
+    {
+        var billing = (FakeBillingDriverRegistration)Api.Composition.SharedRegistrations.Billing;
+        billing.Calls.Should().Be(1);
+        billing.Starts.Should().Be(1);
+    }
+
+    [Fact]
     public async Task The_domain_guard_asks_Release_through_its_adapter_from_the_root_provider()
     {
         // H13, C19: the project service is a singleton, so the adapter is resolved from the root and must reach the

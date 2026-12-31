@@ -21,10 +21,18 @@ describe("parseDataImportNotification", () => {
       correlationId: "c-1",
       fileId: "f-1",
       importedCount: 2,
+      skippedCount: 0,
       errorCode: null,
       totalErrorCount: 0,
       errors: [],
     });
+  });
+
+  it("reads the skipped count, and none from a server that does not send it", () => {
+    const skipped = { ...fixtures.success, SkippedCount: 3 };
+    expect(parseDataImportNotification(asString(skipped))?.skippedCount).toBe(3);
+    const older = { ...fixtures.success, SkippedCount: undefined };
+    expect(parseDataImportNotification(asString(older))?.skippedCount).toBe(0);
   });
 
   it("reads a validation failure with its record errors and total count", () => {
@@ -33,6 +41,7 @@ describe("parseDataImportNotification", () => {
       correlationId: "c-1",
       fileId: "f-1",
       importedCount: 0,
+      skippedCount: 0,
       errorCode: "VALIDATION_FAILED",
       totalErrorCount: 60,
       errors: [
@@ -80,6 +89,7 @@ describe("parseDataImportNotification", () => {
       correlationId: "c-2",
       fileId: "",
       importedCount: 0,
+      skippedCount: 0,
       errorCode: null,
       totalErrorCount: 1,
       errors: [{ record: null, field: null, message: "" }],

@@ -5,6 +5,7 @@ import {
   jobFailureKey,
   startRefusalKey,
   startRefusalOf,
+  successMessage,
   uploadFailureKey,
 } from "@/modules/data/data-gateway/components/schema-data/import-data/import-texts";
 import type { DataImportResult } from "@/modules/data/data-gateway/models/data-import";
@@ -18,6 +19,7 @@ const failure = (extra: Partial<DataImportResult>): DataImportResult => ({
   correlationId: "c",
   fileId: "f",
   importedCount: 0,
+  skippedCount: 0,
   errorCode: null,
   totalErrorCount: 0,
   errors: [],
@@ -58,6 +60,8 @@ describe("import texts", () => {
 
   it.each([
     ["INVALID_FILE", "FAILURE_INVALID_FILE"],
+    ["EXPORT_SCHEMA_MISMATCH", "FAILURE_EXPORT_SCHEMA"],
+    ["EXPORT_VERSION_NOT_SUPPORTED", "FAILURE_EXPORT_VERSION"],
     ["FILE_NOT_FOUND", "FAILURE_FILE_NOT_FOUND"],
     ["FILE_TOO_LARGE", "FAILURE_FILE_TOO_LARGE"],
     ["SCHEMA_NOT_LIVE", "FAILURE_SCHEMA_NOT_LIVE"],
@@ -71,6 +75,18 @@ describe("import texts", () => {
     [null, "FAILURE_IMPORT_FAILED"],
   ])("words job-level code %s with %s (H10)", (code, key) => {
     expect(jobFailureKey(code)).toBe(`DATA_IMPORT.${key}`);
+  });
+
+  it.each([
+    [2, 0, "DATA_IMPORT.RECORDS_IMPORTED(#2)"],
+    [1, 0, "DATA_IMPORT.ONE_RECORD_IMPORTED"],
+    [0, 0, "DATA_IMPORT.RECORDS_IMPORTED(#0)"],
+    [20, 100, "DATA_IMPORT.RECORDS_IMPORTED(#20) DATA_IMPORT.RECORDS_SKIPPED(#100)"],
+    [1, 1, "DATA_IMPORT.ONE_RECORD_IMPORTED DATA_IMPORT.ONE_RECORD_SKIPPED"],
+    [0, 3, "DATA_IMPORT.NO_NEW_RECORDS DATA_IMPORT.RECORDS_SKIPPED(#3)"],
+  ])("words %s imported and %s skipped", (importedCount, skippedCount, text) => {
+    const result = { ...failure({ importedCount, skippedCount }), isSuccess: true };
+    expect(successMessage(result, t, fmt)).toBe(text);
   });
 
   it("formats a record error, leaving out the null record and field parts", () => {

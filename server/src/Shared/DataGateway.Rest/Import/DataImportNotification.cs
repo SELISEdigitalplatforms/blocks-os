@@ -54,6 +54,7 @@ public static class DataImportNotification
             importEvent.FileId,
             CorrelationId = importEvent.MessageCoRelationId,
             ImportedCount = outcome.IsSuccess ? outcome.ImportedCount : 0,
+            SkippedCount = outcome.IsSuccess ? outcome.SkippedCount : 0,
             outcome.ErrorCode,
             TotalErrorCount = recordErrors.Count,
             Errors = recordErrors
@@ -68,9 +69,15 @@ public static class DataImportNotification
                 })
                 .ToArray(),
             title = outcome.IsSuccess ? "Data import finished" : "Data import failed",
-            description = outcome.IsSuccess
-                ? $"{outcome.ImportedCount} records imported into {importEvent.SchemaName}."
-                : $"Nothing was imported into {importEvent.SchemaName}.",
+            description = Description(importEvent.SchemaName, outcome),
         };
+    }
+
+    private static string Description(string schemaName, DataImportOutcome outcome)
+    {
+        if (!outcome.IsSuccess)
+            return $"Nothing was imported into {schemaName}.";
+        var imported = $"{outcome.ImportedCount} records imported into {schemaName}.";
+        return outcome.SkippedCount > 0 ? $"{imported} {outcome.SkippedCount} already existed and were skipped." : imported;
     }
 }

@@ -41,6 +41,7 @@ import {
   isValidationFailure,
   jobFailureKey,
   startRefusalKey,
+  successMessage,
   uploadFailureKey,
 } from "@/modules/data/data-gateway/components/schema-data/import-data/import-texts";
 import {
@@ -253,7 +254,7 @@ function ImportBody({
     // A new import clears the previous failure view (C12), whichever step it stops at.
     run.clearFailure();
     setPhase("checking");
-    const check = await checkImportFile(file, storageLimit);
+    const check = await checkImportFile(file, storageLimit, schemaName);
     if (!live()) return;
     if (!check.ok) {
       const values = check.values
@@ -330,7 +331,7 @@ function ImportBody({
         <p className="mb-1 text-sm text-high-emphasis">
           <span className="font-semibold text-primary">
             {t("IMPORT_SCHEMA_MODAL.CLICK_TO_UPLOAD")}
-          </span>
+          </span>{" "}
           {t("IMPORT_SCHEMA_MODAL.OR_DRAG_AND_DROP")}
         </p>
         <p className="text-xs text-low-emphasis">
@@ -472,10 +473,7 @@ export default function DataImportPanel({
     schemaName,
     onSuccess: (result) => {
       onOpenChange(false);
-      const description =
-        result.importedCount === 1
-          ? t(importKey("ONE_RECORD_IMPORTED"))
-          : t(importKey("RECORDS_IMPORTED"), { count: formatNumber(result.importedCount) });
+      const description = successMessage(result, t, formatNumber);
       const viewFile = t(importKey("VIEW_IMPORTED_FILE"));
       toast({
         variant: "success",

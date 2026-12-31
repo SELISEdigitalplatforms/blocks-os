@@ -173,6 +173,7 @@ namespace Api.Tests.Data
         [Theory]
         [InlineData(DirectoryOperationStatus.Succeeded, typeof(OkObjectResult))]
         [InlineData(DirectoryOperationStatus.NotEmpty, typeof(ConflictObjectResult))]
+        [InlineData(DirectoryOperationStatus.StorageDeleteFailed, typeof(ConflictObjectResult))]
         [InlineData(DirectoryOperationStatus.NotFound, typeof(NotFoundObjectResult))]
         public async Task DeleteDirectory_MapsTheOutcome(DirectoryOperationStatus status, Type expected)
         {
@@ -353,6 +354,7 @@ namespace Api.Tests.Data
         [Theory]
         [InlineData(TrashOperationStatus.Succeeded, typeof(OkObjectResult))]
         [InlineData(TrashOperationStatus.NotFound, typeof(NotFoundObjectResult))]
+        [InlineData(TrashOperationStatus.StorageDeleteFailed, typeof(ConflictObjectResult))]
         public async Task DeleteFromTrash_MapsTheOutcome(TrashOperationStatus status, Type expected)
         {
             _discovery.Setup(d => d.DeleteFromTrashAsync("res-1", It.IsAny<CancellationToken>()))

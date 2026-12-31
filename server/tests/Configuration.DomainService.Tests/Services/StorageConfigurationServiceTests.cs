@@ -53,6 +53,17 @@ namespace Configuration.DomainService.Tests.Services
         }
 
         [Fact]
+        public async Task Save_SeveralErrorsOnOneField_ReturnsTheFirst()
+        {
+            _validator.Setup(v => v.ValidateAsync(It.IsAny<SaveStorageConfigurationRequest>(), It.IsAny<CancellationToken>()))
+                      .ReturnsAsync(new ValidationResult(new[] { new ValidationFailure("Host", "empty"), new ValidationFailure("Host", "invalid"), new ValidationFailure("Name", "bad") }));
+
+            var response = await Service().SaveAsync(new SaveStorageConfigurationRequest());
+
+            response.Errors.Should().BeEquivalentTo(new Dictionary<string, string> { ["Host"] = "empty", ["Name"] = "bad" });
+        }
+
+        [Fact]
         public async Task Create_SendsSecretsToTheStoreNotTheSettings_AndPublishesTheFolderEvent()
         {
             StorageSettings? settings = null;
@@ -154,6 +165,35 @@ namespace Configuration.DomainService.Tests.Services
             saved.UploadUrlExpirySeconds.Should().Be(300);
             // Omitted settings are cleared (blocks-data then uses its defaults), not kept.
             saved.DownloadUrlExpirySeconds.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData(null, "SHA256:old")]
+        [InlineData("", null)]
+        [InlineData(" SHA256:new ", "SHA256:new")]
+        public async Task Update_Sftp_KeepsAnOmittedHostKeyFingerprint_AndChangesOrRemovesASentOne(string? sent, string? expected)
+        {
+            var existing = new StorageSettings { ItemId = ExistingId, Name = "files", StorageStrategy = "SftpStorage", HostKeyFingerprint = "SHA256:old" };
+            _repo.Setup(r => r.GetByItemIdAsync(ExistingId)).ReturnsAsync(new StoredStorageConfiguration(existing, null));
+            var saves = CaptureSaves();
+
+            await Service().SaveAsync(new SaveStorageConfigurationRequest { UpdateRequest = true, ItemId = ExistingId, HostKeyFingerprint = sent });
+
+            saves.Should().ContainSingle().Which.Settings.HostKeyFingerprint.Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("Azure", false)]
+        [InlineData("SftpStorage", true)]
+        public async Task Update_IgnoresAHostKeyFingerprint_WhereThereIsNoSftpServerOfItsOwn(string strategy, bool platformManaged)
+        {
+            var existing = new StorageSettings { ItemId = ExistingId, Name = "files", StorageStrategy = strategy, IsPlatformManaged = platformManaged };
+            _repo.Setup(r => r.GetByItemIdAsync(ExistingId)).ReturnsAsync(new StoredStorageConfiguration(existing, null));
+            var saves = CaptureSaves();
+
+            await Service().SaveAsync(new SaveStorageConfigurationRequest { UpdateRequest = true, ItemId = ExistingId, HostKeyFingerprint = "SHA256:new" });
+
+            saves.Should().ContainSingle().Which.Settings.HostKeyFingerprint.Should().BeNull();
         }
 
         [Fact]

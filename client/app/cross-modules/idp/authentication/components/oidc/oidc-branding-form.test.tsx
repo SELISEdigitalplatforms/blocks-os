@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   getPresignedUrl: vi.fn(),
   uploadFile: vi.fn(),
   completeUpload: vi.fn(),
+  uploadToSftp: vi.fn(),
   getFileByFileId: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
@@ -36,7 +37,10 @@ vi.mock("@blocks-storage/hooks/use-storage-file", () => ({
   useCompleteUpload: () => ({ mutateAsync: h.completeUpload }),
 }));
 vi.mock("@blocks-storage/services/storage.service", () => ({
-  storageService: { file: { getFileByFileId: h.getFileByFileId } },
+  storageService: {
+    file: { getFileByFileId: h.getFileByFileId },
+    uploadPublicFileToSftp: h.uploadToSftp,
+  },
 }));
 vi.mock("@/hooks/use-toast", () => ({
   showErrorToast: h.showErrorToast,
@@ -685,6 +689,42 @@ describe("OidcBrandingForm", { timeout: 15_000 }, () => {
     expect(payload.pages.signup.privacyLinkUrl).toBe("https://acme.example/privacy");
   });
 
+  it("takes a web page or an email address as the support link and blocks anything else", async () => {
+    const user = userEvent.setup();
+    await renderForm();
+    await user.click(screen.getByRole("tab", { name: "Pages" }));
+
+    const supportLink = screen.getByLabelText("Support link");
+    expect(supportLink).toHaveProperty("value", "");
+
+    await user.type(supportLink, "acme support");
+    expect(
+      screen.getByText("Support link must be an http or https address, or an email address"),
+    ).toBeTruthy();
+    expect(latestActions().isValid).toBe(false);
+
+    await user.clear(supportLink);
+    await user.type(supportLink, "support@acme.example");
+    expect(supportLink).toHaveProperty("value", "support@acme.example");
+    expect(latestActions().isValid).toBe(true);
+    await act(async () => latestActions().onSave());
+    expect(h.saveTemplate.mock.calls[0][0].pages.shared.supportLinkUrl).toBe(
+      "mailto:support@acme.example",
+    );
+    expect(supportLink).toHaveProperty("value", "support@acme.example");
+
+    await user.clear(supportLink);
+    await user.type(supportLink, "https://acme.example/support");
+    await act(async () => latestActions().onSave());
+    expect(h.saveTemplate.mock.calls[1][0].pages.shared.supportLinkUrl).toBe(
+      "https://acme.example/support",
+    );
+
+    await user.clear(supportLink);
+    await act(async () => latestActions().onSave());
+    expect(h.saveTemplate.mock.calls[2][0].pages.shared.supportLinkUrl).toBeNull();
+  });
+
   it("shows server field errors beside inputs without accepting the failed save", async () => {
     h.saveTemplate.mockResolvedValue({
       isSuccess: false,
@@ -775,6 +815,39 @@ describe("OidcBrandingForm", { timeout: 15_000 }, () => {
       "https://cdn.example.com/dark.png",
     );
   });
+
+  it.each([true, false])(
+    "uploads a logo through the server to SFTP storage (stored: %s)",
+    async (stored) => {
+      h.getPresignedUrl.mockResolvedValue({
+        isSuccess: false,
+        errors: { StorageStrategy: "pre_signed_upload_not_supported" },
+      });
+      h.uploadToSftp.mockResolvedValue({ isSuccess: stored, fileId: "sftp-1", errors: null });
+      const url =
+        "https://os.example.com/api/data/files/public-file?ConfigurationName=Default&signature=v2.x";
+      h.getFileByFileId.mockResolvedValue({ url });
+      const user = userEvent.setup();
+      await renderForm();
+      const logo = new File(["x"], "light.png", { type: "image/png" });
+      await user.upload(
+        document.getElementById("client-logo-upload-light") as HTMLInputElement,
+        logo,
+      );
+
+      await act(async () => latestActions().onSave());
+
+      expect(h.uploadToSftp).toHaveBeenCalledWith(logo, "t1");
+      expect(h.uploadFile).not.toHaveBeenCalled();
+      if (stored) {
+        expect(h.getFileByFileId).toHaveBeenCalledWith({ itemId: "sftp-1", projectKey: "t1" });
+        expect(h.saveTemplate.mock.calls[0][0].branding.logoUrlLight).toBe(url);
+      } else {
+        expect(h.saveTemplate).not.toHaveBeenCalled();
+        expect(h.showErrorToast).toHaveBeenCalled();
+      }
+    },
+  );
 
   it("H3: an only-light logo resolves for both preview modes until a dark logo is set", async () => {
     const withLogo = structuredClone(DEFAULT_OIDC_UI_TEMPLATE);

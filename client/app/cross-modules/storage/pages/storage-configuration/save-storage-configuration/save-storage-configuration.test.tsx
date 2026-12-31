@@ -7,6 +7,7 @@ import type { IStorageConfiguration } from "@blocks-storage/models/storage.model
 const h = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   isPending: false,
+  testConnection: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock("@seliseblocks/genesis-os", async (importOriginal) => ({
 }));
 vi.mock("@blocks-storage/hooks/use-storage-configuration", () => ({
   useSaveStorageConfiguration: () => ({ mutateAsync: h.mutateAsync, isPending: h.isPending }),
+  useTestStorageConnection: () => ({ mutateAsync: h.testConnection, isPending: false }),
 }));
 vi.mock("@/hooks/use-toast", () => ({
   showErrorToast: h.showErrorToast,
@@ -118,9 +120,7 @@ describe("SaveStorageConfiguration", () => {
     renderModal({ configuration });
 
     expect(screen.getByText("Edit Storage Configuration")).toBeTruthy();
-    expect(
-      screen.getByText("Only the upload and verification settings below can be changed."),
-    ).toBeTruthy();
+    expect(screen.getByText("Only the settings below can be changed.")).toBeTruthy();
 
     // Only the Phase 1 upload/verification fields may change once a configuration exists - the
     // provider identity and its credentials aren't rendered at all in edit mode.
@@ -156,6 +156,177 @@ describe("SaveStorageConfiguration", () => {
     });
   });
 
+  describe("SFTP host key fingerprint", () => {
+    const FINGERPRINT = `SHA256:${"a".repeat(43)}`;
+    const LABEL = "Host Key Fingerprint (optional)";
+    const sftp = {
+      itemId: "cfg-7",
+      name: "Files",
+      storageStrategy: "SftpStorage",
+      cloudStorageRegionEndPoint: null,
+      host: "sftp.example.com",
+      port: "22",
+      userName: "user",
+      remoteBasePath: "/data",
+      hostKeyFingerprint: FINGERPRINT,
+    } as unknown as IStorageConfiguration;
+
+    it("is sent when an SFTP configuration is created", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      expect(screen.queryByLabelText(LABEL)).toBeNull();
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "SFTP" }));
+
+      await user.type(screen.getByPlaceholderText("Enter name"), "Files");
+      await user.type(screen.getByPlaceholderText("Enter remote base path"), "/data");
+      await user.type(screen.getByPlaceholderText("Enter host"), "sftp.example.com");
+      await user.type(screen.getByPlaceholderText("Enter port"), "22");
+      await user.type(screen.getByPlaceholderText("Enter username"), "user");
+      await user.type(screen.getByPlaceholderText("Enter password"), "secret");
+      await user.type(screen.getByLabelText(LABEL), FINGERPRINT);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].hostKeyFingerprint).toBe(FINGERPRINT);
+    });
+
+    it("can be changed and removed later, and a wrong value is refused", async () => {
+      const user = userEvent.setup();
+      renderModal({ configuration: sftp });
+      const input = screen.getByLabelText(LABEL);
+      expect(input).toHaveValue(FINGERPRINT);
+
+      await user.clear(input);
+      await user.type(input, "aa:bb:cc");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(
+        await screen.findByText(
+          "Enter SHA-256 fingerprints that start with SHA256:, separated by commas",
+        ),
+      ).toBeTruthy();
+      expect(h.mutateAsync).not.toHaveBeenCalled();
+
+      await user.clear(input);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(h.mutateAsync.mock.calls[0][0].hostKeyFingerprint).toBe("");
+    });
+
+    it("is not offered for the platform's own configuration", () => {
+      renderModal({ configuration: { ...sftp, isPlatformManaged: true } });
+      expect(screen.queryByLabelText(LABEL)).toBeNull();
+    });
+  });
+
+  describe("SFTP connection test", () => {
+    const KEY = "SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM";
+    const saved = {
+      itemId: "cfg-7",
+      name: "Files",
+      storageStrategy: "SftpStorage",
+      cloudStorageRegionEndPoint: null,
+      host: "sftp.example.com",
+      port: "22",
+      userName: "user",
+      remoteBasePath: "/data",
+      hostKeyFingerprint: null,
+    } as unknown as IStorageConfiguration;
+    const testButton = () => screen.getByRole("button", { name: "Test connection" });
+
+    it("tries what is typed, before the configuration has a name, and saves nothing", async () => {
+      h.testConnection.mockResolvedValue({
+        isSuccess: true,
+        status: "connected",
+        hostKeyFingerprint: KEY,
+      });
+      const user = userEvent.setup();
+      renderModal();
+      expect(screen.queryByRole("button", { name: "Test connection" })).toBeNull();
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "SFTP" }));
+
+      await user.click(testButton());
+      expect(await screen.findByText("Host is required")).toBeTruthy();
+      expect(h.testConnection).not.toHaveBeenCalled();
+
+      await user.type(screen.getByPlaceholderText("Enter remote base path"), "/data");
+      await user.type(screen.getByPlaceholderText("Enter host"), "sftp.example.com");
+      await user.type(screen.getByPlaceholderText("Enter port"), "22");
+      await user.type(screen.getByPlaceholderText("Enter username"), "user");
+      await user.type(screen.getByPlaceholderText("Enter password"), "secret");
+      await user.click(testButton());
+
+      expect(await screen.findByText(/^Connected\./)).toBeTruthy();
+      expect(screen.getByText(KEY)).toBeTruthy();
+      expect(h.testConnection).toHaveBeenCalledWith({
+        updateRequest: false,
+        storageStrategy: "SftpStorage",
+        host: "sftp.example.com",
+        port: "22",
+        userName: "user",
+        password: "secret",
+        remoteBasePath: "/data",
+        hostKeyFingerprint: "",
+      });
+      expect(h.mutateAsync).not.toHaveBeenCalled();
+    });
+
+    it("tries a saved configuration by its id, and hides the result when the input changes", async () => {
+      h.testConnection.mockResolvedValue({
+        isSuccess: false,
+        status: "login_refused",
+        hostKeyFingerprint: KEY,
+      });
+      const user = userEvent.setup();
+      renderModal({ configuration: saved });
+
+      await user.click(testButton());
+      expect(await screen.findByText(/^The server refused the login\./)).toBeTruthy();
+      expect(h.testConnection).toHaveBeenCalledWith({
+        updateRequest: true,
+        itemId: "cfg-7",
+        hostKeyFingerprint: "",
+      });
+
+      await user.type(screen.getByLabelText("Host Key Fingerprint (optional)"), "S");
+      expect(screen.queryByText(/^The server refused the login\./)).toBeNull();
+    });
+
+    it.each([
+      [{ status: null, errors: { Host: "Host must be public." } }, "Host must be public."],
+      [{ status: "server_not_reached", errors: null }, /^No SFTP server answered\./],
+    ])("shows why a test failed and still allows saving (%#)", async (response, text) => {
+      h.testConnection.mockResolvedValue({
+        isSuccess: false,
+        hostKeyFingerprint: null,
+        ...response,
+      });
+      const user = userEvent.setup();
+      renderModal({ configuration: saved });
+
+      await user.click(testButton());
+      expect(await screen.findByText(text)).toBeTruthy();
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
+    });
+
+    it("says so when the test itself fails", async () => {
+      h.testConnection.mockRejectedValue(new Error("network"));
+      const user = userEvent.setup();
+      renderModal({ configuration: saved });
+
+      await user.click(testButton());
+      expect(await screen.findByText(/^The connection could not be tested\./)).toBeTruthy();
+    });
+
+    it("is not offered for the platform's own configuration", () => {
+      renderModal({ configuration: { ...saved, isPlatformManaged: true } });
+      expect(screen.queryByRole("button", { name: "Test connection" })).toBeNull();
+    });
+  });
+
   it("surfaces a backend error when the save is unsuccessful", async () => {
     const user = userEvent.setup();
     h.mutateAsync.mockResolvedValue({ isSuccess: false, errors: { name: "duplicate" } });
@@ -186,15 +357,13 @@ describe("SaveStorageConfiguration", () => {
     it("defaults a new configuration to 600s upload, 300s download, 5 MB, and no required completion", () => {
       renderModal();
 
-      expect(
-        (screen.getByLabelText("Upload URL Expiry (seconds)") as HTMLInputElement).value,
-      ).toBe("600");
+      expect((screen.getByLabelText("Upload URL Expiry (seconds)") as HTMLInputElement).value).toBe(
+        "600",
+      );
       expect(
         (screen.getByLabelText("Download URL Expiry (seconds)") as HTMLInputElement).value,
       ).toBe("300");
-      expect((screen.getByLabelText("Maximum File Size (MB)") as HTMLInputElement).value).toBe(
-        "5",
-      );
+      expect((screen.getByLabelText("Maximum File Size (MB)") as HTMLInputElement).value).toBe("5");
       expect(screen.getByRole("switch", { name: "Public" }).getAttribute("aria-checked")).toBe(
         "false",
       );
@@ -220,9 +389,9 @@ describe("SaveStorageConfiguration", () => {
       } as unknown as IStorageConfiguration;
       renderModal({ configuration });
 
-      expect(
-        (screen.getByLabelText("Upload URL Expiry (seconds)") as HTMLInputElement).value,
-      ).toBe("900");
+      expect((screen.getByLabelText("Upload URL Expiry (seconds)") as HTMLInputElement).value).toBe(
+        "900",
+      );
       expect(
         (screen.getByLabelText("Download URL Expiry (seconds)") as HTMLInputElement).value,
       ).toBe("120");

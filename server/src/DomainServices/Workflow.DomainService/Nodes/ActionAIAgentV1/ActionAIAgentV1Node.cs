@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Workflow.DomainService.Logging;
 using Blocks.Genesis.Entities.Logic;
+using Blocks.Billing;
 
 namespace Workflow.DomainService.Nodes.ActionAIAgentV1
 {
@@ -25,11 +26,15 @@ namespace Workflow.DomainService.Nodes.ActionAIAgentV1
         private const int _replyTimeoutSeconds = 300;
         private readonly HttpClient _httpClient;
         private readonly IConfiguration _configuration;
+        private readonly IBillingGuardClient? _billingGuard;
+        private readonly IBillingUsageReporter? _billingUsage;
 
-        public ActionAIAgentV1Node(IConfiguration configuration)
+        public ActionAIAgentV1Node(IConfiguration configuration, IBillingGuardClient? billingGuard = null, IBillingUsageReporter? billingUsage = null)
         {
             _httpClient = new HttpClient();
             _configuration = configuration;
+            _billingGuard = billingGuard;
+            _billingUsage = billingUsage;
         }
 
         protected override async Task<NodeExecutionResult> ExecuteAsync(NodeExecutionContext context, ActionAIAgentV1Parameters? nodeparameters)
@@ -37,6 +42,20 @@ namespace Workflow.DomainService.Nodes.ActionAIAgentV1
             var parameters = nodeparameters ?? new ActionAIAgentV1Parameters();
             var outputItems = new List<NodeOutputItem>();
 
+            // AI spends the project's AI credits: billing is asked first, for every agent call this run would make. A
+            // refusal fails the node before any call, with billing's message in the execution log and the node's error.
+            if (_billingGuard is not null && context.IterationCount > 0)
+            {
+                var outcome = await _billingGuard.CheckTenantAsync(
+                    context.TenantId, BillingOperations.AiUse, context.IterationCount, cancellationToken: context.CancellationToken).ConfigureAwait(false);
+                if (outcome is { IsDenied: true, Decision: { } decision })
+                {
+                    context.Log.Warn(ExecutionLogStages.AgentBillingDenied, "Billing refused the AI agent call(s): {Reason}.", decision.Reason);
+                    return NodeExecutionResult.Failed(BillingRefusalResponse.MessageOf(decision));
+                }
+            }
+
+            var answered = 0;
             for (int i = 0; i < context.IterationCount; i++)
             {
                 // Per-item lines are capped like the other network-bound nodes; never the prompt or reply.
@@ -56,6 +75,7 @@ namespace Workflow.DomainService.Nodes.ActionAIAgentV1
                     }
                     var stopwatch = Stopwatch.StartNew();
                     var response = await CallAIAgentAsync(parameters.WidgetId, context.TenantId, input).ConfigureAwait(false);
+                    answered++;
                     if (logThisItem)
                     {
                         context.Log.Info(ExecutionLogStages.AgentResponse, "Agent responded in {DurationMs} ms.", stopwatch.ElapsedMilliseconds);
@@ -79,6 +99,9 @@ namespace Workflow.DomainService.Nodes.ActionAIAgentV1
                 }
             }
 
+            // Each answered call is one AI credit; a failed one is not counted.
+            if (_billingUsage is not null)
+                await _billingUsage.ReportAiUseAsync(context.TenantId, answered, "blocks-os-workflow-agent").ConfigureAwait(false);
             return NodeExecutionResult.Successful(outputItems);
         }
 

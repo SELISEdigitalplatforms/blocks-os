@@ -61,4 +61,23 @@ describe("buildCreateProjectPayload", () => {
       shortGuid: "abcde",
     }).resources).toEqual([]);
   });
+
+  it("sends the chosen billing plan, and nothing for the default plan", () => {
+    const base = {
+      name: "P",
+      isAcceptBlocksTerms: true,
+      isUseBlocksExclusively: true,
+      environments: [{ value: "dev" }],
+      baseDomain: "blocks.example.com",
+      shortGuid: "abcde",
+    };
+
+    expect(buildCreateProjectPayload({ ...base, billingPlanCode: "starter" }).billingPlanCode).toBe(
+      "starter",
+    );
+    expect("billingPlanCode" in buildCreateProjectPayload({ ...base, billingPlanCode: null })).toBe(
+      false,
+    );
+    expect("billingPlanCode" in buildCreateProjectPayload(base)).toBe(false);
+  });
 });

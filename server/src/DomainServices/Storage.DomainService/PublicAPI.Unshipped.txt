@@ -201,6 +201,8 @@ DomainService.Configuration.PlatformStorageSource.PlatformStorageSource(Microsof
 DomainService.Configuration.PlatformStorageSource.RootScope() -> DomainService.Configuration.StorageConfigScope?
 DomainService.Configuration.PlatformStorageSource.RootTenantId.get -> string?
 DomainService.Configuration.StorageConfigurationProvider.StorageConfigurationProvider(Blocks.Genesis.IKeyValueStore! keyValueStore, DomainService.Configuration.IConfigurationRepository! legacy, DomainService.Configuration.IStorageSecretAccessor! secrets, Microsoft.Extensions.Logging.ILogger<DomainService.Configuration.StorageConfigurationProvider!>! logger, DomainService.Configuration.IPlatformStorageSource? platform) -> void
+DomainService.Configuration.StorageSettings.HostKeyFingerprint.get -> string?
+DomainService.Configuration.StorageSettings.HostKeyFingerprint.set -> void
 DomainService.Configuration.StorageSettings.IsPlatformManaged.get -> bool
 DomainService.Configuration.StorageSettings.IsPlatformManaged.set -> void
 const DomainService.Configuration.PlatformStorageSource.RootTenantIdKey = "RootTenantId" -> string!
@@ -210,3 +212,22 @@ Storage.DomainService.Services.IFileRepository.FindFilesForAccessCheckAsync(Stor
 Storage.DomainService.Services.IFileRepository.GetFilesInfoByIdsAsync(System.Collections.Generic.IReadOnlyCollection<string!>! itemIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Storage.DomainService.Dtos.GetFile!>!>!
 Storage.DomainService.Services.FileRepository.FindFilesForAccessCheckAsync(Storage.DomainService.Storage.GetFilesInfoRequest! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<System.Collections.Generic.IReadOnlyList<Blocks.Genesis.Entities.Data.File!>!>!
 Storage.DomainService.Services.FileRepository.GetFilesInfoByIdsAsync(System.Collections.Generic.IReadOnlyCollection<string!>! itemIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<Storage.DomainService.Dtos.GetFile!>!>!
+Storage.DomainService.Enums.DirectoryOperationStatus.StorageDeleteFailed = 8 -> Storage.DomainService.Enums.DirectoryOperationStatus
+Storage.DomainService.Services.TrashOperationStatus.StorageDeleteFailed = 3 -> Storage.DomainService.Services.TrashOperationStatus
+DomainService.Storage.Services.ISftpConnectionTester
+DomainService.Storage.Services.ISftpConnectionTester.TestAsync(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, System.Net.IPAddress! address, string? expectedHostKeyFingerprint, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Storage.Services.SftpConnectionTestResult!>!
+DomainService.Storage.Services.SftpConnectionTester
+DomainService.Storage.Services.SftpConnectionTester.SftpConnectionTester() -> void
+DomainService.Storage.Services.SftpConnectionTester.TestAsync(Blocks.Genesis.Entities.Data.StorageConfiguration! configuration, System.Net.IPAddress! address, string? expectedHostKeyFingerprint, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<DomainService.Storage.Services.SftpConnectionTestResult!>!
+DomainService.Storage.Services.SftpConnectionTestResult
+DomainService.Storage.Services.SftpConnectionTestResult.SftpConnectionTestResult(DomainService.Storage.Services.SftpConnectionTestStatus status, string? hostKeyFingerprint) -> void
+DomainService.Storage.Services.SftpConnectionTestResult.Status.get -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestResult.HostKeyFingerprint.get -> string?
+DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.Connected = 0 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.ServerNotReached = 1 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.HostKeyRefused = 2 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.LoginRefused = 3 -> DomainService.Storage.Services.SftpConnectionTestStatus
+DomainService.Storage.Services.SftpConnectionTestStatus.FolderNotWritable = 4 -> DomainService.Storage.Services.SftpConnectionTestStatus
+Storage.DomainService.Services.IFileManagementService.DownloadPublicFileAsync(DomainService.Storage.DownloadFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.DownloadFileResponse!>!
+Storage.DomainService.Services.FileManagementService.DownloadPublicFileAsync(DomainService.Storage.DownloadFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.DownloadFileResponse!>!

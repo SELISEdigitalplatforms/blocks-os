@@ -13,10 +13,11 @@ namespace Identifier.DomainService.Projects
         Task<Tenant> GetByDomainAsync(string name);
 
         /// <summary>
-        /// True when a project other than <paramref name="tenantId"/> has an application on
-        /// <paramref name="normalizedDomain"/> (host only, lower case), stored in any of its forms.
+        /// True when a live project other than <paramref name="tenantId"/> has verified the custom domain
+        /// <paramref name="normalizedDomain"/> (host only, lower case), stored in any of its forms. A domain
+        /// that is only added there does not count, and platform hosts are never checked.
         /// </summary>
-        Task<bool> IsDomainUsedByAnotherProjectAsync(string normalizedDomain, string tenantId);
+        Task<bool> IsCustomDomainVerifiedByAnotherProjectAsync(string normalizedDomain, string tenantId);
 
         /// <summary>The live environments in a project group; deleted (disabled) ones are left out.</summary>
         Task<List<Tenant>> GetByGroupIdAsync(string tenantGroupId);
@@ -47,6 +48,12 @@ namespace Identifier.DomainService.Projects
         /// the group's owner rather than to whoever triggered the provisioning.
         /// </summary>
         Task<ProjectPeople?> GetGroupOwnerAsync(string tenantGroupId);
+
+        /// <summary>
+        /// A user's e-mail address from their IAM user record (root <c>Users</c>, by user id: the source of truth), else their
+        /// user name when that is the address; null when the user is unknown or has neither.
+        /// </summary>
+        Task<string?> GetUserEmailAsync(string? userId);
 
         Task InsertPeopleAsync(ProjectPeople projectPeople);
         Task<bool> SaveTenantCertificateAsync(TenantCertificate tenantCertificate);

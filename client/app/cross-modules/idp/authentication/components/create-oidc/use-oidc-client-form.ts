@@ -29,6 +29,7 @@ import {
 } from "./utils";
 import type { OneTimeSecret } from "../one-time-secret-dialog";
 import { maskId } from "../../utils/mask-id.util";
+import { isPublicOidcClient } from "../../utils/public-oidc-client.util";
 
 const I18N_MODULE = "os.idp.create-oidc";
 
@@ -197,6 +198,16 @@ export const useOidcClientForm = ({ itemId, active, onSaved }: UseOidcClientForm
     return false;
   };
 
+  const savedMessage = (saved: ISaveOidcCredentialPayload): string => {
+    if (!isEditMode) return t("CREATE_OIDC.TOAST_CREATED");
+    const stored = existingOidc?.oIDCClientCredential;
+    // Public until now: IAM gives it a secret but returns one on create and rotate only.
+    const becameConfidential = !!stored && isPublicOidcClient(stored) && !isPublicOidcClient(saved);
+    return becameConfidential
+      ? t("CREATE_OIDC.TOAST_UPDATED_ROTATE_FOR_SECRET")
+      : t("CREATE_OIDC.TOAST_UPDATED");
+  };
+
   const onSubmit = async (data: CreateOIDCFormValues) => {
     if (submittingRef.current) return;
     if (!flagRedirectUris(data)) return;
@@ -226,8 +237,7 @@ export const useOidcClientForm = ({ itemId, active, onSaved }: UseOidcClientForm
         showErrorToast({ errors: res.error });
         return;
       }
-      const message = isEditMode ? t("CREATE_OIDC.TOAST_UPDATED") : t("CREATE_OIDC.TOAST_CREATED");
-      showSuccessToast({ description: message });
+      showSuccessToast({ description: savedMessage(payload) });
       // Create is the only time the API returns the secret; list and get never do.
       const createdSecret: OneTimeSecret | null =
         !isEditMode && res.clientSecret

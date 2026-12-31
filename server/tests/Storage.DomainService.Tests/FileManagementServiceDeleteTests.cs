@@ -28,6 +28,7 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
     private const string FileId = "F1";
     private const string TenantId = "tenant-1";
 
+    private readonly Mock<Blocks.Genesis.IMessageClient> _messageClient = new();
     private readonly Mock<IFileRepository> _fileRepository = new();
     private readonly Mock<IStorageServiceFactory> _storageServiceFactory = new();
     private readonly Mock<IFileVersionRepository> _versionRepository = new();
@@ -95,7 +96,7 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
         Mock.Of<IValidator<GetPreSignedUrlForUploadRequest>>(),
         Mock.Of<IValidator<LocalStorageUploadRequest>>(),
         Mock.Of<IValidator<UpdateFileRequest>>(),
-        Mock.Of<Blocks.Genesis.IMessageClient>(),
+        _messageClient.Object,
         _accessResolver.Object,
         _accessRepository.Object,
         Mock.Of<IUploadKeyRouter>(),
@@ -544,8 +545,37 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
         response.IsSuccess.Should().BeTrue();
         _storageService.Verify(s => s.DeleteFileAsync($"{TenantId}/{FileId}"), Times.Once);
         _storageService.Verify(s => s.TryDeleteFileAsync(It.IsAny<string>()), Times.Never);
-        _versionRepository.Verify(r => r.GetVersionKeysAsync(It.IsAny<string>()), Times.Never);
+        // One read of the keys, to keep what a copy still uses; an older file without keys needs no shared-key query.
+        _versionRepository.Verify(r => r.GetVersionKeysAsync(FileId), Times.Once);
+        _versionRepository.Verify(
+            r => r.GetKeysReferencedByOtherFilesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>()), Times.Never);
         ShouldHaveCleanedUp(file);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_sftp_delete_is_reported_as_it_ended_and_announced_only_when_the_file_is_gone(bool deleted)
+    {
+        _storageStrategy = "SftpStorage";
+        var file = GivenFile("local.txt");
+        _storageService.Setup(s => s.DeleteFileAsync(It.IsAny<string>())).ReturnsAsync(deleted);
+
+        var response = await CreateSut().DeleteFileAsync(
+            new DeleteFileRequest { FileId = FileId, Permanent = true, EventQueueName = "deleted-files" });
+
+        response.IsSuccess.Should().Be(deleted);
+        _messageClient.Verify(
+            m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<DeleteFileRequest>>()), deleted ? Times.Once : Times.Never);
+        if (deleted)
+        {
+            ShouldHaveCleanedUp(file);
+        }
+        else
+        {
+            response.Errors.Should().Equal(new Dictionary<string, string> { ["SftpStorage"] = "file_delete_from_sftp_failed" });
+            ShouldNotHaveCleanedUp();
+        }
     }
 
     // C11
@@ -576,5 +606,44 @@ public sealed class FileManagementServiceDeleteTests : IDisposable
         _versionRepository.Verify(r => r.GetKeysReferencedByOtherFilesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>()), Times.Never);
         _deletedKeys.Should().BeEmpty();
         ShouldHaveCleanedUp(file);
+    }
+
+    [Theory]
+    [InlineData("Own", "Viewed", "Own")]        // the console sends the configuration being viewed
+    [InlineData("Own", null, "Own")]
+    [InlineData("Removed", "Viewed", "Viewed")] // the file's configuration no longer exists
+    [InlineData(null, "Viewed", "Viewed")]      // an older file without a stored configuration
+    [InlineData(null, null, "Default")]
+    public async Task A_file_is_deleted_from_the_configuration_it_was_stored_with(string? stored, string? requested, string expected)
+    {
+        var configurations = new[] { "Own", "Viewed", "Default" }
+            .ToDictionary(name => name, name => new StorageConfiguration { Name = name, StorageStrategy = "Azure" });
+        _configurationProvider
+            .Setup(r => r.GetByNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string name, CancellationToken _) => configurations.GetValueOrDefault(name));
+        var file = GivenFile("a.txt");
+        file.ConfigurationName = stored;
+
+        var response = await CreateSut().DeleteFileAsync(
+            new DeleteFileRequest { FileId = FileId, ConfigurationName = requested, Permanent = true });
+
+        response.IsSuccess.Should().BeTrue();
+        _storageServiceFactory.Verify(f => f.GetStorageService(configurations[expected]), Times.Once);
+        _storageServiceFactory.VerifyNoOtherCalls();
+        ShouldHaveCleanedUp(file);
+    }
+
+    [Fact]
+    public async Task Nothing_is_deleted_when_the_files_configuration_is_gone_and_no_other_is_named()
+    {
+        _configurationProvider
+            .Setup(r => r.GetByNameAsync("Removed", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StorageConfiguration?)null);
+        GivenFile("a.txt").ConfigurationName = "Removed";
+
+        var response = await DeletePermanently();
+
+        response.Errors.Should().ContainKey("Configuration");
+        ShouldNotHaveCleanedUp();
     }
 }

@@ -1,13 +1,15 @@
+using Api.Composition.Data;
 using Blocks.Genesis;
 using Microsoft.AspNetCore.Mvc;
 using DomainService.Storage;
+using Storage.DomainService.Utilities;
 using StorageDriver;
 
 namespace Api.Controllers.Logic
 {
     /// <summary>
-    /// The pre-signed URL flow for uploads and downloads, routed as <c>/api/Storage/{action}</c>. File bytes
-    /// never pass through this API — callers get a URL and talk to the provider directly. Storage-provider
+    /// The pre-signed URL flow for uploads and downloads, routed as <c>/api/Storage/{action}</c>. Callers get a URL
+    /// and talk to the provider directly; only SFTP storage, which has no such URL, takes the file here. Storage-provider
     /// configuration lives in blocks-os (<c>/Storage/Save|Gets|Get|Delete</c>); logic only reads it.
     /// </summary>
     [ApiController]
@@ -32,6 +34,21 @@ namespace Api.Controllers.Logic
         {
 
             return await _storageDriverService.GetPerSignedUrlForUploadAsync(request);
+        }
+
+        /// <summary>
+        /// <c>POST</c> — uploads a file to SFTP storage, which has no pre-signed URL: <see cref="GetPreSignedUrlForUpload"/>
+        /// answers <c>pre_signed_upload_not_supported</c> for it. The same limits as blocks-data's own upload route. Not a
+        /// root console endpoint: a project's files are uploaded in the project.
+        /// </summary>
+        [HttpPost]
+        [ProtectedEndPoint("blocks-logic::storage-file::manage")]
+        [RequestSizeLimit(Constants.LocalUploadMaxRequestBodyInBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = Constants.LocalUploadMaxRequestBodyInBytes)]
+        [RequestBodyTooLargeFilter]
+        public async Task<LocalStorageUploadResponse> UploadFileToLocalStorage([FromForm] LocalStorageUploadRequest request)
+        {
+            return await _storageDriverService.UploadFileToLocalStorageAsync(request);
         }
 
         /// <summary>

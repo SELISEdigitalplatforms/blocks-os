@@ -110,6 +110,22 @@ public sealed class StorageConfigTransferItemsTests
     }
 
     [Fact]
+    public async Task The_sftp_host_key_fingerprint_is_exported_and_imported_and_kept_when_a_file_has_none()
+    {
+        const string fingerprint = "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8";
+        _storage.Setup(s => s.GetAllAsync()).ReturnsAsync(
+            [new StorageConfigurationResponse { ItemId = "f1", Name = "Ftp", StorageStrategy = "SftpStorage", HostKeyFingerprint = fingerprint }]);
+        var exported = (await Sut().ExportAsync(null, CancellationToken.None)).Single();
+        var existing = (await Sut().FindAsync(["Ftp"], CancellationToken.None))[0];
+
+        await Sut().CreateAsync((JsonObject)exported.DeepClone(), CancellationToken.None);
+        exported.Remove("hostKeyFingerprint");
+        await Sut().UpdateAsync(existing, exported, CancellationToken.None);
+
+        _saved.Select(r => r.HostKeyFingerprint).Should().Equal(fingerprint, null);
+    }
+
+    [Fact]
     public async Task A_create_without_credentials_is_refused_naming_the_field()
     {
         _storage.Setup(s => s.SaveAsync(It.IsAny<SaveStorageConfigurationRequest>()))

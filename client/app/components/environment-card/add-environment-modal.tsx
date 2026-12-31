@@ -3,7 +3,8 @@ import { Checkbox } from "@/components/ui-kits/checkbox/checkbox";
 import { Button } from "@/components/ui-kits/button/button";
 import { useCreateProject } from "@/hooks/use-project";
 import { environmentOptions } from "@/constants/environment-options";
-import { isErrorWithErrors, showErrorToast } from "@seliseblocks/genesis-os/utils";
+import { isErrorWithErrors } from "@seliseblocks/genesis-os/utils";
+import { showErrorToast } from "@/hooks/use-toast";
 import { useT } from "@seliseblocks/genesis-os";
 function shortGuidGenerator(length: number): string {
   const letters = "abcdefghijklmnopqrstuvwxyz";

@@ -219,6 +219,23 @@ describe.each(cases)("$label preview", ({ label, Component, copy, update }) => {
   });
 });
 
+describe("help line", () => {
+  const withConfirmation = ["Signup", "Forgot Password", "Reset Password", "Activation"];
+
+  it.each(cases)(
+    "$label preview shows it only if the page has a confirmation",
+    ({ label, Component }) => {
+      const input = props("light");
+      input.template.pages.shared.helpPrompt = "Stuck?";
+      input.template.pages.shared.supportLinkText = "Ask our team";
+      render(<Component {...input} />);
+      const expected = withConfirmation.includes(label) ? 1 : 0;
+      expect(screen.queryAllByText("Stuck?")).toHaveLength(expected);
+      expect(screen.queryAllByText("Ask our team")).toHaveLength(expected);
+    },
+  );
+});
+
 describe("optional page preview copy", () => {
   it("places signup consent immediately above Create Account", () => {
     render(<OidcSignupPreview {...props("light")} />);

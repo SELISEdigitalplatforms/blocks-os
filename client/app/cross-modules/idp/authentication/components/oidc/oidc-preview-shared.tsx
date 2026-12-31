@@ -1,5 +1,5 @@
 import { useEffect, useState, type ElementType, type ReactNode } from "react";
-import { ArrowRight, Eye, Monitor, Moon, Sun } from "lucide-react";
+import { ArrowRight, Eye, HelpCircle, Monitor, Moon, Sun } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Separator } from "@/components/ui-kits/separator/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
@@ -240,6 +240,15 @@ export const PreviewSuccess = ({ title, subtitle }: { title: string; subtitle: s
     <p className="text-sm font-semibold text-(--success)">{title}</p>
     <p className="text-xs text-(--muted)">{subtitle}</p>
   </div>
+);
+
+/** The help line blocks-iam shows at the bottom of the confirmation pages, so it goes with `PreviewSuccess`. */
+export const PreviewSupport = ({ template }: { template: IOidcUiTemplate }) => (
+  <p className="mt-3 flex items-center gap-1.5 text-xs text-(--muted)">
+    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-(--accent)" aria-hidden />
+    {template.pages.shared.helpPrompt}{" "}
+    <span className="font-medium text-(--accent)">{template.pages.shared.supportLinkText}</span>
+  </p>
 );
 
 export const useResolvedPreviewTheme = (mode: OidcPreviewThemeMode): OidcPreviewTheme => {

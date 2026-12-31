@@ -243,6 +243,30 @@ namespace Identifier.DomainService.Tests.Services
         }
 
         [Fact]
+        public async Task ConfigureDomainWithProgressAsync_DomainVerifiedByAnotherProject_IsRefused_AndReleasesTheHost()
+        {
+            using var _ = new BlocksTestContext(tenantId: "t1");
+            GivenApplications(new Applications { Domain = "https://taken-setup.example.com", CookieDomain = "example.com" });
+            _projectRepo.Setup(r => r.IsCustomDomainVerifiedByAnotherProjectAsync("taken-setup.example.com", "t1")).ReturnsAsync(true);
+            var progress = new List<DomainSetupProgress>();
+
+            // Twice: a refusal that kept the host locked would answer "setup_in_progress" the second time.
+            for (var run = 0; run < 2; run++)
+            {
+                var response = await Service().ConfigureDomainWithProgressAsync(
+                    new ConfigureDomainRequest { CookieDomain = "taken-setup.example.com" },
+                    p => { progress.Add(p); return Task.CompletedTask; });
+
+                response.IsSuccess.Should().BeFalse();
+                response.Errors.Should().ContainSingle().Which.Key.Should().Be("domain_in_use");
+            }
+
+            progress.Should().BeEmpty();
+            _blocksSecret.VerifyGet(s => s.SshHost, Times.Never);
+            _projectRepo.Verify(r => r.UpdateProjectAsync(It.IsAny<Tenant>()), Times.Never);
+        }
+
+        [Fact]
         public async Task ConfigureDomainWithProgressAsync_UnresolvableDomain_ReportsFailedDnsStep()
         {
             using var _ = new BlocksTestContext(tenantId: "t1");
