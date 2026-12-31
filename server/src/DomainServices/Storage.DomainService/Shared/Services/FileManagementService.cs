@@ -47,6 +47,7 @@ namespace Storage.DomainService.Services
         private readonly IUploadVerificationService _uploadVerificationService;
 
         private const string ConfigurationNotFound = "configuration_not_found";
+        private const string ConfigurationNotSftp = "configuration_is_not_sftp";
 
         public FileManagementService( // NOSONAR S107 — DI-resolved public constructor (Api, StorageDriver consumers); a parameter object would change that public surface
             IFileRepository fileRepository,
@@ -1335,10 +1336,10 @@ namespace Storage.DomainService.Services
 
         private async Task<LocalStorageUploadResponse> HandleExistingFileForLocalStorageAsync(LocalStorageUploadRequest request, File existingFile)
         {
-            var configuration = await GetLocalStorageConfiguration(request.ConfigurationName);
+            var (configuration, configurationError) = await GetLocalStorageConfiguration(request.ConfigurationName);
             if (configuration == null)
             {
-                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", ConfigurationNotFound);
+                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", configurationError);
             }
 
             if (ValidateLocalFileSize(request, configuration) is { } sizeError)
@@ -1376,10 +1377,10 @@ namespace Storage.DomainService.Services
             if (string.IsNullOrEmpty(request.ItemId))
                 request.ItemId = Guid.NewGuid().ToString();
 
-            var configuration = await GetLocalStorageConfiguration(request.ConfigurationName);
+            var (configuration, configurationError) = await GetLocalStorageConfiguration(request.ConfigurationName);
             if (configuration == null)
             {
-                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", ConfigurationNotFound);
+                return CreateErrorResponse<LocalStorageUploadResponse>("Configuration", configurationError);
             }
 
             if (ValidateLocalFileSize(request, configuration) is { } sizeError)
@@ -1420,10 +1421,10 @@ namespace Storage.DomainService.Services
                 return CreateErrorResponse<DownloadFileResponse>("download_url", "invalid");
             }
 
-            var configuration = await GetLocalStorageConfiguration(request.ConfigurationName);
+            var (configuration, configurationError) = await GetLocalStorageConfiguration(request.ConfigurationName);
             if (configuration == null)
             {
-                return CreateErrorResponse<DownloadFileResponse>("Configuration", ConfigurationNotFound);
+                return CreateErrorResponse<DownloadFileResponse>("Configuration", configurationError);
             }
             var context = BlocksContext.GetContext();
             var tenantId = context?.TenantId ?? string.Empty;
@@ -1475,16 +1476,20 @@ namespace Storage.DomainService.Services
             };
         }
 
-        private async Task<StorageConfiguration?> GetLocalStorageConfiguration(string? configurationName)
+        /// <summary>
+        /// The named SFTP configuration. A name that is unknown, or that belongs to another provider, is an error and never
+        /// another configuration: the file would silently go to, or be looked for on, a different server. Only without a
+        /// name (older links and callers) is the project's first SFTP configuration used.
+        /// </summary>
+        private async Task<(StorageConfiguration? Configuration, string Error)> GetLocalStorageConfiguration(string? configurationName)
         {
-            // Retrieve configuration (custom first, fallback to default sftp)
-            var configuration = !string.IsNullOrEmpty(configurationName)
-                ? await _configurationProvider.GetByNameAsync(configurationName)
-                : null;
+            if (string.IsNullOrWhiteSpace(configurationName))
+                return (await _configurationProvider.GetByStrategyAsync("SftpStorage"), ConfigurationNotFound);
 
-            configuration ??= await _configurationProvider.GetByStrategyAsync("SftpStorage");
-
-            return configuration;
+            var configuration = await _configurationProvider.GetByNameAsync(configurationName);
+            return configuration is null || IsLocalStorage(configuration)
+                ? (configuration, ConfigurationNotFound)
+                : (null, ConfigurationNotSftp);
         }
 
         /// <summary>
