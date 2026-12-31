@@ -87,35 +87,37 @@ export const ImportSourceStep = ({
     localError ?? (zip.error ? scmErrorMessage(zip.error, t("TRANSFER.REVIEW_FAILED")) : null);
 
   return (
-    <div className="flex flex-col gap-4">
-      <ZipPicker
-        file={file}
-        onFile={(picked, error) => {
-          setFile(picked);
-          setLocalError(error);
-          zip.reset();
-        }}
-      />
-      {refusal && (
-        <p
-          role="alert"
-          className="flex items-start gap-2 rounded-md border border-error/30 bg-error/10 px-3 py-2 text-sm text-error"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{refusal}</span>
-        </p>
-      )}
-      {file && !refusal && (
-        <p className="flex items-center gap-2 text-sm text-medium-emphasis">
-          <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
-          <span className="font-mono">{file.name}</span>
-        </p>
-      )}
-      <div className="flex flex-col gap-1 rounded-md bg-muted px-3.5 py-3 text-xs text-medium-emphasis">
-        <span className="font-semibold text-high-emphasis">{t("TRANSFER.BEFORE_TITLE")}</span>
-        <span>{t("TRANSFER.BEFORE_1")}</span>
-        <span>{t("TRANSFER.BEFORE_2")}</span>
-        <span>{t("TRANSFER.BEFORE_3")}</span>
+    <div className="flex min-h-0 flex-col gap-4">
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+        <ZipPicker
+          file={file}
+          onFile={(picked, error) => {
+            setFile(picked);
+            setLocalError(error);
+            zip.reset();
+          }}
+        />
+        {refusal && (
+          <p
+            role="alert"
+            className="flex items-start gap-2 rounded-md border border-error/30 bg-error/10 px-3 py-2 text-sm text-error"
+          >
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{refusal}</span>
+          </p>
+        )}
+        {file && !refusal && (
+          <p className="flex items-center gap-2 text-sm text-medium-emphasis">
+            <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+            <span className="font-mono">{file.name}</span>
+          </p>
+        )}
+        <div className="flex flex-col gap-1 rounded-md bg-muted px-3.5 py-3 text-xs text-medium-emphasis">
+          <span className="font-semibold text-high-emphasis">{t("TRANSFER.BEFORE_TITLE")}</span>
+          <span>{t("TRANSFER.BEFORE_1")}</span>
+          <span>{t("TRANSFER.BEFORE_2")}</span>
+          <span>{t("TRANSFER.BEFORE_3")}</span>
+        </div>
       </div>
       <div className="flex justify-end gap-2 border-t pt-4">
         <Button variant="outline" onClick={onCancel}>

@@ -124,7 +124,7 @@ export const ImportDoneStep = ({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-col gap-4">
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 place-items-center rounded-full bg-success/10">
           <Check className="h-5 w-5 text-success" aria-hidden="true" />
@@ -134,46 +134,48 @@ export const ImportDoneStep = ({
           <span className="text-sm text-medium-emphasis">{t("TRANSFER.DONE_TEXT")}</span>
         </div>
       </div>
-      <ul className="divide-y rounded-lg border text-sm">
-        <li className="flex flex-wrap gap-2.5 px-3 py-2.5">
-          <strong>
-            {t("TRANSFER.FILES_COUNT", { count: result.added + result.changed + result.removed })}
-          </strong>
-          <span className="text-medium-emphasis">
-            {t("TRANSFER.DONE_FILES", {
-              added: result.added,
-              changed: result.changed,
-              removed: result.removed,
-              resolved: result.conflictsResolved,
-            })}
-          </span>
-        </li>
-        <li className="flex flex-wrap gap-2.5 px-3 py-2.5">
-          <strong>{t("TRANSFER.PACKAGES_COUNT", { count: result.packages.length })}</strong>
-          <span className="text-medium-emphasis">{result.packages.join(", ")}</span>
-        </li>
-        {kept.length > 0 && (
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+        <ul className="shrink-0 divide-y rounded-lg border text-sm">
           <li className="flex flex-wrap gap-2.5 px-3 py-2.5">
-            <strong>{t("TRANSFER.KEPT")}</strong>
-            <span className="break-all text-medium-emphasis">{kept.join(" · ")}</span>
+            <strong>
+              {t("TRANSFER.FILES_COUNT", { count: result.added + result.changed + result.removed })}
+            </strong>
+            <span className="text-medium-emphasis">
+              {t("TRANSFER.DONE_FILES", {
+                added: result.added,
+                changed: result.changed,
+                removed: result.removed,
+                resolved: result.conflictsResolved,
+              })}
+            </span>
           </li>
+          <li className="flex flex-wrap gap-2.5 px-3 py-2.5">
+            <strong>{t("TRANSFER.PACKAGES_COUNT", { count: result.packages.length })}</strong>
+            <span className="text-medium-emphasis">{result.packages.join(", ")}</span>
+          </li>
+          {kept.length > 0 && (
+            <li className="flex flex-wrap gap-2.5 px-3 py-2.5">
+              <strong>{t("TRANSFER.KEPT")}</strong>
+              <span className="break-all text-medium-emphasis">{kept.join(" · ")}</span>
+            </li>
+          )}
+        </ul>
+        {todos.length > 0 && (
+          <section className="flex shrink-0 flex-col gap-2">
+            <h3 className="text-sm font-semibold">{t("TRANSFER.BEFORE_DEPLOY")}</h3>
+            <ol className="flex flex-col gap-2">
+              {todos.map((item, index) => (
+                <Todo
+                  key={`${item.kind}:${"name" in item ? item.name : ""}:${"path" in item ? item.path : ""}:${"functionId" in item ? item.functionId : ""}`}
+                  item={item}
+                  index={index}
+                  onClose={onClose}
+                />
+              ))}
+            </ol>
+          </section>
         )}
-      </ul>
-      {todos.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold">{t("TRANSFER.BEFORE_DEPLOY")}</h3>
-          <ol className="flex flex-col gap-2">
-            {todos.map((item, index) => (
-              <Todo
-                key={`${item.kind}:${"name" in item ? item.name : ""}:${"path" in item ? item.path : ""}:${"functionId" in item ? item.functionId : ""}`}
-                item={item}
-                index={index}
-                onClose={onClose}
-              />
-            ))}
-          </ol>
-        </section>
-      )}
+      </div>
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="text-xs text-medium-emphasis">{t("TRANSFER.UNDO")}</span>
         <span className="ml-auto flex gap-2">

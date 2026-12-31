@@ -19,4 +19,12 @@ describe("SplitDiff", () => {
       expect(element.getAttribute("class")).not.toMatch(LIGHT_ONLY);
     }
   });
+
+  it("shows a new file in one column", () => {
+    const { container } = renderWithProviders(<SplitDiff before={null} after={"a\nb"} />);
+
+    expect(screen.getByText("@@ -0,0 +1,2 @@")).toHaveClass("col-span-2");
+    expect(screen.getByText("a")).toHaveClass("bg-success/10");
+    expect(container.querySelectorAll(".border-l")).toHaveLength(0);
+  });
 });
