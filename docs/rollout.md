@@ -354,3 +354,358 @@ done once per environment (dev, stg, prod) before the feature is used there:
 `blocks_uds_import_export_listener`, heavy-job gate `SchemaDataExport`, at most `Worker:HeavyJobs:SchemaDataExport:Max`
 jobs at once per worker process, default 2). A worker without the new consumer drops the event: the user gets no file
 and no notification for exports started in that window.
+
+## Feature rollout: API Verification (#633, story #617 phase 3)
+
+Captcha and MFA per named API. The code never writes the feature, the permissions or the catalog: **a person with
+database access adds them, only by adding**, first on dev, then on stg, then on prod. Steps 2, 4 and 5 are that person's.
+
+| # | Step | Check |
+|---|---|---|
+| 1 | `SeliseBlocks.Genesis.OS` 4.7.9 (blocks-genesis-net#255) is published and blocks-iam#819 is deployed in this environment | blocks-iam runs the new Genesis version |
+| 2 | Add the seed below: the feature and the three endpoint entries in `project-feature-guards:blocks-os-net-react`, then the three permission rows in the root tenant, in every existing environment (`db-scripts/seed-tenant-permissions.js`, first as a dry run) and in the template for new environments. Compare before and after | Only additions; every existing feature, group and row is unchanged. The project access page lists API Verification. After the deployment the API log does not name the rule APIs as missing |
+| 3 | Check that the blocks-os API has `BLOCKS_IAM_BASE_URL` for this environment, then deploy blocks-os | The API starts; the list is empty; existing calls work |
+| 4 | Compare the 19 blocks-os names below with the 23 names of the blocks-iam#819 table, ignoring case | No name appears twice |
+| 5 | Add the catalog under the root key `api-verification-apis` (below) | API Verification lists 19 blocks-os APIs and the 23 blocks-iam APIs |
+| 6 | Check the menu and the page as an owner, a member with only `view`, a member with `view` and `save`, and a member who holds only Permissions | Change; view only; change, but not the last check off; no entry |
+| 7 | On dev: with a normal test user, a working captcha and MFA, protect one API of each service (blocks-iam: `iam.user.deactivate`), call it without and with the values, repeat the last call. Run a workflow with the IAM user step against the blocks-iam API with "Background work" off, then on. Delete both rules | `403`, success, `403` for the repeated call. The workflow is refused with `background_not_allowed`, then succeeds. After deletion the calls work as before within 1 minute |
+
+The menu entry ships with step 3. On stg and prod, deploy this only when a person is ready to do step 5 right after it.
+
+**Feature** (one new entry in `features` of the root document `project-feature-guards:blocks-os-net-react`; copy
+`group` exactly from the existing entry `captcha` and `order` from the existing entry `mfa`):
+
+```json
+{ "id": "api-verification", "label": "API Verification", "group": "<group of captcha>", "order": <order of mfa>,
+  "operations": [
+    { "id": "view", "label": "View settings" },
+    { "id": "save", "label": "Switch checks and options on or off" },
+    { "id": "delete", "label": "Switch off the last check" }
+  ] }
+```
+
+**Endpoints** (three new entries in `endpoints` of the same document):
+
+```json
+"blocks-os::api-verification::view": ["api-verification::view"],
+"blocks-os::api-verification::save": ["api-verification::save"],
+"blocks-os::api-verification::delete": ["api-verification::delete"]
+```
+
+**Permissions** (three new rows of type `Endpoint` in `Permissions`; roles, organizations and the other fields copied
+from the named row; new ID, name and description; existing rows unchanged):
+
+| `Resource` of the new row | Same roles and organizations as |
+|---|---|
+| `blocks-os::api-verification::view` | `blocks-os::secret-config::get` |
+| `blocks-os::api-verification::save` | `blocks-os::secret-config::save` |
+| `blocks-os::api-verification::delete` | `blocks-os::secret-config::delete` |
+
+**Catalog** (root database, `KeyValueStores`, key `api-verification-apis`, in the same document form as the key
+`actions`; this is its value):
+
+```json
+{
+  "apis": [
+    {
+      "name": "os.secret.get-value",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.get-values",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.set",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.set-many",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.update",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.rotate",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.delete",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.purge",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.secret.update-access",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.object.share",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.object.share-many",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.object.grant-access",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.object.update-access",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.object.revoke-access",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.object.delete-from-trash",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.download.prepare",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.directory.delete",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.mail.send",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "os.mail.send-to-any",
+      "service": "blocks-os-net-react",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.list",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.create",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.update",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.activate",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.deactivate",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.import",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.reset-password",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.update-access",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.revoke-access",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.user.change-roles",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.account.update",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.account.change-password",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.session.revoke",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.role.update",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.role.archive",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.permission.create",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.permission.update",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.permission.archive",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.organization.create",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.organization.update",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.signup-link.create",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.signup-link.revoke",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    },
+    {
+      "name": "iam.signup-link.revoke-by-configuration",
+      "service": "blocks-iam",
+      "supportsCaptcha": true,
+      "supportsMfa": true,
+      "isPublic": false
+    }
+  ]
+}
+```
+
+**Rollback:** delete the rules on the page; within 1 minute all calls work as before. Then deploy the previous version
+if needed; it ignores the collection `ApiVerificationRules`, the catalog, the feature, its endpoint entries and the
+permission rows, which can stay. While blocks-iam still runs the new version, rules for blocks-iam APIs stay active, so
+delete them before the rollback.
