@@ -190,7 +190,7 @@ namespace Api.Tests.Logic.Controllers
         [Fact]
         public void NewLogicPermissionListIsComplete()
         {
-            NewLogicPermissions().Should().HaveCount(61, "the Blocks Event Trigger catalog endpoints (5) were replaced by the two Actions reads, 2026-11-04, and Workflow/ManualRun was added (#164)");
+            NewLogicPermissions().Should().HaveCount(62, "the Blocks Event Trigger catalog endpoints (5) were replaced by the two Actions reads, 2026-11-04, Workflow/ManualRun was added (#164), and Storage/UploadFileToLocalStorage was added (#631)");
             NewLogicPermissions().Select(r => (string)r[2]).Distinct().Should().HaveCount(16, "Actions/GetForFunction uses the seeded function::read, 2026-11-04");
         }
 
