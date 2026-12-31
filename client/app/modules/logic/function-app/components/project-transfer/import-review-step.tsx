@@ -252,7 +252,7 @@ export const ImportReviewStep = ({
       tab === "conflicts" ? preview.files.filter((file) => file.conflict) : preview.files;
     if (files.length === 0)
       return (
-        <p className="text-sm text-medium-emphasis">
+        <p className="m-auto text-sm text-medium-emphasis">
           {t(tab === "conflicts" ? "TRANSFER.NO_CONFLICTS" : "TRANSFER.NO_FILES")}
         </p>
       );

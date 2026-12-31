@@ -93,7 +93,7 @@ export const ImportDialog = ({ onClose }: Readonly<{ onClose: () => void }>) => 
           "grid-cols-[minmax(0,1fr)]",
           reviewing
             ? "flex h-[92vh] max-w-[min(1400px,96vw)] flex-col gap-0 p-0"
-            : "max-h-[92vh] max-w-2xl overflow-auto",
+            : "flex max-h-[92vh] max-w-2xl flex-col",
         )}
       >
         <DialogTitle className={cn((reviewing || !!result) && "sr-only")}>
