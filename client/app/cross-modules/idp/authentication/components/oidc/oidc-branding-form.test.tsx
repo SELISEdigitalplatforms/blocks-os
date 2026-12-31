@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   getPresignedUrl: vi.fn(),
   uploadFile: vi.fn(),
   completeUpload: vi.fn(),
+  uploadToSftp: vi.fn(),
   getFileByFileId: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
@@ -36,7 +37,10 @@ vi.mock("@blocks-storage/hooks/use-storage-file", () => ({
   useCompleteUpload: () => ({ mutateAsync: h.completeUpload }),
 }));
 vi.mock("@blocks-storage/services/storage.service", () => ({
-  storageService: { file: { getFileByFileId: h.getFileByFileId } },
+  storageService: {
+    file: { getFileByFileId: h.getFileByFileId },
+    uploadPublicFileToSftp: h.uploadToSftp,
+  },
 }));
 vi.mock("@/hooks/use-toast", () => ({
   showErrorToast: h.showErrorToast,
@@ -811,6 +815,39 @@ describe("OidcBrandingForm", { timeout: 15_000 }, () => {
       "https://cdn.example.com/dark.png",
     );
   });
+
+  it.each([true, false])(
+    "uploads a logo through the server to SFTP storage (stored: %s)",
+    async (stored) => {
+      h.getPresignedUrl.mockResolvedValue({
+        isSuccess: false,
+        errors: { StorageStrategy: "pre_signed_upload_not_supported" },
+      });
+      h.uploadToSftp.mockResolvedValue({ isSuccess: stored, fileId: "sftp-1", errors: null });
+      const url =
+        "https://os.example.com/api/data/files/public-file?ConfigurationName=Default&signature=v2.x";
+      h.getFileByFileId.mockResolvedValue({ url });
+      const user = userEvent.setup();
+      await renderForm();
+      const logo = new File(["x"], "light.png", { type: "image/png" });
+      await user.upload(
+        document.getElementById("client-logo-upload-light") as HTMLInputElement,
+        logo,
+      );
+
+      await act(async () => latestActions().onSave());
+
+      expect(h.uploadToSftp).toHaveBeenCalledWith(logo, "t1");
+      expect(h.uploadFile).not.toHaveBeenCalled();
+      if (stored) {
+        expect(h.getFileByFileId).toHaveBeenCalledWith({ itemId: "sftp-1", projectKey: "t1" });
+        expect(h.saveTemplate.mock.calls[0][0].branding.logoUrlLight).toBe(url);
+      } else {
+        expect(h.saveTemplate).not.toHaveBeenCalled();
+        expect(h.showErrorToast).toHaveBeenCalled();
+      }
+    },
+  );
 
   it("H3: an only-light logo resolves for both preview modes until a dark logo is set", async () => {
     const withLogo = structuredClone(DEFAULT_OIDC_UI_TEMPLATE);

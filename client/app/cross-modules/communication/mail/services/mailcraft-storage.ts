@@ -1,6 +1,7 @@
 import type { Asset, StorageProvider } from "@seliseblocks/mailcraft";
 import { tStatic } from "@seliseblocks/genesis-os";
 import { ModuleName } from "@/constants/modules.constants";
+import { needsSftpUpload } from "@blocks-storage/models/storage.model";
 import { storageService } from "@blocks-storage/services/storage.service";
 
 const PAGE_SIZE = 24;
@@ -119,11 +120,18 @@ export function createMailcraftStorageProvider(
         parentDirectoryId,
         moduleName: ModuleName.IAMCloud,
       });
-      if (!presigned?.isSuccess) {
+      let fileId = presigned?.fileId;
+      if (presigned && needsSftpUpload(presigned)) {
+        const stored = await storageService.uploadPublicFileToSftp(file, projectKey);
+        if (!stored.isSuccess) {
+          throw new Error(tStatic("os.communication.mail", "MAILCRAFT_STORAGE.SFTP_UPLOAD_FAILED"));
+        }
+        fileId = stored.fileId;
+      } else if (presigned?.isSuccess) {
+        await storageService.uploadFile({ url: presigned.uploadUrl, file });
+      } else {
         throw new Error(tStatic("os.communication.mail", "MAILCRAFT_STORAGE.UPLOAD_URL_FAILED"));
       }
-
-      await storageService.uploadFile({ url: presigned.uploadUrl, file });
 
       if (presigned.uploadCompletionRequired) {
         const completion = await storageService.file.completeUpload({
@@ -138,9 +146,9 @@ export function createMailcraftStorageProvider(
         }
       }
 
-      rememberFileId(projectKey, presigned.fileId);
+      rememberFileId(projectKey, fileId);
       const saved = await storageService.file.getFileByFileId({
-        itemId: presigned.fileId,
+        itemId: fileId,
         projectKey,
       });
 

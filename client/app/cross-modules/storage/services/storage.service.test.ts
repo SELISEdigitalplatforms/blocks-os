@@ -106,6 +106,28 @@ describe("StorageService", () => {
       );
     });
 
+    it("sends a public file to the Default storage in the form the server accepts", async () => {
+      vi.mocked(http.post).mockResolvedValue({ isSuccess: true, fileId: "f1", errors: null });
+      const file = new File(["content"], "logo.png", { type: "image/png" });
+
+      await service.uploadPublicFileToSftp(file, "project-key");
+
+      const [url, body] = vi.mocked(http.post).mock.calls.at(-1)!;
+      expect(url).toBe(STORAGE_FILE_ENDPOINTS.UPLOAD_TO_LOCAL_STORAGE);
+      const { File: sent, ...fields } = Object.fromEntries(body as FormData);
+      expect((sent as File).name).toBe("logo.png");
+      expect(fields).toEqual({
+        Name: "logo.png",
+        ProjectKey: "project-key",
+        ConfigurationName: "Default",
+        AccessModifier: "Public",
+        ParentDirectoryId: "",
+        MetaData: "{}",
+        // An empty value would be refused as missing.
+        Tags: "[]",
+      });
+    });
+
     it("should handle API errors", async () => {
       vi.mocked(http.post).mockRejectedValue(new Error("Local storage upload failed"));
 

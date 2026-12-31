@@ -78,6 +78,7 @@ namespace Api.Tests.Logic.Controllers
         public static IEnumerable<object[]> NewLogicPermissions() => new[]
         {
             Row(typeof(StorageController), "GetPreSignedUrlForUpload", L + "storage-file::manage"),
+            Row(typeof(StorageController), "UploadFileToLocalStorage", L + "storage-file::manage"),
             Row(typeof(StorageController), "CompleteUpload", L + "storage-file::manage"),
             Row(typeof(StorageController), "GetFile", L + "storage-file::read"),
             Row(typeof(StorageController), "GetFiles", L + "storage-file::read"),

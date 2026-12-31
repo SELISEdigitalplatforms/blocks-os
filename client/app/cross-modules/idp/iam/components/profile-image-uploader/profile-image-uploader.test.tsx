@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   preSigned: vi.fn(),
   upload: vi.fn(),
   completeUpload: vi.fn(),
+  uploadToSftp: vi.fn(),
   updateUser: vi.fn(),
   getFileByFileId: vi.fn(),
   invalidateQueries: vi.fn(),
@@ -19,7 +20,10 @@ vi.mock("@blocks-storage/hooks/use-storage-file", () => ({
   useCompleteUpload: () => ({ mutateAsync: h.completeUpload }),
 }));
 vi.mock("@blocks-storage/services/storage.service", () => ({
-  storageService: { file: { getFileByFileId: (...a: unknown[]) => h.getFileByFileId(...a) } },
+  storageService: {
+    file: { getFileByFileId: (...a: unknown[]) => h.getFileByFileId(...a) },
+    uploadPublicFileToSftp: h.uploadToSftp,
+  },
 }));
 vi.mock("@blocks-idp/iam/hooks/use-user", () => ({
   useGetUserById: () => ({ data: h.userByIdData }),
@@ -127,6 +131,40 @@ describe("ProfileImageUploader", () => {
     expect(h.preSigned).not.toHaveBeenCalled();
     expect(input.value).toBe("");
   });
+
+  it.each([true, false])(
+    "uploads through the server to SFTP storage (stored: %s)",
+    async (stored) => {
+      h.preSigned.mockResolvedValue({
+        isSuccess: false,
+        errors: { StorageStrategy: "pre_signed_upload_not_supported" },
+      });
+      h.uploadToSftp.mockResolvedValue({ isSuccess: stored, fileId: "sftp-1", errors: null });
+      h.getFileByFileId.mockResolvedValue({ itemId: "sftp-1", url: "https://os/public-file?x" });
+      h.updateUser.mockResolvedValue({ isSuccess: true });
+      const file = makeFile("image/png");
+      const { container } = render(<ProfileImageUploader projectKey="p1" id="u1" />);
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+      fireEvent.change(input, { target: { files: [file] } });
+
+      await waitFor(() => expect(stored ? h.showSuccess : h.showError).toHaveBeenCalled());
+      expect(h.uploadToSftp).toHaveBeenCalledWith(file, "p1");
+      expect(h.upload).not.toHaveBeenCalled();
+      if (stored) {
+        expect(h.updateUser).toHaveBeenCalledWith({
+          itemId: "u1",
+          profileImageId: "sftp-1",
+          profileImageUrl: "https://os/public-file?x",
+        });
+      } else {
+        expect(h.updateUser).not.toHaveBeenCalled();
+        expect(h.showError).toHaveBeenCalledWith({
+          errors:
+            "Could not upload the image to the SFTP storage. Check the Default storage configuration.",
+        });
+      }
+    },
+  );
 
   it("surfaces an error toast when the pre-signed upload url cannot be issued", async () => {
     h.preSigned.mockResolvedValue({ isSuccess: false, errors: null });

@@ -299,7 +299,9 @@ namespace DomainService.Storage.Services
                 $"signature={Uri.EscapeDataString(signature)}"
             };
 
-            return $"{baseUrl}/downloadfile?{string.Join("&", queryParams)}";
+            // A public file is for anyone with the link: a login page or a mail shows it without a signed-in user.
+            var action = request.AccessModifier == AccessModifier.Public ? "public-file" : "downloadfile";
+            return $"{baseUrl}/{action}?{string.Join("&", queryParams)}";
         }
 
         private static string GetControllerUrl(string? fullPath)
