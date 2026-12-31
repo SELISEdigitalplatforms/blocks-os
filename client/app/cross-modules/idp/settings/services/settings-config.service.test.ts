@@ -229,6 +229,7 @@ describe("SettingsConfigService", () => {
         isSignUpEnable: true,
         isEmailPasswordSignUpEnabled: true,
         isSSoSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: true,
         defaultRolesForNewUser: ["user"],
         defaultPermissionsForNewUser: ["blocks-idp::self-service"],
       });
@@ -237,6 +238,7 @@ describe("SettingsConfigService", () => {
 
       expect(userService.getSignUpSetting).toHaveBeenCalledWith();
       expect(result.isSignUpEnable).toBe(true);
+      expect(result.isEmailOtpSignUpEnabled).toBe(true);
       expect(result.defaultRolesForNewUser).toEqual(["user"]);
       expect(result.defaultPermissionsForNewUser).toEqual(["blocks-idp::self-service"]);
     });
@@ -254,6 +256,7 @@ describe("SettingsConfigService", () => {
         isSignUpEnable: true,
         isEmailPasswordSignUpEnabled: true,
         isSSoSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: true,
         defaultRolesForNewUserOnSignUp: ["user"],
         defaultPermissionsForNewUserOnSignUp: ["blocks-idp::self-service"],
       };

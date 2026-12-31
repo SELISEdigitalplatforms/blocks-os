@@ -36,7 +36,7 @@
  * - `os.idp.roles` (106 keys): idp/iam/modules/role-management
  * - `os.idp.rules` (192 keys): idp/data-access/rules
  * - `os.idp.security` (67 keys): idp/iam/security
- * - `os.idp.settings` (211 keys): idp/settings
+ * - `os.idp.settings` (217 keys): idp/settings
  * - `os.idp.signup-links` (136 keys): idp/iam/modules/signup-link-management
  * - `os.idp.users` (330 keys): cross-modules/idp/iam/modules/user-management
  * - `os.import-review` (91 keys): components/import-review (shared by the import dialogs and the transfer features)
@@ -55,7 +55,7 @@
  * - `os.subscription-usage` (91 keys): pages/subscription-usage
  * - `os.utilities` (58 keys): cross-modules/utilities
  * - `os.webhooks` (122 keys): cross-modules/webhooks
- * Total: 6692 keys.
+ * Total: 6698 keys.
  */
 import { registerTranslations } from "@seliseblocks/genesis-os";
 import osActions from "./os.actions.en.json";

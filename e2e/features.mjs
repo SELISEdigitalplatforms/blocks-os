@@ -214,6 +214,12 @@ export const OS_FEATURES = [
     spec: "os/tests/04-identity-and-access/12-sign-out-all-sessions-589.spec.ts",
   },
   {
+    id: "email-otp-settings-643",
+    name: "Identity & Access — Settings: email code sign-up and sign-in switches (#643)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/13-email-otp-settings.spec.ts",
+  },
+  {
     id: "organizations",
     name: "Identity & Access — Organizations (merged into users)",
     enabled: false,

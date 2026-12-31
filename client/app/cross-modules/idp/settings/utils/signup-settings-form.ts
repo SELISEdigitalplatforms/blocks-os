@@ -10,6 +10,7 @@ import type {
 
 export const signupSettingsFormSchema = z.object({
   isEmailPasswordSignUpEnabled: z.boolean(),
+  isEmailOtpSignUpEnabled: z.boolean(),
   defaultRolesForNewUser: z.array(z.string()),
   defaultPermissionsForNewUser: z.array(z.string()),
 });
@@ -56,16 +57,28 @@ export const toSignupSettingsFormValues = (
   config: ISettingsSignupConfig,
 ): SignupSettingsFormValues => ({
   isEmailPasswordSignUpEnabled: config.isEmailPasswordSignUpEnabled,
+  isEmailOtpSignUpEnabled: config.isEmailOtpSignUpEnabled,
   defaultRolesForNewUser: config.defaultRolesForNewUser,
   defaultPermissionsForNewUser: config.defaultPermissionsForNewUser,
 });
 
-/** When signup disabled, roles/permissions must stay at loaded backend values — not in-session edits. */
+/** New users can sign up, with a password ("Sign Up Enabled") or with an email code, or both. */
+export const isAnySignupEnabled = (
+  values: Pick<
+    SignupSettingsFormValues,
+    "isEmailPasswordSignUpEnabled" | "isEmailOtpSignUpEnabled"
+  >,
+): boolean => values.isEmailPasswordSignUpEnabled || values.isEmailOtpSignUpEnabled;
+
+/**
+ * When both sign-up switches are off, roles/permissions must stay at loaded backend values — not
+ * in-session edits.
+ */
 export const applySignupDisabledOverrides = (
   values: SignupSettingsFormValues,
   config: ISettingsSignupConfig,
 ): SignupSettingsFormValues =>
-  values.isEmailPasswordSignUpEnabled
+  isAnySignupEnabled(values)
     ? values
     : {
         ...values,
@@ -78,12 +91,15 @@ export const buildSignupSettingsSavePayload = (
   config: ISettingsSignupConfig,
 ): ISettingsSaveSignupConfigPayload => {
   const normalized = applySignupDisabledOverrides(values, config);
+  // Only "Sign Up Enabled" drives the hosted sign-up flags: email code sign-up alone must not turn
+  // on password or SSO sign-up.
   const signUpEnabled = normalized.isEmailPasswordSignUpEnabled;
 
   return {
     isSignUpEnable: signUpEnabled,
     isEmailPasswordSignUpEnabled: signUpEnabled,
     isSSoSignUpEnabled: signUpEnabled,
+    isEmailOtpSignUpEnabled: normalized.isEmailOtpSignUpEnabled,
     defaultRolesForNewUserOnSignUp: normalized.defaultRolesForNewUser,
     defaultPermissionsForNewUserOnSignUp: normalized.defaultPermissionsForNewUser,
   };

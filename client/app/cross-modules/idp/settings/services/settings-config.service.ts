@@ -38,6 +38,7 @@ const mapSignupConfig = (response: IGetSignUpSettingResponse): ISettingsSignupCo
   isSignUpEnable: response.isSignUpEnable,
   isEmailPasswordSignUpEnabled: response.isEmailPasswordSignUpEnabled,
   isSSoSignUpEnabled: response.isSSoSignUpEnabled,
+  isEmailOtpSignUpEnabled: response.isEmailOtpSignUpEnabled,
   defaultRolesForNewUser: response.defaultRolesForNewUser ?? [],
   defaultPermissionsForNewUser: response.defaultPermissionsForNewUser ?? [],
 });

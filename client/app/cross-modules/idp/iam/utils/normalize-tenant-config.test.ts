@@ -97,6 +97,21 @@ describe("normalize-tenant-config", () => {
     });
   });
 
+  // C1: missing or not a boolean reads as off; it never turns on isSignUpEnable.
+  it.each([
+    ["missing", {}, false],
+    ["null", { isEmailOtpSignUpEnabled: null }, false],
+    ["a string", { isEmailOtpSignUpEnabled: "true" }, false],
+    ["true (camelCase)", { isEmailOtpSignUpEnabled: true }, true],
+    ["true (PascalCase)", { IsEmailOtpSignUpEnabled: true }, true],
+  ])("maps isEmailOtpSignUpEnabled when %s", (_case, raw, expected) => {
+    const mapped = mapSignUpSettingFromApi(raw);
+    expect(mapped.isEmailOtpSignUpEnabled).toBe(expected);
+    expect(mapped.isSignUpEnable).toBe(false);
+    expect(mapped.isEmailPasswordSignUpEnabled).toBe(false);
+    expect(mapped.isSSoSignUpEnabled).toBe(false);
+  });
+
   it("computes isSignUpEnable when omitted from API response", () => {
     expect(
       mapSignUpSettingFromApi({

@@ -193,6 +193,7 @@ export const mockSaveSignUpSettingPayload: ISaveSignUpSettingPayload = {
   isSignUpEnable: true,
   isEmailPasswordSignUpEnabled: true,
   isSSoSignUpEnabled: false,
+  isEmailOtpSignUpEnabled: false,
   defaultRolesForNewUserOnSignUp: ["user"],
   defaultPermissionsForNewUserOnSignUp: ["blocks-idp::self-service"],
 };

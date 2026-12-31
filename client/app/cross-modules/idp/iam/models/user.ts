@@ -453,6 +453,8 @@ export interface ISaveSignUpSettingPayload {
   isSignUpEnable: boolean;
   isEmailPasswordSignUpEnabled: boolean;
   isSSoSignUpEnabled: boolean;
+  /** Email code (OTP) sign-up. Required, so no save leaves it to chance. */
+  isEmailOtpSignUpEnabled: boolean;
   defaultRolesForNewUserOnSignUp?: string[];
   defaultPermissionsForNewUserOnSignUp?: string[];
   projectKey?: string;
@@ -481,6 +483,8 @@ export interface IGetSignUpSettingResponse {
   isSignUpEnable: boolean;
   isEmailPasswordSignUpEnabled: boolean;
   isSSoSignUpEnabled: boolean;
+  /** Email code (OTP) sign-up; not part of `isSignUpEnable`. */
+  isEmailOtpSignUpEnabled: boolean;
   defaultRolesForNewUser?: string[];
   defaultPermissionsForNewUser?: string[];
 }
