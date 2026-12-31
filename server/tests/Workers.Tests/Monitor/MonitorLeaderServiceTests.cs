@@ -183,7 +183,7 @@ public sealed class MonitorLeaderServiceTests(MonitorRedisFixture redis)
         var failing = new FailingOnceScheduler();
         // The retry delay is the service's own (injected), not a static other tests would see.
         using var service = new MonitorLeaderService(a.Lease, a.Signal, failing, a.HealthChecks, a.Reconciler, NullLogger<MonitorLeaderService>.Instance,
-            retryDelay: TimeSpan.FromMilliseconds(200));
+            retryDelay: TimeSpan.FromMilliseconds(200), checksRunInStandaloneMonitor: false);
 
         await service.StartAsync(CancellationToken.None);
 

@@ -273,6 +273,8 @@ no path is ever left without an owner. Do these in order.
    - **Start MailBoxSyncService (old).** The SES alias on the mailbox host stays until step 4.
    - Start the old os Api pod; restart the old data, logic and localization Api pods.
 2. **Monitor in one step: pings and checker move back together.** Do these back to back, in this order:
+   0. only if the standalone monitor service runs the checks (`docs/devops-handoff.md`, "Switch"): empty its `Checks__LiveProjects`
+      and wait until none of its old pods is left, or both check;
    1. stop the new worker (still with `Worker__Modules=monitor`) and check it has no pod (no checker runs now; pings still land in the new Api);
    2. scale the old monitor Api and the old monitor worker back up (both were stopped in 3c), switch the `blocks-monitor-worker`
       health row back on (as in "Health rows" below), and check them by their own
