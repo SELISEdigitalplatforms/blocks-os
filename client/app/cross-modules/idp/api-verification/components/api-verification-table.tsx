@@ -33,16 +33,27 @@ export const DESCRIPTION_IDS: Record<ApiVerificationField, string> = {
 };
 export const NOTICE_ID = "api-verification-notice";
 export const MFA_NOTE_ID = "api-verification-mfa-note";
-export const REASON_IDS: Record<Exclude<SwitchBlock, null | "only-off">, string> = {
+export const REASON_IDS: Record<
+  Exclude<SwitchBlock, null | "only-off" | "not-configured">,
+  string
+> = {
   "view-only": "api-verification-reason-view-only",
   "needs-delete": "api-verification-reason-needs-delete",
   "delete-only": "api-verification-reason-delete-only",
-  "not-configured": "",
 };
 export const NOT_CONFIGURED_IDS = {
   requireCaptcha: "api-verification-reason-captcha",
   requireMfa: "api-verification-reason-mfa",
 } as const;
+
+/** The id of the line above the table that says why a switch is blocked, if there is one. */
+const reasonIdOf = (block: SwitchBlock, field: ApiVerificationField): string | undefined => {
+  if (block === null || block === "only-off") return undefined;
+  if (block !== "not-configured") return REASON_IDS[block];
+  return field === "requireCaptcha" || field === "requireMfa"
+    ? NOT_CONFIGURED_IDS[field]
+    : undefined;
+};
 
 const COLUMN_KEYS: Record<ApiVerificationField, string> = {
   requireCaptcha: "API_VERIFICATION.COLUMN_CAPTCHA",
@@ -172,12 +183,7 @@ interface RuleSwitchProps {
  */
 function RuleSwitch({ api, field, block, busy, noteId, onChange }: Readonly<RuleSwitchProps>) {
   const { t } = useT(API_VERIFICATION_I18N_MODULE);
-  const reasonId =
-    block === "not-configured" && (field === "requireCaptcha" || field === "requireMfa")
-      ? NOT_CONFIGURED_IDS[field]
-      : block && block !== "only-off" && block !== "not-configured"
-        ? REASON_IDS[block]
-        : undefined;
+  const reasonId = reasonIdOf(block, field);
   const describedBy = [
     DESCRIPTION_IDS[field],
     field === "requireMfa" ? MFA_NOTE_ID : undefined,
