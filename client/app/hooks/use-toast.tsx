@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ToastAction, type ToastActionElement, type ToastProps } from "@/components/ui-kits/toaster/toast";
 import { isBillingRefusal, openSubscriptionUsage } from "@/lib/billing-refusal";
-import { handleErrorMessages, getFeatureAccessDeniedMessage } from "@/lib/error";
+import { handleErrorMessages, getFeatureAccessDeniedMessage, isErrorWithErrors } from "@/lib/error";
 import { isFeatureAccessDenied } from "@/lib/feature-access/access-denied";
 import { tStatic } from "@seliseblocks/genesis-os";
 
@@ -187,7 +187,9 @@ export const showAccessDeniedToast = () => {
   });
 };
 
-export const showErrorToast = ({ title, errors, customMessages }: ErrorToastOptions) => {
+/** `errors` is the reasons themselves, or the failed request that carries them under `errors`. */
+export const showErrorToast = ({ title, errors: failure, customMessages }: ErrorToastOptions) => {
+  const errors = isErrorWithErrors(failure) ? failure.errors : failure;
   if (isFeatureAccessDenied(errors)) {
     showAccessDeniedToast();
     return;
