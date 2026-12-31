@@ -221,6 +221,27 @@ The old **logic** Api pods run a third heartbeat checker, from `SeliseBlocks.Mon
 ping, so it raises false "No ping" incidents today already. The rollout preconditions give a one-line hotfix for the
 old logic repo, deployed before step 1; without it, it runs until the old logic Api pods stop (rollout step 7.2).
 
+### Switch: checks here or in the standalone monitor service
+
+A separate service (repo `blocks-monitor`) can take over the URL and heartbeat checks. One line in the code decides:
+`ChecksRunInStandaloneMonitor` in `server/src/Hosts/Workers/Worker/Services/Monitor/MonitorChecksSwitch.cs`.
+
+- `false` (now): the worker's monitor part runs the checks, as described above.
+- `true`: the worker runs no checks. It keeps the "All monitors" alert recipients up to date and sends the in-app
+  notifications of the incidents that service saved, under its own Redis lease `monitor:recipients`. The service marks
+  such incidents in `MonitorIncidents` (`NotificationsUnsent`), so they wait while Blocks is down, for 24 hours at most.
+  Only a monitor's latest state is sent. The Api still takes the heartbeat pings.
+
+The checks must run in exactly one place, so keep this order:
+
+- To `true`: deploy this version and wait until no old worker pod is left, then set `Checks__LiveProjects` in the
+  standalone service.
+- Back to `false`, and also before any rollback to a version from before the switch or to the old separate Monitor: wait
+  until the standalone service's `/health/status` shows 0 `mailsWaiting` and `resultsWaiting`, empty `Checks__LiveProjects`, wait until no old pod of the standalone service is left, then deploy.
+
+No checks run between the two steps, so do them close together. The value goes to every environment this version
+reaches: the standalone service must be ready in each of them first. The worker logs its mode when it becomes leader.
+
 ### Operational notes
 
 - A slow SMTP server or notification service holds one health worker for the length of the call. During a mass outage

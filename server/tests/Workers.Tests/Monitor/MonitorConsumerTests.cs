@@ -65,7 +65,7 @@ public class MonitorLeaderReloadTests
 
     private MonitorLeaderService CreateSut(ILeaderLease? lease = null) =>
         new(lease ?? new AlwaysLeader(), Mock.Of<IClusterSignal>(), _scheduler.Object, _healthChecks.Object, _reconciler.Object,
-            NullLogger<MonitorLeaderService>.Instance);
+            NullLogger<MonitorLeaderService>.Instance, checksRunInStandaloneMonitor: false);
 
     [Fact]
     public async Task Reload_TriggersSchedulerReload()

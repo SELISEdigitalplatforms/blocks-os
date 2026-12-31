@@ -45,6 +45,7 @@ namespace Monitor.DomainService
                     MonitorOutboundGuard.CreatePrimaryHandler(sp.GetRequiredService<IMonitorOutboundGuard>()));
             services.AddSingleton<NotificationAlertService>();
             services.AddSingleton<AlertRepoService>();
+            services.AddSingleton<IIncidentNotificationSender, IncidentNotificationSender>();
             services.AddSingleton<AlertMailPasswordResolver>();
             services.AddSingleton<EmailAlertService>();
             services.AddSingleton<HealthConfigurationService>();

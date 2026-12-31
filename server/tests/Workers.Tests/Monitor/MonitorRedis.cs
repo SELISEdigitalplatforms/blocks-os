@@ -56,7 +56,8 @@ internal sealed class MonitorReplica : IAsyncDisposable
         HealthChecks = new RecordingHealthChecks(name + ":health", timeline);
         Reconciler = new RecordingReconciler();
         Service = new Monitor.Worker.MonitorLeaderService(
-            Lease, Signal, Scheduler, HealthChecks, Reconciler, NullLogger<Monitor.Worker.MonitorLeaderService>.Instance);
+            Lease, Signal, Scheduler, HealthChecks, Reconciler, NullLogger<Monitor.Worker.MonitorLeaderService>.Instance,
+            checksRunInStandaloneMonitor: false);
     }
 
     public string Name { get; }
