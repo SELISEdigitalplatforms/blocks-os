@@ -2,11 +2,14 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using Api.Controllers.Os;
+using Billing.Core.Catalog;
+using BillingDriver;
 using Blocks.Genesis;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace Api.Tests.Os.Controllers;
 
@@ -78,6 +81,29 @@ public sealed class GenesisRootTenantGuardTests(ApiFactory api)
         (await response.Content.ReadAsStringAsync()).Should().NotContain(GuardRefusal);
     }
 
+    [Fact]
+    public async Task The_billing_page_lists_the_plans_with_a_plain_root_token()
+    {
+        var plans = new Mock<IBillingPlans>();
+        plans.Setup(p => p.ListAsync(It.IsAny<BillingCallContext>(), It.IsAny<CatalogListQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BillingDriverResponse<BillingList<BillingPlan>>
+            {
+                IsSuccess = true,
+                StatusCode = HttpStatusCode.OK,
+                Data = new BillingList<BillingPlan>([new BillingPlan(new Plan { Code = "free" }, true)], null),
+            });
+        var catalog = new Mock<IBillingCatalog>();
+        catalog.SetupGet(c => c.Plans).Returns(plans.Object);
+        FakeBillingDriverRegistration.Driver.SetupGet(b => b.Catalog).Returns(catalog.Object);
+        using var _ = TestTenantIsRoot();
+        using var client = SignedInClient();
+
+        using var response = await client.GetAsync("/api/os/Billing/Plans");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("free");
+    }
+
     [Theory]
     // Answers for the token's tenant: with a plain root token, the root tenant's own project record.
     [InlineData("/api/os/Project/Get")]
@@ -128,6 +154,12 @@ public sealed class GenesisRootTenantGuardTests(ApiFactory api)
             "Logic/Storage/CompleteUpload",
             "Logic/Storage/GetFile",
             "Logic/Storage/GetPreSignedUrlForUpload",
+            "Os/Billing/ChangePlanAsync",
+            "Os/Billing/PlanPreviewsAsync",
+            "Os/Billing/PlansAsync",
+            "Os/Billing/ProjectInvoicesAsync",
+            "Os/Billing/ProjectSubscriptionAsync",
+            "Os/Billing/ProjectUsageAsync",
             "Os/Integration/Cancel",
             "Os/Integration/GetRequest",
             "Os/Migration/GetMigrations",
