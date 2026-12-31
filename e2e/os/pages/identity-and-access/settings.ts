@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { openIam, openOsConsole } from "../../../support/os-helpers";
 
 // The tab's Reset and Save sit together in the page header. Since 6e4164cf the Signup tab also
@@ -555,5 +555,211 @@ export async function restoreIamSettingsFlow(page: Page, target: IamSettingsTarg
     await setSwitchFlow(oidcSwitch(page), false);
     await setAccountActionBaseUrlFlow(page, target);
     await saveIamTabIfDirtyFlow(page);
+  }
+}
+
+// ─── Ticket os#643 (spec §10): email code sign-up and sign-in switches on the Signup tab ───
+
+export const EMAIL_OTP_TIMEOUT = 30_000;
+
+export const EMAIL_OTP_TEXT = {
+  signUpLabel: "Email code sign-up",
+  signUpDescription:
+    "Let new users of your app sign up with a code sent to their email. The account is created only after the code is confirmed.",
+  signUpNote:
+    "To let these users sign in again with a code, also turn on Email code under Sign-in methods.",
+  signInLabel: "Email code",
+  signInHint: "A code sent to the user's email. Works only in your app's own login form.",
+  needsEmbedded: "Email code works only while Embedded login is on.",
+  locked: "At least one place (Embedded or OIDC) and one method (Password or Social) must stay on.",
+  signupSaved: "Signup settings updated successfully",
+  signInSaved: "Sign-in methods updated successfully",
+  failed: "Failed",
+} as const;
+
+export type EmailOtpState = { signUp: boolean; signIn: boolean };
+
+export const signUpEnabledSwitch = (page: Page) =>
+  page.getByRole("switch", { name: "Sign Up Enabled", exact: true });
+export const emailOtpSignUpSwitch = (page: Page) =>
+  page.getByRole("switch", { name: EMAIL_OTP_TEXT.signUpLabel, exact: true });
+export const emailOtpSignInSwitch = (page: Page) =>
+  page.getByRole("switch", { name: EMAIL_OTP_TEXT.signInLabel, exact: true });
+export const signInMethodSwitch = (page: Page, name: string) =>
+  page.getByRole("switch", { name, exact: true });
+
+/** The Sign-in methods card: the nearest box around its heading that also holds its switches. */
+export const signInMethodsCard = (page: Page) =>
+  page
+    .getByRole("heading", { name: "Sign-in methods", exact: true })
+    .locator("xpath=ancestor::div[.//button[@role='switch']][1]");
+export const signInMethodsSaveButton = (page: Page) =>
+  signInMethodsCard(page).getByRole("button", { name: "Save", exact: true });
+export const signupTabSaveButton = tabHeaderSaveButton;
+
+const iamPath = (request: Request) => new URL(request.url()).pathname;
+export const isSignupSettingsRead = (request: Request) =>
+  request.method() === "GET" && iamPath(request).endsWith("/iam/signup-settings/admin");
+export const isSignupSettingsSave = (request: Request) =>
+  request.method() === "POST" && iamPath(request).endsWith("/iam/signup-settings");
+export const isLoginPolicyRead = (request: Request) =>
+  request.method() === "GET" && iamPath(request).endsWith("/iam/login-policy");
+export const isLoginPolicySave = (request: Request) =>
+  request.method() === "POST" && iamPath(request).endsWith("/iam/login-policy");
+
+/** Waits until both new switches are on screen (the Sign-in methods card loads on its own). */
+async function waitForSignupTabSwitches(page: Page) {
+  await expect(emailOtpSignUpSwitch(page)).toBeVisible({ timeout: EMAIL_OTP_TIMEOUT });
+  await expect(emailOtpSignInSwitch(page)).toBeVisible({ timeout: EMAIL_OTP_TIMEOUT });
+}
+
+export async function openSignupTabFlow(page: Page) {
+  await navigateToSettingsFlow(page);
+  await switchSettingsTabFlow(page, "Signup");
+  await waitForSignupTabSwitches(page);
+}
+
+/** Reloads the page (the tab is kept in the URL) and drops unsaved edits. */
+export async function reloadSignupTabFlow(page: Page) {
+  await page.reload();
+  await waitForSignupTabSwitches(page);
+}
+
+export async function readEmailOtpStateFlow(page: Page): Promise<EmailOtpState> {
+  await waitForSignupTabSwitches(page);
+  return {
+    signUp: await isChecked(emailOtpSignUpSwitch(page)),
+    signIn: await isChecked(emailOtpSignInSwitch(page)),
+  };
+}
+
+/**
+ * Saves the sign-up form with the header Save and returns the body sent. C7: the save sends no
+ * login policy request.
+ */
+export async function saveSignupTabFlow(page: Page): Promise<Record<string, unknown>> {
+  const policySaves: string[] = [];
+  const onRequest = (request: Request) => {
+    if (isLoginPolicySave(request)) policySaves.push(request.url());
+  };
+  page.on("request", onRequest);
+  try {
+    const save = signupTabSaveButton(page);
+    await expect(save).toBeEnabled({ timeout: EMAIL_OTP_TIMEOUT });
+    const sent = page.waitForRequest(isSignupSettingsSave, { timeout: EMAIL_OTP_TIMEOUT });
+    await save.click();
+    const request = await sent;
+    await expect(page.getByText(EMAIL_OTP_TEXT.signupSaved, { exact: true })).toBeVisible({
+      timeout: EMAIL_OTP_TIMEOUT,
+    });
+    expect(policySaves).toEqual([]);
+    return request.postDataJSON() as Record<string, unknown>;
+  } finally {
+    page.off("request", onRequest);
+  }
+}
+
+/**
+ * Saves the Sign-in methods card and returns the body sent. C7: the save sends no sign-up
+ * settings request.
+ */
+export async function saveSignInMethodsFlow(page: Page): Promise<Record<string, unknown>> {
+  const signupSaves: string[] = [];
+  const onRequest = (request: Request) => {
+    if (isSignupSettingsSave(request)) signupSaves.push(request.url());
+  };
+  page.on("request", onRequest);
+  try {
+    const save = signInMethodsSaveButton(page);
+    await expect(save).toBeEnabled({ timeout: EMAIL_OTP_TIMEOUT });
+    const sent = page.waitForRequest(isLoginPolicySave, { timeout: EMAIL_OTP_TIMEOUT });
+    await save.click();
+    const request = await sent;
+    await expect(page.getByText(EMAIL_OTP_TEXT.signInSaved, { exact: true })).toBeVisible({
+      timeout: EMAIL_OTP_TIMEOUT,
+    });
+    expect(signupSaves).toEqual([]);
+    return request.postDataJSON() as Record<string, unknown>;
+  } finally {
+    page.off("request", onRequest);
+  }
+}
+
+/**
+ * Puts both switches back to `target` from a fresh reload, so every other field sent is the stored
+ * one. Embedded login, Password and Social are never touched here: the project is shared.
+ */
+export async function restoreEmailOtpStateFlow(page: Page, target: EmailOtpState) {
+  await reloadSignupTabFlow(page);
+  if ((await isChecked(emailOtpSignUpSwitch(page))) !== target.signUp) {
+    await setSwitchFlow(emailOtpSignUpSwitch(page), target.signUp);
+    await saveSignupTabFlow(page);
+  }
+  if ((await isChecked(emailOtpSignInSwitch(page))) !== target.signIn) {
+    await setSwitchFlow(emailOtpSignInSwitch(page), target.signIn);
+    await saveSignInMethodsFlow(page);
+  }
+  await reloadSignupTabFlow(page);
+  expect(await readEmailOtpStateFlow(page)).toEqual(target);
+}
+
+/** The CORS headers a browser-answered IAM request needs (the API is on another origin). */
+function corsHeaders(route: Route): Record<string, string> {
+  const origin = route.request().headers()["origin"];
+  return origin
+    ? { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" }
+    : {};
+}
+
+/**
+ * Answers login policy saves in the browser with `isSuccess: false` (C5). Returns the function
+ * that removes the route again.
+ */
+export async function refuseLoginPolicySaveFlow(page: Page) {
+  const matcher = (url: URL) => url.pathname.endsWith("/iam/login-policy");
+  const handler = async (route: Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({
+      status: 200,
+      headers: corsHeaders(route),
+      json: { isSuccess: false, errors: { login_policy: "Refused by the E2E test (#643)." } },
+    });
+  };
+  await page.route(matcher, handler);
+  return () => page.unroute(matcher, handler);
+}
+
+/**
+ * Answers the two reads with IAM's real answer minus the new fields (C1), as IAM did before the
+ * email code API.
+ */
+export async function stripEmailOtpFieldsFromReadsFlow(page: Page) {
+  const matcher = (url: URL) =>
+    url.pathname.endsWith("/iam/signup-settings/admin") ||
+    url.pathname.endsWith("/iam/login-policy");
+  const handler = async (route: Route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const json = (await response.json()) as Record<string, unknown>;
+    delete json.isEmailOtpSignUpEnabled;
+    const policy = json.loginPolicy as Record<string, unknown> | undefined;
+    if (policy) delete policy.allowEmailOtp;
+    await route.fulfill({ response, json });
+  };
+  await page.route(matcher, handler);
+  return () => page.unroute(matcher, handler);
+}
+
+/** H10: the page does not scroll sideways and the given texts are neither clipped nor cut off. */
+export async function expectNoHorizontalScrollFlow(page: Page, texts: string[]) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  for (const text of texts) {
+    const node = page.getByText(text, { exact: true }).first();
+    await expect(node).toBeVisible();
+    const clipped = await node.evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(clipped, `"${text}" is cut off`).toBe(false);
   }
 }

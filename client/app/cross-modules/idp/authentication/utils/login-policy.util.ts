@@ -16,7 +16,27 @@ export const DEFAULT_CLIENT_LOGIN_POLICY: IOidcClientLoginPolicy = {
 export const getLoginPolicyLockedMessage = () =>
   tStatic(I18N_MODULE, "LOGIN_POLICY_UTIL.LOCKED_MESSAGE");
 
-/** True when the project policy would leave nobody able to sign in. */
+/**
+ * The policy as the card edits it. IAM answers without `allowEmailOtp` until the email code API is
+ * deployed, and anything but a boolean reads as off, so the switch never starts on by accident.
+ */
+export const withEmailOtpDefault = (
+  policy: Omit<ITenantLoginPolicy, "allowEmailOtp"> & { allowEmailOtp?: unknown },
+): ITenantLoginPolicy => ({ ...policy, allowEmailOtp: policy.allowEmailOtp === true });
+
+/** The body of `POST iam/login-policy`: the four switches unchanged, plus email code sign-in. */
+export const toSaveLoginPolicyRequest = (policy: ITenantLoginPolicy): ITenantLoginPolicy => ({
+  allowEmbedded: policy.allowEmbedded,
+  allowOidc: policy.allowOidc,
+  allowPassword: policy.allowPassword,
+  allowSocial: policy.allowSocial,
+  allowEmailOtp: policy.allowEmailOtp,
+});
+
+/**
+ * True when the project policy would leave nobody able to sign in. Email code does not count as a
+ * remaining method: the hosted login page does not offer it.
+ */
 export const locksEveryone = (policy: ITenantLoginPolicy): boolean =>
   (!policy.allowEmbedded && !policy.allowOidc) || (!policy.allowPassword && !policy.allowSocial);
 

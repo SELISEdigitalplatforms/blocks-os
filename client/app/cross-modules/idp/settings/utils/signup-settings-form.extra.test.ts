@@ -8,6 +8,7 @@ import {
   toSignupSettingsFormValues,
   applySignupDisabledOverrides,
   buildSignupSettingsSavePayload,
+  isAnySignupEnabled,
   toSignupPermissionResources,
 } from "./signup-settings-form";
 
@@ -15,6 +16,7 @@ const enabledConfig: ISettingsSignupConfig = {
   isSignUpEnable: true,
   isEmailPasswordSignUpEnabled: true,
   isSSoSignUpEnabled: true,
+  isEmailOtpSignUpEnabled: false,
   defaultRolesForNewUser: ["backend-role"],
   defaultPermissionsForNewUser: ["backend-perm"],
 };
@@ -74,9 +76,10 @@ describe("signup-settings-form", () => {
   });
 
   describe("toSignupSettingsFormValues", () => {
-    it("projects the three form fields from the config", () => {
+    it("projects the four form fields from the config", () => {
       expect(toSignupSettingsFormValues(enabledConfig)).toEqual({
         isEmailPasswordSignUpEnabled: true,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUser: ["backend-role"],
         defaultPermissionsForNewUser: ["backend-perm"],
       });
@@ -87,6 +90,7 @@ describe("signup-settings-form", () => {
     it("passes values through unchanged when signup is enabled", () => {
       const values = {
         isEmailPasswordSignUpEnabled: true,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUser: ["edited-role"],
         defaultPermissionsForNewUser: ["edited-perm"],
       };
@@ -96,6 +100,7 @@ describe("signup-settings-form", () => {
     it("restores backend roles/permissions when signup is disabled", () => {
       const values = {
         isEmailPasswordSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUser: ["edited-role"],
         defaultPermissionsForNewUser: ["edited-perm"],
       };
@@ -106,10 +111,24 @@ describe("signup-settings-form", () => {
     });
   });
 
+  // Example 3, C8: only when both switches are off are the loaded roles kept.
+  describe("applySignupDisabledOverrides with email code sign-up", () => {
+    it("keeps edited roles while only email code sign-up is on", () => {
+      const values = {
+        isEmailPasswordSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: true,
+        defaultRolesForNewUser: ["edited-role"],
+        defaultPermissionsForNewUser: ["edited-perm"],
+      };
+      expect(applySignupDisabledOverrides(values, enabledConfig)).toBe(values);
+    });
+  });
+
   describe("buildSignupSettingsSavePayload", () => {
     it("mirrors the enabled flag across all signup toggles when enabled", () => {
       const values = {
         isEmailPasswordSignUpEnabled: true,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUser: ["r1"],
         defaultPermissionsForNewUser: ["p1"],
       };
@@ -117,6 +136,7 @@ describe("signup-settings-form", () => {
         isSignUpEnable: true,
         isEmailPasswordSignUpEnabled: true,
         isSSoSignUpEnabled: true,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUserOnSignUp: ["r1"],
         defaultPermissionsForNewUserOnSignUp: ["p1"],
       });
@@ -125,6 +145,7 @@ describe("signup-settings-form", () => {
     it("disables every toggle and keeps backend roles/permissions when disabled", () => {
       const values = {
         isEmailPasswordSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUser: ["edited-role"],
         defaultPermissionsForNewUser: ["edited-perm"],
       };
@@ -132,9 +153,60 @@ describe("signup-settings-form", () => {
         isSignUpEnable: false,
         isEmailPasswordSignUpEnabled: false,
         isSSoSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUserOnSignUp: ["backend-role"],
         defaultPermissionsForNewUserOnSignUp: ["backend-perm"],
       });
+    });
+
+    // Example 2, C2, H4, H7: email code sign-up alone turns on no other sign-up flag, and the
+    // chosen roles are sent.
+    it("sends only isEmailOtpSignUpEnabled true, with the edited roles, when only email code is on", () => {
+      const values = {
+        isEmailPasswordSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: true,
+        defaultRolesForNewUser: ["edited-role"],
+        defaultPermissionsForNewUser: ["edited-perm"],
+      };
+      expect(buildSignupSettingsSavePayload(values, enabledConfig)).toEqual({
+        isSignUpEnable: false,
+        isEmailPasswordSignUpEnabled: false,
+        isSSoSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: true,
+        defaultRolesForNewUserOnSignUp: ["edited-role"],
+        defaultPermissionsForNewUserOnSignUp: ["edited-perm"],
+      });
+    });
+
+    it("sends both switches on together", () => {
+      const values = {
+        isEmailPasswordSignUpEnabled: true,
+        isEmailOtpSignUpEnabled: true,
+        defaultRolesForNewUser: [],
+        defaultPermissionsForNewUser: [],
+      };
+      expect(buildSignupSettingsSavePayload(values, enabledConfig)).toMatchObject({
+        isSignUpEnable: true,
+        isEmailPasswordSignUpEnabled: true,
+        isSSoSignUpEnabled: true,
+        isEmailOtpSignUpEnabled: true,
+      });
+    });
+  });
+
+  describe("isAnySignupEnabled", () => {
+    it.each([
+      [false, false, false],
+      [true, false, true],
+      [false, true, true],
+      [true, true, true],
+    ])("password %s, email code %s -> %s", (password, emailCode, expected) => {
+      expect(
+        isAnySignupEnabled({
+          isEmailPasswordSignUpEnabled: password,
+          isEmailOtpSignUpEnabled: emailCode,
+        }),
+      ).toBe(expected);
     });
   });
 });

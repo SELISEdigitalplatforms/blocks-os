@@ -42,6 +42,11 @@ const METHOD_ROWS: PolicyRow[] = [
     labelKey: "SIGN_IN_METHODS_CARD.SOCIAL",
     hintKey: "SIGN_IN_METHODS_CARD.SOCIAL_HINT",
   },
+  {
+    key: "allowEmailOtp",
+    labelKey: "SIGN_IN_METHODS_CARD.EMAIL_CODE",
+    hintKey: "SIGN_IN_METHODS_CARD.EMAIL_CODE_HINT",
+  },
 ];
 
 type ToggleRowProps = {
@@ -92,6 +97,8 @@ const SignInMethodsForm = ({ saved }: Readonly<{ saved: ITenantLoginPolicy }>) =
   const [policy, setPolicy] = useState<ITenantLoginPolicy>(saved);
   const { mutateAsync, isPending } = useSaveTenantLoginPolicy();
   const locked = locksEveryone(policy);
+  // IAM refuses an email code sign-in outside the app's own form, so this only warns (D5).
+  const emailCodeNeedsEmbedded = policy.allowEmailOtp && !policy.allowEmbedded;
 
   const handleChange = (key: PolicyKey, checked: boolean) =>
     setPolicy((current) => ({ ...current, [key]: checked }));
@@ -137,6 +144,11 @@ const SignInMethodsForm = ({ saved }: Readonly<{ saved: ITenantLoginPolicy }>) =
       <p className={SETTINGS_FORM_LAYOUT.fieldDescription}>
         {t("SIGN_IN_METHODS_CARD.TURN_OFF_NOTE")}
       </p>
+      {emailCodeNeedsEmbedded && (
+        <p className="text-sm text-warning-700" role="alert">
+          {t("SIGN_IN_METHODS_CARD.EMAIL_CODE_NEEDS_EMBEDDED")}
+        </p>
+      )}
       {locked && (
         <p className="text-sm text-warning-700" role="alert">
           {getLoginPolicyLockedMessage()}

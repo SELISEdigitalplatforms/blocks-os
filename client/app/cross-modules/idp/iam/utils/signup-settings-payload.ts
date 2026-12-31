@@ -6,6 +6,7 @@ export const toSignupSettingsSaveApiPayload = (
   isSignUpEnable: payload.isSignUpEnable,
   isEmailPasswordSignUpEnabled: payload.isEmailPasswordSignUpEnabled,
   isSSoSignUpEnabled: payload.isSSoSignUpEnabled,
+  isEmailOtpSignUpEnabled: payload.isEmailOtpSignUpEnabled,
   defaultRolesForNewUserOnSignUp: payload.defaultRolesForNewUserOnSignUp ?? [],
   defaultPermissionsForNewUserOnSignUp: payload.defaultPermissionsForNewUserOnSignUp ?? [],
 });
