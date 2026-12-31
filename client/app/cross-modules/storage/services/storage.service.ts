@@ -12,6 +12,7 @@ import {
   IUploadDmsFilePayload,
   IUploadDmsFileResponse,
   IUploadFileToLocalStorage,
+  IUploadFileToLocalStorageResponse,
   IUploadImagePayload,
 } from "../models/storage.model";
 
@@ -33,17 +34,39 @@ export class StorageService {
     );
   }
 
-  uploadFileToLocalStorage(payload: IUploadFileToLocalStorage): Promise<unknown> {
+  uploadFileToLocalStorage(
+    payload: IUploadFileToLocalStorage,
+  ): Promise<IUploadFileToLocalStorageResponse> {
     const formData = (Object.keys(payload) as (keyof IUploadFileToLocalStorage)[]).reduce(
       (acc, key) => {
         const value = payload[key];
-        acc.append(key, value instanceof Blob ? value : value.toString());
+        if (value === undefined) return acc;
+        if (value instanceof Blob) acc.append(key, value);
+        // The server reads tags as a JSON array; an empty form value would be refused as missing.
+        else acc.append(key, Array.isArray(value) ? JSON.stringify(value) : value);
         return acc;
       },
       new FormData(),
     );
     return http.post(STORAGE_FILE_ENDPOINTS.UPLOAD_TO_LOCAL_STORAGE, formData, undefined, {
       absoluteUrl: true,
+    });
+  }
+
+  /**
+   * Uploads a public file to the project's Default storage when that is SFTP. SFTP has no pre-signed
+   * upload URL, so the file goes through the server instead.
+   */
+  uploadPublicFileToSftp(file: File, projectKey: string) {
+    return this.uploadFileToLocalStorage({
+      File: file,
+      Name: file.name,
+      ProjectKey: projectKey,
+      ConfigurationName: "Default",
+      AccessModifier: "Public",
+      ParentDirectoryId: "",
+      MetaData: "{}",
+      Tags: [],
     });
   }
 

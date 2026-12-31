@@ -191,6 +191,13 @@
   {
     "area": "data",
     "method": "GET",
+    "template": "api/files/public-file",
+    "anonymous": true,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Data/Storage/FilesController.cs (FileController)"
+  },
+  {
+    "area": "data",
+    "method": "GET",
     "template": "api/files/get-file",
     "anonymous": false,
     "source": "blocks-data/server/Api/Controllers/Storage/FilesController.cs (FileController)"

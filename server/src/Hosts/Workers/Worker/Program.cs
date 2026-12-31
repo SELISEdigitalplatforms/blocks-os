@@ -1,3 +1,5 @@
+using Api.Composition.BillingGuard;
+using Blocks.Billing;
 using Blocks.Genesis;
 using Blocks.Hosting.Configuration;
 using Blocks.Hosting.Workers;
@@ -30,7 +32,10 @@ public sealed class Program : IWorkerHost
             vaultType, startupLogs.CreateLogger(typeof(CloudBuildSecret).FullName!));
         var localizationSecret = await LocalizationSecret.ProcessBlocksSecret(vaultType);
 
-        await Build(args, secret, workerSetup: null, cloudBuildSecret, localizationSecret).Build().RunAsync();
+        var host = Build(args, secret, workerSetup: null, cloudBuildSecret, localizationSecret).Build();
+        // Billing's start-up (when the os, the logic or the localization part runs), once, before the host runs; a failure is logged, not fatal.
+        await WorkerBilling.StartAsync(host.Services).ConfigureAwait(false);
+        await host.RunAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -71,6 +76,17 @@ public sealed class Program : IWorkerHost
                 var areas = new AreaConfiguration(context.Configuration);
 
                 var composed = WorkerComposition.AddServices(services, parts, areas, secret);
+
+                // Billing beside the parts, for the os part's project setup hook and the AI checks of the logic and localization parts, when
+                // Billing:Enabled is true (WorkerBilling). The guard itself is always there: without billing it lets all through.
+                if (parts.Any(p => p is Os.Worker.OsWorkerPart or Logic.Worker.LogicWorkerPart or Localization.Worker.LocalizationWorkerPart))
+                {
+                    WorkerBilling.Register(services, context.Configuration);
+                }
+
+                services.AddBillingGuard();
+                // Bulk translations: each AI call asks billing first and counts as an AI credit.
+                if (WorkerBilling.IsConfigured(context.Configuration)) services.MeterAssistant(checkFirst: true);
 
                 // Last: Genesis builds its routing table from the services registered so far.
                 (workerSetup ?? ApplicationConfigurations.ConfigureWorker)(services, composed.MessageConfiguration);

@@ -352,6 +352,7 @@
   "IMPORT_COMMUNICATIONS.FILE_TYPES": "SVG, PNG, JPG or GIF",
   "IMPORT_COMMUNICATIONS.OR_DRAG_AND_DROP": "or drag and drop",
   "IMPORT_COMMUNICATIONS.TITLE": "Import communications",
+  "MAILCRAFT_STORAGE.SFTP_UPLOAD_FAILED": "Could not upload the image to the SFTP storage. Check the Default storage configuration.",
   "MAILCRAFT_STORAGE.UPLOAD_URL_FAILED": "Could not get an upload URL for the image.",
   "MAILCRAFT_STORAGE.VERIFICATION_FAILED": "The image failed verification.",
   "MAIL_DISPLAY.MONTH_APR": "Apr",

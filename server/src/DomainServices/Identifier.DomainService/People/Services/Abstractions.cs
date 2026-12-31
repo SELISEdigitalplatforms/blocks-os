@@ -23,6 +23,8 @@ namespace Identifier.DomainService.People
         Task<bool> RemovePeoplesAsync(string email, List<string> tenantIds);
         Task<(List<GetProjectPeople> peoples, long totalCount, long peoplesTotalCount, bool isOwner)> GetPeoplesAsync(GetPeoplesRequest request);
         Task<List<ProjectPeople>> GetProjectPeoplesAsync(string userId, List<string> tenantIds);
+        /// <summary>Every row of these environments: the project's team, its owner and open invitations included.</summary>
+        Task<List<ProjectPeople>> GetTeamAsync(List<string> tenantIds);
         Task<ProjectPeople> GetProjectPeopleAsync(string id);
         Task<List<User>> GetUsersByEmailAsync(List<string> emails);
         Task<Tenant> GetProjectByIdAsync(string tenantId);

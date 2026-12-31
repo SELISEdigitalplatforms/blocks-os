@@ -269,6 +269,24 @@ namespace Identifier.DomainService.Projects
             return await projectPeopleCollection.Find(filter).FirstOrDefaultAsync();
         }
 
+        public async Task<string?> GetUserEmailAsync(string? userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId)) return null;
+
+            var user = await _clientDb.GetCollection<BsonDocument>("Users")
+                .Find(Builders<BsonDocument>.Filter.Eq("_id", userId))
+                .Project(Builders<BsonDocument>.Projection.Include("Email").Include("UserName"))
+                .FirstOrDefaultAsync();
+            if (user is null) return null;
+
+            static string? Text(BsonDocument doc, string name) =>
+                doc.TryGetValue(name, out var value) && value.IsString && !string.IsNullOrWhiteSpace(value.AsString) ? value.AsString.Trim() : null;
+            var email = Text(user, "Email");
+            if (email is not null) return email;
+            var userName = Text(user, "UserName");
+            return userName is not null && userName.Contains('@', StringComparison.Ordinal) ? userName : null;
+        }
+
         public async Task<string?> GetOwnerUserIdAsync(string tenantId)
         {
             var projectPeopleCollection = _clientDb.GetCollection<ProjectPeople>(IdentifierConstants.ProjectPeopleCollectionName);

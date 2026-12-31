@@ -2,6 +2,7 @@
 using Blocks.Genesis;
 using DomainService.Storage;
 using DomainService.Storage.Dms;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Driver;
 using Storage.DomainService.Services;
@@ -17,6 +18,13 @@ namespace Api.Controllers.Data
     [Route("files")]
     public class FileController : ControllerBase
     {
+        /// <summary>The images <see cref="PublicFile"/> shows; any other file is a download.</summary>
+        private static readonly Dictionary<string, string> _shownImageTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".gif"] = "image/gif",
+            [".webp"] = "image/webp", [".svg"] = "image/svg+xml",
+        };
+
         private readonly IFileManagementService _fileManagementService;
         private readonly IFileService _fileService;
 
@@ -148,6 +156,34 @@ namespace Api.Controllers.Data
             }
 
             return File(fileResponse.FileStream, "application/octet-stream", fileResponse.FileName);
+        }
+
+        /// <summary>
+        /// Serves a public SFTP file to anyone with its signed link: a logo on a login page, an image in a mail. (This
+        /// endpoint is for internal use only! The link comes from get-file.)
+        /// </summary>
+        /// <remarks>
+        /// The file is a tenant's content served from the platform's own host, so an image is shown and everything else is
+        /// a download, and the response headers keep a browser from running a script in it (an SVG can hold one).
+        /// </remarks>
+        [ApiExplorerSettings(IgnoreApi = true)]
+        [HttpGet("public-file")]
+        [AllowAnonymous]
+        public async Task<IActionResult> PublicFile([FromQuery] DownloadFileRequest request)
+        {
+            var file = await _fileManagementService.DownloadPublicFileAsync(request);
+            if (file.FileStream == null)
+                return NotFound();
+
+            Response.Headers.XContentTypeOptions = "nosniff";
+            Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+            Response.Headers["Cross-Origin-Resource-Policy"] = "cross-origin";
+            // A changed image is another file or version, so another link. An hour limits how long a deleted one is still seen.
+            Response.Headers.CacheControl = "public, max-age=3600";
+
+            return _shownImageTypes.TryGetValue(Path.GetExtension(file.FileName ?? string.Empty), out var contentType)
+                ? File(file.FileStream, contentType)
+                : File(file.FileStream, "application/octet-stream", file.FileName);
         }
 
 

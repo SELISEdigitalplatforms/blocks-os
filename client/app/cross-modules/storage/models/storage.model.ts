@@ -253,8 +253,20 @@ export interface IPublicCertificatePayload {
   ProviderRef?: string;
 }
 
+/** The answer to a pre-signed upload request when the storage is SFTP: upload through the server instead. */
+export const needsSftpUpload = (response: { isSuccess: boolean; errors: unknown }) =>
+  !response.isSuccess &&
+  (response.errors as Record<string, unknown> | null)?.StorageStrategy ===
+    "pre_signed_upload_not_supported";
+
+export interface IUploadFileToLocalStorageResponse {
+  isSuccess: boolean;
+  fileId: string;
+  errors: Record<string, string> | null;
+}
+
 export interface IUploadFileToLocalStorage {
-  ItemId: string;
+  ItemId?: string;
   File: File;
   MetaData: string;
   Name: string;

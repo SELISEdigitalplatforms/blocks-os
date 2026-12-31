@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui-kits/dialog/dialog";
 import { useDomainSetupStream } from "@/hooks/use-domain-setup";
+import { openSubscriptionUsage } from "@/lib/billing-refusal";
 import type { IDomain } from "@/models/project.model";
 import type { IDomainSetupGuideItem } from "@/models/domain-setup.model";
 import { ConnectAppStep } from "./connect-app-step";
@@ -42,7 +43,7 @@ export const DomainSetupDialog = ({
   isGuideLoading,
 }: DomainSetupDialogProps) => {
   const { t } = useT("os.dashboard");
-  const { phase, steps, error, start, reset } = useDomainSetupStream();
+  const { phase, steps, error, billingRefused, start, reset } = useDomainSetupStream();
   const isRunning = phase === "running";
 
   // Closing the tab mid-run would not stop the server, but the person would lose the outcome
@@ -161,9 +162,22 @@ export const DomainSetupDialog = ({
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 {t("common:CLOSE")}
               </Button>
-              <Button type="button" onClick={handleStart}>
-                {t("DOMAIN_SETUP_DIALOG.TRY_AGAIN")}
-              </Button>
+              {billingRefused ? (
+                // The plan does not include custom domains: trying again would be refused again.
+                <Button
+                  type="button"
+                  onClick={() => {
+                    handleOpenChange(false);
+                    openSubscriptionUsage();
+                  }}
+                >
+                  {t("DOMAIN_SETUP_DIALOG.UPGRADE_PLAN")}
+                </Button>
+              ) : (
+                <Button type="button" onClick={handleStart}>
+                  {t("DOMAIN_SETUP_DIALOG.TRY_AGAIN")}
+                </Button>
+              )}
             </>
           )}
 
