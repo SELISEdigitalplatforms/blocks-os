@@ -13,7 +13,7 @@ public static class BillingOperations
     /// <summary>A request that spends AI credits (translation suggestion, regex assistant, workflow AI agent node).</summary>
     public const string AiUse = "os.ai.use";
 
-    /// <summary>A custom domain configured for an environment.</summary>
+    /// <summary>A custom domain saved or configured for an environment.</summary>
     public const string DomainConfigure = "os.domain.configure";
 
     /// <summary>A workflow created (or duplicated) in an environment.</summary>

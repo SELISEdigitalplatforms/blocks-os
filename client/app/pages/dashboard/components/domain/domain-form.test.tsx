@@ -14,6 +14,8 @@ vi.mock("@/hooks/use-project", () => ({
 }));
 vi.mock("@seliseblocks/genesis-os/utils", () => ({
   showSuccessToast: (...a: unknown[]) => h.showSuccessToast(...a),
+}));
+vi.mock("@/hooks/use-toast", () => ({
   showErrorToast: (...a: unknown[]) => h.showErrorToast(...a),
 }));
 vi.mock("@/components/ui-kits/dialog/dialog", () => ({
@@ -193,5 +195,19 @@ describe("DomainForm", () => {
     await waitFor(() =>
       expect(h.showErrorToast).toHaveBeenCalledWith({ errors: "server-error" }),
     );
+  });
+
+  it("shows billing's refusal of a new custom domain and keeps the form open", async () => {
+    const user = userEvent.setup();
+    const onAfterSubmit = vi.fn();
+    const errors = { billing: "Your Free plan allows 0 custom domains." };
+    h.mutateAsync = vi.fn().mockRejectedValue({ errors });
+    render(<DomainForm onAfterSubmit={onAfterSubmit} />);
+    await user.type(screen.getAllByPlaceholderText("your-domain.com")[0], "app.example.com");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors }));
+    expect(h.showSuccessToast).not.toHaveBeenCalled();
+    expect(onAfterSubmit).not.toHaveBeenCalled();
   });
 });

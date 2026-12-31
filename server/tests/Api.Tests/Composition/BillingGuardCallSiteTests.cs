@@ -190,6 +190,25 @@ public sealed class BillingGuardCallSiteTests : IDisposable
         if (!allowed) IsRefusal(result, BillingOperations.DomainConfigure);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SavingACustomDomainAsksBillingAsync(bool allowed)
+    {
+        Billing(BillingOperations.DomainConfigure, allowed);
+        var service = new Mock<IProjectManagementService>();
+        service.Setup(s => s.UpdateProjectAsync(It.IsAny<UpdateProjectRequest>())).ReturnsAsync(new BaseResponse { IsSuccess = true });
+        var validator = new Mock<IValidator<UpdateProjectRequest>>();
+        validator.Setup(v => v.ValidateAsync(It.IsAny<UpdateProjectRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ValidationResult());
+        var controller = new ProjectController(service.Object, Mock.Of<IValidator<CreateProjectRequest>>(), validator.Object);
+
+        var result = await RunAsync(controller, nameof(ProjectController.UpdateProject), BillingOperations.DomainConfigure,
+            new UpdateProjectRequest { Action = ApplicationAction.Add, Application = new Application { Domain = "https://app.example.com", CookieDomain = "example.com" } });
+
+        service.Verify(s => s.UpdateProjectAsync(It.IsAny<UpdateProjectRequest>()), allowed ? Times.Once() : Times.Never());
+        if (!allowed) IsRefusal(result, BillingOperations.DomainConfigure);
+    }
+
     [Fact]
     public void CustomDomainStreamAsksBillingToo() =>
         typeof(DomainController).GetMethod(nameof(DomainController.ConfigureStream))!.GetCustomAttribute<BillingGuardAttribute>()!

@@ -10,7 +10,9 @@ namespace Api.Composition.BillingGuard;
 /// <summary>
 /// The custom domains a project uses, for <see cref="BillingOperations.DomainConfigure"/> (billing's rule counts them against the
 /// plan's <c>custom-domains</c>): the distinct custom domains (not the platform's own sub-domains) across the environments of the
-/// caller's project. Configuring a domain the project already has adds nothing, so it is not checked (a retry, a re-verify).
+/// caller's project. A domain is saved first (<see cref="UpdateProjectRequest"/>) and configured afterwards
+/// (<see cref="ConfigureDomainRequest"/>), so the limit bites on the save. What adds no custom domain is not checked: configuring
+/// or saving one the project already has (a retry, a re-verify), a platform sub-domain, a removal, and renaming a custom domain.
 /// </summary>
 internal sealed class CustomDomainUsageCounter(ITenants tenants, IProjectRepository projects) : IBillingUsageCounter
 {
@@ -35,12 +37,26 @@ internal sealed class CustomDomainUsageCounter(ITenants tenants, IProjectReposit
             .Where(a => IsCustom(a.Domain, a.DomainType))
             .Select(a => Normalize(a.Domain))
             .Where(d => d.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
+            .ToList();
+        var used = custom.ToHashSet(StringComparer.Ordinal);
 
-        var requested = Normalize(RequestedDomain(context));
-        if (requested.Length > 0 && custom.Contains(requested)) return BillingUsageCount.Nothing;
-        return new BillingUsageCount(custom.Count);
+        var update = context.ActionArguments.Values.OfType<UpdateProjectRequest>().FirstOrDefault();
+        if (update is { Action: ApplicationAction.Delete }) return BillingUsageCount.Nothing;
+
+        var requested = Normalize(update is null ? RequestedDomain(context) : update.Application?.Domain);
+        if (requested.Length > 0 && used.Contains(requested)) return BillingUsageCount.Nothing;
+        if (update is not null)
+        {
+            if (requested.Length == 0 || !IsCustom(requested, DomainType.Unspecified)) return BillingUsageCount.Nothing;
+            if (update.Action == ApplicationAction.Edit && Replaces(custom, Normalize(update.ApplicationDomain))) return BillingUsageCount.Nothing;
+        }
+
+        return new BillingUsageCount(used.Count);
     }
+
+    /// <summary>The edit frees <paramref name="previous"/>: a custom domain saved once. One saved in two environments stays in use.</summary>
+    private static bool Replaces(List<string> custom, string previous) =>
+        previous.Length > 0 && custom.Count(d => string.Equals(d, previous, StringComparison.Ordinal)) == 1;
 
     private static bool IsCustom(string? domain, DomainType type) =>
         (type == DomainType.Unspecified ? IdentifierHelper.ResolveDomainType(Normalize(domain)) : type) == DomainType.Custom;
