@@ -151,6 +151,10 @@ test.describe("#589 sign out all sessions of a person", () => {
       const traffic = new IamTraffic(page);
       page.on("request", (request) => {
         if (isRevokeAll(request, person.id)) revokePosts.push(request);
+      });
+      // Count finished reads only: opening the detail page again cancels the previous page's read
+      // (net::ERR_ABORTED), which is not a request the tab sends.
+      page.on("requestfinished", (request) => {
         if (isSessionsRead(request, person.id)) sessionReads.push(request);
       });
 
