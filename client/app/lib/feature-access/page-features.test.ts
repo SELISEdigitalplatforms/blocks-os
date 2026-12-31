@@ -16,6 +16,7 @@ describe("featureForPage (Appendix A)", () => {
     ["secret-management/sso", "identity-providers"],
     ["secret-management/external-idp", "external-idp"],
     ["secret-management/captcha", "captcha"],
+    ["secret-management/api-verification", "api-verification"],
     ["secret-management/mfa", "mfa"],
     ["secret-management/email", "email"],
     ["secret-management/notification", "notification"],

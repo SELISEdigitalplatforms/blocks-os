@@ -13,6 +13,7 @@ import { useToggleCaptchaConfigStatus } from "../hooks/use-captcha-config";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { CAPTCHA_PROVIDERS, ICaptchaConfig } from "../models/captcha";
 import { isErrorWithErrors } from "@/lib/error";
+import { captchaApiRulesCount } from "../utils/api-rules-refusal";
 import { Check, X } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 type ToggleCaptchaStatusModalProps = {
@@ -47,7 +48,11 @@ export const ToggleCaptchaStatusModal = ({
       });
       setOpen(false);
     } catch (error) {
-      if (isErrorWithErrors(error)) {
+      // Refused because API Verification rules need captcha: the configuration stays as it was.
+      const rules = captchaApiRulesCount(error);
+      if (rules !== null) {
+        showErrorToast({ errors: t("CAPTCHA_API_RULES.REQUIRED", { count: rules }) });
+      } else if (isErrorWithErrors(error)) {
         showErrorToast({ errors: error.errors });
       }
     }

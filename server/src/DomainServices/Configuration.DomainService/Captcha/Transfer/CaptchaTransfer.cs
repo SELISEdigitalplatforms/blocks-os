@@ -4,6 +4,7 @@ using Blocks.DataTransfer.Areas;
 using Blocks.DataTransfer.Migration;
 using Blocks.Genesis;
 using Blocks.Secrets;
+using Configuration.DomainService.ApiVerification;
 using Configuration.DomainService.Captcha.RequestModel;
 using Configuration.DomainService.Captcha.ResponseModel;
 using Configuration.DomainService.Captcha.Services;
@@ -92,6 +93,14 @@ public sealed class CaptchaTransferItems(ICaptchaConfigService captcha) : Transf
         {
             return await captcha.SaveAsync(request, ct).ConfigureAwait(false);
         }
+        catch (CaptchaRequiredByApiRulesException ex)
+        {
+            // Refused like any other row, with the code and the number of rules that need captcha (spec §6.5).
+            throw new DataTransferException(
+                CaptchaRequiredByApiRulesException.Code,
+                Microsoft.AspNetCore.Http.StatusCodes.Status409Conflict,
+                new Dictionary<string, object?>(StringComparer.Ordinal) { ["count"] = ex.Count });
+        }
         catch (SecretValidationException ex)
         {
             throw ex.ReasonCode switch
@@ -177,6 +186,7 @@ public static class CaptchaTransferServiceCollectionExtensions
         services.AddBlocksSecrets();
         services.TryAddSingleton<IKeyValueStore, MongoKeyValueStore>();
         services.TryAddSingleton<IValidator<SaveCaptchaConfigRequest>, CaptchaConfigValidator>();
+        services.AddCaptchaApiRuleGuard();
         services.TryAddScoped<ICaptchaConfigService, CaptchaConfigService>();
         services.AddTransferSecretReader<CaptchaSecretReader>();
         return services.AddNameKeyTransfer<CaptchaTransferArea, CaptchaTransferItems>();

@@ -1,4 +1,6 @@
 {
+  "CAPTCHA_API_RULES.REQUIRED_one": "{{count}} API needs a captcha. Switch it off for it on the API Verification page first.",
+  "CAPTCHA_API_RULES.REQUIRED_other": "{{count}} APIs need a captcha. Switch it off for them on the API Verification page first.",
   "CAPTCHA_MODEL.GENERATOR_EASY": "Easy",
   "CAPTCHA_MODEL.GENERATOR_HARD": "Hard",
   "CONFIGURE_BLOCK_CAPTCHA_FORM_FIELD.GENERATOR_TYPE": "CAPTCHA Generator type",

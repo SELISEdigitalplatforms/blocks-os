@@ -16,6 +16,8 @@ public static class AuditLogDocument
     public const string ActionSchemaExport = "schema-export";
     public const string ActionSchemaDataExport = "schema-data-export";
     public const string ActionDataDelete = "data-delete";
+    public const string ActionApiVerificationRuleSave = "api-verification-rule-save";
+    public const string ActionApiVerificationRuleDelete = "api-verification-rule-delete";
 
     /// <summary>Stored as the enum NAME (the entity uses <c>BsonRepresentation(String)</c>).</summary>
     public const string ResourceTypeSchemaExport = "SchemaExport";

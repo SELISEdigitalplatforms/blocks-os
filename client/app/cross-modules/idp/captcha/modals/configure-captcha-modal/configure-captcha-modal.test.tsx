@@ -109,7 +109,9 @@ describe("ConfigureCaptchaModal", () => {
     expect(payload.captchaKey).toBe("updated-key");
     // The secret field was left blank -- it must not be sent at all.
     expect(payload).not.toHaveProperty("captchaSecret");
-    expect(h.showSuccessToast).toHaveBeenCalledWith({ description: "Captcha updated successfully" });
+    expect(h.showSuccessToast).toHaveBeenCalledWith({
+      description: "Captcha updated successfully",
+    });
   });
 
   it("allows saving an edit without touching the secret key", async () => {
@@ -144,7 +146,10 @@ describe("ConfigureCaptchaModal", () => {
     renderModal({ configuration });
     await openDialog(user);
 
-    await user.type(screen.getByPlaceholderText("Leave blank to keep the current secret"), "new-secret");
+    await user.type(
+      screen.getByPlaceholderText("Leave blank to keep the current secret"),
+      "new-secret",
+    );
     await user.click(screen.getByRole("button", { name: "Update Changes" }));
 
     await waitFor(() => expect(h.mutateAsync).toHaveBeenCalledTimes(1));
@@ -165,6 +170,24 @@ describe("ConfigureCaptchaModal", () => {
     );
   });
 
+  it("says how many APIs need captcha when the save is refused for them (H11)", async () => {
+    const user = userEvent.setup();
+    h.mutateAsync.mockRejectedValue({
+      errors: { code: "captcha_required_by_api_rules", count: "2" },
+    });
+    renderModal();
+    await openDialog(user);
+    await selectProvider(user, "Google reCAPTCHA");
+    await fillKeys(user);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(h.showErrorToast).toHaveBeenCalledWith({
+        errors: "2 APIs need a captcha. Switch it off for them on the API Verification page first.",
+      }),
+    );
+  });
+
   describe("repair state", () => {
     const brokenConfiguration = (secretStatus: string) =>
       ({
@@ -178,7 +201,10 @@ describe("ConfigureCaptchaModal", () => {
       }) as unknown as ICaptchaConfig;
 
     it.each([
-      ["archived", "The linked secret was archived. Enter a new value to repair this configuration."],
+      [
+        "archived",
+        "The linked secret was archived. Enter a new value to repair this configuration.",
+      ],
       ["missing", "The linked secret was removed. Enter a new value to repair this configuration."],
     ])("explains a %s secret and requires a new one", async (secretStatus, notice) => {
       const user = userEvent.setup();
@@ -226,11 +252,12 @@ describe("ConfigureCaptchaModal", () => {
         renderModal({ configuration: brokenConfiguration(secretStatus) });
         await openDialog(user);
 
-        expect(await screen.findByPlaceholderText("Leave blank to keep the current secret")).toBeTruthy();
+        expect(
+          await screen.findByPlaceholderText("Leave blank to keep the current secret"),
+        ).toBeTruthy();
         expect(screen.queryByRole("alert")).toBeNull();
         expect(screen.getByText("Secret key").querySelector(".text-destructive")).toBeNull();
       },
     );
   });
 });
-

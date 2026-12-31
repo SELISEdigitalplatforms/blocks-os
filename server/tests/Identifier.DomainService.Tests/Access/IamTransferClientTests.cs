@@ -100,9 +100,42 @@ public sealed class IamTransferClientTests : IDisposable
         _handler.Last.Should().Be("PUT https://iam.example.com/api/oidc-template");
     }
 
+    [Fact]
+    public async Task Iams_mfa_refusal_while_api_verification_rules_need_it_is_read_with_its_count()
+    {
+        var sut = Sut(null);
+        _handler.Status = HttpStatusCode.Conflict;
+        _handler.Answer = """{"error":"mfa_required_by_api_rules","count":3}""";
+
+        var refused = await sut.SaveMfaConfigAsync(new JsonObject { ["enableMfa"] = false }, CancellationToken.None);
+
+        refused.IsSuccess.Should().BeFalse();
+        refused.Errors.Should().Equal(new Dictionary<string, string> { [IamTransferClient.MfaRequiredByApiRules] = "3" });
+    }
+
+    [Theory]
+    [InlineData("""{"isSuccess":false,"errors":{"enabled":"bad"}}""", "enabled")]
+    [InlineData("""{"error":{"nested":true},"count":"x"}""", null)]
+    [InlineData("""{"error":" "}""", null)]
+    [InlineData("not json", null)]
+    public async Task Other_refusals_are_read_as_before(string answer, string? errorKey)
+    {
+        var sut = Sut(null);
+        _handler.Status = HttpStatusCode.BadRequest;
+        _handler.Answer = answer;
+
+        var refused = await sut.SaveMfaConfigAsync(new JsonObject(), CancellationToken.None);
+
+        refused.IsSuccess.Should().BeFalse();
+        if (errorKey is null) refused.Errors.Should().BeNull();
+        else refused.Errors.Should().ContainKey(errorKey);
+    }
+
     private sealed class RecordingHandler : HttpMessageHandler
     {
         public string Answer { get; set; } = """{"data":[],"totalCount":0}""";
+
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
         public string? Authorization { get; private set; }
 
@@ -115,7 +148,7 @@ public sealed class IamTransferClientTests : IDisposable
             Authorization = request.Headers.TryGetValues("Authorization", out var auth) ? auth.Single() : null;
             Key = request.Headers.TryGetValues("X-Blocks-Key", out var key) ? key.Single() : null;
             Last = $"{request.Method} {request.RequestUri}";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Answer, Encoding.UTF8, "application/json") });
+            return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Answer, Encoding.UTF8, "application/json") });
         }
     }
 }

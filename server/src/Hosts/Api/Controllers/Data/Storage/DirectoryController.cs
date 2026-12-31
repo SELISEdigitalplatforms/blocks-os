@@ -128,7 +128,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Moves a directory to the trash, or removes it permanently.</summary>
-        [HttpPost("delete-directory")]
+        [HttpPost("delete-directory", Name = "os.directory.delete")]
         [ProtectedEndPoint("blocks-data::directory::delete-directory")]
         public async Task<IActionResult> DeleteDirectory([FromBody] DeleteDirectoryRequest request)
         {

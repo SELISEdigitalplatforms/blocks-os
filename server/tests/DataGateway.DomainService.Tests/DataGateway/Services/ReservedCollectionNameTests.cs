@@ -83,6 +83,8 @@ public class ReservedCollectionNameTests
     [InlineData("info", "CaptchaConfigurations")]
     [InlineData("define", "FirebaseConfiguration")]
     [InlineData("info", "BlocksWebhooks")]
+    [InlineData("info", "ApiVerificationRules")]
+    [InlineData("define", " apiverificationrules ")]
     [InlineData("define", "SecretAuditLogs")]
     public async Task Create_OnAPlatformCollection_Returns400_AndWritesNothing(string endpoint, string collection)
     {

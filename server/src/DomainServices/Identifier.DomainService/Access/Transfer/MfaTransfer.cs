@@ -109,6 +109,15 @@ public sealed class MfaTransferItems(IIamSettingsTransferClient iam, IIamTransfe
         }
 
         var answer = await iam.SaveMfaConfigAsync(body, ct).ConfigureAwait(false);
+        if (!answer.IsSuccess && answer.Errors?.TryGetValue(IamTransferClient.MfaRequiredByApiRules, out var count) == true)
+        {
+            // blocks-iam keeps MFA while API Verification rules need it (spec §6.6): refused with its code and count.
+            throw new DataTransferException(
+                IamTransferClient.MfaRequiredByApiRules,
+                Microsoft.AspNetCore.Http.StatusCodes.Status409Conflict,
+                new Dictionary<string, object?>(StringComparer.Ordinal) { ["count"] = count });
+        }
+
         if (!answer.IsSuccess) throw Invalid(answer.Errors?.Keys.FirstOrDefault() is { Length: > 0 } key ? Camel(key) : "enabled");
     }
 

@@ -18,7 +18,7 @@ public static class ReservedCollectionNames
         "TenantCertificates", "TenantAssets", "Tenants", "SocialLoginCredentials", "ThirdPartyJWTClaims",
         "JwtThirdPartyProviders", "IntegrationSetups", "IntegrationRequests", "IntegrationTemplates",
         "UilmStorageSettings", "LmtArchiveRestoreConfigurations", "FunctionEventSettings", "BlocksManagedServices",
-        "ResourceLimits", "ProjectPeoples", "ProjectAccessAudits",
+        "ResourceLimits", "ProjectPeoples", "ProjectAccessAudits", "ApiVerificationRules",
 
         // Sign-in codes, provider credentials and settings kept by the other platform services (IAM, Release, Agents,
         // Utilities, Localization, Logic)

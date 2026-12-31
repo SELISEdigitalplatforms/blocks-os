@@ -36,6 +36,7 @@ import { AuthenticationConfigLayout } from "@blocks-idp/authentication/pages/aut
 import { Certificates } from "@blocks-idp/authentication/pages/authentication-config/general/certificates/certificates";
 import { SSO } from "@blocks-idp/authentication/pages/authentication-config/sso";
 import { ConfigureCaptcha } from "@blocks-idp/captcha/pages/configure-captcha";
+import { ApiVerificationPage } from "@blocks-idp/api-verification/pages/api-verification-page";
 import { Organizations } from "@blocks-idp/iam/modules/organization-management";
 import { Permissions } from "@blocks-idp/iam/modules/permission-management";
 import { Roles } from "@blocks-idp/iam/modules/role-management";
@@ -342,6 +343,10 @@ export const router = createBrowserRouter([
                           {
                             path: "captcha",
                             element: <ConfigureCaptcha />,
+                          },
+                          {
+                            path: "api-verification",
+                            element: <ApiVerificationPage />,
                           },
                           {
                             path: "mfa",

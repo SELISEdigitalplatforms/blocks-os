@@ -27,7 +27,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Resolves the selection into a ticket. 400 carries <c>errors.zip</c> with the reason.</summary>
-        [HttpPost("download-zip/prepare")]
+        [HttpPost("download-zip/prepare", Name = "os.download.prepare")]
         [ProtectedEndPoint("blocks-data::object::download-zip")]
         [ValidateRequest]
         public async Task<IActionResult> Prepare([FromBody] PrepareZipDownloadRequest request)

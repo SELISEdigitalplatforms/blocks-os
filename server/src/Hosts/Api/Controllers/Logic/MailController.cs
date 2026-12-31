@@ -44,7 +44,7 @@ namespace Api.Controllers.Logic
         /// <c>POST</c> — sends a mail to addresses that need not be users of the project. Its own
         /// permission: <c>mail::manage</c> alone reaches only the project's users (<see cref="Send"/>).
         /// </summary>
-        [HttpPost]
+        [HttpPost(Name = "os.mail.send-to-any")]
         [ProtectedEndPoint("blocks-logic::mail::send-any")]
         public async Task<IActionResult> SendToAny ( [FromBody] SendMailToAny request )
         {
@@ -53,7 +53,7 @@ namespace Api.Controllers.Logic
         }
 
         /// <summary><c>POST</c> — sends a mail through the configured mail server.</summary>
-        [HttpPost]
+        [HttpPost(Name = "os.mail.send")]
         [ProtectedEndPoint("blocks-logic::mail::manage")]
         public async Task<IActionResult> Send ( [FromBody] SendMail request )
         {

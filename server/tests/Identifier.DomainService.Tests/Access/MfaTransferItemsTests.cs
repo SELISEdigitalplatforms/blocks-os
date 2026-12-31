@@ -112,4 +112,17 @@ public sealed class MfaTransferItemsTests
 
         (await act.Should().ThrowAsync<DataTransferException>()).Which.Code.Should().Be(DataTransferCodes.ValidationFailed);
     }
+    [Fact]
+    public async Task Iams_refusal_while_api_verification_rules_need_mfa_fails_the_item_with_the_code_and_count()
+    {
+        _iam.Setup(i => i.SaveMfaConfigAsync(It.IsAny<JsonObject>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IamTransferResult(false, Errors: new Dictionary<string, string> { [IamTransferClient.MfaRequiredByApiRules] = "4" }));
+
+        var act = () => Sut().CreateAsync(Item(), CancellationToken.None);
+
+        var refusal = (await act.Should().ThrowAsync<DataTransferException>()).Which;
+        refusal.Code.Should().Be("mfa_required_by_api_rules");
+        refusal.Status.Should().Be(409);
+        refusal.Values!["count"].Should().Be("4");
+    }
 }

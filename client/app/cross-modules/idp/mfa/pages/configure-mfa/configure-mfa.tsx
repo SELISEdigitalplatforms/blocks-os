@@ -31,6 +31,7 @@ import { MFA_PROVIDER_DATA } from "../../utils/mfa-config";
 import { Dialog } from "@/components/ui-kits/dialog/dialog";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
+import { mfaApiRulesCount } from "../../utils/api-rules-refusal";
 import { useT } from "@seliseblocks/genesis-os";
 import { useCan } from "@/lib/feature-access/feature-access-context";
 type MethodInfo = {
@@ -142,7 +143,17 @@ export const ConfigureMFA = () => {
       enabled: !!userMfaTypes.size,
       allowedMethods: Array.from(userMfaTypes),
     };
-    const res = await mutateAsync(payload);
+    let res: Awaited<ReturnType<typeof mutateAsync>>;
+    try {
+      res = await mutateAsync(payload);
+    } catch (error) {
+      // blocks-iam refuses to switch MFA off while API Verification rules need it; the saved state stays.
+      const rules = mfaApiRulesCount(error);
+      setOpenEnableDisableModal(false);
+      return showErrorToast({
+        errors: rules === null ? error : t("MFA_API_RULES.REQUIRED", { count: rules }),
+      });
+    }
     if (!res.isSuccess) return showErrorToast({ errors: res.errors });
     showSuccessToast({
       description: methodInfo.enable

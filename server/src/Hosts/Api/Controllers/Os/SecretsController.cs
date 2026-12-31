@@ -44,7 +44,7 @@ public class SecretsController : ControllerBase
         _valueReader = valueReader;
     }
 
-    [HttpPost("set")]
+    [HttpPost("set", Name = "os.secret.set")]
     [ProtectedEndPoint("blocks-os::secret::save")]
     public async Task<SetSecretApiResponse> Set([FromBody] SetSecretRequest request, CancellationToken cancellationToken)
     {
@@ -52,7 +52,7 @@ public class SecretsController : ControllerBase
         return new SetSecretApiResponse { SecretId = secretId };
     }
 
-    [HttpPost("set-many")]
+    [HttpPost("set-many", Name = "os.secret.set-many")]
     [ProtectedEndPoint("blocks-os::secret::save")]
     public async Task<SetManySecretsApiResponse> SetMany([FromBody] IReadOnlyCollection<SetSecretRequest> requests, CancellationToken cancellationToken)
     {
@@ -117,7 +117,7 @@ public class SecretsController : ControllerBase
     /// Reads a secret's plaintext value. Always audited. A service secret (a platform credential) is never returned:
     /// it answers 404 like an unknown id (see <see cref="ISecretApiValueReader"/>).
     /// </summary>
-    [HttpGet("value")]
+    [HttpGet("value", Name = "os.secret.get-value")]
     [ProtectedEndPoint("blocks-os::secret::get-value")]
     public async Task<SecretValueApiResponse> Value([FromQuery] string secretId, CancellationToken cancellationToken)
     {
@@ -131,7 +131,7 @@ public class SecretsController : ControllerBase
         return new SecretValueApiResponse { SecretId = secretId, Value = value };
     }
 
-    [HttpPost("values")]
+    [HttpPost("values", Name = "os.secret.get-values")]
     [ProtectedEndPoint("blocks-os::secret::get-value")]
     public async Task<SecretValuesApiResponse> Values([FromBody] GetSecretValuesApiRequest request, CancellationToken cancellationToken)
     {
@@ -145,7 +145,7 @@ public class SecretsController : ControllerBase
         return new SecretValuesApiResponse { Values = values };
     }
 
-    [HttpPost("update")]
+    [HttpPost("update", Name = "os.secret.update")]
     [ProtectedEndPoint("blocks-os::secret::update")]
     public async Task<BaseResponse> Update([FromBody] UpdateSecretApiRequest request, CancellationToken cancellationToken)
     {
@@ -159,7 +159,7 @@ public class SecretsController : ControllerBase
         return Success();
     }
 
-    [HttpPost("rotate")]
+    [HttpPost("rotate", Name = "os.secret.rotate")]
     [ProtectedEndPoint("blocks-os::secret::rotate")]
     public async Task<BaseResponse> Rotate([FromBody] RotateSecretApiRequest request, CancellationToken cancellationToken)
     {
@@ -190,7 +190,7 @@ public class SecretsController : ControllerBase
         return Success();
     }
 
-    [HttpDelete("delete")]
+    [HttpDelete("delete", Name = "os.secret.delete")]
     [ProtectedEndPoint("blocks-os::secret::delete")]
     public async Task<BaseResponse> Delete([FromQuery] string secretId, CancellationToken cancellationToken)
     {
@@ -213,7 +213,7 @@ public class SecretsController : ControllerBase
     /// permission — it is the second half of the same capability, and only reaches secrets the
     /// soft delete has already taken out of service.
     /// </summary>
-    [HttpDelete("purge")]
+    [HttpDelete("purge", Name = "os.secret.purge")]
     [ProtectedEndPoint("blocks-os::secret::delete")]
     public async Task<BaseResponse> Purge([FromQuery] string secretId, CancellationToken cancellationToken)
     {
@@ -221,7 +221,7 @@ public class SecretsController : ControllerBase
         return Success();
     }
 
-    [HttpPost("access")]
+    [HttpPost("access", Name = "os.secret.update-access")]
     [ProtectedEndPoint("blocks-os::secret::access")]
     public async Task<BaseResponse> Access([FromBody] UpdateSecretAccessApiRequest request, CancellationToken cancellationToken)
     {
