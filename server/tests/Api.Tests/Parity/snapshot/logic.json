@@ -652,6 +652,13 @@
   },
   {
     "area": "logic",
+    "method": "POST",
+    "template": "api/Storage/UploadFileToLocalStorage",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Logic/StorageController.cs (StorageController)"
+  },
+  {
+    "area": "logic",
     "method": "GET",
     "template": "api/Template/Gets",
     "anonymous": false,

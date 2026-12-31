@@ -6,6 +6,7 @@ import {
   useGetPreSignedUrlForUpload,
   useUploadFile,
 } from "@blocks-storage/hooks/use-storage-file";
+import { needsSftpUpload } from "@blocks-storage/models/storage.model";
 import { storageService } from "@blocks-storage/services/storage.service";
 import { useGetUserById, useUpdateUser } from "@blocks-idp/iam/hooks/use-user";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
@@ -61,13 +62,20 @@ export const ProfileImageUploader = ({
         parentDirectoryId: "",
         moduleName: ModuleName.IAMCloud,
       });
-      if (!res.isSuccess) {
+      let profileImageId = res.fileId;
+      if (needsSftpUpload(res)) {
+        const stored = await storageService.uploadPublicFileToSftp(file, projectKey);
+        if (!stored.isSuccess) {
+          return showErrorToast({ errors: t("PROFILE_IMAGE_UPLOADER.SFTP_UPLOAD_FAILED") });
+        }
+        profileImageId = stored.fileId;
+      } else if (res.isSuccess) {
+        await uploadImageMutate({ url: res.uploadUrl, file });
+      } else {
         return showErrorToast({
           errors: res.errors ?? t("PROFILE_IMAGE_UPLOADER.UPLOAD_FAILED"),
         });
       }
-      const profileImageId = res.fileId;
-      await uploadImageMutate({ url: res.uploadUrl, file });
       if (res.uploadCompletionRequired) {
         const completion = await completeUploadMutate({
           fileId: profileImageId,

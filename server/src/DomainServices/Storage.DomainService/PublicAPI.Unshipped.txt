@@ -229,3 +229,5 @@ DomainService.Storage.Services.SftpConnectionTestStatus.ServerNotReached = 1 -> 
 DomainService.Storage.Services.SftpConnectionTestStatus.HostKeyRefused = 2 -> DomainService.Storage.Services.SftpConnectionTestStatus
 DomainService.Storage.Services.SftpConnectionTestStatus.LoginRefused = 3 -> DomainService.Storage.Services.SftpConnectionTestStatus
 DomainService.Storage.Services.SftpConnectionTestStatus.FolderNotWritable = 4 -> DomainService.Storage.Services.SftpConnectionTestStatus
+Storage.DomainService.Services.IFileManagementService.DownloadPublicFileAsync(DomainService.Storage.DownloadFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.DownloadFileResponse!>!
+Storage.DomainService.Services.FileManagementService.DownloadPublicFileAsync(DomainService.Storage.DownloadFileRequest! request) -> System.Threading.Tasks.Task<DomainService.Storage.DownloadFileResponse!>!

@@ -30,6 +30,8 @@ public sealed class SftpDownloadLinkTests : IDisposable
     private readonly Mock<IStorageServiceFactory> _storageServiceFactory = new();
     private readonly string _tenantId;
     private AccessModifier _fileAccess = AccessModifier.Private;
+    private bool _fileInTrash;
+    private bool _callerMayDownload = true;
 
     public SftpDownloadLinkTests()
     {
@@ -45,7 +47,7 @@ public sealed class SftpDownloadLinkTests : IDisposable
         RemoteBasePath = "/data", SftpSecretKey = AesEncryptionHelper.GenerateAesKey(),
     };
 
-    private async Task<string> CreateLinkAsync(StorageConfiguration configuration)
+    private async Task<string> CreateLinkAsync(StorageConfiguration configuration, AccessModifier access = AccessModifier.Private)
     {
         var settings = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["DownloadFilesControllerUrl"] = "https://os.test/api/files/DownloadFile" })
@@ -54,7 +56,7 @@ public sealed class SftpDownloadLinkTests : IDisposable
             .GetDownloadUrlAsync(new DownloadUrlRequest
             {
                 ItemId = "file-1", FileVersion = 1, ConfigurationName = configuration.Name, ProjectKey = _tenantId,
-                AccessModifier = AccessModifier.Private, ExpiryDuration = TimeSpan.FromMinutes(5),
+                AccessModifier = access, ExpiryDuration = access == AccessModifier.Public ? TimeSpan.Zero : TimeSpan.FromMinutes(5),
             });
         return link!.Url;
     }
@@ -63,7 +65,7 @@ public sealed class SftpDownloadLinkTests : IDisposable
     {
         var files = new Mock<IFileRepository>();
         files.Setup(r => r.GetFileByItemIdAsync("file-1"))
-            .ReturnsAsync(() => new File { ItemId = "file-1", Name = "a.txt", TenantId = _tenantId, AccessModifier = _fileAccess });
+            .ReturnsAsync(() => new File { ItemId = "file-1", Name = "a.txt", TenantId = _tenantId, AccessModifier = _fileAccess, IsArchived = _fileInTrash });
         var versions = new Mock<IFileVersionRepository>();
         versions.Setup(r => r.GetFileVersions("file-1"))
             .Returns([FileVersion.CreateNew("file-1", 1, new FileVersionOptions { ItemId = "v1", TenantId = _tenantId, Language = "en" })]);
@@ -73,7 +75,7 @@ public sealed class SftpDownloadLinkTests : IDisposable
         configurations.Setup(p => p.GetByStrategyAsync("SftpStorage", It.IsAny<CancellationToken>())).ReturnsAsync(_configurations[0]);
         var access = new Mock<IObjectAccessResolver>();
         access.Setup(r => r.ResolveAsync(It.IsAny<ObjectResourceDescriptor>(), It.IsAny<ObjectPermission>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(() => _callerMayDownload);
         var storage = new Mock<IStorageService>();
         storage.Setup(s => s.DownloadFileAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(() => new MemoryStream([1]));
@@ -128,6 +130,79 @@ public sealed class SftpDownloadLinkTests : IDisposable
         response.FileStream.Should().BeNull();
         response.Errors.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>("signature", "wrong_signature"));
         _storageServiceFactory.Verify(f => f.GetStorageService(It.IsAny<StorageConfiguration>()), Times.Never);
+    }
+
+    private async Task<DownloadFileResponse> OpenPublicAsync(string link)
+    {
+        var query = HttpUtility.ParseQueryString(new Uri(link).Query);
+        return await CreateSut().DownloadPublicFileAsync(new DownloadFileRequest
+        {
+            ConfigurationName = query[nameof(DownloadFileRequest.ConfigurationName)], Signature = query[nameof(DownloadFileRequest.Signature)],
+        });
+    }
+
+    private void NotFound(DownloadFileResponse response)
+    {
+        response.FileStream.Should().BeNull();
+        response.Errors.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>("file", "not_found"));
+        _storageServiceFactory.Verify(f => f.GetStorageService(It.IsAny<StorageConfiguration>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_public_file_has_a_link_that_opens_without_a_login()
+    {
+        _fileAccess = AccessModifier.Public;
+        _callerMayDownload = false; // nobody is signed in
+        var link = await CreateLinkAsync(_configurations[1], AccessModifier.Public);
+
+        new Uri(link).AbsolutePath.Should().Be("/api/files/public-file");
+        var response = await OpenPublicAsync(link);
+
+        response.IsSuccess.Should().BeTrue();
+        response.FileName.Should().Be("a.txt");
+        _storageServiceFactory.Verify(f => f.GetStorageService(_configurations[1]), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_private_file_keeps_the_link_that_needs_a_login()
+    {
+        var link = await CreateLinkAsync(_configurations[0]);
+
+        new Uri(link).AbsolutePath.Should().Be("/api/files/downloadfile");
+        NotFound(await OpenPublicAsync(link));
+    }
+
+    [Theory]
+    [InlineData(AccessModifier.Private, false)]
+    [InlineData(AccessModifier.Public, true)]
+    public async Task A_public_link_stops_when_the_file_becomes_private_or_goes_to_the_trash(AccessModifier access, bool inTrash)
+    {
+        var link = await CreateLinkAsync(_configurations[0], AccessModifier.Public);
+        _fileAccess = access;
+        _fileInTrash = inTrash;
+
+        NotFound(await OpenPublicAsync(link));
+    }
+
+    [Fact]
+    public async Task Without_a_login_only_the_current_signed_links_open()
+    {
+        _fileAccess = AccessModifier.Public;
+        var signature = HttpUtility.ParseQueryString(new Uri(await CreateLinkAsync(_configurations[0], AccessModifier.Public)).Query)["signature"]!;
+        var changed = signature[..^2] + (signature[^2] == 'A' ? 'B' : 'A') + signature[^1];
+
+        foreach (var request in new[]
+        {
+            new DownloadFileRequest { ConfigurationName = "First", Signature = LegacySignature(AccessModifier.Public) },
+            new DownloadFileRequest { ConfigurationName = "First", Signature = changed },
+            new DownloadFileRequest { ConfigurationName = "Second", Signature = signature },
+            new DownloadFileRequest { ConfigurationName = "Unknown", Signature = signature },
+            new DownloadFileRequest { Signature = signature },
+            new DownloadFileRequest { ConfigurationName = "First" },
+        })
+        {
+            NotFound(await CreateSut().DownloadPublicFileAsync(request));
+        }
     }
 
     [Theory]
