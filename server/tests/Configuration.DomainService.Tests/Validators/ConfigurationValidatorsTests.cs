@@ -170,6 +170,33 @@ namespace Configuration.DomainService.Tests.Validators
             result.Errors.Select(e => e.PropertyName).Should().OnlyHaveUniqueItems().And.HaveCount(fields);
         }
 
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("", true)]
+        [InlineData("1", true)]
+        [InlineData("22", true)]
+        [InlineData("65535", true)]
+        [InlineData("0", false)]
+        [InlineData("-22", false)]
+        [InlineData("65536", false)]
+        [InlineData("70000", false)]
+        [InlineData("99999999999", false)]
+        [InlineData("22.5", false)]
+        [InlineData("2 2", false)]
+        [InlineData("ssh", false)]
+        public async Task Validate_Sftp_Port(string? port, bool valid)
+        {
+            var request = HostRequest("SftpStorage", "sftp.example.com");
+            request.Port = port;
+
+            var result = await Validator().ValidateAsync(request);
+
+            result.IsValid.Should().Be(valid);
+            if (!valid)
+                result.Errors.Should().ContainSingle().Which.Should().Match<FluentValidation.Results.ValidationFailure>(e =>
+                    e.PropertyName == "Port" && e.ErrorMessage == StorageConfigurationMessages.PortInvalid);
+        }
+
         [Fact]
         public async Task Validate_Update_DoesNotCheckTheHost()
         {

@@ -91,6 +91,7 @@
   "UTILS.NAME_IS_REQUIRED": "Name is required",
   "UTILS.NUMBER_MUST_BE_GREATER_THAN": "Number must be greater than or equal to 0",
   "UTILS.PASSWORD_IS_REQUIRED": "Password is required",
+  "UTILS.PORT_IS_INVALID": "Port must be a whole number from 1 to 65535",
   "UTILS.PORT_IS_REQUIRED": "Port is required",
   "UTILS.REGION_ENDPOINT_IS_REQUIRED": "Region endpoint is required",
   "UTILS.REMOTE_BASE_PATH_IS_REQUIRED": "Remote base path is required",

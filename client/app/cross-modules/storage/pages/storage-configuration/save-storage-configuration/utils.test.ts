@@ -93,6 +93,32 @@ describe("storageConfigurationFormSchema", () => {
     }
   });
 
+  it.each([
+    ["1", true],
+    ["22", true],
+    [" 2222 ", true],
+    ["65535", true],
+    ["0", false],
+    ["65536", false],
+    ["22.5", false],
+  ])("checks that the SFTP port %j is from 1 to 65535", (port, valid) => {
+    const result = storageConfigurationFormSchema.safeParse({
+      ...base,
+      storageStrategy: "SftpStorage",
+      host: "sftp.example.com",
+      userName: "user",
+      password: "secret",
+      remoteBasePath: "/files",
+      port,
+    });
+    expect(result.success).toBe(valid);
+    if (!result.success) {
+      expect(result.error.issues.map((i) => i.message)).toEqual([
+        "Port must be a whole number from 1 to 65535",
+      ]);
+    }
+  });
+
   it("leaves an empty port as null for a provider that has none", () => {
     const result = storageConfigurationFormSchema.safeParse({
       ...base,
@@ -143,16 +169,13 @@ describe("storageConfigurationFormSchema", () => {
       },
     );
 
-    it.each(["1", "600", "604800"])(
-      "accepts an in-range uploadUrlExpirySeconds of %s",
-      (value) => {
-        const result = storageConfigurationFormSchema.safeParse({
-          ...validBase,
-          uploadUrlExpirySeconds: value,
-        });
-        expect(result.success).toBe(true);
-      },
-    );
+    it.each(["1", "600", "604800"])("accepts an in-range uploadUrlExpirySeconds of %s", (value) => {
+      const result = storageConfigurationFormSchema.safeParse({
+        ...validBase,
+        uploadUrlExpirySeconds: value,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it.each(["0", "-1"])("rejects a non-positive maxFileSizeInMb of %s", (value) => {
       const result = storageConfigurationFormSchema.safeParse({
@@ -280,9 +303,7 @@ describe("buildStorageConfigurationFormSchema(true) - edit mode", () => {
 
   it("still requires a name and still validates the Phase 1 fields", () => {
     expect(editSchema.safeParse({ ...base, name: "" }).success).toBe(false);
-    expect(
-      editSchema.safeParse({ ...base, uploadUrlExpirySeconds: "0" }).success,
-    ).toBe(false);
+    expect(editSchema.safeParse({ ...base, uploadUrlExpirySeconds: "0" }).success).toBe(false);
   });
 });
 
@@ -310,9 +331,7 @@ describe("toStorageConfigurationFormValues", () => {
   };
 
   it("falls back to the documented defaults for a new configuration", () => {
-    expect(toStorageConfigurationFormValues()).toEqual(
-      storageConfigurationFormDefaultValue,
-    );
+    expect(toStorageConfigurationFormValues()).toEqual(storageConfigurationFormDefaultValue);
   });
 
   it("falls back to the documented defaults for a configuration that predates Phase 1", () => {
