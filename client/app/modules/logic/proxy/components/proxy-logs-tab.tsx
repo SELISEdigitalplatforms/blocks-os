@@ -29,12 +29,11 @@ const FILTERS: { value: ProxyLogFilter; label: string }[] = [
   { value: "server", label: "5xx" },
 ];
 
-const statusClass = (status: number) =>
-  status >= 500
-    ? "text-red-700 dark:text-red-400"
-    : status >= 400
-      ? "text-amber-700"
-      : "text-green-700";
+const statusClass = (status: number) => {
+  if (status >= 500) return "text-red-700 dark:text-red-400";
+  if (status >= 400) return "text-amber-700";
+  return "text-green-700";
+};
 
 /** Human label for a server `outcome` enum, used when the row carries no `errorMessage`. */
 const OUTCOME_LABELS: Record<string, string> = {
