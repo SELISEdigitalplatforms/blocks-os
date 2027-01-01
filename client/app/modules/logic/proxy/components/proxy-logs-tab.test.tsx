@@ -5,8 +5,7 @@ import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/r
 import { PROXY_MOCK_DATA, PROXY_MOCK_EXECUTION_LOGS } from "@/modules/logic/proxy/constants";
 
 vi.mock("@/modules/logic/proxy/services", async () => ({
-  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service"))
-    .mockProxyService,
+  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service")).mockProxyService,
 }));
 
 import { proxyService } from "@/modules/logic/proxy/services";

@@ -75,7 +75,9 @@ describe("CustomModelEditKeyModal", () => {
   it("reveals an editable API key input when the pen is clicked", async () => {
     const user = userEvent.setup();
     renderModal();
-    const pen = screen.getAllByRole("button").find((b) => b.querySelector("svg.lucide-pen"));
+    const pen = screen
+      .getAllByRole("button")
+      .find((b) => b.querySelector("svg.lucide-pen"));
     await user.click(pen as HTMLElement);
     expect(screen.getByPlaceholderText("Enter new API key")).toBeTruthy();
   });
@@ -101,9 +103,7 @@ describe("CustomModelEditKeyModal", () => {
     h.updateModel.mockResolvedValue({ is_success: false, detail: "quota exceeded" });
     renderModal();
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(h.showErrorToast).toHaveBeenCalledWith({ errors: "quota exceeded" }),
-    );
+    await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors: "quota exceeded" }));
   });
 
   it("toasts the error message when the update throws", async () => {

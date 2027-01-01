@@ -3,8 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 vi.mock("@/modules/logic/proxy/services", async () => ({
-  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service"))
-    .mockProxyService,
+  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service")).mockProxyService,
 }));
 
 import { proxyService } from "@/modules/logic/proxy/services";
