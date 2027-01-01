@@ -479,18 +479,7 @@ namespace Localization.DomainService.Repositories
         }
 
 
-        private async Task<Dictionary<string, User>> GetUserLookupAsync(List<string?> userIds)
-        {
-            var validUserIds = userIds.Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
-            if (!validUserIds.Any()) return new Dictionary<string, User>();
-
-            var rootTenantId = _configuration["RootTenantId"];
-            var rootDB = _dbContextProvider.GetDatabase(rootTenantId);
-            var usersCollection = rootDB.GetCollection<User>("Users");
-            var userFilter = Builders<User>.Filter.In(u => u.ItemId, validUserIds);
-            var users = await usersCollection.Find(userFilter).ToListAsync();
-
-            return users.ToDictionary(u => u.ItemId, u => u);
-        }
+        private Task<Dictionary<string, User>> GetUserLookupAsync(List<string?> userIds) =>
+            new RootUserLookup(_dbContextProvider, _configuration).GetUsersAsync(userIds);
     }
 }

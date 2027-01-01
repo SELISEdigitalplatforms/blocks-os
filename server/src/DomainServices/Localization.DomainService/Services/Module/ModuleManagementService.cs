@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Localization.DomainService.Services
 {
-    public class ModuleManagementService : IModuleManagementService
+    public partial class ModuleManagementService : IModuleManagementService
     {
         private readonly IValidator<Module> _validator;
         private readonly IModuleRepository _moduleRepository;
@@ -19,6 +19,7 @@ namespace Localization.DomainService.Services
         private readonly IKeyTimelineRepository _keyTimelineRepository;
         private readonly IGlossaryChangeNotifier? _glossaryChangeNotifier;
         private readonly ILocalizationUniquenessRepository? _uniquenessRepository;
+        private readonly IGlossaryHistoryRecorder? _glossaryHistoryRecorder;
 
         private const string ItemIdErrorKey = "ItemId";
         private const string TargetModuleIdErrorKey = "TargetModuleId";
@@ -31,7 +32,8 @@ namespace Localization.DomainService.Services
                                       IKeyRepository keyRepository,
                                       IKeyTimelineRepository keyTimelineRepository,
                                       IGlossaryChangeNotifier? glossaryChangeNotifier = null,
-                                      ILocalizationUniquenessRepository? uniquenessRepository = null)
+                                      ILocalizationUniquenessRepository? uniquenessRepository = null,
+                                      IGlossaryHistoryRecorder? glossaryHistoryRecorder = null)
         {
             _validator = validator;
             _moduleRepository = moduleRepository;
@@ -42,6 +44,7 @@ namespace Localization.DomainService.Services
             _keyTimelineRepository = keyTimelineRepository;
             _glossaryChangeNotifier = glossaryChangeNotifier;
             _uniquenessRepository = uniquenessRepository;
+            _glossaryHistoryRecorder = glossaryHistoryRecorder;
         }
 
         public async Task<ApiResponse> SaveModuleAsync(SaveModuleRequest module)
@@ -179,7 +182,7 @@ namespace Localization.DomainService.Services
                 var tenantId = BlocksContext.GetContext()?.TenantId ?? "";
                 var tagged = await GlossaryIdsOfModuleAsync(tenantId, moduleId);
                 if (tagged.Count > 0)
-                    await _glossaryRepository.UpdateModuleTagsAsync(moduleId, Array.Empty<string>(), tagged);
+                    await UpdateModuleTagsRecordedAsync(moduleId, Array.Empty<string>(), tagged, GlossaryHistorySources.ModuleDeleted);
 
                 if (_glossaryChangeNotifier == null) return;
                 if (targetModuleId == null)
@@ -317,6 +320,52 @@ namespace Localization.DomainService.Services
             Errors = new Dictionary<string, string> { { field, message } }
         };
 
+        /// <summary>
+        /// Changes the module tags and, when the glossary history is on, records one entry per glossary whose
+        /// ModuleIds changed, from the documents read just before and just after the update (one shared operation id).
+        /// </summary>
+        private async Task UpdateModuleTagsRecordedAsync(string moduleId, IReadOnlyCollection<string> addTo,
+                                                         IReadOnlyCollection<string> removeFrom, string source)
+        {
+            if (_glossaryHistoryRecorder == null)
+            {
+                await _glossaryRepository.UpdateModuleTagsAsync(moduleId, addTo, removeFrom).ConfigureAwait(false);
+                return;
+            }
+
+            var ids = addTo.Concat(removeFrom).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+            // The read for the history is best effort: when it fails, the tags still change, only unrecorded (C1).
+            List<BlocksGlossary>? before = null;
+            try
+            {
+                before = await _glossaryRepository.GetStoredByIdsAsync(ids).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // a history read must never block the tag change (C1).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogTagHistoryNotRecorded(ex, LogSafe.Value(moduleId));
+            }
+
+            await _glossaryRepository.UpdateModuleTagsAsync(moduleId, addTo, removeFrom).ConfigureAwait(false);
+            if (before == null) return;
+            try
+            {
+                var after = await _glossaryRepository.GetStoredByIdsAsync(ids).ConfigureAwait(false);
+                await _glossaryHistoryRecorder.RecordModuleChangesAsync(moduleId, before, after, source, Guid.NewGuid().ToString()).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // the tags are already changed; only their history is missing (C1).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                // The tags are changed; only their history is missing.
+                LogTagHistoryNotRecorded(ex, LogSafe.Value(moduleId));
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Glossary history not recorded for the module tag changes of module {ModuleId}")]
+        private partial void LogTagHistoryNotRecorded(Exception exception, string? moduleId);
+
         public async Task<BaseMutationResponse> TagGlossaryAsync(TagGlossaryRequest request)
         {
             if (request?.GlossaryIds == null || string.IsNullOrWhiteSpace(request.ModuleId))
@@ -343,7 +392,7 @@ namespace Localization.DomainService.Services
                 }
 
                 if (removeFrom.Count > 0 || addTo.Count > 0)
-                    await _glossaryRepository.UpdateModuleTagsAsync(request.ModuleId, addTo, removeFrom);
+                    await UpdateModuleTagsRecordedAsync(request.ModuleId, addTo, removeFrom, GlossaryHistorySources.ModuleTagging);
 
                 // Module scope feeds the matcher's key > module > global precedence.
                 // Re-check the keys of every glossary whose module scope changed (coalesced, flag on only).

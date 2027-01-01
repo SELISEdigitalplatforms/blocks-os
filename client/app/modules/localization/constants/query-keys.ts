@@ -1,4 +1,5 @@
 import { IGlossaryFilters } from "@/modules/localization/models/language";
+import type { GlossaryHistoryParams } from "@/modules/localization/models/glossary-history";
 
 /** Filters of the "All" view's chunked list; each one is part of its query key. */
 export interface LanguageKeyInfiniteFilters {
@@ -251,6 +252,13 @@ export const localizationQueryKeys = {
     searchPrefix: ["search-glossaries"] as const,
     detail: (tenantId: string, itemId: string) => ["get-glossary", tenantId, itemId] as const,
     detailPrefix: ["get-glossary"] as const,
+    /**
+     * `Glossary/History` (SPEC41). Under `detailPrefix`, so every glossary write that refreshes the term (save,
+     * restore, delete) refreshes its history too.
+     */
+    history: (tenantId: string, params: GlossaryHistoryParams) =>
+      ["get-glossary", "history", tenantId, JSON.stringify(params)] as const,
+    historyPrefix: ["get-glossary", "history"] as const,
     suggestedPrefix: ["get-suggested-glossaries"] as const,
   },
   webhook: {

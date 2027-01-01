@@ -16,6 +16,7 @@ namespace Localization.DomainService.Services
         private readonly IKeyRepository _keyRepository;
         private readonly IGlossaryMatcherCache? _matcherCache;
         private readonly IGlossaryRecheckService? _recheckService;
+        private readonly IGlossaryHistoryRecorder? _historyRecorder;
 
         public const int MaxGetByIdsCount = 100;
         public const int MaxUsagePageSize = 50;
@@ -26,6 +27,9 @@ namespace Localization.DomainService.Services
         internal const string DuplicateNameMessage = "Glossary name must be unique.";
         internal const string SaveFailedMessage = "Could not save the glossary. Try again.";
         internal const string DeleteFailedMessage = "Could not delete the glossary. Try again.";
+        public const string HistoryItemIdField = "HistoryItemId";
+        public const string NoVersionToRestoreMessage = "This entry has no version to restore.";
+        public const string AlreadyMatchesMessage = "The term already matches this version.";
 
         private static string CurrentTenantId => BlocksContext.GetContext()?.TenantId
             ?? throw new InvalidOperationException("A tenant context is required to save a glossary.");
@@ -35,7 +39,8 @@ namespace Localization.DomainService.Services
                                          IGlossaryRepository glossaryRepository,
                                          IKeyRepository keyRepository,
                                          IGlossaryMatcherCache? matcherCache = null,
-                                         IGlossaryRecheckService? recheckService = null)
+                                         IGlossaryRecheckService? recheckService = null,
+                                         IGlossaryHistoryRecorder? historyRecorder = null)
         {
             _validator = validator;
             _logger = logger;
@@ -43,9 +48,67 @@ namespace Localization.DomainService.Services
             _keyRepository = keyRepository;
             _matcherCache = matcherCache;
             _recheckService = recheckService;
+            _historyRecorder = historyRecorder;
         }
 
-        public async Task<ApiResponse> SaveGlossaryAsync(Glossary glossary)
+        public Task<ApiResponse> SaveGlossaryAsync(Glossary glossary) =>
+            SaveGlossaryAsync(glossary, GlossaryChangeOrigin.NewSave());
+
+        public Task<ApiResponse> SaveGlossaryAsync(Glossary glossary, GlossaryChangeOrigin origin)
+        {
+            ArgumentNullException.ThrowIfNull(origin);
+            return SaveCoreAsync(glossary, origin, restoredFromId: null);
+        }
+
+        public async Task<ApiResponse> RestoreGlossaryAsync(GlossaryHistoryEntry entry, int version)
+        {
+            if (entry?.After == null || entry.Action == GlossaryHistoryActions.Deleted)
+                return ValidationError(HistoryItemIdField, NoVersionToRestoreMessage);
+
+            var current = await _glossaryRepository.GetStoredByIdAsync(entry.GlossaryId).ConfigureAwait(false);
+            if (current == null)
+                return ValidationError(nameof(Glossary.ItemId), ItemNotFoundMessage);
+            if (current.Version != version)
+                return ValidationError(nameof(Glossary.Version), VersionConflictMessage);
+
+            return await SaveCoreAsync(BuildRestoreRequest(entry.After, current, version), GlossaryChangeOrigin.NewRestore(), entry.ItemId).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The save that puts a term back to a recorded version: every field from the snapshot's effective values
+        /// (structured, so the result is SchemaVersion 2, with no rule marker and no Track A JSON), except scope and
+        /// modules, which keep their current values. Empty lists and "" clear.
+        /// </summary>
+        internal static Glossary BuildRestoreRequest(GlossarySnapshot snapshot, BlocksGlossary current, int version)
+        {
+            var stored = snapshot.ToEntity(current.ItemId);
+            var terminology = GlossaryTerminologyResolver.Resolve(stored);
+            return new Glossary
+            {
+                ItemId = current.ItemId,
+                Version = version,
+                Name = snapshot.Name ?? string.Empty,
+                Language = snapshot.Language,
+                Type = snapshot.Type,
+                Context = terminology.Definition,
+                AdditionalNote = GlossaryHistoryDiff.EffectiveNote(stored, terminology),
+                IsGlobal = current.IsGlobal,
+                ModuleIds = current.ModuleIds?.ToList(),
+                Rule = GlossaryWireValues.ToWire(terminology.Rule),
+                CaseSensitive = terminology.CaseSensitive,
+                Variants = terminology.Variants.ToList(),
+                Translations = terminology.Translations.Select(GlossaryMapper.ToDto).ToList(),
+                Status = GlossaryWireValues.ToWire(terminology.Status),
+                PartOfSpeech = snapshot.PartOfSpeech ?? string.Empty,
+                UsageExamples = snapshot.UsageExamples?.ToList() ?? new List<string>()
+            };
+        }
+
+        /// <summary>
+        /// The validated save. With <paramref name="restoredFromId"/> it is a restore: a result equal to the
+        /// current term is refused before anything is written.
+        /// </summary>
+        private async Task<ApiResponse> SaveCoreAsync(Glossary glossary, GlossaryChangeOrigin origin, string? restoredFromId)
         {
             var validationResult = await _validator.ValidateAsync(glossary);
 
@@ -60,6 +123,7 @@ namespace Localization.DomainService.Services
                     var createConflict = await FindSameTermConflictAsync(created, null).ConfigureAwait(false);
                     if (createConflict != null) return createConflict;
                     await _glossaryRepository.InsertAsync(created);
+                    if (_historyRecorder != null) await _historyRecorder.RecordSaveAsync(null, created, origin).ConfigureAwait(false);
                     InvalidateMatcher();
                     await TriggerRecheckAsync(created.ItemId);
                     return new ApiResponse();
@@ -77,6 +141,9 @@ namespace Localization.DomainService.Services
                 var updateConflict = await FindSameTermConflictAsync(updated, existing).ConfigureAwait(false);
                 if (updateConflict != null) return updateConflict;
 
+                if (restoredFromId != null && GlossaryHistoryDiff.Diff(existing, updated).Count == 0)
+                    return ValidationError(HistoryItemIdField, AlreadyMatchesMessage);
+
                 var matched = await _glossaryRepository.ReplaceAsync(updated, glossary.Version);
                 if (!matched)
                 {
@@ -85,6 +152,7 @@ namespace Localization.DomainService.Services
                         ? ValidationError(nameof(Glossary.Version), VersionConflictMessage)
                         : ValidationError(nameof(Glossary.ItemId), ItemNotFoundMessage);
                 }
+                if (_historyRecorder != null) await _historyRecorder.RecordSaveAsync(existing, updated, origin, restoredFromId).ConfigureAwait(false);
                 InvalidateMatcher();
                 // Keys of the old scope too: a module it left, or the whole project if it was global.
                 await TriggerRecheckAsync(glossary.ItemId, existing.ModuleIds, existing.IsGlobal);
@@ -153,7 +221,7 @@ namespace Localization.DomainService.Services
         {
             _logger.LogInformation("Deleting glossary start");
 
-            var glossary = await _glossaryRepository.GetByIdAsync(request.ItemId);
+            var glossary = await _glossaryRepository.GetStoredByIdAsync(request.ItemId);
             if (glossary == null)
             {
                 _logger.LogInformation("Deleting glossary end -- glossary not found");
@@ -210,6 +278,7 @@ namespace Localization.DomainService.Services
             }
 
             modifiedKeys += await RemoveLateTagsAsync(request.ItemId);
+            if (_historyRecorder != null) await _historyRecorder.RecordDeleteAsync(glossary, modifiedKeys, Guid.NewGuid().ToString()).ConfigureAwait(false);
             InvalidateMatcher();
             // The untagged keys can't be found by glossary any more, and a global glossary may have hidden others
             // on any key, so those cases re-check the whole project.

@@ -20,6 +20,7 @@ public sealed class GlossaryTransferItemsTests
     private readonly Mock<IModuleManagementService> _modules = new();
     private readonly List<Entry> _here = [];
     private readonly List<Entry> _saved = [];
+    private readonly List<GlossaryChangeOrigin> _origins = [];
 
     public GlossaryTransferItemsTests()
     {
@@ -47,8 +48,8 @@ public sealed class GlossaryTransferItemsTests
                 Items = [.. _here.Skip(r.PageNumber * r.PageSize).Take(r.PageSize)],
                 TotalCount = _here.Count,
             });
-        _glossaries.Setup(g => g.SaveGlossaryAsync(It.IsAny<Entry>()))
-            .Callback<Entry>(_saved.Add).ReturnsAsync(new ApiResponse());
+        _glossaries.Setup(g => g.SaveGlossaryAsync(It.IsAny<Entry>(), It.IsAny<GlossaryChangeOrigin>()))
+            .Callback<Entry, GlossaryChangeOrigin>((entry, origin) => { _saved.Add(entry); _origins.Add(origin); }).ReturnsAsync(new ApiResponse());
     }
 
     private GlossaryTransferItems Sut() => new(_glossaries.Object, _modules.Object);
@@ -140,11 +141,26 @@ public sealed class GlossaryTransferItemsTests
     [Fact]
     public async Task A_save_the_service_refuses_is_a_validation_failure_naming_the_field()
     {
-        _glossaries.Setup(g => g.SaveGlossaryAsync(It.IsAny<Entry>()))
+        _glossaries.Setup(g => g.SaveGlossaryAsync(It.IsAny<Entry>(), It.IsAny<GlossaryChangeOrigin>()))
             .ReturnsAsync(new ApiResponse(string.Empty, [new ValidationFailure("Translations", "bad")]));
 
         var act = () => Sut().CreateAsync(new JsonObject { ["name"] = "Term" }, CancellationToken.None);
 
         (await act.Should().ThrowAsync<DataTransferException>()).Which.Values!["field"].Should().Be("translations");
+    }
+
+    [Fact]
+    public async Task Every_save_of_one_import_shares_one_import_operation_and_the_next_import_gets_another()
+    {
+        var job = Sut();
+        await job.CreateAsync(new JsonObject { ["name"] = "First" }, CancellationToken.None);
+        await job.CreateAsync(new JsonObject { ["name"] = "Second" }, CancellationToken.None);
+        await job.UpdateAsync(new TransferExisting("g2", "Blocks", new JsonObject()), new JsonObject { ["name"] = "Blocks" }, CancellationToken.None);
+        await Sut().CreateAsync(new JsonObject { ["name"] = "Third" }, CancellationToken.None);
+
+        _origins.Should().HaveCount(4).And.OnlyContain(o => o.Source == GlossaryHistorySources.Import);
+        _origins.Take(3).Select(o => o.OperationId).Distinct().Should().ContainSingle();
+        _origins[3].OperationId.Should().NotBe(_origins[0].OperationId);
+        _glossaries.Verify(g => g.SaveGlossaryAsync(It.IsAny<Entry>()), Times.Never);
     }
 }

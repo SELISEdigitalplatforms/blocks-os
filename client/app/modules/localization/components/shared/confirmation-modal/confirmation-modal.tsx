@@ -7,6 +7,7 @@ import {
   DialogFooter,
   DialogTrigger,
 } from "@/components/ui-kits/dialog/dialog";
+import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui-kits/button/button";
 import { useT } from "@seliseblocks/genesis-os/i18n";
 
@@ -20,7 +21,8 @@ interface ConfirmationModalProps {
   onCancel: () => void;
   onConfirm: () => void;
   buttonState?: {
-    confirm: { disable: boolean };
+    /** `loading` adds a spinner to the confirm button (optional; existing callers leave it out). */
+    confirm: { disable: boolean; loading?: boolean };
   };
 }
 
@@ -44,6 +46,9 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({ data, onConfirm, 
         </DialogTrigger>
 
         <Button size="sm" onClick={onConfirm} disabled={buttonState?.confirm.disable}>
+          {buttonState?.confirm.loading && (
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+          )}
           {data.confirmButton || t("common:YES")}
         </Button>
       </DialogFooter>

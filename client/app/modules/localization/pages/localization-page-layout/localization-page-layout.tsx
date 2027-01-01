@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { useParams } from "react-router";
 import GlossaryTable from "@/modules/localization/components/glossary/glossary-table";
 import GlossaryDetails from "@/modules/localization/components/glossary/glossary-details";
@@ -11,6 +12,13 @@ import { ModuleTable } from "@/modules/localization/pages/modules/module-table/m
 import { ModuleDetails } from "@/modules/localization/pages/modules/module-details/module-details";
 import { ExtensionGuides } from "@/modules/localization/pages/extension-guides/extension-guides";
 import { ExportTracker } from "@/modules/localization/components/export-tracker/export-tracker";
+import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
+
+// The project glossary history loads only when it is first opened, so it adds nothing to the main bundle
+// (SPEC41 section 5).
+const GlossaryHistoryPage = lazy(
+  () => import("@/modules/localization/pages/glossary-history/glossary-history-page"),
+);
 
 /**
  * Every Localization route renders through this layout, so the export tracker here follows started exports on
@@ -93,6 +101,16 @@ export function LocalizationGlossaryPage() {
   return (
     <LocalizationPageLayout>
       <GlossaryTable />
+    </LocalizationPageLayout>
+  );
+}
+
+export function LocalizationGlossaryHistoryPage() {
+  return (
+    <LocalizationPageLayout>
+      <Suspense fallback={<Skeleton className="h-8 w-48" />}>
+        <GlossaryHistoryPage />
+      </Suspense>
     </LocalizationPageLayout>
   );
 }

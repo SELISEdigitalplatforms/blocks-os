@@ -370,5 +370,19 @@ namespace Localization.DomainService.Tests.Services.Glossary
             _written.Should().BeEmpty();
         }
 
+        [Fact]
+        public void C17_the_migration_has_no_history_dependency_so_its_rewrites_are_never_recorded()
+        {
+            // The migration writes only through ReplaceManyAsync; the recorder is never reachable from it, so the next
+            // recorded change's Before holds the migrated document.
+            var historyTypes = new[] { typeof(IGlossaryHistoryRecorder), typeof(IGlossaryHistoryRepository), typeof(IGlossaryHistoryService) };
+            typeof(GlossaryMigrationService).GetConstructors()
+                .SelectMany(c => c.GetParameters())
+                .Select(p => p.ParameterType)
+                .Should().NotContain(historyTypes);
+            typeof(GlossaryMigrationService).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Select(f => f.FieldType)
+                .Should().NotContain(historyTypes);
+        }
     }
 }
