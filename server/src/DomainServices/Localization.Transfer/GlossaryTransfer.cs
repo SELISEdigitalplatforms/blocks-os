@@ -29,9 +29,11 @@ public sealed class GlossaryTransferArea : TransferArea
 
 /// <summary>
 /// The item logic of <see cref="GlossaryTransferArea"/>: one glossary entry with its terminology, its modules by name.
+/// One instance serves one import message (scoped), so every save it makes shares one history operation id.
 /// </summary>
 public sealed class GlossaryTransferItems(IGlossaryManagementService glossaries, IModuleManagementService modules) : TransferItems
 {
+    private readonly GlossaryChangeOrigin _origin = GlossaryChangeOrigin.NewImport();
     private Dictionary<string, string>? _moduleIds;
     private Dictionary<string, string>? _moduleNames;
 
@@ -121,7 +123,7 @@ public sealed class GlossaryTransferItems(IGlossaryManagementService glossaries,
             Status = Text(item, "status"),
             PartOfSpeech = Text(item, "partOfSpeech") ?? string.Empty,
             UsageExamples = Texts(item["usageExamples"]),
-        }).ConfigureAwait(false);
+        }, _origin).ConfigureAwait(false);
         if (!answer.Success) throw Invalid(answer.ValidationErrors?.FirstOrDefault()?.PropertyName is { Length: > 0 } field ? Camel(field) : "name");
     }
 

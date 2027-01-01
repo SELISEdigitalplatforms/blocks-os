@@ -1,4 +1,10 @@
 import { api } from "@/lib/http-client";
+import type {
+  GlossaryHistoryParams,
+  IApiResponse,
+  IGlossaryHistoryResponse,
+  IRestoreGlossaryVersionRequest,
+} from "@/modules/localization/models/glossary-history";
 import { ensureLocalizationSession } from "@/modules/localization/lib/session-refresh";
 import {
   CONFIG_ENDPOINTS,
@@ -630,6 +636,26 @@ export class LanguageManagerService {
       pageSize: String(request.pageSize ?? 1),
     });
     return this.httpClient.get(`${GLOSSARY_ENDPOINTS.USAGE}?${params.toString()}`);
+  };
+
+  /** `GET Glossary/History` (SPEC40): one term's history with `glossaryId`, else the whole project's. */
+  getGlossaryHistory = (params: GlossaryHistoryParams): Promise<IGlossaryHistoryResponse> => {
+    const query = new URLSearchParams({
+      PageNumber: String(params.pageNumber),
+      PageSize: String(params.pageSize),
+    });
+    if (params.glossaryId) query.append("GlossaryId", params.glossaryId);
+    params.actions?.forEach((action) => query.append("Actions", action));
+    if (params.userId) query.append("UserId", params.userId);
+    if (params.statusChangesOnly) query.append("StatusChangesOnly", "true");
+    if (params.from) query.append("From", params.from);
+    if (params.to) query.append("To", params.to);
+    return this.httpClient.get(`${GLOSSARY_ENDPOINTS.HISTORY}?${query.toString()}`);
+  };
+
+  /** `POST Glossary/Restore` (SPEC40): the whole version of a history entry; `version` is the term's current one. */
+  restoreGlossaryVersion = (body: IRestoreGlossaryVersionRequest): Promise<IApiResponse> => {
+    return this.httpClient.post(GLOSSARY_ENDPOINTS.RESTORE, body);
   };
 
   matchGlossary = (

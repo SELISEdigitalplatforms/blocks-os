@@ -339,6 +339,16 @@ describe("localization/constants/query-keys", () => {
     it("should expose an 'all' tuple", () => {
       expect(localizationQueryKeys.glossaries.all).toEqual(["get-glossaries"]);
     });
+    it("should key a glossary history request by tenant and parameters, under the detail prefix (SPEC41)", () => {
+      const params = { glossaryId: "g1", pageNumber: 0, pageSize: 20 as const };
+      expect(localizationQueryKeys.glossaries.history("t1", params)).toEqual([
+        "get-glossary",
+        "history",
+        "t1",
+        JSON.stringify(params),
+      ]);
+      expect(localizationQueryKeys.glossaries.historyPrefix).toEqual(["get-glossary", "history"]);
+    });
     it("should build a tenant+paged list key", () => {
       expect(localizationQueryKeys.glossaries.list("t1", 0, 25, "search")).toEqual([
         "get-glossaries",

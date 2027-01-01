@@ -120,6 +120,20 @@
   },
   {
     "area": "localization",
+    "method": "GET",
+    "template": "api/Glossary/History",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/GlossaryHistoryController.cs (GlossaryHistoryController, SPEC40)"
+  },
+  {
+    "area": "localization",
+    "method": "POST",
+    "template": "api/Glossary/Restore",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Localization/GlossaryHistoryController.cs (GlossaryHistoryController, SPEC40)"
+  },
+  {
+    "area": "localization",
     "method": "DELETE",
     "template": "api/Key/Delete",
     "anonymous": false,

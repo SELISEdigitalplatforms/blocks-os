@@ -199,8 +199,8 @@ namespace Localization.DomainService.Tests.Services.Glossary
         [Fact]
         public async Task Delete_of_an_unused_module_glossary_rechecks_its_former_modules()
         {
-            _repository.Setup(r => r.GetByIdAsync("g1"))
-                .ReturnsAsync(new GlossaryModel { ItemId = "g1", Name = "Workspace", ModuleIds = new List<string> { "m1" } });
+            _repository.Setup(r => r.GetStoredByIdAsync("g1"))
+                .ReturnsAsync(new BlocksGlossary { ItemId = "g1", Name = "Workspace", ModuleIds = new List<string> { "m1" } });
 
             var result = await _service.DeleteGlossaryAsync(new DeleteGlossaryRequest { ItemId = "g1" });
 
@@ -214,7 +214,7 @@ namespace Localization.DomainService.Tests.Services.Glossary
         [InlineData(false, 3)]
         public async Task Delete_of_a_global_or_tagged_glossary_rechecks_the_whole_project(bool isGlobal, long untaggedKeys)
         {
-            _repository.Setup(r => r.GetByIdAsync("g1")).ReturnsAsync(new GlossaryModel { ItemId = "g1", Name = "Workspace", IsGlobal = isGlobal });
+            _repository.Setup(r => r.GetStoredByIdAsync("g1")).ReturnsAsync(new BlocksGlossary { ItemId = "g1", Name = "Workspace", IsGlobal = isGlobal });
             _keyRepository.Setup(k => k.RemoveGlossaryIdFromKeysAsync("g1")).ReturnsAsync(untaggedKeys);
 
             await _service.DeleteGlossaryAsync(new DeleteGlossaryRequest { ItemId = "g1" });

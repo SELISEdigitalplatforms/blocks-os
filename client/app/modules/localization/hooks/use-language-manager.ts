@@ -22,6 +22,10 @@ import {
   ILanguageImportReviewKeysRequest,
 } from "@/modules/localization/models/language";
 import { languageManagerService } from "@/modules/localization/services/language-manager.service";
+import type {
+  GlossaryHistoryParams,
+  IRestoreGlossaryVersionRequest,
+} from "@/modules/localization/models/glossary-history";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import {
@@ -1271,6 +1275,52 @@ export const useFetchLatestGlossary = () => {
       queryFn: () => languageManagerService.getGlossaryById({ itemId }),
       staleTime: 0,
     });
+};
+
+/**
+ * `GET Glossary/History` (SPEC41): one term's history (`glossaryId`, with its `lastApproval`) or the project's.
+ * Always fetched fresh, like the term itself; the previous page stays on screen while a new page or filter loads.
+ */
+export const useGetGlossaryHistory = (params: GlossaryHistoryParams, enabled = true) => {
+  const tenantId = useProjectStore()?.selectedProject?.tenantId || "";
+  return useQuery({
+    queryKey: localizationQueryKeys.glossaries.history(tenantId, params),
+    queryFn: () => languageManagerService.getGlossaryHistory(params),
+    enabled: enabled && !!tenantId,
+    staleTime: 0,
+    // Only the same term's (or the project's) previous page: another term's history is never shown in its place.
+    placeholderData: (previousData, previousQuery) =>
+      historyScope(previousQuery?.queryKey) === (params.glossaryId ?? "") ? previousData : undefined,
+  });
+};
+
+/** The `glossaryId` of a history query key ("" for the project's history). */
+const historyScope = (queryKey: readonly unknown[] | undefined): string | undefined => {
+  const params = queryKey?.[3];
+  if (typeof params !== "string") return undefined;
+  try {
+    return (JSON.parse(params) as GlossaryHistoryParams).glossaryId ?? "";
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * `POST Glossary/Restore` (SPEC41 H7). A restore is a save of the term, so on success it refreshes what
+ * `useSaveGlossary` refreshes: every glossary cache (the term, under `detailPrefix` its history too, and the lists)
+ * and the key lists that show glossary issues. A refused restore (thrown `HttpError`) refreshes nothing.
+ */
+export const useRestoreGlossaryVersion = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["restore-glossary-version"],
+    mutationFn: (body: IRestoreGlossaryVersionRequest) =>
+      languageManagerService.restoreGlossaryVersion(body),
+    onSuccess: () => {
+      GLOSSARY_CACHE_PREFIXES.forEach((queryKey) => queryClient.invalidateQueries({ queryKey }));
+      refreshKeysAfterGlossaryChange(queryClient);
+    },
+  });
 };
 
 /** `Glossary/GetByIds` accepts at most this many ids per call. */

@@ -63,6 +63,10 @@ import { useGlossaryTermSuggestion } from "@/modules/localization/hooks/use-glos
 import GlossaryEditorSheet from "@/modules/localization/components/modals/glossary/glossary-editor-sheet";
 import GlossaryRuleBadge from "@/modules/localization/components/glossary/glossary-rule-badge";
 import GlossaryStatusBadge from "@/modules/localization/components/glossary/glossary-status-badge";
+import GlossaryHistoryCard, {
+  GlossaryApprovalLine,
+  useGlossaryHistoryState,
+} from "@/modules/localization/components/glossary/glossary-history-card";
 import { getGlossaryIssueLines } from "@/modules/localization/pages/language-table/components/glossary-issue-badge";
 import { GlossaryMeta } from "@/modules/localization/models/glossary-meta";
 import {
@@ -567,6 +571,8 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
     isFetching,
     refetch,
   } = useGetGlossaryById(itemId);
+  // Requested alongside the term, so the term's cards never wait for it (SPEC41 C10).
+  const history = useGlossaryHistoryState(itemId);
   const { data: languageListData } = useGetLanguages();
   const { data: moduleListData } = useGetLanguageModules();
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -1031,6 +1037,16 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
               </DetailField>
             </div>
 
+            {/* The header badge shows the status; this says who approved it (SPEC41 H6, C8). */}
+            {status === "approved" && (
+              <DetailField label={t("GLOSSARY_HISTORY.APPROVAL")}>
+                <GlossaryApprovalLine
+                  approval={history.query.data?.lastApproval}
+                  isLoaded={!!history.query.data}
+                />
+              </DetailField>
+            )}
+
             <DetailField label={t("GLOSSARY_DETAILS.TAGGED_MODULES")}>
               {moduleCount > 0 ? (
                 <div className="flex flex-wrap gap-2">
@@ -1128,6 +1144,12 @@ const GlossaryDetails: React.FC<GlossaryDetailsProps> = ({ itemId }) => {
           {renderTaggedKeysContent()}
         </CardContent>
       </Card>
+
+      <GlossaryHistoryCard
+        glossary={glossary}
+        history={history}
+        lookups={{ languages: languageListData, modules: moduleListData }}
+      />
     </div>
   );
 };

@@ -99,6 +99,9 @@ namespace Localization.DomainService.Shared
             services.AddSingleton<IGlossaryRepository, GlossaryRepository>();
             services.AddSingleton<IValidator<Glossary>, GlossaryValidator>();
             services.AddSingleton<IGlossaryMigrationService, GlossaryMigrationService>();
+            services.AddSingleton<IGlossaryHistoryRepository, GlossaryHistoryRepository>();
+            services.AddSingleton<IGlossaryHistoryRecorder, GlossaryHistoryRecorder>();
+            services.AddSingleton<IGlossaryHistoryService, GlossaryHistoryService>();
             services.AddGlossaryTerminology();
 
             return services;

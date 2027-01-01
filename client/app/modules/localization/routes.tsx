@@ -5,6 +5,7 @@ import {
   LocalizationExtensionGuidesPage,
   LocalizationExportHistoryPage,
   LocalizationGlossaryDetailPage,
+  LocalizationGlossaryHistoryPage,
   LocalizationGlossaryPage,
   LocalizationKeyDetailPage,
   LocalizationLanguageHomePage,
@@ -29,5 +30,7 @@ export const routes: RouteObject[] = [
   { path: "services/language/translations/new-key", element: <LocalizationNewKeyPage /> },
   { path: "services/language/translations/:keyId", element: <LocalizationKeyDetailPage /> },
   { path: "services/glossary", element: <LocalizationGlossaryPage /> },
+  // Before `:glossaryId`, so `history` is never read as a glossary id (SPEC41 C14).
+  { path: "services/glossary/history", element: <LocalizationGlossaryHistoryPage /> },
   { path: "services/glossary/:glossaryId", element: <LocalizationGlossaryDetailPage /> },
 ];

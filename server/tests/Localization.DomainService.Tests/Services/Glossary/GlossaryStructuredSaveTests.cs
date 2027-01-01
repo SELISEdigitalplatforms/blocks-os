@@ -226,7 +226,7 @@ namespace Localization.DomainService.Tests.Services.Glossary
         [Fact]
         public async Task Delete_invalidates_the_matcher()
         {
-            _repository.Setup(r => r.GetByIdAsync("g1")).ReturnsAsync(new GlossaryModel { ItemId = "g1", Name = "x" });
+            _repository.Setup(r => r.GetStoredByIdAsync("g1")).ReturnsAsync(new BlocksGlossary { ItemId = "g1", Name = "x" });
 
             await _service.DeleteGlossaryAsync(new DeleteGlossaryRequest { ItemId = "g1" });
 

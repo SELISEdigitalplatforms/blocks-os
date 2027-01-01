@@ -127,5 +127,21 @@ namespace Localization.DomainService.Tests.Registration
                 .Select(g => $"{g.Key.ServiceType.Name} -> {g.Key.ImplementationType!.Name}").ToList();
             duplicates.Should().BeEmpty();
         }
+
+        [Fact]
+        public void Spec40_resolves_the_glossary_history_and_gives_the_recorder_to_the_glossary_and_module_services()
+        {
+            using var provider = Build();
+
+            provider.GetRequiredService<IGlossaryHistoryRepository>().Should().BeOfType<GlossaryHistoryRepository>();
+            provider.GetRequiredService<IGlossaryHistoryService>().Should().BeOfType<GlossaryHistoryService>();
+            var recorder = provider.GetRequiredService<IGlossaryHistoryRecorder>();
+            RecorderOf(provider.GetRequiredService<IGlossaryManagementService>()).Should().BeSameAs(recorder);
+            RecorderOf(provider.GetRequiredService<IModuleManagementService>()).Should().BeSameAs(recorder);
+        }
+
+        private static object? RecorderOf(object service) =>
+            service.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Single(f => f.FieldType == typeof(IGlossaryHistoryRecorder)).GetValue(service);
     }
 }

@@ -264,8 +264,8 @@ namespace Localization.DomainService.Tests
         {
             var request = new DeleteGlossaryRequest { ItemId = "glossary-1" };
             var calls = new List<string>();
-            _glossaryRepositoryMock.Setup(r => r.GetByIdAsync("glossary-1"))
-                .ReturnsAsync(new GlossaryModel { ItemId = "glossary-1", Name = "API" });
+            _glossaryRepositoryMock.Setup(r => r.GetStoredByIdAsync("glossary-1"))
+                .ReturnsAsync(new BlocksGlossary { ItemId = "glossary-1", Name = "API" });
             _keyRepositoryMock.Setup(r => r.RemoveGlossaryIdFromKeysAsync("glossary-1"))
                 .Callback(() => calls.Add("pull")).ReturnsAsync(500);
             _glossaryRepositoryMock.Setup(r => r.DeleteAsync("glossary-1"))
@@ -281,8 +281,8 @@ namespace Localization.DomainService.Tests
         public async Task DeleteGlossaryAsync_SecondPullFails_StillSucceeds()
         {
             var request = new DeleteGlossaryRequest { ItemId = "glossary-1" };
-            _glossaryRepositoryMock.Setup(r => r.GetByIdAsync("glossary-1"))
-                .ReturnsAsync(new GlossaryModel { ItemId = "glossary-1", Name = "API" });
+            _glossaryRepositoryMock.Setup(r => r.GetStoredByIdAsync("glossary-1"))
+                .ReturnsAsync(new BlocksGlossary { ItemId = "glossary-1", Name = "API" });
             _keyRepositoryMock.SetupSequence(r => r.RemoveGlossaryIdFromKeysAsync("glossary-1"))
                 .ReturnsAsync(3)
                 .ThrowsAsync(new InvalidOperationException("db down"));
@@ -298,8 +298,8 @@ namespace Localization.DomainService.Tests
         public async Task DeleteGlossaryAsync_PullFails_DoesNotDelete()
         {
             var request = new DeleteGlossaryRequest { ItemId = "glossary-1" };
-            _glossaryRepositoryMock.Setup(r => r.GetByIdAsync("glossary-1"))
-                .ReturnsAsync(new GlossaryModel { ItemId = "glossary-1", Name = "API" });
+            _glossaryRepositoryMock.Setup(r => r.GetStoredByIdAsync("glossary-1"))
+                .ReturnsAsync(new BlocksGlossary { ItemId = "glossary-1", Name = "API" });
             _keyRepositoryMock.Setup(r => r.RemoveGlossaryIdFromKeysAsync("glossary-1"))
                 .ThrowsAsync(new Exception("db down"));
 
@@ -314,8 +314,8 @@ namespace Localization.DomainService.Tests
         public async Task DeleteGlossaryAsync_NonExistingItem_ReturnsNotFoundAndChangesNoKeys()
         {
             var request = new DeleteGlossaryRequest { ItemId = "non-existing" };
-            _glossaryRepositoryMock.Setup(r => r.GetByIdAsync("non-existing"))
-                .ReturnsAsync((GlossaryModel)null);
+            _glossaryRepositoryMock.Setup(r => r.GetStoredByIdAsync("non-existing"))
+                .ReturnsAsync((BlocksGlossary?)null);
 
             var result = await _service.DeleteGlossaryAsync(request);
 
@@ -389,8 +389,8 @@ namespace Localization.DomainService.Tests
         public async Task C17_a_delete_that_fails_after_untagging_returns_the_retry_error_and_queues_a_recheck()
         {
             var recheck = new Mock<IGlossaryRecheckService>();
-            _glossaryRepositoryMock.Setup(r => r.GetByIdAsync("g1"))
-                .ReturnsAsync(new GlossaryModel { ItemId = "g1", Name = "Workspace", ModuleIds = new List<string> { "m1" } });
+            _glossaryRepositoryMock.Setup(r => r.GetStoredByIdAsync("g1"))
+                .ReturnsAsync(new BlocksGlossary { ItemId = "g1", Name = "Workspace", ModuleIds = new List<string> { "m1" } });
             _keyRepositoryMock.Setup(r => r.RemoveGlossaryIdFromKeysAsync("g1")).ReturnsAsync(4);
             _glossaryRepositoryMock.Setup(r => r.DeleteAsync("g1")).ThrowsAsync(new TimeoutException("Workspace timed out"));
 
@@ -406,7 +406,7 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task C18_a_retried_delete_succeeds()
         {
-            _glossaryRepositoryMock.Setup(r => r.GetByIdAsync("g1")).ReturnsAsync(new GlossaryModel { ItemId = "g1", Name = "Workspace" });
+            _glossaryRepositoryMock.Setup(r => r.GetStoredByIdAsync("g1")).ReturnsAsync(new BlocksGlossary { ItemId = "g1", Name = "Workspace" });
             _keyRepositoryMock.Setup(r => r.RemoveGlossaryIdFromKeysAsync("g1")).ReturnsAsync(0);
             _glossaryRepositoryMock.SetupSequence(r => r.DeleteAsync("g1"))
                 .ThrowsAsync(new TimeoutException("timeout"))
@@ -422,7 +422,7 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task H12_delete_of_a_missing_glossary_uses_the_shared_not_found_text()
         {
-            _glossaryRepositoryMock.Setup(r => r.GetByIdAsync("missing")).ReturnsAsync((GlossaryModel)null!);
+            _glossaryRepositoryMock.Setup(r => r.GetStoredByIdAsync("missing")).ReturnsAsync((BlocksGlossary?)null);
 
             var result = await _service.DeleteGlossaryAsync(new DeleteGlossaryRequest { ItemId = "missing" });
 

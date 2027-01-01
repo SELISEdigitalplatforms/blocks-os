@@ -126,8 +126,8 @@ describe("localization/constants/endpoint.constant", () => {
 
   // ─── GLOSSARY_ENDPOINTS ─────────────────────────────────────────────────
   describe("GLOSSARY_ENDPOINTS", () => {
-    it("should expose exactly 8 glossary endpoints", () => {
-      expect(Object.keys(GLOSSARY_ENDPOINTS)).toHaveLength(8);
+    it("should expose exactly 10 glossary endpoints", () => {
+      expect(Object.keys(GLOSSARY_ENDPOINTS)).toHaveLength(10);
     });
 
     it.each([
@@ -139,6 +139,8 @@ describe("localization/constants/endpoint.constant", () => {
       ["GET_BY_IDS", `${UILM_BASE}/Glossary/GetByIds`],
       ["USAGE", `${UILM_BASE}/Glossary/Usage`],
       ["MATCH", `${UILM_BASE}/Glossary/Match`],
+      ["HISTORY", `${UILM_BASE}/Glossary/History`],
+      ["RESTORE", `${UILM_BASE}/Glossary/Restore`],
     ] as const)("should expose %s = %s", (key, value) => {
       expect((GLOSSARY_ENDPOINTS as Record<string, string>)[key]).toBe(value);
     });

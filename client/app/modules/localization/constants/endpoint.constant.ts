@@ -74,4 +74,6 @@ export const GLOSSARY_ENDPOINTS = {
   GET_BY_IDS: `${GLOSSARY_SUBPATH}/GetByIds`,
   USAGE: `${GLOSSARY_SUBPATH}/Usage`,
   MATCH: `${GLOSSARY_SUBPATH}/Match`,
+  HISTORY: `${GLOSSARY_SUBPATH}/History`,
+  RESTORE: `${GLOSSARY_SUBPATH}/Restore`,
 } as const;

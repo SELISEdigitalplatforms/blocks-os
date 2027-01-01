@@ -1,7 +1,8 @@
 import type { Page, TestInfo } from "@playwright/test";
 import { test, expect } from "../../support/test-base";
 import { GlossaryPage } from "../../support/pages/glossary.page";
-import { openGlossary } from "../../support/localization-helpers";
+import { openGlossary, openProjectRoute } from "../../support/localization-helpers";
+import { LocalizationApi } from "../../support/pages/translations.page";
 
 /**
  * Opt-in: these run only with E2E_VISUAL=1, so the regular suite is unaffected.
@@ -327,5 +328,79 @@ test.describe("Glossary — visual evidence", () => {
     console.log("[glossary-timing]", JSON.stringify(result));
     expect(result.renderedRows).toBe(50);
     expect(result.medianScriptMs, "scripting per render (budget 16 ms)").toBeLessThanOrEqual(16);
+  });
+
+  test("glossary history: card (entries, empty, error), changes dialog and project page (SPEC41 §4)", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(600_000);
+    const api = await LocalizationApi.capture(page);
+    const languages = await api.languages();
+    const target = languages.find((language) => !language.isDefault)?.languageCode;
+    test.skip(!target, "The shared project needs a language besides the default one.");
+    const stamp = Date.now();
+    const withHistory = await api.createGlossary({
+      name: `E2E Visual history ${stamp}`,
+      isGlobal: true,
+      rule: "translate",
+      status: "draft",
+      translations: [{ language: target!, value: "Arbeitsplatz", forbiddenValues: [] }],
+    });
+    await api.updateGlossary(withHistory, {
+      translations: [{ language: target!, value: "Arbeitsbereich", forbiddenValues: [] }],
+      status: "approved",
+    });
+    const deleted = await api.createGlossary({
+      name: `E2E Visual deleted ${stamp}`,
+      isGlobal: true,
+    });
+    await api.deleteGlossary(deleted);
+
+    const card = () => page.getByRole("list", { name: "Change history" });
+    try {
+      for (const viewport of VIEWPORTS) {
+        await page.setViewportSize(viewport);
+        for (const theme of THEMES) {
+          const suffix = `${viewport.width}x${viewport.height}-${theme}`;
+          await openProjectRoute(page, `services/glossary/${withHistory}`);
+          await setTheme(page, theme);
+          await expect(card()).toBeVisible({ timeout: 20_000 });
+          await shoot(page, testInfo, `history-card-${suffix}`);
+
+          await card().getByRole("button", { name: "View changes" }).first().click();
+          await expect(page.getByRole("dialog")).toBeVisible();
+          await shoot(page, testInfo, `history-dialog-${suffix}`);
+          await page.keyboard.press("Escape");
+
+          await page.getByLabel("Status changes only").click();
+          await page.route("**/Glossary/History**", (route) =>
+            route.fulfill({ json: { totalCount: 0, items: [], lastApproval: null } }),
+          );
+          await page.getByLabel("Status changes only").click();
+          await expect(page.getByText(/No changes recorded yet/)).toBeVisible();
+          await shoot(page, testInfo, `history-card-empty-${suffix}`);
+          await page.unroute("**/Glossary/History**");
+
+          await page.route("**/Glossary/History**", (route) =>
+            route.fulfill({ status: 500, json: {} }),
+          );
+          await page.getByLabel("Status changes only").click();
+          await expect(page.getByText("The history couldn't be loaded.")).toBeVisible({
+            timeout: 20_000,
+          });
+          await shoot(page, testInfo, `history-card-error-${suffix}`);
+          await page.unroute("**/Glossary/History**");
+
+          await openProjectRoute(page, "services/glossary/history");
+          await setTheme(page, theme);
+          await expect(page.getByText(`E2E Visual deleted ${stamp}`).first()).toBeVisible({
+            timeout: 20_000,
+          });
+          await shoot(page, testInfo, `history-page-${suffix}`);
+        }
+      }
+    } finally {
+      await api.deleteGlossary(withHistory).catch(() => undefined);
+    }
   });
 });
