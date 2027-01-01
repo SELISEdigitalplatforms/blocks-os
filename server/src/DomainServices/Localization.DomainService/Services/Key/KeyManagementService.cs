@@ -86,28 +86,43 @@ namespace Localization.DomainService.Services
         /// <summary>Writes a publish's files (Storage or content only); registered in every host.</summary>
         private IUilmFilePublisher UilmFilePublisher => _serviceProvider.GetRequiredService<IUilmFilePublisher>();
 
-        public async Task<ApiResponse> SaveKeyAsync(Key key)
+        /// <summary>
+        /// Saves one key: validate, resolve the stored key, check the module (for a new key or a move), check
+        /// <see cref="Key.ExpectedLastUpdateDate"/> (D1), write, write the timeline entry, then send the publish it asks for.
+        /// A failed publish send leaves the key saved and is reported in <see cref="SaveKeyResponse.PublishErrorCode"/>.
+        /// No response carries exception text.
+        /// </summary>
+        public async Task<SaveKeyResponse> SaveKeyAsync(Key key)
         {
             var validationResult = await _validator.ValidateAsync(key);
 
             if (!validationResult.IsValid)
-                return new ApiResponse(string.Empty, validationResult.Errors);
+                return new SaveKeyResponse(string.Empty, validationResult.Errors);
 
+            var response = new SaveKeyResponse();
             try
             {
                 await EnsureUniqueIndexesForWriteAsync();
 
                 var (target, byId, collision) = await ResolveKeyTargetAsync(key);
-                if (IsMove(target, key) && !await ModuleExistsAsync(key.ModuleId))
+                if ((target == null || IsMove(target, key)) && !await ModuleExistsAsync(key.ModuleId))
                 {
-                    // A move into a module that does not exist; nothing is written.
-                    return new ApiResponse(string.Empty, [ModuleNotFoundFailure()]);
+                    // A new key, or a move, into a module that does not exist; nothing is written.
+                    return new SaveKeyResponse(string.Empty, [ModuleNotFoundFailure()]);
+                }
+
+                // D1: the stored key must still carry the date the client read. A key deleted meanwhile is a conflict
+                // too: it is never re-created from the stale copy.
+                var guarded = KeyConcurrency.Applies(key);
+                if (guarded && (target == null || !KeyConcurrency.Matches(key.ExpectedLastUpdateDate!.Value, target.LastUpdateDate)))
+                {
+                    return SaveKeyResponse.Conflict();
                 }
 
                 if (collision)
                 {
                     // A rename or move onto a pair another key holds; nothing is written.
-                    return new ApiResponse(string.Empty, [DuplicateKeyFailure()]);
+                    return new SaveKeyResponse(string.Empty, [DuplicateKeyFailure()]);
                 }
 
                 var isNewKey = target == null;
@@ -115,10 +130,19 @@ namespace Localization.DomainService.Services
                 var previousKey = target == null ? null : DeepCopy(target);
                 var repoKey = MapIntoRepoKey(key, target, await ExistingGlossaryIdsAsync(key.GlossaryIds));
                 var violationsRecomputed = await RecomputeGlossaryViolationsAsync(repoKey);
-                await WriteSavedKeyAsync(key, repoKey, isNewKey, byId, violationsRecomputed);
-                await PublishSavedKeyAsync(key, previousKey, repoKey);
+                if (guarded)
+                {
+                    // Written only while the stored date is still the expected one; the key changed between the check
+                    // and the write when nothing matches.
+                    if (!await _keyRepository.ReplaceKeyIfUnchangedAsync(repoKey, KeyConcurrency.Normalize(key.ExpectedLastUpdateDate!.Value)))
+                        return SaveKeyResponse.Conflict();
+                }
+                else
+                {
+                    await WriteSavedKeyAsync(key, repoKey, isNewKey, byId, violationsRecomputed);
+                }
 
-                // Create timeline entry
+                // The timeline entry is written before any publish, so a failed publish never loses it.
                 if (isNewKey)
                 {
                     await CreateKeyTimelineEntryAsync(null, repoKey, LogFromConstants.KeyCreate);
@@ -126,6 +150,17 @@ namespace Localization.DomainService.Services
                 else
                 {
                     await CreateKeyTimelineEntryAsync(previousKey, repoKey, LogFromConstants.KeySave);
+                }
+
+                try
+                {
+                    await PublishSavedKeyAsync(key, previousKey, repoKey);
+                }
+                catch (Exception ex)
+                {
+                    // The key and its timeline entry are stored: the save succeeded, only the publish was not queued.
+                    _logger.LogError(ex, "The publish of Module {ModuleId} could not be queued after a key save", LogSafe.Value(repoKey.ModuleId));
+                    response.PublishErrorCode = SaveKeyResponse.PublishNotQueued;
                 }
             }
             catch (Exception ex) when (DuplicateKeyRetry.IsDuplicateKey(ex))
@@ -136,15 +171,15 @@ namespace Localization.DomainService.Services
 #pragma warning disable S6667
                 _logger.LogWarning("A key save was rejected by the unique key index");
 #pragma warning restore S6667
-                return new ApiResponse(string.Empty, [DuplicateKeyFailure()]);
+                return new SaveKeyResponse(string.Empty, [DuplicateKeyFailure()]);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error while saving BlocksLanguage {ErrorMessage} : {StackTrace}", ex.Message, ex.StackTrace);
-                return new ApiResponse(ex.Message);
+                _logger.LogError(ex, "Error while saving a key");
+                return new SaveKeyResponse(SaveKeyResponse.SaveFailedMessage);
             }
 
-            return new ApiResponse();
+            return response;
         }
 
         /// <summary>Writes a single save's key, choosing the write by how the stored key was resolved.</summary>
@@ -298,8 +333,15 @@ namespace Localization.DomainService.Services
         /// <param name="FinalPair">The KeyName and ModuleId the key has after this save.</param>
         /// <param name="MatchById">Written by <c>_id</c>: an existing key named by its ItemId (which may be renamed or
         /// moved) or a key marked new. A stored key found by name is written by name, as before SPEC3.</param>
+        /// <param name="GuardLastUpdateDate">Set for an entry with <see cref="Key.ExpectedLastUpdateDate"/> (D1): the key is written
+        /// only while its stored LastUpdateDate is still this value, and never inserted.</param>
         private sealed record PlannedKeySave(int Index, Key Key, BlocksLanguageKey? PreviousKey, BlocksLanguageKey RepoKey, bool GlossaryIdsOnly,
-            string Identity, (string KeyName, string ModuleId) FinalPair, bool MatchById);
+            string Identity, (string KeyName, string ModuleId) FinalPair, bool MatchById, DateTime? GuardLastUpdateDate = null);
+
+        /// <summary>Bulk save error codes that replace exception text in the error lines (D3).</summary>
+        public const string KeyReadFailedCode = "KEY_READ_FAILED";
+        public const string KeySaveFailedCode = "KEY_SAVE_FAILED";
+        public const string BulkPublishNotQueuedMessage = "saved; publish not queued (" + SaveKeyResponse.PublishNotQueued + ")";
 
         public async Task<ApiResponse> SaveKeysAsync(List<Key> keys)
         {
@@ -394,8 +436,8 @@ namespace Localization.DomainService.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error while reading {KeyCount} keys for a bulk save: {ErrorMessage}", chunk.Length, ex.Message);
-                foreach (var i in chunk) errors[i] = KeyErrorLine(keys[i], ex.Message);
+                _logger.LogError(ex, "Error while reading {KeyCount} keys for a bulk save", chunk.Length);
+                foreach (var i in chunk) errors[i] = KeyErrorLine(keys[i], KeyReadFailedCode);
                 return planned;
             }
             var storedByName = stored
@@ -412,8 +454,8 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", LogSafe.Value(key.KeyName), LogSafe.Value(key.ModuleId), ex.Message);
-                    errors[index] = KeyErrorLine(key, ex.Message);
+                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}'", LogSafe.Value(key.KeyName), LogSafe.Value(key.ModuleId));
+                    errors[index] = KeyErrorLine(key, KeySaveFailedCode);
                 }
             }
             return planned;
@@ -458,10 +500,23 @@ namespace Localization.DomainService.Services
                 return null;
             }
 
-            if (IsMove(storedKey, key) && !await modules.ExistsAsync(key.ModuleId))
+            // A new key, or a move, needs an existing module; the module ids are read at most once per call.
+            if ((storedKey == null || IsMove(storedKey, key)) && !await modules.ExistsAsync(key.ModuleId))
             {
                 errors[index] = KeyErrorLine(key, $"{nameof(Key.ModuleId)}: {ModuleNotFoundMessage}");
                 return null;
+            }
+
+            // D1, against the chunk's stored read: a changed or deleted key is refused, never re-created.
+            DateTime? guardLastUpdateDate = null;
+            if (KeyConcurrency.Applies(key))
+            {
+                if (storedKey == null || !KeyConcurrency.Matches(key.ExpectedLastUpdateDate!.Value, storedKey.LastUpdateDate))
+                {
+                    errors[index] = KeyErrorLine(key, $"{KeyConcurrency.Field}: {KeyConcurrency.KeyChanged}");
+                    return null;
+                }
+                guardLastUpdateDate = KeyConcurrency.Normalize(key.ExpectedLastUpdateDate!.Value);
             }
 
             var glossaryIdsOnly = storedKey != null && key.GlossaryIdsOnly == true;
@@ -482,7 +537,8 @@ namespace Localization.DomainService.Services
                 // A key named by its ItemId is replaced by its _id; a key marked new is written by its fresh
                 // _id, which can only insert, so a concurrent create of the same pair is refused, never
                 // overwritten. A key found by name is written by name, so a concurrent rename is not undone.
-                MatchById: foundById || (storedKey == null && key.IsNewKey));
+                MatchById: foundById || (storedKey == null && key.IsNewKey),
+                GuardLastUpdateDate: guardLastUpdateDate);
         }
 
         private static bool IdentifiesExistingKey(Key key) => !key.IsNewKey && !string.IsNullOrWhiteSpace(key.ItemId);
@@ -537,29 +593,55 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while queueing the publish of Module '{ModuleId}' after a bulk save: {ErrorMessage}", module.Key, ex.Message);
-                    foreach (var save in module) errors[save.Index] = KeyErrorLine(save.Key, ex.Message);
+                    _logger.LogError(ex, "Error while queueing the publish of Module '{ModuleId}' after a bulk save", LogSafe.Value(module.Key));
+                    foreach (var save in module) errors[save.Index] = KeyErrorLine(save.Key, BulkPublishNotQueuedMessage);
                 }
             }
         }
 
         private async Task WriteKeySavesAsync(List<PlannedKeySave> batch, List<bool> violationsRecomputed, string?[] errors, string bulkOperationId, List<PlannedKeySave> savedToPublish)
         {
-            IReadOnlyList<KeyBulkSaveError> failures;
-            try
+            // Entries without an expected date are written exactly as before; guarded entries (D1) in their own write.
+            var plain = Enumerable.Range(0, batch.Count).Where(i => batch[i].GuardLastUpdateDate == null).ToList();
+            var guarded = Enumerable.Range(0, batch.Count).Where(i => batch[i].GuardLastUpdateDate != null).ToList();
+            var failures = new List<KeyBulkSaveError>();
+            var writeFailed = new HashSet<int>();
+
+            if (plain.Count > 0)
             {
-                failures = await _keyRepository.BulkSaveKeysAsync(batch
-                    .Select((save, i) => new KeyBulkSave(save.RepoKey, save.GlossaryIdsOnly, violationsRecomputed[i], save.MatchById))
-                    .ToList());
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error while saving {KeyCount} keys in bulk: {ErrorMessage}", batch.Count, ex.Message);
-                foreach (var save in batch) errors[save.Index] = KeyErrorLine(save.Key, ex.Message);
-                return;
+                try
+                {
+                    var plainFailures = await _keyRepository.BulkSaveKeysAsync(plain
+                        .Select(i => new KeyBulkSave(batch[i].RepoKey, batch[i].GlossaryIdsOnly, violationsRecomputed[i], batch[i].MatchById))
+                        .ToList());
+                    failures.AddRange(plainFailures.Select(failure => failure with { Index = plain[failure.Index] }));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error while saving {KeyCount} keys in bulk", plain.Count);
+                    writeFailed.UnionWith(plain);
+                }
             }
 
+            if (guarded.Count > 0)
+            {
+                try
+                {
+                    var guardedFailures = await _keyRepository.BulkReplaceKeysIfUnchangedAsync(guarded
+                        .Select(i => (batch[i].RepoKey, batch[i].GuardLastUpdateDate!.Value))
+                        .ToList());
+                    failures.AddRange(guardedFailures.Select(failure => failure with { Index = guarded[failure.Index] }));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error while saving {KeyCount} guarded keys in bulk", guarded.Count);
+                    writeFailed.UnionWith(guarded);
+                }
+            }
+
+            foreach (var i in writeFailed) errors[batch[i].Index] = KeyErrorLine(batch[i].Key, KeySaveFailedCode);
             var failed = RecordWriteFailures(batch, failures, errors);
+            failed.UnionWith(writeFailed);
 
             for (var i = 0; i < batch.Count; i++)
             {
@@ -575,8 +657,8 @@ namespace Localization.DomainService.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}': {ErrorMessage}", LogSafe.Value(save.Key.KeyName), LogSafe.Value(save.Key.ModuleId), ex.Message);
-                    errors[save.Index] = KeyErrorLine(save.Key, ex.Message);
+                    _logger.LogError(ex, "Error while saving Key '{KeyName}' in Module '{ModuleId}'", LogSafe.Value(save.Key.KeyName), LogSafe.Value(save.Key.ModuleId));
+                    errors[save.Index] = KeyErrorLine(save.Key, KeySaveFailedCode);
                 }
             }
         }
@@ -593,9 +675,14 @@ namespace Localization.DomainService.Services
                     var duplicate = DuplicateKeyFailure();
                     errors[save.Index] = KeyErrorLine(save.Key, $"{duplicate.PropertyName}: {duplicate.ErrorMessage}");
                 }
+                else if (failure.IsConflict)
+                {
+                    errors[save.Index] = KeyErrorLine(save.Key, $"{KeyConcurrency.Field}: {KeyConcurrency.KeyChanged}");
+                }
                 else
                 {
-                    errors[save.Index] = KeyErrorLine(save.Key, failure.Message);
+                    // The database's message may carry stored values; the line gets a fixed code (D3).
+                    errors[save.Index] = KeyErrorLine(save.Key, KeySaveFailedCode);
                 }
             }
             if (failures.Any(f => f.IsDuplicateKey))
@@ -605,8 +692,10 @@ namespace Localization.DomainService.Services
                 _logger.LogWarning("A key save was rejected by the unique key index");
 #pragma warning restore S6667
             }
-            if (failures.Any(f => !f.IsDuplicateKey))
-                _logger.LogError("Bulk save: {FailedCount} keys could not be written", failures.Count(f => !f.IsDuplicateKey));
+            if (failures.Any(f => f.IsConflict))
+                _logger.LogInformation("Bulk save: {ConflictCount} keys changed after they were read and were not written", failures.Count(f => f.IsConflict));
+            if (failures.Any(f => !f.IsDuplicateKey && !f.IsConflict))
+                _logger.LogError("Bulk save: {FailedCount} keys could not be written", failures.Count(f => !f.IsDuplicateKey && !f.IsConflict));
             return failed;
         }
 
@@ -732,7 +821,9 @@ namespace Localization.DomainService.Services
             repoKey.LastUpdateDate = DateTime.UtcNow;
             repoKey.KeyName = key.KeyName;
             repoKey.ModuleId = key.ModuleId;
-            repoKey.Resources = key.Resources;
+            // The validator refuses null Resources on a full save; a tag-only save whose key was deleted meanwhile
+            // falls back to a full save and may carry none, so it stores an empty array, never null.
+            repoKey.Resources = key.Resources ?? [];
             repoKey.IsPartiallyTranslated = key.IsPartiallyTranslated;
             repoKey.Routes = key.Routes;
             repoKey.GlossaryIds = glossaryIds;
@@ -843,51 +934,50 @@ namespace Localization.DomainService.Services
             return response;
         }
 
+        /// <summary>Per-id error of a delete that failed for another reason than a missing key (D3).</summary>
+        public const string DeleteFailedCode = "DELETE_FAILED";
+        public const string KeyNotFoundMessage = "Key not found";
+
+        /// <summary>
+        /// Deletes one key with a single <c>FindOneAndDelete</c> by id; the deleted document itself is the timeline
+        /// entry's PreviousData, so a rename racing the delete cannot put another key in the entry. Never publishes.
+        /// </summary>
         public async Task<BaseMutationResponse> DeleteAsync(DeleteKeyRequest request)
         {
             _logger.LogInformation("Deleting Key start");
 
-            var key = await _keyRepository.GetByIdAsync(request.ItemId);
-            if (key == null)
+            BlocksLanguageKey? deleted;
+            string? error;
+            try
             {
-                _logger.LogInformation("Deleting Key end -- Key not found");
+                var result = await _keyRepository.DeleteKeysWithSnapshotsAsync([request.ItemId]);
+                deleted = result.Deleted.FirstOrDefault();
+                error = deleted == null
+                    ? result.Errors.GetValueOrDefault(request.ItemId) ?? KeyNotFoundMessage
+                    : null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to delete Key {KeyId}", LogSafe.Value(request.ItemId));
+                deleted = null;
+                error = DeleteFailedCode;
+            }
 
+            if (deleted == null)
+            {
+                _logger.LogInformation("Deleting Key end -- {Outcome}", error == KeyNotFoundMessage ? "Key not found" : "Failed");
                 return new BaseMutationResponse
                 {
                     IsSuccess = false,
                     Errors = new Dictionary<string, string>
                     {
-                        { ItemIdErrorKey, "Key not found" }
+                        { ItemIdErrorKey, error == KeyNotFoundMessage ? KeyNotFoundMessage : DeleteFailedCode }
                     }
                 };
             }
 
-            // Create timeline entry before deletion
-            BlocksLanguageKey? repoKey = null;
-            try
-            {
-                // Get the repository key for timeline before deletion
-                repoKey = await _keyRepository.GetKeyByNameAsync(key.KeyName, key.ModuleId);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to get key data for timeline before deletion {KeyId}: {Error}", key.ItemId, ex.Message);
-            }
-
-            await _keyRepository.DeleteAsync(request.ItemId);
-
-            // Create timeline entry after successful deletion � CurrentData is null since the key is deleted
-            if (repoKey != null)
-            {
-                try
-                {
-                    await CreateKeyTimelineEntryAsync(repoKey, null, LogFromConstants.KeyDelete, entityId: repoKey.ItemId);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to create timeline entry for deleted Key {KeyId}: {Error}", key.ItemId, ex.Message);
-                }
-            }
+            // CurrentData is null since the key is deleted. The timeline write never throws.
+            await CreateKeyTimelineEntryAsync(deleted, null, LogFromConstants.KeyDelete, entityId: deleted.ItemId);
 
             _logger.LogInformation("Deleting Key end -- Success");
             return new BaseMutationResponse { IsSuccess = true };
@@ -907,6 +997,7 @@ namespace Localization.DomainService.Services
             var errors = new Dictionary<string, string>();
             var bulkOperationId = Guid.NewGuid().ToString();
             var tenantId = BlocksContext.GetContext()?.TenantId ?? "";
+            long deletedCount = 0;
 
             foreach (var batch in itemIds.Chunk(BulkKeyTarget.DeleteBatchSize))
             {
@@ -914,15 +1005,16 @@ namespace Localization.DomainService.Services
                 {
                     var result = await _keyRepository.DeleteKeysWithSnapshotsAsync(batch);
                     foreach (var (itemId, message) in result.Errors) errors[itemId] = message;
+                    deletedCount += result.Deleted.Count;
                     if (result.Deleted.Count > 0)
                         await CreateBulkDeleteTimelineEntriesAsync(result.Deleted, bulkOperationId, tenantId);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error while bulk deleting a batch of {Count} Keys: {Error}", batch.Length, ex.Message);
+                    _logger.LogError(ex, "Error while bulk deleting a batch of {Count} Keys", batch.Length);
                     foreach (var itemId in batch.Where(id => !errors.ContainsKey(id)))
                     {
-                        errors[itemId] = ex.Message;
+                        errors[itemId] = DeleteFailedCode;
                     }
                 }
             }
@@ -930,11 +1022,13 @@ namespace Localization.DomainService.Services
             _logger.LogInformation("Bulk deleting Keys end. Form: {Form}, Count: {Count}, Errors: {ErrorCount}, Duration: {DurationMs} ms",
                 isFilterForm ? "filter" : "ids", itemIds.Count, errors.Count, stopwatch.ElapsedMilliseconds);
 
+            // DeletedCount is top-level, never an Errors entry: the extension reads every Errors key but MatchedCount as a key id.
             return new BulkKeyActionResponse
             {
                 IsSuccess = errors.Count == 0,
                 Errors = errors.Count == 0 ? null : errors,
-                MatchedCount = itemIds.Count
+                MatchedCount = itemIds.Count,
+                DeletedCount = deletedCount
             };
         }
 
@@ -1279,18 +1373,22 @@ namespace Localization.DomainService.Services
 
                 // Already claimed: a late redelivery after the completion notification was sent.
                 if (progress.Completed) return null;
-                if (progress.Done < batchCount) return null;
+                // A request that could queue only some batches recorded how many (ExpectedBatches): the operation
+                // completes after those, and fails, since not every key was queued.
+                var partlyQueued = progress.ExpectedBatches is { } expected && expected < batchCount;
+                var required = partlyQueued ? progress.ExpectedBatches!.Value : batchCount;
+                if (progress.Done < required) return null;
 
                 // Several deliveries can see the last batch; only the one that claims the completion notifies, with the
                 // totals over every batch's entry (a redelivered batch counts once).
                 return await TryClaimBulkTranslateCompletionAsync(request.OperationId, result.Succeeded) switch
                 {
-                    true => new TranslationRunResult(progress.Failed == 0, progress.Skipped, progress.NotTranslated, result.SourceLanguage),
+                    true => new TranslationRunResult(progress.Failed == 0 && !partlyQueued, progress.Skipped, progress.NotTranslated, result.SourceLanguage),
                     false => null,
                     // Unclaimed: the same totals and success rule as a claimed completion (any failed batch fails it).
                     null => result with
                     {
-                        Succeeded = result.Succeeded && progress.Failed == 0,
+                        Succeeded = result.Succeeded && progress.Failed == 0 && !partlyQueued,
                         SkippedCount = progress.Skipped,
                         NotTranslatedCount = progress.NotTranslated
                     }
@@ -1589,21 +1687,29 @@ namespace Localization.DomainService.Services
         private KeyTranslationPlan PlanResourceKeyCore(TranslateAllEvent request, BlocksLanguageKey resourceKey, List<Language> languageSetting)
         {
             var keyName = resourceKey.KeyName;
-            // A key with no resources has no default value: it is skipped below, not written.
-            var resources = resourceKey.Resources?.ToList() ?? new List<Resource>();
+            // A key with no resources has no default value: it is skipped below, not written. Null entries (stored
+            // before Resources was validated) are left out, so no later step meets one; a translated key is written
+            // without them, its other cultures unchanged.
+            var resources = resourceKey.Resources?.Where(r => r != null).ToList() ?? new List<Resource>();
             var reservedKeywordKeys = new List<BlocksLanguageKey>();
 
             var culturesWithText = resources.Where(r => r != null && r.Culture != null && !string.IsNullOrEmpty(r.Value)).Select(r => r.Culture).ToList();
             EmptyResourcesThatHasReservedKeywords(reservedKeywordKeys, resourceKey, resources, request.DefaultLanguage);
 
-            var defaultResource = resources?.FirstOrDefault(x => x.Culture == request.DefaultLanguage);
+            var defaultResource = resources.FirstOrDefault(x => x != null && x.Culture == request.DefaultLanguage);
 
             // No default-language text means nothing to translate: the AI would answer "" for every language.
             var missingResources = new List<Resource>();
             if (!ShouldSkipResource(defaultResource, keyName, request))
             {
-                missingResources = GetMissingResources(keyName, resources, defaultResource, request.DefaultLanguage, request.RetranslateExisting);
-                CompareAndAddResources(missingResources, resources, languageSetting);
+                // Null entries (stored before Resources was validated) are skipped. Only cultures of configured
+                // languages are translated: a culture of a language deleted from the project keeps its stored value.
+                var entries = resources;
+                var configuredCultures = ConfiguredCultures(languageSetting);
+                missingResources = GetMissingResources(keyName, entries, defaultResource, request.DefaultLanguage, request.RetranslateExisting)
+                    .Where(resource => resource.Culture != null && configuredCultures.Contains(resource.Culture))
+                    .ToList();
+                CompareAndAddResources(missingResources, entries, languageSetting);
             }
 
             // No configured source-language name: no AI call, and the key is left as it is (not written).
@@ -1634,6 +1740,13 @@ namespace Localization.DomainService.Services
             // A value equal to the key name ("Cancel" for key "Cancel") is real text and is still translated.
             return string.IsNullOrWhiteSpace(defaultResource?.Value);
         }
+
+        /// <summary>The language codes of the project's configured languages.</summary>
+        private static HashSet<string> ConfiguredCultures(IEnumerable<Language>? languages) =>
+            (languages ?? Enumerable.Empty<Language>())
+                .Where(language => language?.LanguageCode != null)
+                .Select(language => language.LanguageCode!)
+                .ToHashSet(StringComparer.Ordinal);
 
         public static List<Resource> GetMissingResources(string keyName, List<Resource> resources, Resource defaultResource, string defaultLanguage,
             bool includeExisting = false)
@@ -1884,7 +1997,7 @@ namespace Localization.DomainService.Services
         {
             if (HasKeywordValue(resources, defaultLanguage))
             {
-                foreach (var item in resources)
+                foreach (var item in resources.Where(item => item != null))
                 {
                     item.Value = "";
                 }
@@ -1897,7 +2010,7 @@ namespace Localization.DomainService.Services
         {
             if (resources == null) return false;
 
-            var keywordResources = resources.FirstOrDefault(x => x.Culture == defaultLanguage && x.Value?.ToUpper() == "KEY_MISSING");
+            var keywordResources = resources.FirstOrDefault(x => x != null && x.Culture == defaultLanguage && x.Value?.ToUpper() == "KEY_MISSING");
 
             return keywordResources != null;
         }
@@ -2188,7 +2301,9 @@ namespace Localization.DomainService.Services
         {
             resourceKeys.ForEach((Key reosurceKey) =>
             {
-                Resource resource = reosurceKey.Resources.FirstOrDefault(reosurce => reosurce.Culture == language.LanguageCode);
+                // Keys stored before Resources was validated may hold null Resources or null entries: such a key
+                // publishes as missing for that culture instead of failing the whole module.
+                Resource? resource = reosurceKey.Resources?.FirstOrDefault(reosurce => reosurce != null && reosurce.Culture == language.LanguageCode);
 
                 string resourceValue = resource == null ? "[ KEY MISSING ]" : resource.Value;
 
@@ -2311,26 +2426,79 @@ namespace Localization.DomainService.Services
             for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
             {
                 var batch = batches[batchIndex];
-                await _messageClient.SendToConsumerAsync(
-                    new ConsumerMessage<TranslateBlocksLanguageKeysEvent>
-                    {
-                        ConsumerName = Utilities.Constants.TranslateBlocksLanguageKeysQueue,
-                        Payload = new TranslateBlocksLanguageKeysEvent
+                try
+                {
+                    await _messageClient.SendToConsumerAsync(
+                        new ConsumerMessage<TranslateBlocksLanguageKeysEvent>
                         {
-                            MessageCoRelationId = request.MessageCoRelationId,
-                            ProjectKey = BlocksContext.GetContext().TenantId??"",
-                            DefaultLanguage = request.DefaultLanguage,
-                            KeyIds = batch.ToList(),
-                            OperationId = operationId,
-                            BatchCount = batches.Count > 1 ? batches.Count : null,
-                            BatchIndex = batches.Count > 1 ? batchIndex : null
+                            ConsumerName = Utilities.Constants.TranslateBlocksLanguageKeysQueue,
+                            Payload = new TranslateBlocksLanguageKeysEvent
+                            {
+                                MessageCoRelationId = request.MessageCoRelationId,
+                                ProjectKey = BlocksContext.GetContext().TenantId??"",
+                                DefaultLanguage = request.DefaultLanguage,
+                                KeyIds = batch.ToList(),
+                                OperationId = operationId,
+                                BatchCount = batches.Count > 1 ? batches.Count : null,
+                                BatchIndex = batches.Count > 1 ? batchIndex : null
+                            }
                         }
-                    }
-                );
+                    );
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Bulk translate: queueing batch {BatchIndex} of {BatchCount} failed for operation {OperationId}", batchIndex, batches.Count, operationId);
+                    return await HandlePartialTranslateQueueingAsync(request, operationId, batches, batchIndex, keyIds.Count);
+                }
             }
 
             _logger.LogInformation("Bulk translate queued. Form: {Form}, Count: {Count}", isFilterForm ? "filter" : "ids", keyIds.Count);
             return new BulkKeyActionResponse { IsSuccess = true, MatchedCount = keyIds.Count };
+        }
+
+        /// <summary>
+        /// A bulk translate whose send failed at batch <paramref name="queued"/> (0-based): with nothing queued the request
+        /// fails (503 <see cref="BulkKeyTarget.QueueUnavailable"/>) and no progress document exists. With some batches
+        /// queued, the operation is told to complete after those (<c>ExpectedBatches</c>), reported as failed; if they all
+        /// finished already, the request itself claims the completion and sends the one notification.
+        /// </summary>
+        private async Task<BulkKeyActionResponse> HandlePartialTranslateQueueingAsync(TranslateBlocksLanguageKeysRequest request, string operationId,
+            List<string[]> batches, int queued, int matchedCount)
+        {
+            var queuedCount = batches.Take(queued).Sum(batch => (long)batch.Length);
+            if (queued == 0)
+            {
+                return new BulkKeyActionResponse
+                {
+                    IsSuccess = false,
+                    MatchedCount = matchedCount,
+                    QueuedCount = 0,
+                    Errors = new Dictionary<string, string> { [BulkKeyTarget.Field] = BulkKeyTarget.QueueUnavailable }
+                };
+            }
+
+            try
+            {
+                var progress = await _keyRepository.SetBulkTranslateExpectedBatchesAsync(operationId, queued);
+                if (!progress.Completed && progress.Done >= queued
+                    && await _keyRepository.TryCompleteBulkTranslateAsync(operationId, Guid.NewGuid().ToString("N")))
+                {
+                    await PublishTranslateBlocksLanguageKeyNotification(false, request.MessageCoRelationId, progress.Skipped, progress.NotTranslated);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Bulk translate: could not record the {QueuedBatches} queued batches of operation {OperationId}; its completion may not be notified",
+                    queued, operationId);
+            }
+
+            return new BulkKeyActionResponse
+            {
+                IsSuccess = false,
+                MatchedCount = matchedCount,
+                QueuedCount = queuedCount,
+                Errors = new Dictionary<string, string> { [BulkKeyTarget.Field] = BulkKeyTarget.PartiallyQueued }
+            };
         }
 
         public async Task SendUilmImportEvent(UilmImportRequest request)
@@ -3452,7 +3620,12 @@ namespace Localization.DomainService.Services
                 currentKey.Resources = timeline.PreviousData.Resources;
                 currentKey.Routes = timeline.PreviousData.Routes;
                 currentKey.IsPartiallyTranslated = timeline.PreviousData.IsPartiallyTranslated;
+                // Context exactly as it was (null included); only the glossary ids that still exist; violations
+                // recomputed for the restored text when enforcement is on (kept as stored when it is off).
+                currentKey.Context = timeline.PreviousData.Context;
+                currentKey.GlossaryIds = await ExistingGlossaryIdsAsync(timeline.PreviousData.GlossaryIds);
                 currentKey.LastUpdateDate = DateTime.UtcNow;
+                await RecomputeGlossaryViolationsAsync(currentKey);
 
                 // Save the rolled back key by _id: the key was just read, and its name may differ from the stored one.
                 try

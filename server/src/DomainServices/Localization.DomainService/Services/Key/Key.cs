@@ -25,6 +25,14 @@ namespace Localization.DomainService.Services
         /// </summary>
         [BsonIgnore]
         public bool? GlossaryIdsOnly { get; set; }
+        /// <summary>
+        /// Optional optimistic concurrency (D1): the <c>LastUpdateDate</c> the client read. When set on a full save of an
+        /// existing key, the key is written only while its stored <c>LastUpdateDate</c> is still this value (UTC, to the
+        /// millisecond); otherwise the save is refused with <see cref="KeyConcurrency.KeyChanged"/>. Ignored for a new key
+        /// and for a tag-only save. Never stored.
+        /// </summary>
+        [BsonIgnore]
+        public DateTime? ExpectedLastUpdateDate { get; set; }
         /// <summary>Glossary rules the stored translations break, per culture (read-only for clients).</summary>
         public List<Localization.DomainService.Repositories.KeyGlossaryViolation>? GlossaryViolations { get; set; }
     }

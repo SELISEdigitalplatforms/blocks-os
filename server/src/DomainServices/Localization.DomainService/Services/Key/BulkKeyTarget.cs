@@ -22,6 +22,10 @@ namespace Localization.DomainService.Services
         public const string MatchedCountField = "MatchedCount";
 
         public const string TooManyKeys = "TOO_MANY_KEYS";
+        /// <summary>Key/TranslateKeys: no batch could be queued (503).</summary>
+        public const string QueueUnavailable = "QUEUE_UNAVAILABLE";
+        /// <summary>Key/TranslateKeys: only some batches were queued (200, <c>isSuccess: false</c>).</summary>
+        public const string PartiallyQueued = "PARTIALLY_QUEUED";
         public const string KeySetChanged = "KEY_SET_CHANGED";
         public const string TargetRequiredMessage = "Provide either ItemIds or Filter.";
     }
@@ -30,6 +34,12 @@ namespace Localization.DomainService.Services
     {
         /// <summary>The number of keys the request resolved to, when it was resolved.</summary>
         public long? MatchedCount { get; set; }
+
+        /// <summary>Key/DeleteKeys only: the number of keys deleted, also when some failed.</summary>
+        public long? DeletedCount { get; set; }
+
+        /// <summary>Key/TranslateKeys only, when queueing failed: the number of keys in the batches that were queued.</summary>
+        public long? QueuedCount { get; set; }
     }
 
     /// <summary>

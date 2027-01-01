@@ -31,6 +31,15 @@ namespace Localization.DomainService.Services
                     return existingKey == null;
                 })
                 .WithMessage("KeyName and ModuleId combination must not already exist for this key.");
+
+            // A tag-only save keeps the stored resources (which may be null on old keys), so it is exempt.
+            RuleFor(key => key.Resources)
+                .Custom((resources, context) =>
+                {
+                    foreach (var message in ResourcesValidator.Errors(resources))
+                        context.AddFailure(nameof(Key.Resources), message);
+                })
+                .When(key => key.GlossaryIdsOnly != true);
         }
     }
 }

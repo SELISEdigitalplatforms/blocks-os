@@ -22,7 +22,7 @@ namespace Api.Tests.Localization.Controllers
         {
             _controller = new KeyController(_keys.Object,
                 Mock.Of<IValidator<TranslateBlocksLanguageKeyRequest>>(), Mock.Of<IValidator<TranslateBlocksLanguageKeysRequest>>(),
-                new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), _review.Object);
+                new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), _review.Object, new GetKeyTimelineRequestValidator(), new GetLocalizationTimelineRequestValidator(), new GetTimelineByOperationIdRequestValidator());
         }
 
         private static (int Status, T Body) Unwrap<T>(IActionResult result)

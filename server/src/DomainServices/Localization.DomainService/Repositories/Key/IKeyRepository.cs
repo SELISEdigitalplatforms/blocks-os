@@ -14,7 +14,9 @@ namespace Localization.DomainService.Repositories
     /// <param name="Completed">The operation's completion was already claimed (<c>CompletedAt</c> is set).</param>
     /// <param name="Skipped">Sum of the batches' skipped keys (changed or deleted while translating), one value per batch.</param>
     /// <param name="NotTranslated">Sum of the batches' keys left partly untranslated (answer not sent or empty), one value per batch.</param>
-    public record BulkTranslateProgress(int Done, int Failed, bool Completed, int Skipped = 0, int NotTranslated = 0);
+    /// <param name="ExpectedBatches">Set when the request could queue only this many of the operation's batches: the
+    /// operation completes once that many have finished.</param>
+    public record BulkTranslateProgress(int Done, int Failed, bool Completed, int Skipped = 0, int NotTranslated = 0, int? ExpectedBatches = null);
 
     /// <summary>Snapshots returned by atomic deletes, and per-ID failures.</summary>
     public record BulkKeyDeleteResult(List<BlocksLanguageKey> Deleted, Dictionary<string, string> Errors);
@@ -39,6 +41,19 @@ namespace Localization.DomainService.Repositories
         Task<bool> SetGlossaryIdsAsync(BlocksLanguageKey key, bool setGlossaryViolations);
         /// <summary>One unordered bulk write; returns the entries the database rejected (the others are stored).</summary>
         Task<IReadOnlyList<KeyBulkSaveError>> BulkSaveKeysAsync(IReadOnlyList<KeyBulkSave> saves);
+
+        /// <summary>
+        /// Replaces the key by <c>_id</c> only while its stored LastUpdateDate is still <paramref name="readLastUpdateDate"/>;
+        /// never inserts. False when no key matched (it changed or was deleted).
+        /// </summary>
+        Task<bool> ReplaceKeyIfUnchangedAsync(BlocksLanguageKey key, DateTime readLastUpdateDate);
+
+        /// <summary>
+        /// One unordered bulk write of guarded replacements (by <c>_id</c> and read LastUpdateDate, never an insert), then one
+        /// read of their ids. Returns the entries not stored: a write error, or <see cref="KeyBulkSaveError.IsConflict"/> when
+        /// the stored key is missing or does not carry the LastUpdateDate this write set (it changed meanwhile).
+        /// </summary>
+        Task<IReadOnlyList<KeyBulkSaveError>> BulkReplaceKeysIfUnchangedAsync(IReadOnlyList<(BlocksLanguageKey Key, DateTime ReadLastUpdateDate)> saves);
         Task<GetKeysQueryResponse> GetAllKeysAsync(GetKeysRequest request);
         Task<List<Key>> GetAllKeysByModuleAsync(string moduleId);
         Task<bool> SaveNewUilmFiles(List<UilmFile> uilmfiles);
@@ -132,6 +147,12 @@ namespace Localization.DomainService.Repositories
         /// <param name="operationId">The bulk translate operation.</param>
         /// <param name="claimId">One id per claimant (delivery), reused across that claimant's retries.</param>
         Task<bool> TryCompleteBulkTranslateAsync(string operationId, string claimId);
+
+        /// <summary>
+        /// Records that only <paramref name="expectedBatches"/> batches of the operation were queued (one upsert) and returns
+        /// the progress after it, so the caller can tell whether those batches have already finished.
+        /// </summary>
+        Task<BulkTranslateProgress> SetBulkTranslateExpectedBatchesAsync(string operationId, int expectedBatches);
 
         /// <summary>The keys with these ItemIds, in one query; missing IDs are left out.</summary>
         Task<List<BlocksLanguageKey>> GetKeysByIdsAsync(IReadOnlyCollection<string> itemIds);

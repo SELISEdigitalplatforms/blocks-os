@@ -30,7 +30,7 @@ namespace Api.Tests.Localization.Controllers
 
             
             var httpContext = new DefaultHttpContext();
-            _controller = new KeyController(_keyManagementServiceMock.Object, _validatorMock.Object, _validatorsMock.Object, new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>())
+            _controller = new KeyController(_keyManagementServiceMock.Object, _validatorMock.Object, _validatorsMock.Object, new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>(), new GetKeyTimelineRequestValidator(), new GetLocalizationTimelineRequestValidator(), new GetTimelineByOperationIdRequestValidator())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -46,14 +46,14 @@ namespace Api.Tests.Localization.Controllers
         {
             // Arrange
             var key = new Key { KeyName = "TestKey", ModuleId = "module-1" };
-            var expectedResponse = new ApiResponse { Success = true };
+            var expectedResponse = new SaveKeyResponse { Success = true };
 
             _keyManagementServiceMock
                 .Setup(x => x.SaveKeyAsync(key))
                 .ReturnsAsync(expectedResponse);
 
             // Act
-            var result = await _controller.Save(key);
+            var result = (await _controller.Save(key)).Value!;
 
             // Assert
             result.Should().NotBeNull();
@@ -64,7 +64,7 @@ namespace Api.Tests.Localization.Controllers
         [Fact]
         public async Task Save_WithNullKey_ReturnsFailureWithoutCallingService()
         {
-            var result = await _controller.Save(null);
+            var result = (await _controller.Save(null)).Value!;
 
             result.Should().NotBeNull();
             result.Success.Should().BeFalse();
@@ -88,7 +88,7 @@ namespace Api.Tests.Localization.Controllers
                 .ReturnsAsync(expectedResponse);
 
             // Act
-            var result = await _controller.SaveKeys(keys);
+            var result = (await _controller.SaveKeys(keys)).Value!;
 
             // Assert
             result.Success.Should().BeTrue();
@@ -101,7 +101,7 @@ namespace Api.Tests.Localization.Controllers
             var keys = new List<Key>();
 
             // Act
-            var result = await _controller.SaveKeys(keys);
+            var result = (await _controller.SaveKeys(keys)).Value!;
 
             // Assert
             result.Success.Should().BeFalse();
@@ -1048,7 +1048,7 @@ namespace Api.Tests.Localization.Controllers
                 .ReturnsAsync(expectedResponse);
 
             // Act
-            var result = await _controller.GetTimeline(query);
+            var result = (await _controller.GetTimeline(query)).Value;
 
             // Assert
             result.Should().NotBeNull();
@@ -1059,7 +1059,7 @@ namespace Api.Tests.Localization.Controllers
         [Fact]
         public async Task GetsByKeyNames_WithNullRequest_ReturnsError()
         {
-            var result = await _controller.GetsByKeyNames(null);
+            var result = (await _controller.GetsByKeyNames(null)).Value!;
             result.ErrorMessage.Should().Be("Request cannot be null.");
         }
 
@@ -1068,7 +1068,7 @@ namespace Api.Tests.Localization.Controllers
         {
             // The null guard now returns an empty response early instead of discarding
             // BadRequest and passing the null query through to the service.
-            var result = await _controller.GetTimeline(null);
+            var result = (await _controller.GetTimeline(null)).Value!;
 
             result.Should().NotBeNull();
             result.Timelines.Should().BeEmpty();
@@ -1091,7 +1091,7 @@ namespace Api.Tests.Localization.Controllers
         [Fact]
         public async Task GetLocalizationTimeline_WithNullQuery_ReturnsEmptyWithoutCallingService()
         {
-            var result = await _controller.GetLocalizationTimeline(null);
+            var result = (await _controller.GetLocalizationTimeline(null)).Value!;
 
             result.Should().NotBeNull();
             result.Operations.Should().BeEmpty();
@@ -1225,7 +1225,7 @@ namespace Api.Tests.Localization.Controllers
             var response = new GetLocalizationTimelineResponse { TotalCount = 3 };
             _keyManagementServiceMock.Setup(x => x.GetLocalizationTimelineAsync(query)).ReturnsAsync(response);
 
-            var result = await _controller.GetLocalizationTimeline(query);
+            var result = (await _controller.GetLocalizationTimeline(query)).Value;
 
             result.Should().BeSameAs(response);
         }
@@ -1237,7 +1237,7 @@ namespace Api.Tests.Localization.Controllers
             var response = new GetKeyTimelineQueryResponse { TotalCount = 2 };
             _keyManagementServiceMock.Setup(x => x.GetTimelineByOperationIdAsync(query)).ReturnsAsync(response);
 
-            var result = await _controller.GetTimelineByOperationId(query);
+            var result = (await _controller.GetTimelineByOperationId(query)).Value;
 
             result.Should().BeSameAs(response);
         }
@@ -1332,7 +1332,7 @@ namespace Api.Tests.Localization.Controllers
         {
             var request = new DeleteKeysRequest { ItemIds = new List<string> { "k1" } };
             _keyManagementServiceMock.Setup(x => x.DeleteKeysAsync(request))
-                .ReturnsAsync(new BulkKeyActionResponse { IsSuccess = false });
+                .ReturnsAsync(new BulkKeyActionResponse { IsSuccess = false, DeletedCount = 0 });
 
             var result = await _controller.DeleteKeys(request);
 

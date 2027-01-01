@@ -44,6 +44,8 @@ namespace Localization.DomainService.Tests.Repositories
             _modules = _database.GetCollection<BlocksLanguageModule>(LocalizationUniquenessRepository.ModuleCollectionName);
             _provider.Setup(x => x.GetDatabase(It.IsAny<string>())).Returns(_database);
             _uniqueness = new LocalizationUniquenessRepository(_provider.Object, NullLogger<LocalizationUniquenessRepository>.Instance);
+            // New keys are saved only into an existing module (SPEC42 finding 2).
+            _modules.InsertOne(new BlocksLanguageModule { ItemId = "m1", ModuleName = "m1", Name = "m1" });
         }
 
         public void Dispose()

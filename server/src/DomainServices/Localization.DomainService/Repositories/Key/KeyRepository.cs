@@ -262,6 +262,7 @@ namespace Localization.DomainService.Repositories
         private const string _skippedField = "Skipped";
         private const string _notTranslatedField = "NotTranslated";
         private const string _completedByField = "CompletedBy";
+        private const string _expectedBatchesField = "ExpectedBatches";
 
         public async Task<BulkTranslateProgress> RecordBulkTranslateBatchAsync(string operationId, string batchId, bool succeeded, int skipped, int notTranslated)
         {
@@ -344,7 +345,30 @@ namespace Localization.DomainService.Repositories
                 }
             }
 
-            return new BulkTranslateProgress(done, failed, progress.Contains(_completedAtField), skipped, notTranslated);
+            int? expectedBatches = progress.TryGetValue(_expectedBatchesField, out var expected) && expected.IsNumeric
+                ? Math.Max(expected.ToInt32(), 0)
+                : null;
+            return new BulkTranslateProgress(done, failed, progress.Contains(_completedAtField), skipped, notTranslated, expectedBatches);
+        }
+
+        public async Task<BulkTranslateProgress> SetBulkTranslateExpectedBatchesAsync(string operationId, int expectedBatches)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(operationId);
+
+            var tenantId = BlocksContext.GetContext()?.TenantId ?? "";
+            var dataBase = _dbContextProvider.GetDatabase(tenantId);
+            var collection = dataBase.GetCollection<BsonDocument>(BulkTranslateProgressCollection);
+            _ = BulkTranslateProgressIndexInitializer.EnsureStarted(tenantId, collection, _logger);
+
+            var update = Builders<BsonDocument>.Update
+                .Set(_expectedBatchesField, Math.Max(expectedBatches, 0))
+                .SetOnInsert(CreateDateField, DateTime.UtcNow);
+            var progress = await collection.FindOneAndUpdateAsync(
+                Builders<BsonDocument>.Filter.Eq("_id", operationId),
+                update,
+                new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After });
+
+            return ReadBulkTranslateProgress(progress);
         }
 
         private static int ReadLegacyCounter(BsonDocument progress, string field) =>
@@ -413,8 +437,21 @@ namespace Localization.DomainService.Repositories
             AddDateRangeFilters(query, filterBuilder, matchFilters);
             AddMissingLanguagesFilter(query, filterBuilder, matchFilters);
             AddGlossaryFilters(query, filterBuilder, matchFilters);
+            AddPartiallyTranslatedFilter(query, filterBuilder, matchFilters);
 
             return matchFilters.Count > 0 ? filterBuilder.And(matchFilters) : filterBuilder.Empty;
+        }
+
+        /// <summary>
+        /// <c>IsPartiallyTranslated: true</c> keeps only keys flagged partially translated. The field is a plain bool,
+        /// so <c>false</c> cannot be told apart from "not sent" and adds no filter.
+        /// </summary>
+        private static void AddPartiallyTranslatedFilter(GetKeysRequest query, FilterDefinitionBuilder<Key> filterBuilder, List<FilterDefinition<Key>> matchFilters)
+        {
+            if (query.IsPartiallyTranslated)
+            {
+                matchFilters.Add(filterBuilder.Eq(k => k.IsPartiallyTranslated, true));
+            }
         }
 
         private static void AddSearchTextFilters(GetKeysRequest query, FilterDefinitionBuilder<Key> filterBuilder, List<FilterDefinition<Key>> matchFilters)
@@ -684,6 +721,62 @@ namespace Localization.DomainService.Repositories
             }
 
             await SaveMissingTagOnlyKeysAsync(collection, saves, errors);
+            return errors;
+        }
+
+        public async Task<bool> ReplaceKeyIfUnchangedAsync(BlocksLanguageKey key, DateTime readLastUpdateDate)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
+
+            var result = await collection.ReplaceOneAsync(BuildUnchangedKeyFilter(key.ItemId, readLastUpdateDate), key, new ReplaceOptions { IsUpsert = false });
+            return !result.IsAcknowledged || result.MatchedCount > 0;
+        }
+
+        public async Task<IReadOnlyList<KeyBulkSaveError>> BulkReplaceKeysIfUnchangedAsync(IReadOnlyList<(BlocksLanguageKey Key, DateTime ReadLastUpdateDate)> saves)
+        {
+            ArgumentNullException.ThrowIfNull(saves);
+            if (saves.Count == 0) return Array.Empty<KeyBulkSaveError>();
+
+            var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
+            var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
+            var models = saves
+                .Select(save => (WriteModel<BlocksLanguageKey>)new ReplaceOneModel<BlocksLanguageKey>(
+                    BuildUnchangedKeyFilter(save.Key.ItemId, save.ReadLastUpdateDate), save.Key) { IsUpsert = false })
+                .ToList();
+
+            var errors = new List<KeyBulkSaveError>();
+            try
+            {
+                await collection.BulkWriteAsync(models, new BulkWriteOptions { IsOrdered = false });
+            }
+            catch (MongoBulkWriteException<BlocksLanguageKey> ex)
+            {
+                if (ex.WriteConcernError != null)
+                    _logger.LogWarning(ex, "Bulk key save: write concern error {WriteConcernErrorCode} for a batch of {KeyCount} guarded keys", ex.WriteConcernError.Code, saves.Count);
+                errors.AddRange(ex.WriteErrors.Select(error => new KeyBulkSaveError(error.Index, DuplicateKeyRetry.IsDuplicateKey(error), error.Message)));
+            }
+
+            // The bulk result has no per-entry match count: a key that does not now carry the date this write set was
+            // not written by it (changed or deleted before it). A write that lost a race after ours is also reported,
+            // which is the safe direction: the client reloads.
+            var failed = errors.Select(error => error.Index).ToHashSet();
+            var ids = saves.Select(save => save.Key.ItemId).Distinct(StringComparer.Ordinal).ToList();
+            var stored = (await collection.Find(Builders<BlocksLanguageKey>.Filter.In(k => k.ItemId, ids))
+                    .Project(k => new { k.ItemId, k.LastUpdateDate })
+                    .ToListAsync())
+                .GroupBy(k => k.ItemId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First().LastUpdateDate, StringComparer.Ordinal);
+            for (var i = 0; i < saves.Count; i++)
+            {
+                if (failed.Contains(i)) continue;
+                if (!stored.TryGetValue(saves[i].Key.ItemId, out var storedDate) || !KeyConcurrency.Matches(saves[i].Key.LastUpdateDate, storedDate))
+                {
+                    errors.Add(new KeyBulkSaveError(i, false, KeyConcurrency.KeyChanged, IsConflict: true));
+                }
+            }
             return errors;
         }
 
@@ -1414,7 +1507,8 @@ namespace Localization.DomainService.Repositories
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Failed to delete bulk key {KeyId}", itemId);
-                    return (ItemId: itemId, Deleted: (BlocksLanguageKey?)null, Error: ex.Message);
+                    // The exception text stays in the log; the caller gets a fixed code (D3).
+                    return (ItemId: itemId, Deleted: (BlocksLanguageKey?)null, Error: (string?)KeyManagementService.DeleteFailedCode);
                 }
                 finally
                 {
@@ -1424,7 +1518,7 @@ namespace Localization.DomainService.Repositories
             var results = await Task.WhenAll(tasks);
             var deletedKeys = results.Where(result => result.Deleted != null).Select(result => result.Deleted!).ToList();
             var errors = results.Where(result => result.Deleted == null)
-                .ToDictionary(result => result.ItemId, result => result.Error ?? "Key not found");
+                .ToDictionary(result => result.ItemId, result => result.Error ?? KeyManagementService.KeyNotFoundMessage);
             return new BulkKeyDeleteResult(deletedKeys, errors);
         }
 

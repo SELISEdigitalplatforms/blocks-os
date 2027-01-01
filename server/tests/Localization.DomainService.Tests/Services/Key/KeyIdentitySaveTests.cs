@@ -366,14 +366,34 @@ namespace Localization.DomainService.Tests.Services.Key
         }
 
         [Fact]
-        public async Task Save_that_does_not_move_never_reads_modules() // review finding 3: creating and editing unchanged
+        public async Task Save_that_edits_without_moving_never_reads_modules() // review finding 3: editing unchanged
         {
             StoreById(Stored("k1", "btn.ok", "m1"));
 
             (await _service.SaveKeyAsync(Request("k1", "btn.confirm", "m1"))).Success.Should().BeTrue();
-            (await _service.SaveKeyAsync(Request("", "btn.new", "not-a-module", isNew: true))).Success.Should().BeTrue();
 
             _modules.Invocations.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Save_of_a_new_key_into_a_missing_module_is_refused_with_one_module_read() // SPEC42 C2
+        {
+            var result = await _service.SaveKeyAsync(Request("", "btn.new", "not-a-module", isNew: true));
+
+            result.Success.Should().BeFalse();
+            result.ValidationErrors.Should().ContainSingle(e => e.PropertyName == "ModuleId" && e.ErrorMessage == "Module does not exist.");
+            _modules.Invocations.Should().ContainSingle();
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.IsAny<BlocksLanguageKey>(), It.IsAny<bool>()), Times.Never);
+            _keys.Verify(r => r.SaveKeyAsync(It.IsAny<BlocksLanguageKey>()), Times.Never);
+            _timelines.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Save_of_a_new_key_into_an_existing_module_creates_it() // SPEC42 H4
+        {
+            (await _service.SaveKeyAsync(Request("", "btn.new", "m1", isNew: true))).Success.Should().BeTrue();
+
+            _keys.Verify(r => r.ReplaceKeyByIdAsync(It.Is<BlocksLanguageKey>(k => k.KeyName == "btn.new" && k.ModuleId == "m1"), true), Times.Once);
         }
 
         [Fact]
@@ -547,12 +567,14 @@ namespace Localization.DomainService.Tests.Services.Key
             });
 
             result.Success.Should().BeFalse();
-            result.ErrorMessage.Should().Contain("with 2 errors out of 4 keys")
+            // A new key into a missing module is refused too (SPEC42 C2), with the same single module read.
+            result.ErrorMessage.Should().Contain("with 3 errors out of 4 keys")
                 .And.Contain("Key 'a' in Module 'gone': ModuleId: Module does not exist.")
-                .And.Contain("Key 'c' in Module 'gone2': ModuleId: Module does not exist.");
-            BulkSaves().Select(s => s.Key.KeyName).Should().Equal("b", "d");
+                .And.Contain("Key 'c' in Module 'gone2': ModuleId: Module does not exist.")
+                .And.Contain("Key 'd' in Module 'gone': ModuleId: Module does not exist.");
+            BulkSaves().Select(s => s.Key.KeyName).Should().Equal("b");
             _modules.Invocations.Should().ContainSingle();
-            _timelines.Should().HaveCount(2);
+            _timelines.Should().HaveCount(1);
         }
 
         // ---- Key/Rollback ----

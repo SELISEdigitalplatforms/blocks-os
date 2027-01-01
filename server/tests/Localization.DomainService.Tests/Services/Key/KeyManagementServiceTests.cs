@@ -47,6 +47,8 @@ namespace Localization.DomainService.Tests
             _validatorMock = new Mock<IValidator<KeyModel>>();
             _languageManagementServiceMock = new Mock<ILanguageManagementService>();
             _moduleManagementServiceMock = new Mock<IModuleManagementService>();
+            // New keys need an existing module (SPEC42 finding 2).
+            Localization.DomainService.Tests.Shared.ModuleMocks.AllExist(_moduleManagementServiceMock, "module1", "module", "auth-module");
             _messageClientMock = new Mock<IMessageClient>();
             _assistantServiceMock = new Mock<IAssistantService>();
             _storageDriverServiceMock = new Mock<IStorageDriverService>();
@@ -280,7 +282,9 @@ namespace Localization.DomainService.Tests
             var result = await _service.DeleteKeysAsync(new DeleteKeysRequest { ItemIds = new List<string> { "k1" } });
 
             result.IsSuccess.Should().BeFalse();
-            result.Errors!["k1"].Should().Be("delete failed");
+            // The exception text stays in the log; the response carries a fixed code (SPEC42 D3).
+            result.Errors!["k1"].Should().Be(KeyManagementService.DeleteFailedCode);
+            result.DeletedCount.Should().Be(0);
             _keyTimelineRepositoryMock.Verify(r => r.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), It.IsAny<string>()), Times.Never);
         }
 
@@ -972,14 +976,9 @@ namespace Localization.DomainService.Tests
                 ModuleId = "auth-module"
             };
 
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync(request.ItemId))
-                .ReturnsAsync(new KeyModel { ItemId = "key-id", KeyName = "welcome.message", ModuleId = "auth-module" });
-
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync(repoKey.KeyName, repoKey.ModuleId))
-                .ReturnsAsync(repoKey);
-
-            _keyRepositoryMock.Setup(r => r.DeleteAsync(request.ItemId))
-                .Returns(Task.CompletedTask);
+            // One FindOneAndDelete by id; the deleted document is the timeline snapshot (SPEC42 finding 13).
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == request.ItemId)))
+                .ReturnsAsync(new BulkKeyDeleteResult(new List<BlocksLanguageKey> { repoKey }, new Dictionary<string, string>()));
 
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
@@ -990,7 +989,9 @@ namespace Localization.DomainService.Tests
             // Assert
             result.Should().NotBeNull();
             result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.DeleteAsync(request.ItemId), Times.Once);
+            _keyRepositoryMock.Verify(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()), Times.Once);
+            _keyRepositoryMock.Verify(r => r.GetByIdAsync(It.IsAny<string>()), Times.Never);
+            _keyTimelineRepositoryMock.Verify(r => r.SaveKeyTimelineAsync(It.Is<KeyTimeline>(t => t.PreviousData == repoKey && t.CurrentData == null)), Times.Once);
         }
 
         [Fact]
@@ -999,8 +1000,8 @@ namespace Localization.DomainService.Tests
             // Arrange
             var request = new DeleteKeyRequest { ItemId = "non-existent" };
 
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync(request.ItemId))
-                .ReturnsAsync((Key)null);
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new BulkKeyDeleteResult(new List<BlocksLanguageKey>(), new Dictionary<string, string> { [request.ItemId] = "Key not found" }));
 
             // Act
             var result = await _service.DeleteAsync(request);
@@ -1009,7 +1010,8 @@ namespace Localization.DomainService.Tests
             result.Should().NotBeNull();
             result.IsSuccess.Should().BeFalse();
             result.Errors.Should().ContainKey("ItemId");
-            _keyRepositoryMock.Verify(r => r.DeleteAsync(It.IsAny<string>()), Times.Never);
+            result.Errors["ItemId"].Should().Be("Key not found");
+            _keyTimelineRepositoryMock.Verify(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Never);
         }
 
         [Fact]

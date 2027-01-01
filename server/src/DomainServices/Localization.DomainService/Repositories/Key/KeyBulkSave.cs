@@ -10,6 +10,9 @@ namespace Localization.DomainService.Repositories
     /// </summary>
     public record KeyBulkSave(BlocksLanguageKey Key, bool GlossaryIdsOnly, bool SetGlossaryViolations, bool MatchById = false);
 
-    /// <summary>A bulk save entry the database rejected, by its index in the request.</summary>
-    public record KeyBulkSaveError(int Index, bool IsDuplicateKey, string Message);
+    /// <summary>
+    /// A bulk save entry the database rejected, by its index in the request. <see cref="IsConflict"/>: a guarded write
+    /// found the key changed or deleted (D1).
+    /// </summary>
+    public record KeyBulkSaveError(int Index, bool IsDuplicateKey, string Message, bool IsConflict = false);
 }

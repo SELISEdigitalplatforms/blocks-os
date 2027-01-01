@@ -40,6 +40,8 @@ namespace Localization.DomainService.Tests.Services.Key
             _keys.Setup(r => r.GetKeysByNameAndModuleAsync(It.IsAny<IReadOnlyCollection<(string KeyName, string ModuleId)>>()))
                 .ReturnsAsync(new List<BlocksLanguageKey>());
             _keys.Setup(r => r.BulkSaveKeysAsync(It.IsAny<IReadOnlyList<KeyBulkSave>>())).ReturnsAsync(Array.Empty<KeyBulkSaveError>());
+            // New keys need an existing module (SPEC42 finding 2); Modules(...) overrides the list for publishing tests.
+            Localization.DomainService.Tests.Shared.ModuleMocks.AllExist(_modules, "riqs", "other", "quiet");
             _messages.Setup(m => m.SendToConsumerAsync(It.IsAny<ConsumerMessage<GenerateUilmFilesEvent>>()))
                 .Callback((ConsumerMessage<GenerateUilmFilesEvent> m) => _sent.Add(m.Payload))
                 .Returns(Task.CompletedTask);
@@ -115,7 +117,9 @@ namespace Localization.DomainService.Tests.Services.Key
 
             response.Success.Should().BeFalse();
             response.ErrorMessage.Should().StartWith("Bulk save completed with 2 errors out of 4 keys");
-            response.ErrorMessage.Should().Contain("broker down");
+            // The keys are saved; the line says the publish was not queued, without the exception text (SPEC42 D3).
+            response.ErrorMessage.Should().Contain("Key 'a' in Module 'riqs': saved; publish not queued (PUBLISH_NOT_QUEUED)");
+            response.ErrorMessage.Should().NotContain("broker down");
             _sent.Select(e => e.ModuleId).Should().Equal("other");
             _timeline.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Exactly(4));
         }

@@ -55,7 +55,7 @@ namespace Localization.DomainService.Tests.Services.Key
                 _validator.Object,
                 new Mock<ILogger<KeyManagementService>>().Object,
                 _languages.Object,
-                new Mock<IModuleManagementService>().Object,
+                Modules().Object,
                 _messageClient.Object,
                 _assistant.Object,
                 storageDriver.Object,
@@ -63,6 +63,14 @@ namespace Localization.DomainService.Tests.Services.Key
                 _serviceProvider.Object,
                 new Mock<INotificationService>().Object,
                 _glossaries.Object);
+        }
+
+        // New keys need an existing module (SPEC42 finding 2).
+        private static Mock<IModuleManagementService> Modules()
+        {
+            var modules = new Mock<IModuleManagementService>();
+            Localization.DomainService.Tests.Shared.ModuleMocks.AllExist(modules, "m1", "m2");
+            return modules;
         }
 
         private static KeyModel NewKey(string name, string module = "m1", List<string>? glossaryIds = null, bool isNewKey = false) => new()
