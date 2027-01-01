@@ -26,7 +26,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
     /// its status, open review, cancel and pages, and the apply checked without the file, with the real key and review
     /// repositories and a hand-moved clock. Storage is stubbed.
     /// </summary>
-    public sealed class UilmImportReviewServiceMongoTests : IDisposable
+    public sealed partial class UilmImportReviewServiceMongoTests : IDisposable
     {
         private const string _user = "user-1";
         private static readonly int[] _oneAppliedOneRefused = { 200, 409 };

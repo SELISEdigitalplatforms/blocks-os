@@ -32,6 +32,13 @@ namespace Localization.DomainService.Services.Import
         public List<ParsedImportRow> Rows { get; init; } = new();
         /// <summary>The review settings an XLF file was read with (a fingerprint input); null for other formats.</summary>
         public UilmImportXlfSettings? Xlf { get; init; }
+
+        /// <summary>
+        /// The cultures the file names that the project does not have, when it was parsed with the project's cultures
+        /// (distinct, at most <see cref="UilmImportLimits.MaxCultureColumns"/>). No row holds a resource for them; the
+        /// analysis still reports them as unknown languages.
+        /// </summary>
+        public IReadOnlyList<string> SkippedCultures { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>A key of the file after folding repeated rows: what the import writes for it.</summary>
@@ -67,6 +74,51 @@ namespace Localization.DomainService.Services.Import
         public List<string>? Routes { get; init; }
         /// <summary>The name of the module the import creates for this key (<see cref="ModuleId"/> is then null).</summary>
         public string? NewModuleName { get; init; }
+    }
+
+    /// <summary>
+    /// One stored key an import updates (spec F6): <see cref="Key"/> is what is written, merged from <see cref="Stored"/>
+    /// (the snapshot it was read as, also the timeline's previous data); <see cref="Incoming"/> and
+    /// <see cref="IsPartiallyTranslated"/> are what the file gives, re-merged into a fresh read when the key changed meanwhile.
+    /// </summary>
+    internal sealed class UilmImportKeyWrite
+    {
+        public BlocksLanguageKey Key { get; set; } = null!;
+        public BlocksLanguageKey Stored { get; set; } = null!;
+        public IReadOnlyList<ParsedImportResource> Incoming { get; init; } = Array.Empty<ParsedImportResource>();
+        /// <summary>The file's flag; null when the file does not carry it (the stored flag is kept).</summary>
+        public bool? IsPartiallyTranslated { get; init; }
+
+        /// <summary>The update of <paramref name="stored"/> with the incoming values merged in (its routes and glossaries kept).</summary>
+        public static UilmImportKeyWrite For(BlocksLanguageKey stored, IReadOnlyList<ParsedImportResource> incoming, bool? isPartiallyTranslated, DateTime now) => new()
+        {
+            Stored = stored,
+            Incoming = incoming,
+            IsPartiallyTranslated = isPartiallyTranslated,
+            Key = Merged(stored, incoming, isPartiallyTranslated, now),
+        };
+
+        /// <summary>Builds the update again from a fresh read of the key (the same incoming values, the same merge rule).</summary>
+        public void Rebase(BlocksLanguageKey fresh)
+        {
+            Stored = fresh;
+            Key = Merged(fresh, Incoming, IsPartiallyTranslated, Key.LastUpdateDate);
+        }
+
+        private static BlocksLanguageKey Merged(BlocksLanguageKey stored, IReadOnlyList<ParsedImportResource> incoming, bool? isPartiallyTranslated, DateTime now) => new()
+        {
+            ItemId = stored.ItemId,
+            KeyName = stored.KeyName,
+            ModuleId = stored.ModuleId,
+            Resources = UilmImportAnalyzer.Merge(stored.Resources, incoming),
+            IsPartiallyTranslated = isPartiallyTranslated ?? stored.IsPartiallyTranslated,
+            CreateDate = stored.CreateDate,
+            LastUpdateDate = now,
+            Value = string.Empty,
+            Routes = stored.Routes,
+            // Read for the glossary matcher only: the import never writes GlossaryIds.
+            GlossaryIds = stored.GlossaryIds,
+        };
     }
 
     /// <summary>The comparison of one file with the project. Building it writes nothing.</summary>
@@ -163,6 +215,8 @@ namespace Localization.DomainService.Services.Import
             {
                 state.Add(row);
             }
+            // Cultures the parser already dropped are still reported, as if their (unread) resources were recorded.
+            state.RecordSkippedCultures(file.SkippedCultures);
 
             await state.LoadStoredKeysAsync(loadKeys).ConfigureAwait(false);
 
@@ -241,6 +295,15 @@ namespace Localization.DomainService.Services.Import
             private void RecordCultures(ParsedImportRow row)
             {
                 foreach (var culture in row.Resources.Select(resource => resource.Culture).Where(c => !string.IsNullOrWhiteSpace(c)))
+                {
+                    if (LanguageMap.TryGetValue(culture, out var projectCulture)) ImportedCultures.Add(projectCulture);
+                    else UnknownCultures.Add(culture);
+                }
+            }
+
+            public void RecordSkippedCultures(IEnumerable<string>? cultures)
+            {
+                foreach (var culture in (cultures ?? Array.Empty<string>()).Where(c => !string.IsNullOrWhiteSpace(c)))
                 {
                     if (LanguageMap.TryGetValue(culture, out var projectCulture)) ImportedCultures.Add(projectCulture);
                     else UnknownCultures.Add(culture);

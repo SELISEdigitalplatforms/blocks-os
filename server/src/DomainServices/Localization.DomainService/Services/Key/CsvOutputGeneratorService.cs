@@ -1,4 +1,5 @@
 using CsvHelper;
+using CsvHelper.Configuration;
 using Localization.DomainService.Repositories;
 using Localization.DomainService.Shared.Entities;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,16 @@ namespace Localization.DomainService.Services
 
         }
 
+        /// <summary>
+        /// A field that starts with <c>=</c>, <c>@</c>, <c>+</c>, <c>-</c>, a tab or a carriage return is written quoted with
+        /// a leading <c>'</c>, so a spreadsheet opens it as text and runs no formula (spec F7). The CSV import removes that
+        /// <c>'</c> again, so an exported file imports back to the stored values.
+        /// </summary>
+        internal static CsvConfiguration WriterConfiguration { get; } = new(CultureInfo.InvariantCulture)
+        {
+            InjectionOptions = InjectionOptions.Escape,
+        };
+
         public CsvOutputGeneratorService(ILogger<CsvOutputGeneratorService> logger)
         {
             _logger = logger;
@@ -38,7 +49,7 @@ namespace Localization.DomainService.Services
 
                 stream = new MemoryStream();
                 using (var writer = new StreamWriter(stream, Utf8WithBom, bufferSize: 64 * 1024, leaveOpen: true))
-                using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture, leaveOpen: true))
+                using (var csv = new CsvWriter(writer, WriterConfiguration, leaveOpen: true))
                 {
                     csv.WriteField("ItemId");
                     csv.WriteField("ModuleId");

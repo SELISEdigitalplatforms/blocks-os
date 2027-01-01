@@ -8,11 +8,4 @@ namespace Localization.DomainService.Services
         public string ModuleName { get; set; }
 
     }
-    public class GetUilmFileRequestForClient
-    {
-        public string Language { get; set; }
-        public string ModuleName { get; set; }
-        public string projectKey { get; set; }
-
-    }
 }

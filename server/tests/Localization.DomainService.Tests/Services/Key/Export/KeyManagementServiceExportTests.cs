@@ -691,6 +691,115 @@ namespace Localization.DomainService.Tests.Services.Key.Export
             zip.Entries.Select(e => e.Name).Should().Equal("messages.de.xlf");
         }
 
+        // ---- spec F5: the reference template through the bounded reader (C13) ----
+
+        private const long OverLimit = Localization.DomainService.Services.Import.UilmImportLimits.MaxFileBytes + 1;
+
+        [Fact]
+        public async Task F5_C13_a_template_declared_larger_than_49_MB_fails_with_reference_file_too_large_without_a_download()
+        {
+            ArrangeRecord("InProgress");
+            ArrangeTemplate(Template);
+            _storage.Setup(s => s.GetUrlForDownloadFileAsync(It.IsAny<GetFileRequest>()))
+                .ReturnsAsync(new FileResponse { ItemId = "ref-1", Name = "messages.xlf", Url = "https://storage.test/template", SizeInBytes = OverLimit });
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["de-DE"], referenceFileId: "ref-1"));
+
+            outcome.ErrorCode.Should().Be("REFERENCE_FILE_TOO_LARGE");
+            outcome.ErrorMessage.Should().Be("The XLF reference file is larger than 49 MB.");
+            _http.Downloads.Should().Be(0);
+            _presigns.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task F5_C13_a_template_announced_larger_than_49_MB_fails_before_its_body_is_read()
+        {
+            ArrangeRecord("InProgress");
+            ArrangeTemplate(Template);
+            using var body = new CountingStream(long.MaxValue);
+            _http.DownloadResponse = () =>
+            {
+                var content = new StreamContent(body);
+                content.Headers.ContentLength = OverLimit;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            };
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["de-DE"], referenceFileId: "ref-1"));
+
+            outcome.ErrorCode.Should().Be("REFERENCE_FILE_TOO_LARGE");
+            body.BytesRead.Should().Be(0);
+            _presigns.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task F5_C13_a_template_that_streams_past_49_MB_fails_as_soon_as_the_limit_is_passed()
+        {
+            ArrangeRecord("InProgress");
+            ArrangeTemplate(Template);
+            using var body = new CountingStream(OverLimit + (10 * 1024 * 1024));
+            _http.DownloadResponse = () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) };
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["de-DE"], referenceFileId: "ref-1"));
+
+            outcome.ErrorCode.Should().Be("REFERENCE_FILE_TOO_LARGE");
+            body.BytesRead.Should().BeLessThan(OverLimit + (1024 * 1024), "reading stops at the limit");
+            _presigns.Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task F5_C13_a_failed_template_download_fails_with_reference_file_not_found_and_no_exception_text(bool throws)
+        {
+            ArrangeRecord("InProgress");
+            ArrangeTemplate(Template);
+            _http.DownloadResponse = () => throws
+                ? throw new HttpRequestException("secret host detail")
+                : new HttpResponseMessage(HttpStatusCode.Forbidden);
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["de-DE"], referenceFileId: "ref-1"));
+
+            outcome.ErrorCode.Should().Be("REFERENCE_FILE_NOT_FOUND");
+            outcome.ErrorMessage.Should().Be("The XLF reference file could not be read.");
+            _presigns.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task F5_H14_the_template_is_downloaded_once_whatever_the_number_of_languages()
+        {
+            ArrangeRecord("InProgress");
+            ArrangeTemplate(Template);
+
+            var outcome = await _service.RunUilmExportAsync(Event(OutputType.Xlf, ["de-DE", "fr-FR", "en-US"], referenceFileId: "ref-1"));
+
+            outcome.Status.Should().Be("Ready");
+            _http.Downloads.Should().Be(1);
+            using var zip = new ZipArchive(new MemoryStream(_http.Bodies.Single()));
+            zip.Entries.Select(e => e.Name).Should().Equal("messages.de.xlf", "messages.fr.xlf", "messages.en.xlf");
+        }
+
+        /// <summary>A read-only body of zeros that counts what was read.</summary>
+        private sealed class CountingStream(long length) : Stream
+        {
+            public long BytesRead { get; private set; }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                var n = (int)Math.Min(count, length - BytesRead);
+                Array.Clear(buffer, offset, n);
+                BytesRead += n;
+                return n;
+            }
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => BytesRead; set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
         // ---- §6.4 ----
 
         [Fact]
@@ -713,12 +822,19 @@ namespace Localization.DomainService.Tests.Services.Key.Export
             public HttpStatusCode Status { get; set; } = HttpStatusCode.Created;
             public bool Throw { get; set; }
             public byte[] Download { get; set; } = [];
+            public Func<HttpResponseMessage>? DownloadResponse { get; set; }
+            public int Downloads { get; private set; }
             public List<byte[]> Bodies { get; } = [];
 
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 if (request.Method == HttpMethod.Get)
                 {
+                    Downloads++;
+                    if (DownloadResponse is not null)
+                    {
+                        return DownloadResponse();
+                    }
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Download) };
                 }
                 if (Throw)

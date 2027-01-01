@@ -21,7 +21,7 @@ namespace Localization.DomainService.Services.Import
         /// Spools the stream to one temporary file (deleted when closed), refuses a workbook that expands beyond the limit
         /// before reading any cell, then reads the first worksheet forward only with the shared strings loaded once.
         /// </summary>
-        private static async Task<List<ParsedImportRow>> ParseXlsxAsync(Stream stream, CancellationToken cancellationToken)
+        private static async Task<List<ParsedImportRow>> ParseXlsxAsync(Stream stream, CultureFilter cultures, CancellationToken cancellationToken)
         {
             var options = new FileStreamOptions
             {
@@ -45,7 +45,7 @@ namespace Localization.DomainService.Services.Import
                 file.Position = 0;
                 GuardDecompressedSize(file);
                 file.Position = 0;
-                return ReadWorkbook(file, cancellationToken);
+                return ReadWorkbook(file, cultures, cancellationToken);
             }
         }
 
@@ -71,7 +71,7 @@ namespace Localization.DomainService.Services.Import
             }
         }
 
-        private static List<ParsedImportRow> ReadWorkbook(Stream file, CancellationToken cancellationToken)
+        private static List<ParsedImportRow> ReadWorkbook(Stream file, CultureFilter cultures, CancellationToken cancellationToken)
         {
             SpreadsheetDocument document;
             try
@@ -92,7 +92,7 @@ namespace Localization.DomainService.Services.Import
                     var workbookPart = document.WorkbookPart ?? throw Invalid(null, _invalidWorkbook);
                     var worksheetPart = FirstWorksheet(workbookPart)
                         ?? throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
-                    var sheet = new XlsxSheet(SharedStrings(workbookPart), DateStyles(workbookPart));
+                    var sheet = new XlsxSheet(SharedStrings(workbookPart), DateStyles(workbookPart), cultures);
                     return sheet.Read(worksheetPart, cancellationToken);
                 }
                 catch (Exception ex) when (ex is not (UilmImportException or OperationCanceledException))
@@ -255,11 +255,13 @@ namespace Localization.DomainService.Services.Import
         {
             private readonly List<string> _sharedStrings;
             private readonly List<byte> _dateStyles;
+            private readonly CultureFilter _cultures;
 
-            public XlsxSheet(List<string> sharedStrings, List<byte> dateStyles)
+            public XlsxSheet(List<string> sharedStrings, List<byte> dateStyles, CultureFilter cultures)
             {
                 _sharedStrings = sharedStrings;
                 _dateStyles = dateStyles;
+                _cultures = cultures;
             }
 
             public List<ParsedImportRow> Read(WorksheetPart worksheetPart, CancellationToken cancellationToken)
@@ -267,6 +269,8 @@ namespace Localization.DomainService.Services.Import
                 SheetHeader? header = null;
                 var rows = new List<ParsedImportRow>();
                 var expectedRow = 0;
+                // The key limit counts the data rows that are not blank, whatever their row numbers (F10).
+                var dataRows = 0;
 
                 using var reader = OpenXmlReader.Create(worksheetPart);
                 while (reader.Read())
@@ -280,18 +284,17 @@ namespace Localization.DomainService.Services.Import
                     var row = (Row)reader.LoadCurrentElement()!;
                     var rowNumber = (int)(row.RowIndex?.Value ?? (uint)(expectedRow + 1));
                     expectedRow = rowNumber;
-                    var cells = Cells(row);
+                    // Only the header's columns of a data row are kept; the header row keeps every cell.
+                    var cells = Cells(row, header?.ColumnNumbers);
 
                     if (header is null)
                     {
-                        header = ReadHeader(rowNumber, cells);
-                        if (rowNumber == 1)
-                        {
-                            continue;
-                        }
+                        // Only row 1 can be the header: any other first row throws EMPTY_FILE here.
+                        header = ReadHeader(rowNumber, cells, _cultures);
+                        continue;
                     }
 
-                    AddDataRow(rows, rowNumber, cells, header);
+                    AddDataRow(rows, rowNumber, cells, header, ref dataRows);
                 }
 
                 if (header is null)
@@ -302,11 +305,16 @@ namespace Localization.DomainService.Services.Import
                 return rows;
             }
 
-            /// <summary>The columns of the sheet, its culture columns and its partially-translated column (0 without one).</summary>
-            private sealed record SheetHeader(Dictionary<string, int> Columns, List<(string Culture, string? LengthColumn)> Cultures, int PartialColumn);
+            /// <summary>
+            /// The columns of the sheet, its culture columns (those read, and all of them), its partially-translated column
+            /// (0 without one) and the column numbers a data row keeps.
+            /// </summary>
+            private sealed record SheetHeader(
+                Dictionary<string, int> Columns, List<(string Culture, string? LengthColumn)> Cultures, List<string> AllCultures, int PartialColumn,
+                HashSet<int> ColumnNumbers);
 
             /// <summary>The header of the sheet from its first stored row.</summary>
-            private static SheetHeader ReadHeader(int rowNumber, Dictionary<int, string?> cells)
+            private static SheetHeader ReadHeader(int rowNumber, Dictionary<int, string?> cells, CultureFilter filter)
             {
                 // The header is row 1; a sheet whose first stored row is later has no header.
                 var columns = rowNumber == 1 ? HeaderColumns(cells) : new Dictionary<string, int>(StringComparer.Ordinal);
@@ -315,27 +323,40 @@ namespace Localization.DomainService.Services.Import
                     throw new UilmImportException(UilmImportErrorCodes.EmptyFile, 400);
                 }
 
+                GuardHeaderSize(columns.Count);
                 RequireColumns(columns.Keys);
-                var cultures = CultureColumns(columns.Keys.ToList());
+                var cultures = CultureColumns(columns.Keys.ToList(), filter);
                 columns.TryGetValue(UilmImportAnalyzer.IsPartiallyTranslatedColumn, out var partialColumn);
-                return new SheetHeader(columns, cultures, partialColumn);
+                return new SheetHeader(columns, cultures.Kept, cultures.All, partialColumn, columns.Values.ToHashSet());
             }
 
-            /// <summary>Adds one data row unless it is blank; refuses the sheet once a row passes the key limit.</summary>
-            private static void AddDataRow(List<ParsedImportRow> rows, int rowNumber, Dictionary<int, string?> cells, SheetHeader header)
+            /// <summary>
+            /// Adds one data row unless it is blank; refuses the sheet at the non-blank data row past the key limit. A row
+            /// is blank when its system and culture cells are all empty, whether or not its cultures are read.
+            /// </summary>
+            private static void AddDataRow(List<ParsedImportRow> rows, int rowNumber, Dictionary<int, string?> cells, SheetHeader header, ref int dataRows)
             {
-                // Rows are counted by their number, as the used range counted them: refused as soon as one passes the limit.
-                if (rowNumber - 1 > UilmImportLimits.MaxKeyRows && cells.Values.Any(v => v is not null))
+                // An empty line between rows is not a key.
+                if (IsBlankRow(cells, header))
+                {
+                    return;
+                }
+
+                dataRows++;
+                if (dataRows > UilmImportLimits.MaxKeyRows)
                 {
                     throw TooManyKeys();
                 }
 
-                var parsed = DataRow(rowNumber, cells, header.Columns, header.Cultures, header.PartialColumn);
-                // An empty line between rows is not a key.
-                if (!IsBlankRow(parsed))
-                {
-                    rows.Add(parsed);
-                }
+                rows.Add(DataRow(rowNumber, cells, header.Columns, header.Cultures, header.PartialColumn));
+            }
+
+            private static bool IsBlankRow(Dictionary<int, string?> cells, SheetHeader header)
+            {
+                bool Empty(string column) => string.IsNullOrEmpty(cells.GetValueOrDefault(header.Columns[column]));
+
+                return Empty(UilmImportAnalyzer.ItemIdColumn) && Empty(UilmImportAnalyzer.ModuleIdColumn) && Empty(UilmImportAnalyzer.ModuleColumn)
+                    && Empty(UilmImportAnalyzer.KeyNameColumn) && header.AllCultures.TrueForAll(Empty);
             }
 
             private static ParsedImportRow DataRow(int rowNumber, Dictionary<int, string?> cells, Dictionary<string, int> columns, List<(string Culture, string? LengthColumn)> cultures, int partialColumn)
@@ -375,15 +396,21 @@ namespace Localization.DomainService.Services.Import
                 return columns;
             }
 
-            /// <summary>The text of each cell of the row by its 1-based column (null for a blank cell).</summary>
-            private Dictionary<int, string?> Cells(Row row)
+            /// <summary>
+            /// The text of each cell of the row by its 1-based column (null for a blank cell); with
+            /// <paramref name="keep"/>, only the cells of those columns.
+            /// </summary>
+            private Dictionary<int, string?> Cells(Row row, HashSet<int>? keep)
             {
                 var cells = new Dictionary<int, string?>();
                 var column = 0;
                 foreach (var cell in row.Elements<Cell>())
                 {
                     column = ColumnNumber(cell.CellReference?.Value) ?? column + 1;
-                    cells[column] = CellText(cell);
+                    if (keep is null || keep.Contains(column))
+                    {
+                        cells[column] = CellText(cell);
+                    }
                 }
                 return cells;
             }

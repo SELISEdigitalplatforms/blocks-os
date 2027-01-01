@@ -162,12 +162,13 @@ namespace Localization.DomainService.Services.Import
         /// hashing the bytes while reading; nothing holds the whole file. <c>FILE_TOO_LARGE</c> (413) when the declared,
         /// announced or read size passes <paramref name="maxBytes"/>; <c>FILE_DOWNLOAD_FAILED</c> (502) when the download
         /// fails or passes its deadline (which covers the body); a refused file is its parse error with its problems. An XLF
-        /// file is read with its review's <paramref name="xlf"/> options.
+        /// file is read with its review's <paramref name="xlf"/> options. With <paramref name="projectCultures"/>, cultures
+        /// the project does not have are not read (only listed); null reads every culture.
         /// </summary>
         public static async Task<UilmImportFile> ReadAsync(
             IHttpClientFactory httpClientFactory, FileResponse file, ILogger logger,
             long maxBytes = UilmImportLimits.MaxFileBytes, TimeSpan? timeout = null, CancellationToken cancellationToken = default,
-            UilmImportXlfOptions? xlf = null)
+            UilmImportXlfOptions? xlf = null, IReadOnlyCollection<string>? projectCultures = null)
         {
             ArgumentNullException.ThrowIfNull(file);
             if (file.SizeInBytes > maxBytes)
@@ -202,7 +203,7 @@ namespace Localization.DomainService.Services.Import
                 await using var bodyScope = body.ConfigureAwait(false);
                 var hashing = new UilmImportHashingStream(body, maxBytes, deadline.Token);
                 await using var hashingScope = hashing.ConfigureAwait(false);
-                var parsed = await UilmImportStreamParser.ParseAsync(hashing, file.Name, deadline.Token, xlf).ConfigureAwait(false);
+                var parsed = await UilmImportStreamParser.ParseAsync(hashing, file.Name, deadline.Token, xlf, projectCultures).ConfigureAwait(false);
                 var hash = await hashing.FinishAsync(deadline.Token).ConfigureAwait(false);
                 return new UilmImportFile { File = file, Parsed = parsed, Hash = hash };
             }
@@ -234,6 +235,100 @@ namespace Localization.DomainService.Services.Import
                 LogDownloadFailed(logger, ex, file.ItemId);
                 return UilmImportFile.Failed(UilmImportErrorCodes.FileDownloadFailed, 502, file);
             }
+        }
+
+        /// <summary>
+        /// Downloads the file as <see cref="ReadAsync"/> does (the <see cref="HttpClientName"/> client, a deadline over the
+        /// body, <c>FILE_TOO_LARGE</c> as soon as the declared, announced or read size passes <paramref name="maxBytes"/>,
+        /// <c>FILE_DOWNLOAD_FAILED</c> for a failed or late download) into one temporary file readable by this process's
+        /// user only and deleted when closed. Returns the file positioned at 0, or the error code.
+        /// </summary>
+        public static async Task<(FileStream? File, string? ErrorCode)> SpoolAsync(
+            IHttpClientFactory httpClientFactory, FileResponse file, ILogger logger,
+            long maxBytes = UilmImportLimits.MaxFileBytes, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(file);
+            if (file.SizeInBytes > maxBytes)
+            {
+                LogFileTooLarge(logger, file.ItemId, maxBytes);
+                return (null, UilmImportErrorCodes.FileTooLarge);
+            }
+
+            using var httpClient = httpClientFactory.CreateClient(HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Get, file.Url);
+            request.Headers.Add("X-Blocks-Key", BlocksContext.GetContext()?.TenantId);
+
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout ?? UilmImportLimits.DownloadTimeout);
+            FileStream? spool = null;
+            try
+            {
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    LogDownloadFailedStatus(logger, (int)response.StatusCode, file.ItemId);
+                    return (null, UilmImportErrorCodes.FileDownloadFailed);
+                }
+
+                if (response.Content.Headers.ContentLength > maxBytes)
+                {
+                    LogFileTooLarge(logger, file.ItemId, maxBytes);
+                    return (null, UilmImportErrorCodes.FileTooLarge);
+                }
+
+                var body = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+                await using var bodyScope = body.ConfigureAwait(false);
+                var bounded = new UilmImportHashingStream(body, maxBytes, deadline.Token);
+                await using var boundedScope = bounded.ConfigureAwait(false);
+                spool = CreateSpoolFile();
+                await bounded.CopyToAsync(spool, deadline.Token).ConfigureAwait(false);
+                spool.Position = 0;
+                var done = spool;
+                spool = null;
+                return (done, null);
+            }
+            catch (UilmImportException ex) when (ex.Code == UilmImportErrorCodes.FileTooLarge)
+            {
+                LogFileTooLarge(logger, file.ItemId, maxBytes);
+                return (null, UilmImportErrorCodes.FileTooLarge);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+            {
+                LogDownloadFailed(logger, ex, file.ItemId);
+                return (null, UilmImportErrorCodes.FileDownloadFailed);
+            }
+            finally
+            {
+                if (spool is not null)
+                {
+                    await spool.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>The prefix of the temporary file a download is spooled to.</summary>
+        internal const string SpoolFilePrefix = "blocks-uilm-download-";
+
+        /// <summary>A new temporary file, readable and writable by this process's user only, deleted when closed.</summary>
+        private static FileStream CreateSpoolFile()
+        {
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.ReadWrite,
+                Share = FileShare.None,
+                BufferSize = 81920,
+                Options = FileOptions.Asynchronous | FileOptions.DeleteOnClose,
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+            return new FileStream(Path.Combine(Path.GetTempPath(), $"{SpoolFilePrefix}{Guid.NewGuid():N}.tmp"), options);
         }
     }
 }

@@ -17,7 +17,6 @@ namespace Localization.DomainService.Services
         Task<GetKeyTimelineQueryResponse> GetKeyTimelineAsync(GetKeyTimelineRequest query);
         Task<bool> GenerateAsync(GenerateUilmFilesEvent command);
         Task<string> GetUilmFile(GetUilmFileRequest request);
-        Task<string> GetUilmFile(GetUilmFileRequestForClient request);
         Task<Key?> GetAsync(GetKeyRequest request);
         Task<BaseMutationResponse> DeleteAsync(DeleteKeyRequest request);
         /// <exception cref="BulkKeyTargetException">The filter-form target is over the cap or no longer has ExpectedCount keys.</exception>

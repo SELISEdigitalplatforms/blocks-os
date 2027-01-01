@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Blocks.Genesis;
 using Localization.DomainService.Services.Import;
 using MongoDB.Bson;
+using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 
 namespace Localization.DomainService.Repositories.Import
@@ -48,8 +49,23 @@ namespace Localization.DomainService.Repositories.Import
         /// <summary>The creator's newest review that is not applied and has not expired, or null.</summary>
         Task<UilmImportReviewDocument?> GetNewestOpenAsync(string createdBy, CancellationToken cancellationToken = default);
 
-        /// <summary>True while the review exists, has not expired and is still <c>analysing</c>.</summary>
-        Task<bool> IsAnalysingAsync(string reviewId, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// True while the review exists, has not expired and is still <c>analysing</c>; with <paramref name="runId"/>,
+        /// also only while that run owns the analysis (spec F2).
+        /// </summary>
+        Task<bool> IsAnalysingAsync(string reviewId, string? runId = null, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Makes <paramref name="runId"/> the run that owns the review's analysis, while the review is <c>analysing</c>
+        /// and not expired; the last run to claim owns it. False when the review was finished or removed meanwhile.
+        /// </summary>
+        Task<bool> TryClaimAnalysisAsync(string reviewId, string runId, CancellationToken cancellationToken = default);
+
+        /// <summary>Deletes the review's rows that <paramref name="runId"/> did not write (rows without a run included).</summary>
+        Task DeleteOtherRunsRowsAsync(string reviewId, string runId, CancellationToken cancellationToken = default);
+
+        /// <summary>Deletes only the rows <paramref name="runId"/> wrote.</summary>
+        Task DeleteRunRowsAsync(string reviewId, string runId, CancellationToken cancellationToken = default);
 
         /// <summary>Inserts one batch of rows (unordered).</summary>
         Task InsertRowsAsync(IReadOnlyCollection<UilmImportReviewKeyDocument> rows, CancellationToken cancellationToken = default);
@@ -65,45 +81,64 @@ namespace Localization.DomainService.Repositories.Import
 
         /// <summary>
         /// <c>analysing -> ready</c> with the comparison; false when the review is no longer analysing (or gone), or its
-        /// analysis timeout has passed.
+        /// analysis timeout has passed, or (with <paramref name="runId"/>) another run claimed it.
         /// </summary>
-        Task<bool> TryMarkReadyAsync(string reviewId, UilmImportReviewReadyUpdate ready, DateTime expiresAt, CancellationToken cancellationToken = default);
+        Task<bool> TryMarkReadyAsync(string reviewId, UilmImportReviewReadyUpdate ready, DateTime expiresAt, string? runId = null, CancellationToken cancellationToken = default);
 
-        /// <summary><c>analysing -> failed</c>; false when the review is no longer analysing (or gone).</summary>
-        Task<bool> TryMarkFailedAsync(string reviewId, string errorCode, IReadOnlyList<UilmImportProblem>? problems, DateTime failedAt, DateTime expiresAt, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// <c>analysing -> failed</c>; false when the review is no longer analysing (or gone), or (with
+        /// <paramref name="runId"/>) another run claimed it.
+        /// </summary>
+        Task<bool> TryMarkFailedAsync(string reviewId, string errorCode, IReadOnlyList<UilmImportProblem>? problems, DateTime failedAt, DateTime expiresAt, string? runId = null, CancellationToken cancellationToken = default);
 
-        /// <summary>One page of the review's rows, sorted by row index, with the total of the filtered rows.</summary>
+        /// <summary>
+        /// One page of the review's rows, sorted by row index, with the total of the filtered rows. With
+        /// <paramref name="runId"/> (the review's <c>AnalysisRunId</c>) only that run's rows; without, every row (reviews
+        /// stored before run claims).
+        /// </summary>
         Task<(long TotalCount, List<UilmImportReviewKeyDocument> Rows)> GetRowsAsync(
-            string reviewId, string? status, string? moduleName, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+            string reviewId, string? runId, string? status, string? moduleName, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// The next <paramref name="limit"/> rows with one of <paramref name="statuses"/> after row index
         /// <paramref name="afterRowIndex"/>, sorted by row index. <paramref name="identityOnly"/> projects the fields the
-        /// fingerprint needs (ModuleId, NewModuleName, KeyName, RowIndex).
+        /// fingerprint needs (ModuleId, NewModuleName, KeyName, RowIndex). With <paramref name="runId"/> only that run's rows.
         /// </summary>
         Task<List<UilmImportReviewKeyDocument>> GetRowsAfterAsync(
-            string reviewId, IReadOnlyCollection<string> statuses, int afterRowIndex, int limit, bool identityOnly, CancellationToken cancellationToken = default);
+            string reviewId, string? runId, IReadOnlyCollection<string> statuses, int afterRowIndex, int limit, bool identityOnly, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Sets AppliedAt (and ExpiresAt = AppliedAt + lifetime) only while it is still null and the review is ready.
         /// False when another request applied the review first.
         /// </summary>
         Task<bool> MarkAppliedAsync(string reviewId, string createdBy, DateTime appliedAt, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Undoes <see cref="MarkAppliedAsync"/> when the import could not be queued (spec F3): clears AppliedAt and puts
+        /// ExpiresAt back, only while AppliedAt is still <paramref name="appliedAt"/>. False when it was not (another
+        /// apply won, or the review is gone).
+        /// </summary>
+        Task<bool> TryClearAppliedAsync(string reviewId, string createdBy, DateTime appliedAt, DateTime restoreExpiresAt, CancellationToken cancellationToken = default);
     }
 
-    internal sealed class UilmImportReviewRepository : IUilmImportReviewRepository
+    internal sealed partial class UilmImportReviewRepository : IUilmImportReviewRepository
     {
         public const string ReviewsCollection = "UilmImportReviews";
         public const string RowsCollection = "UilmImportReviewKeys";
 
+        /// <summary>The unique index of the rows of one analysis run (spec F2); partial, so rows without a run are outside it.</summary>
+        public const string RunRowIndexName = "ReviewId_RunId_RowIndex_unique";
+
         private readonly IDbContextProvider _dbContextProvider;
         private readonly TimeProvider _timeProvider;
+        private readonly ILogger? _logger;
         private readonly ConcurrentDictionary<string, Lazy<Task>> _indexesEnsured = new(StringComparer.Ordinal);
 
-        public UilmImportReviewRepository(IDbContextProvider dbContextProvider, TimeProvider? timeProvider = null)
+        public UilmImportReviewRepository(IDbContextProvider dbContextProvider, TimeProvider? timeProvider = null, ILogger<UilmImportReviewRepository>? logger = null)
         {
             _dbContextProvider = dbContextProvider;
             _timeProvider = timeProvider ?? TimeProvider.System;
+            _logger = logger;
         }
 
         private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
@@ -127,7 +162,7 @@ namespace Localization.DomainService.Repositories.Import
         internal Task EnsureIndexesAsync(IMongoDatabase database, CancellationToken cancellationToken = default)
         {
             var key = BlocksContext.GetContext()?.TenantId ?? database.DatabaseNamespace.DatabaseName;
-            var ensured = _indexesEnsured.GetOrAdd(key, _ => new Lazy<Task>(() => CreateIndexesAsync(database, cancellationToken)));
+            var ensured = _indexesEnsured.GetOrAdd(key, _ => new Lazy<Task>(() => CreateIndexesAsync(database, cancellationToken, _logger)));
             if (ensured.Value.IsFaulted || ensured.Value.IsCanceled)
             {
                 // A failed attempt is retried by the next request.
@@ -136,7 +171,7 @@ namespace Localization.DomainService.Repositories.Import
             return ensured.Value;
         }
 
-        internal static async Task CreateIndexesAsync(IMongoDatabase database, CancellationToken cancellationToken)
+        internal static async Task CreateIndexesAsync(IMongoDatabase database, CancellationToken cancellationToken, ILogger? logger = null)
         {
             var reviews = database.GetCollection<UilmImportReviewDocument>(ReviewsCollection);
             var reviewKeys = Builders<UilmImportReviewDocument>.IndexKeys;
@@ -156,7 +191,41 @@ namespace Localization.DomainService.Repositories.Import
                 new CreateIndexModel<UilmImportReviewKeyDocument>(keys.Ascending(r => r.ReviewId).Ascending(r => r.Status).Ascending(r => r.RowIndex), new CreateIndexOptions { Name = "ReviewId_Status_RowIndex" }),
                 new CreateIndexModel<UilmImportReviewKeyDocument>(keys.Ascending(r => r.ReviewId).Ascending(r => r.ModuleName).Ascending(r => r.RowIndex), new CreateIndexOptions { Name = "ReviewId_ModuleName_RowIndex" }),
             }, cancellationToken).ConfigureAwait(false);
+
+            // One row per row index within a run. Rows without RunId (stored before run claims) are outside the partial
+            // filter, so existing data cannot fail the build; a failure is logged and never fails the preview.
+            try
+            {
+                await rows.Indexes.CreateOneAsync(
+                    new CreateIndexModel<UilmImportReviewKeyDocument>(
+                        keys.Ascending(r => r.ReviewId).Ascending(r => r.RunId).Ascending(r => r.RowIndex),
+                        new CreateIndexOptions<UilmImportReviewKeyDocument>
+                        {
+                            Name = RunRowIndexName,
+                            Unique = true,
+                            PartialFilterExpression = Builders<UilmImportReviewKeyDocument>.Filter.Type(r => r.RunId, BsonType.String),
+                        }),
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is MongoException or TimeoutException)
+            {
+                if (logger is not null)
+                {
+                    LogRunIndexFailed(logger, ex);
+                }
+            }
         }
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "UilmImportReviews: the index " + RunRowIndexName + " could not be created; reviews still work without it")]
+        private static partial void LogRunIndexFailed(ILogger logger, Exception exception);
+
+        private static FilterDefinitionBuilder<UilmImportReviewKeyDocument> RowFilter => Builders<UilmImportReviewKeyDocument>.Filter;
+
+        /// <summary>The review's rows; with <paramref name="runId"/> only that run's.</summary>
+        private static FilterDefinition<UilmImportReviewKeyDocument> RowsOf(string reviewId, string? runId) =>
+            runId is null
+                ? RowFilter.Eq(r => r.ReviewId, reviewId)
+                : RowFilter.Eq(r => r.ReviewId, reviewId) & RowFilter.Eq(r => r.RunId, runId);
 
         public async Task SaveAsync(UilmImportReviewDocument review, IReadOnlyList<UilmImportReviewKeyDocument> rows, CancellationToken cancellationToken = default)
         {
@@ -229,11 +298,30 @@ namespace Localization.DomainService.Repositories.Import
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<bool> IsAnalysingAsync(string reviewId, CancellationToken cancellationToken = default)
+        public async Task<bool> IsAnalysingAsync(string reviewId, string? runId = null, CancellationToken cancellationToken = default)
         {
             var filter = ReviewFilter.Eq(r => r.ItemId, reviewId) & IsAnalysing & ReviewFilter.Gt(r => r.ExpiresAt, UtcNow);
+            if (runId is not null)
+            {
+                filter &= ReviewFilter.Eq(r => r.AnalysisRunId, runId);
+            }
             return await Reviews(Database()).Find(filter).Limit(1).CountDocumentsAsync(cancellationToken).ConfigureAwait(false) > 0;
         }
+
+        public async Task<bool> TryClaimAnalysisAsync(string reviewId, string runId, CancellationToken cancellationToken = default)
+        {
+            var filter = ReviewFilter.Eq(r => r.ItemId, reviewId) & IsAnalysing & ReviewFilter.Gt(r => r.ExpiresAt, UtcNow);
+            var update = Builders<UilmImportReviewDocument>.Update.Set(r => r.AnalysisRunId, runId);
+            var result = await Reviews(Database()).UpdateOneAsync(filter, update, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return result.ModifiedCount == 1;
+        }
+
+        public Task DeleteOtherRunsRowsAsync(string reviewId, string runId, CancellationToken cancellationToken = default) =>
+            // Ne also matches rows without RunId.
+            Rows(Database()).DeleteManyAsync(RowFilter.Eq(r => r.ReviewId, reviewId) & RowFilter.Ne(r => r.RunId, runId), cancellationToken);
+
+        public Task DeleteRunRowsAsync(string reviewId, string runId, CancellationToken cancellationToken = default) =>
+            Rows(Database()).DeleteManyAsync(RowsOf(reviewId, runId), cancellationToken);
 
         public async Task InsertRowsAsync(IReadOnlyCollection<UilmImportReviewKeyDocument> rows, CancellationToken cancellationToken = default)
         {
@@ -265,7 +353,7 @@ namespace Localization.DomainService.Repositories.Import
             return await Reviews(database).Find(owned).Limit(1).CountDocumentsAsync(cancellationToken).ConfigureAwait(false) > 0 ? false : null;
         }
 
-        public async Task<bool> TryMarkReadyAsync(string reviewId, UilmImportReviewReadyUpdate ready, DateTime expiresAt, CancellationToken cancellationToken = default)
+        public async Task<bool> TryMarkReadyAsync(string reviewId, UilmImportReviewReadyUpdate ready, DateTime expiresAt, string? runId = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(ready);
             var update = Builders<UilmImportReviewDocument>.Update
@@ -284,11 +372,15 @@ namespace Localization.DomainService.Repositories.Import
                 .Set(r => r.ExpiresAt, expiresAt);
             // An analysis that finishes after its timeout has failed, whether or not a read noticed it yet.
             var inTime = ReviewFilter.Gt(r => r.CreatedAt, UtcNow - UilmImportLimits.AnalysisTimeout);
-            var result = await Reviews(Database()).UpdateOneAsync(ReviewFilter.Eq(r => r.ItemId, reviewId) & IsAnalysing & inTime, update, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var result = await Reviews(Database()).UpdateOneAsync(ReviewFilter.Eq(r => r.ItemId, reviewId) & IsAnalysing & inTime & OwnedBy(runId), update, cancellationToken: cancellationToken).ConfigureAwait(false);
             return result.ModifiedCount == 1;
         }
 
-        public async Task<bool> TryMarkFailedAsync(string reviewId, string errorCode, IReadOnlyList<UilmImportProblem>? problems, DateTime failedAt, DateTime expiresAt, CancellationToken cancellationToken = default)
+        /// <summary>With a run id, only while that run owns the analysis; without, any review.</summary>
+        private static FilterDefinition<UilmImportReviewDocument> OwnedBy(string? runId) =>
+            runId is null ? ReviewFilter.Empty : ReviewFilter.Eq(r => r.AnalysisRunId, runId);
+
+        public async Task<bool> TryMarkFailedAsync(string reviewId, string errorCode, IReadOnlyList<UilmImportProblem>? problems, DateTime failedAt, DateTime expiresAt, string? runId = null, CancellationToken cancellationToken = default)
         {
             var update = Builders<UilmImportReviewDocument>.Update
                 .Set(r => r.Status, UilmImportReviewStatus.Failed)
@@ -296,15 +388,15 @@ namespace Localization.DomainService.Repositories.Import
                 .Set(r => r.Problems, problems is { Count: > 0 } ? problems.Take(UilmImportLimits.MaxProblems).ToList() : null)
                 .Set(r => r.FailedAt, failedAt)
                 .Set(r => r.ExpiresAt, expiresAt);
-            var result = await Reviews(Database()).UpdateOneAsync(ReviewFilter.Eq(r => r.ItemId, reviewId) & IsAnalysing, update, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var result = await Reviews(Database()).UpdateOneAsync(ReviewFilter.Eq(r => r.ItemId, reviewId) & IsAnalysing & OwnedBy(runId), update, cancellationToken: cancellationToken).ConfigureAwait(false);
             return result.ModifiedCount == 1;
         }
 
         public async Task<(long TotalCount, List<UilmImportReviewKeyDocument> Rows)> GetRowsAsync(
-            string reviewId, string? status, string? moduleName, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
+            string reviewId, string? runId, string? status, string? moduleName, string? search, int page, int pageSize, CancellationToken cancellationToken = default)
         {
             var builder = Builders<UilmImportReviewKeyDocument>.Filter;
-            var filter = builder.Eq(r => r.ReviewId, reviewId);
+            var filter = RowsOf(reviewId, runId);
             if (!string.IsNullOrEmpty(status))
             {
                 filter &= builder.Eq(r => r.Status, status);
@@ -330,10 +422,10 @@ namespace Localization.DomainService.Repositories.Import
         }
 
         public async Task<List<UilmImportReviewKeyDocument>> GetRowsAfterAsync(
-            string reviewId, IReadOnlyCollection<string> statuses, int afterRowIndex, int limit, bool identityOnly, CancellationToken cancellationToken = default)
+            string reviewId, string? runId, IReadOnlyCollection<string> statuses, int afterRowIndex, int limit, bool identityOnly, CancellationToken cancellationToken = default)
         {
             var builder = Builders<UilmImportReviewKeyDocument>.Filter;
-            var filter = builder.Eq(r => r.ReviewId, reviewId) & builder.Gt(r => r.RowIndex, afterRowIndex) & builder.In(r => r.Status, statuses);
+            var filter = RowsOf(reviewId, runId) & builder.Gt(r => r.RowIndex, afterRowIndex) & builder.In(r => r.Status, statuses);
             var find = Rows(Database()).Find(filter).SortBy(r => r.RowIndex).Limit(limit);
             if (identityOnly)
             {
@@ -355,6 +447,18 @@ namespace Localization.DomainService.Repositories.Import
             var update = Builders<UilmImportReviewDocument>.Update
                 .Set(r => r.AppliedAt, appliedAt)
                 .Set(r => r.ExpiresAt, appliedAt.Add(UilmImportLimits.ReviewLifetime));
+            var result = await Reviews(Database()).UpdateOneAsync(filter, update, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return result.ModifiedCount == 1;
+        }
+
+        public async Task<bool> TryClearAppliedAsync(string reviewId, string createdBy, DateTime appliedAt, DateTime restoreExpiresAt, CancellationToken cancellationToken = default)
+        {
+            var filter = ReviewFilter.Eq(r => r.ItemId, reviewId)
+                & ReviewFilter.Eq(r => r.CreatedBy, createdBy)
+                & ReviewFilter.Eq(r => r.AppliedAt, appliedAt);
+            var update = Builders<UilmImportReviewDocument>.Update
+                .Set(r => r.AppliedAt, null)
+                .Set(r => r.ExpiresAt, restoreExpiresAt);
             var result = await Reviews(Database()).UpdateOneAsync(filter, update, cancellationToken: cancellationToken).ConfigureAwait(false);
             return result.ModifiedCount == 1;
         }

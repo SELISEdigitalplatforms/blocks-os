@@ -624,18 +624,6 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task GetUilmFile_ClientOverload_ReturnsContent()
-        {
-            var request = new GetUilmFileRequestForClient { Language = "en", ModuleName = "auth", projectKey = "p1" };
-            _keyRepositoryMock.Setup(r => r.GetUilmFile(request))
-                .ReturnsAsync(new UilmFile { Content = "client-content" });
-
-            var result = await _service.GetUilmFile(request);
-
-            result.Should().Be("client-content");
-        }
-
-        [Fact]
         public async Task SendGenerateUilmFilesEvent_PublishesToQueue()
         {
             var request = new GenerateUilmFilesRequest

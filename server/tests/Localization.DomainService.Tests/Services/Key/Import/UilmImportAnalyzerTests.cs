@@ -42,6 +42,42 @@ namespace Localization.DomainService.Tests.Services.Key.Import
                                         "{\"Module\":\"app\",\"KeyName\":\"title\",\"Resources\":[{\"Culture\":\"en-US\",\"Value\":\"Home\"}]}," +
                                         "{\"Module\":\"web\",\"KeyName\":\" \",\"Resources\":[]}]";
 
+        // ---------------------------------------------------------------- spec F1 H4: cultures dropped at parse time
+
+        private async Task<UilmImportAnalysis> AnalyzeParsedWithProjectCultures(byte[] bytes, string fileName) =>
+            await UilmImportAnalyzer.AnalyzeAsync(
+                await UilmImportStreamParser.ParseAsync(new MemoryStream(bytes), fileName, projectCultures: _languages).ConfigureAwait(false),
+                _languages, _modules.Select(Clone),
+                pairs => Task.FromResult<IReadOnlyList<BlocksLanguageKey>>(_keys.Where(k => pairs.Contains((k.ModuleId, k.KeyName))).ToList())).ConfigureAwait(false);
+
+        [Theory]
+        [InlineData("keys.json")]
+        [InlineData("keys.csv")]
+        [InlineData("keys.xlsx")]
+        public async Task F1_H4_skipped_cultures_are_reported_exactly_as_when_every_culture_was_parsed(string fileName)
+        {
+            ArgumentNullException.ThrowIfNull(fileName);
+            var unknown = Enumerable.Range(0, 150).Select(i => "xx-" + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var cultures = _languages.Concat(unknown).ToArray();
+            var rows = Enumerable.Range(0, 3).Select(i => new FixtureRow(null, "web", "k" + i, cultures.ToDictionary(c => c, c => (string?)(c + " " + i)))).ToList();
+            var bytes = fileName.EndsWith(".json", StringComparison.Ordinal) ? UilmImportFixtures.Json(rows)
+                : fileName.EndsWith(".csv", StringComparison.Ordinal) ? UilmImportFixtures.CsvFile(rows, cultures)
+                : UilmImportFixtures.Xlsx(rows, cultures);
+
+            var before = await Analyze(bytes, fileName);
+            var after = await AnalyzeParsedWithProjectCultures(bytes, fileName);
+
+            after.Languages.Should().BeEquivalentTo(before.Languages, o => o.WithStrictOrdering());
+            after.Languages.Unknown.Should().HaveCount(150);
+            after.Languages.Imported.Should().Equal("de-DE", "en-US");
+            after.Warnings.Should().BeEquivalentTo(before.Warnings, o => o.WithStrictOrdering());
+            after.Warnings.Single(w => w.Code == "unknownLanguages").Should().BeEquivalentTo(new { Count = 150, Samples = unknown.Take(5).ToList() });
+            after.ToResult().SkippedLanguages.Should().Equal(before.ToResult().SkippedLanguages);
+            after.Fingerprint.Should().Be(before.Fingerprint);
+            after.Rows.Should().BeEquivalentTo(before.Rows, o => o.WithStrictOrdering());
+            after.Rows.SelectMany(r => r.Incoming ?? Array.Empty<ParsedImportResource>()).Should().OnlyContain(v => v.Culture == "en-US" || v.Culture == "de-DE");
+        }
+
         // ---------------------------------------------------------------- Example 1, statuses, modules
 
         [Fact]

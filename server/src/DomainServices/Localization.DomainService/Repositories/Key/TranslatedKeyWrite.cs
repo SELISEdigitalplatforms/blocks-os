@@ -13,4 +13,10 @@ namespace Localization.DomainService.Repositories
     /// written key (UTC, whole milliseconds); default when nothing was sent.
     /// </summary>
     public record TranslatedKeysWriteResult(IReadOnlyList<string> WrittenIds, IReadOnlyList<string> SkippedIds, DateTime WriteTime);
+
+    /// <summary>
+    /// One key an import updates (spec F6): the key with its merged values, and <see cref="ExpectedLastUpdateDate"/>, the
+    /// stored LastUpdateDate the merge was built from. The update lands only while the stored key still has it.
+    /// </summary>
+    public record ImportedKeyUpdate(BlocksLanguageKey Key, DateTime ExpectedLastUpdateDate);
 }

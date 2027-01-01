@@ -367,7 +367,7 @@ namespace Localization.DomainService.Services
                 OutputType.Json => await GenerateJsonStreamAsync(languages, applications, resourceKeys, languageSetting.LanguageCode),
                 OutputType.Csv => await GenerateCsvStreamAsync(languages, applications, resourceKeys, languageSetting.LanguageCode),
                 OutputType.Xlsx => await GenerateXlsxStreamAsync(languages, applications, resourceKeys, languageSetting.LanguageCode),
-                _ => await GenerateXlfStreamAsync(languages, applications, resourceKeys, languageSetting.LanguageCode, request.ReferenceFileId, request.ProjectKey),
+                _ => await GenerateXlfStreamAsync(languages, applications, resourceKeys, languageSetting.LanguageCode, request.ReferenceFileId),
             };
 
             var sizeBytes = stream.Length;
@@ -425,45 +425,16 @@ namespace Localization.DomainService.Services
         }
 
         private async Task<MemoryStream> GenerateXlfStreamAsync(List<BlocksLanguage> languages, List<BlocksLanguageModule> applications,
-            List<BlocksLanguageKey> resourceKeys, string defaultLanguage, string? referenceFileId, string? projectKey)
+            List<BlocksLanguageKey> resourceKeys, string defaultLanguage, string? referenceFileId)
         {
             if (!string.IsNullOrWhiteSpace(referenceFileId))
             {
                 _logger.LogInformation("GenerateXlfFile: Using reference file as template with ID: {ReferenceFileId}", referenceFileId);
 
-                Stream? template;
-                try
-                {
-                    (_, template) = await GetFileStream(referenceFileId, projectKey ?? string.Empty);
-                }
-#pragma warning disable CA1031 // any download failure means the template could not be read.
-                catch (Exception ex)
-#pragma warning restore CA1031
-                {
-                    throw new UilmExportException(UilmExportErrorCodes.ReferenceFileNotFound, ex);
-                }
-                if (template is null)
-                {
-                    _logger.LogError("GenerateXlfFile: Failed to load reference file with ID: {ReferenceFileId}", referenceFileId);
-                    throw new UilmExportException(UilmExportErrorCodes.ReferenceFileNotFound);
-                }
-
-                using (template)
-                {
-                    var languageCodes = languages.Select(l => l.LanguageCode).Where(c => !string.IsNullOrEmpty(c)).ToList();
-                    var exportStreamFileMap = await GetLanguageStreamMapFromTemplate(languageCodes, template, resourceKeys);
-                    try
-                    {
-                        return CreateZipStream(exportStreamFileMap);
-                    }
-                    finally
-                    {
-                        foreach (var entry in exportStreamFileMap.Values)
-                        {
-                            entry.Dispose();
-                        }
-                    }
-                }
+                // Downloaded once through the bounded reader and parsed once (spec F5).
+                var template = await LoadReferenceTemplateAsync(referenceFileId);
+                var languageCodes = languages.Select(l => l.LanguageCode).Where(c => !string.IsNullOrEmpty(c)).ToList();
+                return WriteTemplateZip(languageCodes, template, resourceKeys);
             }
 
             // No reference file: one generated XLF per selected language, the default language included (A8).
@@ -504,58 +475,118 @@ namespace Localization.DomainService.Services
         }
 
         /// <summary>
-        /// One XLF per language from the template (spec #416 §6.6), named as the generated export names them: a short
-        /// code, or the full code for languages that share one (A11). A template that cannot be read fails with
-        /// <c>REFERENCE_FILE_INVALID</c>.
+        /// The reference template (spec F5): its metadata (<c>REFERENCE_FILE_NOT_FOUND</c> when missing), then one download
+        /// with the import's bounded reader into a temporary file: <c>REFERENCE_FILE_TOO_LARGE</c> as soon as the declared
+        /// size, <c>Content-Length</c> or the bytes read pass <see cref="UilmImportLimits.MaxFileBytes"/>;
+        /// <c>REFERENCE_FILE_NOT_FOUND</c> for a failed download or one past <see cref="UilmImportLimits.DownloadTimeout"/>.
+        /// The file is parsed once (<c>REFERENCE_FILE_INVALID</c> when it is not XLIFF).
         /// </summary>
-        private async Task<Dictionary<string, MemoryStream>> GetLanguageStreamMapFromTemplate(List<string> languages, Stream referenceStream, List<BlocksLanguageKey> resourceKeys)
+        private async Task<XDocument> LoadReferenceTemplateAsync(string referenceFileId)
         {
-            var exportStreamFileMap = new Dictionary<string, MemoryStream>(StringComparer.OrdinalIgnoreCase);
-            var entryNames = UilmExportFileNames.XlfEntryNames(languages);
+            FileStream? file;
+            string? errorCode;
             try
             {
-                foreach (var language in languages.Distinct(StringComparer.Ordinal))
+                var metadata = await UilmImportFileReader.GetMetadataAsync(_storageDriverService, referenceFileId, _logger).ConfigureAwait(false);
+                if (metadata is null)
                 {
-                    _logger.LogInformation("GetLanguageStreamMapFromTemplate: Processing language: {Language}", language);
+                    _logger.LogError("GenerateXlfFile: Failed to load reference file with ID: {ReferenceFileId}", referenceFileId);
+                    throw new UilmExportException(UilmExportErrorCodes.ReferenceFileNotFound);
+                }
 
-                    // The language's value per key name; a unit takes the value of the key named by its id (A10).
-                    var resourceKeyValueMap = new Dictionary<string, string>(StringComparer.Ordinal);
-                    foreach (var dbResource in resourceKeys)
+                (file, errorCode) = await UilmImportFileReader.SpoolAsync(
+                    _serviceProvider.GetRequiredService<IHttpClientFactory>(), metadata, _logger).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // any other failure to reach the template means it could not be read.
+            catch (Exception ex) when (ex is not UilmExportException)
+#pragma warning restore CA1031
+            {
+                throw new UilmExportException(UilmExportErrorCodes.ReferenceFileNotFound, ex);
+            }
+
+            if (file is null)
+            {
+                LogReferenceFileFailed(_logger, referenceFileId, errorCode);
+                throw new UilmExportException(errorCode == UilmImportErrorCodes.FileTooLarge
+                    ? UilmExportErrorCodes.ReferenceFileTooLarge
+                    : UilmExportErrorCodes.ReferenceFileNotFound);
+            }
+
+            await using (file.ConfigureAwait(false))
+            {
+                return LoadXlfTemplate(file);
+            }
+        }
+
+        /// <summary>
+        /// One XLF per language from the template (spec #416 §6.6), named as the generated export names them: a short
+        /// code, or the full code for languages that share one (A11). In request order, each language fills its own copy
+        /// of the parsed template and is written straight into its zip entry before the next one (spec F5), so at most one
+        /// filled document exists at a time. A template that is not XLIFF fails with <c>REFERENCE_FILE_INVALID</c>.
+        /// </summary>
+        private MemoryStream WriteTemplateZip(List<string> languages, XDocument template, List<BlocksLanguageKey> resourceKeys)
+        {
+            var entryNames = UilmExportFileNames.XlfEntryNames(languages);
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var zipStream = new MemoryStream();
+            try
+            {
+                using (var archive = new System.IO.Compression.ZipArchive(zipStream, System.IO.Compression.ZipArchiveMode.Create, true))
+                {
+                    foreach (var language in languages.Distinct(StringComparer.Ordinal))
                     {
-                        var resource = dbResource?.Resources?.FirstOrDefault(x => x != null && x.Culture == language);
-                        if (resource != null && !string.IsNullOrEmpty(dbResource?.KeyName))
-                        {
-                            resourceKeyValueMap.TryAdd(dbResource.KeyName, resource.Value);
-                        }
-                    }
+                        _logger.LogInformation("GetLanguageStreamMapFromTemplate: Processing language: {Language}", language);
 
-                    using var copyStream = new MemoryStream();
-                    referenceStream.Position = 0;
-                    await referenceStream.CopyToAsync(copyStream);
-                    copyStream.Position = 0;
-                    exportStreamFileMap.Add(entryNames[language], WriteToXlf(copyStream, resourceKeyValueMap, language));
+                        var entryName = entryNames[language];
+                        if (!written.Add(entryName))
+                        {
+                            throw new ArgumentException("Two languages of the export have the same XLF entry name.", nameof(languages));
+                        }
+
+                        var document = new XDocument(template);
+                        FillXlf(document, LanguageValues(resourceKeys, language), language);
+                        var zipEntry = archive.CreateEntry(entryName, System.IO.Compression.CompressionLevel.Optimal);
+                        using (var entryStream = zipEntry.Open())
+                        {
+                            document.Save(entryStream);
+                        }
+
+                        _logger.LogInformation("CreateZipStream: Added {FileName} to ZIP archive", entryName);
+                    }
                 }
             }
             catch
             {
-                foreach (var written in exportStreamFileMap.Values)
-                {
-                    await written.DisposeAsync();
-                }
+                zipStream.Dispose();
                 throw;
             }
 
-            return exportStreamFileMap;
+            zipStream.Position = 0;
+            _logger.LogInformation("CreateZipStream: Created ZIP with {Count} files", written.Count);
+            return zipStream;
+        }
+
+        /// <summary>The language's value per key name; a unit takes the value of the key named by its id (A10).</summary>
+        private static Dictionary<string, string> LanguageValues(List<BlocksLanguageKey> resourceKeys, string language)
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var dbResource in resourceKeys)
+            {
+                var resource = dbResource?.Resources?.FirstOrDefault(x => x != null && x.Culture == language);
+                if (resource != null && !string.IsNullOrEmpty(dbResource?.KeyName))
+                {
+                    values.TryAdd(dbResource.KeyName, resource.Value);
+                }
+            }
+            return values;
         }
 
         /// <summary>
-        /// Writes the values into a copy of the XLF template, read with the import's secure settings (no DTD, no
-        /// resolver) and its whitespace kept; a template that is not XLIFF fails with <c>REFERENCE_FILE_INVALID</c>.
+        /// Writes the values into the parsed XLF template; a template without <c>&lt;file&gt;</c> elements fails with
+        /// <c>REFERENCE_FILE_INVALID</c>. Returns how many units were filled.
         /// </summary>
-        private MemoryStream WriteToXlf(Stream templateStream, Dictionary<string, string> resourceKeyValueMap, string targetLanguage)
+        private int FillXlf(XDocument document, Dictionary<string, string> resourceKeyValueMap, string targetLanguage)
         {
-            var document = LoadXlfTemplate(templateStream);
-
             // Detect the namespace from the document root instead of hardcoding it
             XNamespace ns = document.Root?.GetDefaultNamespace() ?? UilmImportStreamParser.XliffNamespace;
 
@@ -576,13 +607,8 @@ namespace Localization.DomainService.Services
                 matchedCount += units.Count(unit => FillTemplateUnit(unit, ns, resourceKeyValueMap));
             }
 
-            var outputStream = new MemoryStream();
-            document.Save(outputStream);
-            outputStream.Position = 0;
-
             _logger.LogInformation("WriteToXlf: Successfully updated XLF for language: {Language} with {Count} matched keys out of {Total} available", targetLanguage, matchedCount, resourceKeyValueMap.Count);
-
-            return outputStream;
+            return matchedCount;
         }
 
         /// <summary>The template, read with the import's secure settings (no DTD, no resolver) and its whitespace kept.</summary>
@@ -624,33 +650,10 @@ namespace Localization.DomainService.Services
             return true;
         }
 
-        private MemoryStream CreateZipStream(Dictionary<string, MemoryStream> fileStreamMap)
-        {
-            var zipStream = new MemoryStream();
-
-            using (var archive = new System.IO.Compression.ZipArchive(zipStream, System.IO.Compression.ZipArchiveMode.Create, true))
-            {
-                foreach (var kvp in fileStreamMap)
-                {
-                    var zipEntry = archive.CreateEntry(kvp.Key, System.IO.Compression.CompressionLevel.Optimal);
-
-                    using (var entryStream = zipEntry.Open())
-                    {
-                        kvp.Value.Position = 0;
-                        kvp.Value.CopyTo(entryStream);
-                    }
-
-                    _logger.LogInformation("CreateZipStream: Added {FileName} to ZIP archive", kvp.Key);
-                }
-            }
-
-            zipStream.Position = 0;
-            _logger.LogInformation("CreateZipStream: Created ZIP with {Count} files", fileStreamMap.Count);
-
-            return zipStream;
-        }
-
         // Logs carry ids, formats, counts and codes only: never translation values or URLs.
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "GenerateXlfFile: Failed to load reference file with ID: {ReferenceFileId}, {ErrorCode}")]
+        private static partial void LogReferenceFileFailed(ILogger logger, string referenceFileId, string? errorCode);
 
         [LoggerMessage(Level = LogLevel.Information, Message = "Export queued. FileId: {FileId}, Format: {OutputType}, Languages: {LanguageCount}, IgnoredLanguages: {IgnoredCount}")]
         private static partial void LogExportQueued(ILogger logger, string fileId, string? outputType, int languageCount, int ignoredCount);

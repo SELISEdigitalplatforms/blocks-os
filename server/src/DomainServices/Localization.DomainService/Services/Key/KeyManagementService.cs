@@ -2018,7 +2018,20 @@ namespace Localization.DomainService.Services
 
             foreach (BlocksLanguageModule application in applications)
             {
-                List<Key> resourceKeys = await _keyRepository.GetAllKeysByModuleAsync(application.ItemId);
+                // Read inside the module's try (spec F8): a module whose keys cannot be read fails alone, and the others publish.
+                List<Key> resourceKeys;
+                try
+                {
+                    resourceKeys = await _keyRepository.GetAllKeysByModuleAsync(application.ItemId);
+                }
+#pragma warning disable CA1031 // any read failure fails only this module; the publish goes on (spec F8).
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    LogPublishKeyReadFailed(_logger, ex, application.ItemId);
+                    failedModules.Add(application.ModuleName);
+                    continue;
+                }
                 _logger.LogInformation("++ JsonOutputGeneratorService: GenerateAsync()... Found {ResourceKeysCount} UilmResourceKeys for UilmApplication={ApplicationName}.", resourceKeys.Count, application.ModuleName);
 
                 try
@@ -2258,11 +2271,6 @@ namespace Localization.DomainService.Services
             var uilmFile = await _keyRepository.GetUilmFile(request);
             return uilmFile?.Content;
         }
-        public async Task<string> GetUilmFile(GetUilmFileRequestForClient request)
-        {
-            var uilmFile = await _keyRepository.GetUilmFile(request);
-            return uilmFile?.Content;
-        }
 
         public async Task SendTranslateAllEvent(TranslateAllRequest request)
         {
@@ -2428,7 +2436,11 @@ namespace Localization.DomainService.Services
             }
 
             // A review stored before the background analysis (no rows to write from) is imported from its file as before (A6).
-            var read = await UilmImportFileReader.ReadAsync(_serviceProvider.GetRequiredService<IHttpClientFactory>(), fileData, _logger).ConfigureAwait(false);
+            // The project's languages, read once: the parser keeps only their cultures (spec F1), the analysis compares with them.
+            var languages = await UilmImportProject.LanguagesAsync(_languageManagementService).ConfigureAwait(false);
+            var read = await UilmImportFileReader.ReadAsync(
+                _serviceProvider.GetRequiredService<IHttpClientFactory>(), fileData, _logger,
+                projectCultures: UilmImportProject.Cultures(languages)).ConfigureAwait(false);
             if (read.ErrorCode is UilmImportErrorCodes.FileTooLarge or UilmImportErrorCodes.FileDownloadFailed)
             {
                 return UilmImportResult.Failed(read.ErrorCode);
@@ -2448,7 +2460,7 @@ namespace Localization.DomainService.Services
                 return UilmImportResult.Failed(read.ErrorCode);
             }
 
-            return await ImportAnalyzedFileAsync(ImportMethodName(format), read.Parsed!, fileData, request.ProjectKey).ConfigureAwait(false);
+            return await ImportAnalyzedFileAsync(ImportMethodName(format), read.Parsed!, fileData, request.ProjectKey, languages).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -2501,14 +2513,16 @@ namespace Localization.DomainService.Services
         /// its timeline rows go to <paramref name="projectKey"/> (else the context tenant) under one operation id. An
         /// import that succeeds and writes no key leaves one <see cref="LogFromConstants.UilmImportNoChange"/> row.
         /// </summary>
-        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, ParsedImportFile parsed, FileResponse fileData, string? projectKey = null)
+        private async Task<UilmImportResult> ImportAnalyzedFileAsync(string method, ParsedImportFile parsed, FileResponse fileData, string? projectKey = null, List<Language>? languages = null)
         {
             var progress = BeginImport();
             var timelineProjectKey = string.IsNullOrWhiteSpace(projectKey) ? BlocksContext.GetContext()?.TenantId ?? string.Empty : projectKey;
             var operationId = Guid.NewGuid().ToString();
             try
             {
-                var analysis = await UilmImportProject.AnalyzeAsync(parsed, _keyRepository, _languageManagementService).ConfigureAwait(false);
+                var analysis = languages is null
+                    ? await UilmImportProject.AnalyzeAsync(parsed, _keyRepository, _languageManagementService).ConfigureAwait(false)
+                    : await UilmImportProject.AnalyzeAsync(parsed, _keyRepository, languages).ConfigureAwait(false);
                 var written = await WriteImportAsync(analysis, timelineProjectKey, operationId).ConfigureAwait(false);
 
                 LogImportSucceeded(method, fileData.ItemId, fileData.Name, analysis.Summary.NewKeys, analysis.Summary.ChangedKeys, analysis.Summary.UnchangedKeys, analysis.Summary.BlockedKeys);
@@ -2601,17 +2615,18 @@ namespace Localization.DomainService.Services
             var after = int.MinValue;
             while (true)
             {
-                var page = await reviewRepository.GetRowsAfterAsync(review.ItemId, _writtenRowStatuses, after, UilmImportLimits.WriteChunkSize, identityOnly: false).ConfigureAwait(false);
+                var page = await reviewRepository.GetRowsAfterAsync(review.ItemId, review.AnalysisRunId, _writtenRowStatuses, after, UilmImportLimits.WriteChunkSize, identityOnly: false).ConfigureAwait(false);
                 if (page.Count == 0)
                 {
                     break;
                 }
                 after = page[^1].RowIndex;
 
-                var (keysToUpdate, keysToInsert, storedKeys) = await MergeReviewPageAsync(page, newModuleIds).ConfigureAwait(false);
-                progress.StartWriting(Array.Empty<BlocksLanguageModule>(), keysToUpdate, keysToInsert);
-                written += await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys, projectKey, operationId).ConfigureAwait(false);
-                writtenModuleIds.UnionWith(keysToUpdate.Concat(keysToInsert).Select(k => k.ModuleId));
+                var (keysToUpdate, keysToInsert) = await MergeReviewPageAsync(page, newModuleIds).ConfigureAwait(false);
+                var updateKeys = keysToUpdate.Select(w => w.Key).ToList();
+                progress.StartWriting(Array.Empty<BlocksLanguageModule>(), updateKeys, keysToInsert);
+                written += await SaveUilmResourceKey(keysToUpdate, keysToInsert, projectKey, operationId).ConfigureAwait(false);
+                writtenModuleIds.UnionWith(updateKeys.Concat(keysToInsert).Select(k => k.ModuleId));
 
                 if (page.Count < UilmImportLimits.WriteChunkSize)
                 {
@@ -2639,9 +2654,10 @@ namespace Localization.DomainService.Services
 
         /// <summary>
         /// One page of review rows against the latest stored keys: a stored key is updated with the incoming cultures
-        /// merged in (its routes kept; the flag from the file when it gives one); a key that is not stored is inserted.
+        /// merged in (its routes kept; the flag from the file when it gives one); a <c>new</c> row whose key is not stored
+        /// is inserted. A <c>changed</c> row whose key was deleted since the review is skipped, not re-created (spec F6).
         /// </summary>
-        private async Task<(List<BlocksLanguageKey> Update, List<BlocksLanguageKey> Insert, List<BlocksLanguageKey> Stored)> MergeReviewPageAsync(
+        private async Task<(List<UilmImportKeyWrite> Update, List<BlocksLanguageKey> Insert)> MergeReviewPageAsync(
             List<UilmImportReviewKeyDocument> page, Dictionary<string, string> newModuleIds)
         {
             string ModuleOf(UilmImportReviewKeyDocument row) =>
@@ -2656,9 +2672,9 @@ namespace Localization.DomainService.Services
             }
 
             var now = DateTime.UtcNow;
-            var keysToUpdate = new List<BlocksLanguageKey>();
+            var keysToUpdate = new List<UilmImportKeyWrite>();
             var keysToInsert = new List<BlocksLanguageKey>();
-            var storedKeys = new List<BlocksLanguageKey>();
+            var deleted = 0;
             foreach (var row in page)
             {
                 var moduleId = ModuleOf(row);
@@ -2667,19 +2683,14 @@ namespace Localization.DomainService.Services
                     .ToList();
                 if (latest.TryGetValue((moduleId, row.KeyName), out var stored))
                 {
-                    storedKeys.Add(stored);
-                    keysToUpdate.Add(new BlocksLanguageKey
-                    {
-                        ItemId = stored.ItemId,
-                        KeyName = stored.KeyName,
-                        ModuleId = stored.ModuleId,
-                        Resources = UilmImportAnalyzer.Merge(stored.Resources, incoming),
-                        IsPartiallyTranslated = row.IsPartiallyTranslated ?? stored.IsPartiallyTranslated,
-                        CreateDate = stored.CreateDate,
-                        LastUpdateDate = now,
-                        Value = string.Empty,
-                        Routes = stored.Routes,
-                    });
+                    keysToUpdate.Add(UilmImportKeyWrite.For(stored, incoming, row.IsPartiallyTranslated, now));
+                    continue;
+                }
+
+                if (string.Equals(row.Status, UilmImportKeyStatus.Changed, StringComparison.Ordinal))
+                {
+                    // The key the review compared with was deleted meanwhile: a delete wins over the import.
+                    deleted++;
                     continue;
                 }
 
@@ -2694,12 +2705,15 @@ namespace Localization.DomainService.Services
                     CreateDate = now,
                     LastUpdateDate = now,
                     Value = string.Empty,
-                    // Routes are stored for new rows; a changed key deleted meanwhile is inserted without any.
                     Routes = row.Routes ?? new List<string>(),
                 });
             }
 
-            return (keysToUpdate, keysToInsert, storedKeys);
+            if (deleted > 0)
+            {
+                LogImportKeysDeletedDuringWrite(_logger, deleted);
+            }
+            return (keysToUpdate, keysToInsert);
         }
 
         /// <summary>
@@ -2735,9 +2749,8 @@ namespace Localization.DomainService.Services
         private async Task<int> WriteImportAsync(UilmImportAnalysis analysis, string projectKey, string operationId)
         {
             var now = DateTime.UtcNow;
-            var keysToUpdate = new List<BlocksLanguageKey>();
+            var writes = new List<UilmImportKeyWrite>();
             var keysToInsert = new List<BlocksLanguageKey>();
-            var storedKeys = new List<BlocksLanguageKey>();
 
             foreach (var identity in analysis.Identities)
             {
@@ -2765,21 +2778,10 @@ namespace Localization.DomainService.Services
                     continue;
                 }
 
-                storedKeys.Add(stored);
-                keysToUpdate.Add(new BlocksLanguageKey
-                {
-                    ItemId = stored.ItemId,
-                    KeyName = stored.KeyName,
-                    ModuleId = stored.ModuleId,
-                    Resources = UilmImportAnalyzer.Merge(stored.Resources, identity.Values.Values),
-                    IsPartiallyTranslated = identity.IsPartiallyTranslated ?? stored.IsPartiallyTranslated,
-                    CreateDate = stored.CreateDate,
-                    LastUpdateDate = now,
-                    Value = string.Empty,
-                    Routes = stored.Routes,
-                });
+                writes.Add(UilmImportKeyWrite.For(stored, identity.Values.Values.ToList(), identity.IsPartiallyTranslated, now));
             }
 
+            var keysToUpdate = writes.Select(w => w.Key).ToList();
             if (keysToUpdate.Count == 0 && keysToInsert.Count == 0)
             {
                 // Nothing to write: a new module only exists with a new key, and no existing module is touched.
@@ -2798,7 +2800,7 @@ namespace Localization.DomainService.Services
             progress?.Touch(modulesToInsert, keysToUpdate, keysToInsert);
             await SaveUilmApplication(modulesToInsert, modulesToUpdate, newModulesAlreadyInserted: true).ConfigureAwait(false);
 
-            var written = await SaveUilmResourceKey(keysToUpdate, keysToInsert, storedKeys, projectKey, operationId).ConfigureAwait(false);
+            var written = await SaveUilmResourceKey(writes, keysToInsert, projectKey, operationId).ConfigureAwait(false);
             // One recount for all written modules; must run after the keys are saved, as it counts the stored keys.
             await _keyRepository.UpdateKeysCountOfAppsAsync(
                 modulesToUpdate.Concat(modulesToInsert).Select(m => m.ItemId).ToList(),
@@ -2868,12 +2870,6 @@ namespace Localization.DomainService.Services
 
         [LoggerMessage(Level = LogLevel.Error, Message = "{Method}: Could not recompute the key count of module {ModuleId} after a failed import of FileId:{Id}")]
         private static partial void LogImportRecountFailed(ILogger logger, Exception exception, string method, string moduleId, string? id);
-
-        [LoggerMessage(Level = LogLevel.Error, Message = "GetFileStream: Download failed with status {StatusCode} for FileId {FileId}")]
-        private static partial void LogDownloadFailedStatus(ILogger logger, int statusCode, string? fileId);
-
-        [LoggerMessage(Level = LogLevel.Error, Message = "GetFileStream: Download failed for FileId {FileId}")]
-        private static partial void LogDownloadFailed(ILogger logger, Exception exception, string? fileId);
 
         private static ImportProgress BeginImport()
         {
@@ -2950,63 +2946,6 @@ namespace Localization.DomainService.Services
             return applications;
         }
 
-        private async Task<(FileResponse, Stream)> GetFileStream(string fileId, string projectKey)
-        {
-
-            var fileData = await _storageDriverService.GetUrlForDownloadFileAsync(new GetFileRequest
-            {
-                FileId = fileId,
-               // ProjectKey = projectKey
-            });
-            if (fileData is null)
-            {
-                _logger.LogError("ImportUilmFile: File data is null with the file Id: {Id}", fileId);
-                return (null, null);
-            }
-
-            var stream = await GetFileStream(fileData);
-            if (stream is null)
-            {
-                _logger.LogError("ImportUilmFile: File stream is null with the file Id: {Id}", fileId);
-                return (null, null);
-            }
-
-            _logger.LogInformation("ImportUilmFile: Fetched FileContent for FileId={FileId} FileName={FileDataName}.", fileId, fileData.Name);
-
-            return (fileData, stream);
-        }
-
-        /// <summary>
-        /// Downloads a stored file. Returns null (with a log) when the download fails, so callers report a failed
-        /// import or export instead of failing later on an empty stream.
-        /// </summary>
-        private async Task<Stream?> GetFileStream(FileResponse fileData)
-        {
-            using var httpClient = _serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient();
-            using var request = new HttpRequestMessage(HttpMethod.Get, fileData.Url);
-            request.Headers.Add("X-Blocks-Key", BlocksContext.GetContext()?.TenantId);
-
-            try
-            {
-                using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    LogDownloadFailedStatus(_logger, (int)response.StatusCode, fileData.ItemId);
-                    return null;
-                }
-
-                var memoryStream = new MemoryStream();
-                await response.Content.CopyToAsync(memoryStream);
-                memoryStream.Position = 0;
-                return memoryStream;
-            }
-            catch (HttpRequestException ex)
-            {
-                LogDownloadFailed(_logger, ex, fileData.ItemId);
-                return null;
-            }
-        }
-
         /// <summary>
         /// Merges resources from import with existing resources.
         /// New resources override existing ones for the same culture.
@@ -3058,33 +2997,37 @@ namespace Localization.DomainService.Services
             return await _keyRepository.GetUilmResourceKey(x => x.ModuleId == appId && x.KeyName == keyName, _blocksBaseCommand?.ClientTenantId);
         }
 
+        /// <summary>How many times an import tries to write one key that others keep changing (spec A4).</summary>
+        internal const int ImportWriteAttempts = 3;
+
         /// <summary>
         /// Writes an import's keys <see cref="UilmImportLimits.WriteChunkSize"/> at a time: each chunk of updates in one
-        /// unordered bulk write, each chunk of new keys through <see cref="IKeyRepository.InsertOrMergeResourceKeysAsync"/>,
-        /// and each chunk's timeline rows right after it, under <paramref name="operationId"/>. Keys merged into a row
-        /// another writer created get no Insert row. Returns how many keys were sent (updated, inserted or merged).
+        /// unordered, guarded bulk write, each chunk of new keys through <see cref="IKeyRepository.InsertOrMergeResourceKeysAsync"/>,
+        /// and each chunk's timeline rows right after it, under <paramref name="operationId"/>. With glossary enforcement on,
+        /// each chunk's violations are recomputed first (a key whose recompute fails keeps its stored ones). An update
+        /// lands only while the key is as the import read it (spec F6): a key changed meanwhile is read again and the same
+        /// incoming values merged into it (at most <see cref="ImportWriteAttempts"/> tries, then the import fails); a key
+        /// deleted meanwhile is skipped, never re-created. Keys merged into a row another writer created get no Insert
+        /// row. Returns how many keys were written (updated, inserted or merged).
         /// </summary>
-        private async Task<int> SaveUilmResourceKey(List<BlocksLanguageKey> uilmResourceKeys, List<BlocksLanguageKey> resourceKeysWithoutId, List<BlocksLanguageKey> oldUilmResourceKeys, string projectKey, string operationId)
+        private async Task<int> SaveUilmResourceKey(List<UilmImportKeyWrite> updates, List<BlocksLanguageKey> resourceKeysWithoutId, string projectKey, string operationId)
         {
             var written = 0;
-            if (uilmResourceKeys.Count > 0)
+            if (updates.Count > 0)
             {
-                var previousById = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
-                foreach (var previous in oldUilmResourceKeys)
+                var updated = 0;
+                foreach (var chunk in updates.Chunk(UilmImportLimits.WriteChunkSize))
                 {
-                    previousById.TryAdd(previous.ItemId, previous);
+                    var landed = await WriteImportUpdatesAsync(chunk).ConfigureAwait(false);
+                    updated += landed.Count;
+                    written += landed.Count;
+                    // The previous data is the snapshot each written key was actually merged from.
+                    await CreateBulkKeyTimelineEntriesAsync(
+                        landed.Select(w => w.Key).ToList(), landed.Select(w => w.Stored).ToList(),
+                        LogFromConstants.UilmImportUpdate, projectKey, operationId).ConfigureAwait(false);
                 }
 
-                long updateCount = 0;
-                foreach (var chunk in uilmResourceKeys.Chunk(UilmImportLimits.WriteChunkSize))
-                {
-                    updateCount += await _keyRepository.UpdateImportedKeysAsync(chunk).ConfigureAwait(false);
-                    written += chunk.Length;
-                    var previousKeys = chunk.Select(k => previousById.GetValueOrDefault(k.ItemId)).OfType<BlocksLanguageKey>().ToList();
-                    await CreateBulkKeyTimelineEntriesAsync(chunk, previousKeys, LogFromConstants.UilmImportUpdate, projectKey, operationId).ConfigureAwait(false);
-                }
-
-                _logger.LogInformation("SaveUilmResourceKey: Updated UilmResourceKeys:{Count}", updateCount);
+                _logger.LogInformation("SaveUilmResourceKey: Updated UilmResourceKeys:{Count}", updated);
             }
             if (resourceKeysWithoutId.Count > 0)
             {
@@ -3095,7 +3038,9 @@ namespace Localization.DomainService.Services
                 var inserted = 0;
                 foreach (var chunk in newKeys.Chunk(UilmImportLimits.WriteChunkSize))
                 {
-                    var mergedIntoExisting = await _keyRepository.InsertOrMergeResourceKeysAsync(chunk.ToList()).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
+                    var chunkKeys = chunk.ToList();
+                    await RecomputeGlossaryViolationsAsync(chunkKeys).ConfigureAwait(false);
+                    var mergedIntoExisting = await _keyRepository.InsertOrMergeResourceKeysAsync(chunkKeys).ConfigureAwait(false) ?? new List<BlocksLanguageKey>();
                     written += chunk.Length;
                     merged += mergedIntoExisting.Count;
                     var insertedKeys = chunk.Except(mergedIntoExisting).ToList();
@@ -3112,6 +3057,71 @@ namespace Localization.DomainService.Services
 
             return written;
         }
+
+        /// <summary>
+        /// One chunk of guarded updates: recomputed violations, one bulk write, and for the keys that did not match, a fresh
+        /// read and another try. Returns the writes that landed; throws when a key still does not match after
+        /// <see cref="ImportWriteAttempts"/> tries.
+        /// </summary>
+        private async Task<List<UilmImportKeyWrite>> WriteImportUpdatesAsync(UilmImportKeyWrite[] chunk)
+        {
+            var landed = new List<UilmImportKeyWrite>(chunk.Length);
+            var pending = chunk.ToList();
+            var deleted = 0;
+            for (var attempt = 1; pending.Count > 0; attempt++)
+            {
+                await RecomputeGlossaryViolationsAsync(pending.Select(w => w.Key).ToList()).ConfigureAwait(false);
+                var unmatched = await _keyRepository.UpdateImportedKeysAsync(
+                    pending.Select(w => new ImportedKeyUpdate(w.Key, w.Stored.LastUpdateDate)).ToList()).ConfigureAwait(false);
+                var unmatchedIds = new HashSet<string>(unmatched ?? Array.Empty<string>(), StringComparer.Ordinal);
+                landed.AddRange(pending.Where(w => !unmatchedIds.Contains(w.Key.ItemId)));
+                pending = pending.Where(w => unmatchedIds.Contains(w.Key.ItemId)).ToList();
+                if (pending.Count == 0)
+                {
+                    break;
+                }
+                if (attempt >= ImportWriteAttempts)
+                {
+                    throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+                        $"{pending.Count} imported keys were still changed by other writers after {ImportWriteAttempts} attempts."));
+                }
+
+                // Changed or deleted since the import read them: read again, by their (module, name), and keep the same key.
+                var fresh = await _keyRepository.GetKeysForImportAsync(pending.Select(w => (w.Key.ModuleId, w.Key.KeyName)).Distinct().ToList()).ConfigureAwait(false)
+                    ?? new List<BlocksLanguageKey>();
+                var freshById = new Dictionary<string, BlocksLanguageKey>(StringComparer.Ordinal);
+                foreach (var key in fresh.Where(k => k?.ItemId is not null))
+                {
+                    freshById.TryAdd(key.ItemId, key);
+                }
+
+                var retry = new List<UilmImportKeyWrite>(pending.Count);
+                foreach (var write in pending)
+                {
+                    if (!freshById.TryGetValue(write.Key.ItemId, out var current))
+                    {
+                        // Deleted meanwhile: not re-created, no timeline row.
+                        deleted++;
+                        continue;
+                    }
+                    write.Rebase(current);
+                    retry.Add(write);
+                }
+                pending = retry;
+            }
+
+            if (deleted > 0)
+            {
+                LogImportKeysDeletedDuringWrite(_logger, deleted);
+            }
+            return landed;
+        }
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Publish: the keys of module {ModuleId} could not be read; the module is not published")]
+        private static partial void LogPublishKeyReadFailed(ILogger logger, Exception exception, string moduleId);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "ImportKeysDeletedDuringWrite {Count}: keys deleted since the import read them were skipped, not re-created")]
+        private static partial void LogImportKeysDeletedDuringWrite(ILogger logger, int count);
 
         /// <summary>
         /// The one timeline row of an import that succeeded and wrote no key: no key data, the import's operation id and

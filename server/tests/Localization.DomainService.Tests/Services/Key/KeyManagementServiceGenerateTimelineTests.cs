@@ -337,6 +337,63 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
+        public async Task F8_H15_C14_a_module_whose_keys_cannot_be_read_fails_alone_and_the_others_publish()
+        {
+            var modules = new List<BlocksLanguageModule>
+            {
+                new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" },
+                new BlocksLanguageModule { ItemId = "mod-2", ModuleName = "dashboard" },
+                new BlocksLanguageModule { ItemId = "mod-3", ModuleName = "settings" },
+            };
+            List<Key> KeysOf(string moduleId) => new()
+            {
+                new KeyModel { ItemId = "key-" + moduleId, KeyName = "k", ModuleId = moduleId, Resources = new[] { new Resource { Culture = "en-US", Value = "v" } } },
+            };
+            SetupCommonMocks(modules, new Dictionary<string, List<Key>> { { "mod-1", KeysOf("mod-1") }, { "mod-3", KeysOf("mod-3") } });
+            _moduleManagementServiceMock.Setup(m => m.GetModulesAsync(null)).ReturnsAsync(modules);
+            _keyRepositoryMock.Setup(r => r.GetAllKeysByModuleAsync("mod-2")).ThrowsAsync(new TimeoutException("read timed out"));
+            LanguageFileGenerationHistory? history = null;
+            _languageFileGenerationHistoryRepositoryMock.Setup(r => r.SaveAsync(It.IsAny<LanguageFileGenerationHistory>()))
+                .Callback<LanguageFileGenerationHistory>(h => history = h)
+                .Returns(Task.CompletedTask);
+            var published = new List<string>();
+            _uilmFilePublisherMock.Setup(p => p.PublishModuleAsync(It.IsAny<UilmPublishSession>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<UilmFile>>()))
+                .Callback<UilmPublishSession, string, IReadOnlyList<UilmFile>>((_, module, _) => published.Add(module))
+                .ReturnsAsync(new UilmModulePublishResult(1, 0, false));
+
+            var result = await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g-1", ProjectKey = "tenant-1" });
+
+            result.Should().BeTrue("a partial publish still reports success");
+            published.Should().Equal("auth", "settings");
+            history!.Status.Should().Be(LanguageFileGenerationStatus.Partial);
+            history.FailedModules.Should().Equal("dashboard");
+            _keyTimelineRepositoryMock.Verify(r => r.BulkSaveKeyTimelinesAsync(
+                It.Is<List<KeyTimeline>>(t => t.Count == 2 && t.All(x => x.LogFrom == "Published")), "tenant-1"), Times.Once);
+            _keyTimelineRepositoryMock.Verify(r => r.BulkSaveKeyTimelinesAsync(
+                It.Is<List<KeyTimeline>>(t => t.Any(x => x.LogFrom == "PublishFailed")), It.IsAny<string>()), Times.Never,
+                "the keys of a module that could not be read are unknown, so no failed row is written for them");
+        }
+
+        [Fact]
+        public async Task F8_when_no_module_s_keys_can_be_read_the_publish_fails()
+        {
+            var modules = new List<BlocksLanguageModule> { new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "auth" } };
+            SetupCommonMocks(modules, new Dictionary<string, List<Key>>());
+            _moduleManagementServiceMock.Setup(m => m.GetModulesAsync(null)).ReturnsAsync(modules);
+            _keyRepositoryMock.Setup(r => r.GetAllKeysByModuleAsync("mod-1")).ThrowsAsync(new InvalidOperationException("db down"));
+            LanguageFileGenerationHistory? history = null;
+            _languageFileGenerationHistoryRepositoryMock.Setup(r => r.SaveAsync(It.IsAny<LanguageFileGenerationHistory>()))
+                .Callback<LanguageFileGenerationHistory>(h => history = h)
+                .Returns(Task.CompletedTask);
+
+            var result = await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g-1", ProjectKey = "tenant-1" });
+
+            result.Should().BeFalse();
+            history!.Status.Should().Be(LanguageFileGenerationStatus.Failed);
+            history.FailedModules.Should().Equal("auth");
+        }
+
+        [Fact]
         public async Task GenerateAsync_NoKeysInModule_DoesNotCreateTimelineEntries()
         {
             // Arrange

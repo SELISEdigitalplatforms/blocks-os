@@ -21,6 +21,8 @@ namespace Localization.DomainService.Services.Import
         public const string FileChanged = "FILE_CHANGED";
         public const string KeysChangedAfterReview = "KEYS_CHANGED_AFTER_REVIEW";
         public const string NothingToImport = "NOTHING_TO_IMPORT";
+        /// <summary>The review passed its checks but its import could not be queued (503); the same apply can be sent again.</summary>
+        public const string QueueFailed = "QUEUE_FAILED";
 
         public const string PartiallyApplied = "PARTIALLY_APPLIED";
         public const string ImportFailed = "IMPORT_FAILED";

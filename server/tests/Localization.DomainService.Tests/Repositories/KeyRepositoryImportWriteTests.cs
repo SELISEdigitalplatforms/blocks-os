@@ -15,6 +15,7 @@ namespace Localization.DomainService.Tests.Repositories
     /// <summary>#304 R5, R6, §6.3 against real MongoDB: the import's pair lookup, chunk update and one-aggregate recount.</summary>
     public sealed class KeyRepositoryImportWriteTests : IDisposable
     {
+        private static readonly string[] _g1 = { "g1" };
         private readonly MongoClient _client;
         private readonly string _databaseName = "blocks_i304r_" + Guid.NewGuid().ToString("N");
         private readonly IMongoDatabase _database;
@@ -73,9 +74,10 @@ namespace Localization.DomainService.Tests.Repositories
             key.Should().BeEquivalentTo(new { ModuleId = "m1", KeyName = "a", Routes = new[] { "/r" }, IsPartiallyTranslated = true, CreateDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), LastUpdateDate = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc) });
             key.Resources.Single().Should().BeEquivalentTo(new { Culture = "en-US", Value = "a", CharacterLength = 5 });
             key.Value.Should().BeNull("only the projected fields are read");
-            key.GlossaryIds.Should().BeNull();
             key.Context.Should().BeNull();
-            key.GlossaryViolations.Should().BeNull();
+            // Spec F4: the glossary matcher needs the key's glossaries; the violations are read for the timeline.
+            key.GlossaryIds.Should().Equal("g1");
+            key.GlossaryViolations.Should().ContainSingle().Which.Culture.Should().Be("en-US");
             CommandCount("find", "BlocksLanguageKeys").Should().Be(1);
 
             _commands.Clear();
@@ -88,8 +90,10 @@ namespace Localization.DomainService.Tests.Repositories
             _commands.Should().BeEmpty();
         }
 
+        private static readonly DateTime _read = new(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+
         [Fact]
-        public async Task R5_the_chunk_update_sets_the_import_fields_unordered_keeps_violations_and_upserts()
+        public async Task R5_F6_the_chunk_update_sets_the_import_fields_unordered_keeps_violations_and_never_upserts()
         {
             await Keys.InsertOneAsync(Key("1", "m1", "a"));
             var update = new BlocksLanguageKey
@@ -97,26 +101,78 @@ namespace Localization.DomainService.Tests.Repositories
                 ItemId = "1", ModuleId = "m1", KeyName = "a", IsPartiallyTranslated = false,
                 Resources = new[] { new Resource { Culture = "en-US", Value = "A", CharacterLength = 9 } },
                 LastUpdateDate = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+                GlossaryIds = new List<string> { "other" },
             };
             var deletedMeanwhile = new BlocksLanguageKey { ItemId = "2", ModuleId = "m1", KeyName = "z", Resources = Array.Empty<Resource>(), LastUpdateDate = update.LastUpdateDate };
             _commands.Clear();
 
-            var modified = await _repository.UpdateImportedKeysAsync(new[] { update, deletedMeanwhile });
+            var unmatched = await _repository.UpdateImportedKeysAsync(new[] { new ImportedKeyUpdate(update, _read), new ImportedKeyUpdate(deletedMeanwhile, _read) });
 
-            modified.Should().Be(1);
+            unmatched.Should().Equal("2");
             var stored = await Keys.Find(k => k.ItemId == "1").SingleAsync();
             stored.Resources.Single().Should().BeEquivalentTo(new { Value = "A", CharacterLength = 9 });
             stored.IsPartiallyTranslated.Should().BeFalse();
             stored.LastUpdateDate.Should().Be(update.LastUpdateDate);
             stored.GlossaryViolations.Should().ContainSingle("a key without violations does not wipe the stored ones");
+            stored.GlossaryIds.Should().Equal(_g1, "the import never writes GlossaryIds");
             stored.Context.Should().Be("ctx");
-            (await Keys.CountDocumentsAsync(k => k.ItemId == "2")).Should().Be(1, "upsert as before");
+            (await Keys.CountDocumentsAsync(k => k.ItemId == "2")).Should().Be(0, "a key deleted meanwhile is not re-created (C11)");
             var command = _commands.Single(c => c["name"].AsString == "update")["command"].AsBsonDocument;
             command["ordered"].AsBoolean.Should().BeFalse();
 
             _commands.Clear();
-            (await _repository.UpdateImportedKeysAsync(Array.Empty<BlocksLanguageKey>())).Should().Be(0);
+            (await _repository.UpdateImportedKeysAsync(Array.Empty<ImportedKeyUpdate>())).Should().BeEmpty();
             _commands.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task H10_F6_an_update_of_unchanged_keys_is_one_bulk_write_and_no_read()
+        {
+            await Keys.InsertManyAsync(new[] { Key("1", "m1", "a"), Key("2", "m1", "b") });
+            _commands.Clear();
+            var now = new DateTime(2026, 3, 1, 0, 0, 0, 123, DateTimeKind.Utc).AddTicks(4567);
+
+            var unmatched = await _repository.UpdateImportedKeysAsync(new[]
+            {
+                new ImportedKeyUpdate(new BlocksLanguageKey { ItemId = "1", ModuleId = "m1", KeyName = "a", Resources = Array.Empty<Resource>(), LastUpdateDate = now }, _read),
+                new ImportedKeyUpdate(new BlocksLanguageKey { ItemId = "2", ModuleId = "m1", KeyName = "b", Resources = Array.Empty<Resource>(), LastUpdateDate = now }, _read),
+            });
+
+            unmatched.Should().BeEmpty();
+            _commands.Select(c => c["name"].AsString).Should().Equal("update");
+        }
+
+        [Fact]
+        public async Task C11_F6_a_key_changed_after_the_read_is_not_written_and_is_reported()
+        {
+            await Keys.InsertManyAsync(new[] { Key("1", "m1", "a"), Key("2", "m1", "b") });
+            // Key/Save changed key 2 after the import read it.
+            var saved = new DateTime(2026, 2, 15, 0, 0, 0, DateTimeKind.Utc);
+            await Keys.UpdateOneAsync(k => k.ItemId == "2", Builders<BlocksLanguageKey>.Update.Set(k => k.LastUpdateDate, saved));
+            var now = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks(1234);
+
+            var unmatched = await _repository.UpdateImportedKeysAsync(new[]
+            {
+                new ImportedKeyUpdate(new BlocksLanguageKey { ItemId = "1", ModuleId = "m1", KeyName = "a", Resources = new[] { new Resource { Culture = "de-DE", Value = "x" } }, LastUpdateDate = now }, _read),
+                new ImportedKeyUpdate(new BlocksLanguageKey { ItemId = "2", ModuleId = "m1", KeyName = "b", Resources = new[] { new Resource { Culture = "de-DE", Value = "x" } }, LastUpdateDate = now }, _read),
+            });
+
+            unmatched.Should().Equal("2");
+            (await Keys.Find(k => k.ItemId == "2").SingleAsync()).LastUpdateDate.Should().Be(saved, "the concurrent save is not overwritten");
+            (await Keys.Find(k => k.ItemId == "1").SingleAsync()).Resources.Should().ContainSingle(r => r.Culture == "de-DE");
+        }
+
+        [Fact]
+        public async Task F6_a_key_stored_without_LastUpdateDate_matches_the_default_it_was_read_as()
+        {
+            await Collection("BlocksLanguageKeys").InsertOneAsync(new BsonDocument { { "_id", "legacy" }, { "ModuleId", "m1" }, { "KeyName", "k" } });
+
+            var unmatched = await _repository.UpdateImportedKeysAsync(new[]
+            {
+                new ImportedKeyUpdate(new BlocksLanguageKey { ItemId = "legacy", ModuleId = "m1", KeyName = "k", Resources = Array.Empty<Resource>(), LastUpdateDate = DateTime.UtcNow }, default),
+            });
+
+            unmatched.Should().BeEmpty();
         }
 
         [Theory]

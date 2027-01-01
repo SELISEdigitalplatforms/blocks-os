@@ -35,6 +35,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
     {
         private const string _user = "user-304";
         private const string _projectKey = "project-304";
+        private static readonly string[] _g1 = { "g1" };
         private static readonly DateTime _stored = new(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc);
         private readonly MongoClient _client;
         private readonly string _databaseName = "blocks_i304_" + Guid.NewGuid().ToString("N");
@@ -52,6 +53,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private readonly Mock<ILanguageManagementService> _languages = new();
         private (string Name, byte[] Content) _file;
         private Func<HttpResponseMessage>? _response;
+        private Mock<IGlossaryTerminologyService>? _terminology;
 
         public UilmImportWriteStepMongoTests()
         {
@@ -118,6 +120,7 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             var provider = new Mock<IServiceProvider>();
             provider.Setup(p => p.GetService(typeof(IHttpClientFactory))).Returns(Http());
             provider.Setup(p => p.GetService(typeof(IUilmImportReviewRepository))).Returns(_reviews);
+            provider.Setup(p => p.GetService(typeof(IGlossaryTerminologyService))).Returns(() => _terminology?.Object);
 
             return new KeyManagementService(repository ?? _repository, _timelineRepository.Object, new Mock<ILanguageFileGenerationHistoryRepository>().Object,
                 new Mock<IValidator<KeyModel>>().Object, NullLogger<KeyManagementService>.Instance, _languages.Object,
@@ -189,6 +192,168 @@ namespace Localization.DomainService.Tests.Services.Key.Import
         private void SeedKeys(int count, string prefix, string value)
         {
             Keys.InsertMany(Enumerable.Range(0, count).Select(i => StoredKey($"{prefix}-id-{i}", "m1", $"{prefix}.{i}", value)));
+        }
+
+        // ---------------------------------------------------------------- spec F6 (guarded update) and F4 (glossary violations)
+
+        [Fact]
+        public async Task F6_H11_a_key_changed_after_the_read_is_re_read_merged_and_written_with_both_changes()
+        {
+            var a = StoredKey("a-id", "m1", "a", "Alpha");
+            a.Resources = new[] { a.Resources![0], new Resource { Culture = "de-DE", Value = "Alt" } };
+            await Keys.InsertOneAsync(a);
+            var proxy = KeyRepositoryProxy.Create(_repository);
+            var edited = DateTime.UtcNow.AddMinutes(-1);
+            proxy.BeforeCall = (name, call) =>
+            {
+                if (name == nameof(IKeyRepository.UpdateImportedKeysAsync) && call == 1)
+                {
+                    // A user saves the German value between the import's read and its write.
+                    Keys.UpdateOne(k => k.ItemId == "a-id", Builders<BlocksLanguageKey>.Update
+                        .Set(k => k.Resources, new[] { new Resource { Culture = "en-US", Value = "Alpha", CharacterLength = 10 }, new Resource { Culture = "de-DE", Value = "Neu" } })
+                        .Set(k => k.LastUpdateDate, edited));
+                }
+            };
+
+            var result = await Import("keys.json", Json(new[] { ("web", "a", "Alpha 2") }), (IKeyRepository)(object)proxy);
+
+            result.Should().BeEquivalentTo(new { Updated = 1, ErrorCode = (string?)null });
+            var stored = await Stored("a");
+            stored.Resources!.Select(r => (r.Culture, r.Value)).Should().BeEquivalentTo(new[] { ("en-US", "Alpha 2"), ("de-DE", "Neu") },
+                "the user's German save is kept and the import's English value lands");
+            stored.LastUpdateDate.Should().BeAfter(edited);
+            _timeline.Should().ContainSingle().Which.PreviousData!.Resources!.Should().Contain(r => r.Culture == "de-DE" && r.Value == "Neu",
+                "the timeline records what the import replaced");
+        }
+
+        [Fact]
+        public async Task F6_C11_a_key_deleted_after_the_read_is_not_created_again_and_the_rest_is_written()
+        {
+            await Keys.InsertManyAsync(new[] { StoredKey("a-id", "m1", "a", "Alpha"), StoredKey("b-id", "m1", "b", "Beta") });
+            var proxy = KeyRepositoryProxy.Create(_repository);
+            proxy.BeforeCall = (name, call) =>
+            {
+                if (name == nameof(IKeyRepository.UpdateImportedKeysAsync) && call == 1)
+                {
+                    Keys.DeleteOne(k => k.ItemId == "a-id");
+                }
+            };
+
+            var result = await Import("keys.json", Json(new[] { ("web", "a", "Alpha 2"), ("web", "b", "Beta 2") }), (IKeyRepository)(object)proxy);
+
+            result.ErrorCode.Should().BeNull();
+            (await Keys.CountDocumentsAsync(k => k.KeyName == "a")).Should().Be(0, "an import never brings back a key someone deleted");
+            (await Stored("b")).Resources!.Single().Value.Should().Be("Beta 2");
+            _timeline.Select(t => t.EntityId).Should().Equal("b-id");
+        }
+
+        [Fact]
+        public async Task F6_C12_a_key_that_keeps_changing_fails_the_import_as_partially_applied_after_three_attempts()
+        {
+            await Keys.InsertOneAsync(StoredKey("a-id", "m1", "a", "Alpha"));
+            var proxy = KeyRepositoryProxy.Create(_repository);
+            var attempts = 0;
+            proxy.BeforeCall = (name, _) =>
+            {
+                if (name == nameof(IKeyRepository.UpdateImportedKeysAsync))
+                {
+                    attempts++;
+                    Keys.UpdateOne(k => k.ItemId == "a-id", Builders<BlocksLanguageKey>.Update.Set(k => k.LastUpdateDate, DateTime.UtcNow.AddSeconds(-attempts)));
+                }
+            };
+
+            var result = await Import("keys.json", Json(new[] { ("web", "a", "Alpha 2") }), (IKeyRepository)(object)proxy);
+
+            attempts.Should().Be(3);
+            result.ErrorCode.Should().Be("PARTIALLY_APPLIED");
+            (await Stored("a")).Resources!.Single().Value.Should().Be("Alpha", "the import never overwrote a newer save");
+        }
+
+        [Fact]
+        public async Task F6_C11_an_applied_review_whose_key_is_deleted_during_the_write_does_not_create_it_again()
+        {
+            await Keys.InsertManyAsync(new[] { StoredKey("a-id", "m1", "a", "Alpha"), StoredKey("b-id", "m1", "b", "Beta") });
+            var review = await AppliedReview("keys.json", Json(new[] { ("web", "a", "Alpha 2"), ("web", "b", "Beta 2") }));
+            var proxy = KeyRepositoryProxy.Create(_repository);
+            proxy.BeforeCall = (name, call) =>
+            {
+                // Deleted after the worker's check of the review, before its write.
+                if (name == nameof(IKeyRepository.UpdateImportedKeysAsync) && call == 1)
+                {
+                    Keys.DeleteOne(k => k.ItemId == "a-id");
+                }
+            };
+
+            var result = await ImportReview(review, (IKeyRepository)(object)proxy);
+
+            result.ErrorCode.Should().BeNull();
+            (await Keys.CountDocumentsAsync(k => k.KeyName == "a")).Should().Be(0);
+            (await Stored("b")).Resources!.Single().Value.Should().Be("Beta 2");
+            _timeline.Select(t => t.EntityId).Should().Equal("b-id");
+        }
+
+        [Fact]
+        public async Task F4_H9_with_enforcement_on_the_import_stores_recomputed_violations_on_updates_and_inserts()
+        {
+            var a = StoredKey("a-id", "m1", "a", "Alpha");
+            a.GlossaryIds = new List<string> { "g1" };
+            a.GlossaryViolations = new List<KeyGlossaryViolation> { new() { Culture = "en-US", GlossaryId = "g-old", Term = "old", Kind = "missing" } };
+            await Keys.InsertOneAsync(a);
+            _terminology = new Mock<IGlossaryTerminologyService>();
+            _terminology.SetupGet(t => t.IsEnforcementEnabled).Returns(true);
+            var seen = new List<BlocksLanguageKey>();
+            _terminology.Setup(t => t.ComputeKeyViolationsAsync(It.IsAny<IReadOnlyList<BlocksLanguageKey>>()))
+                .ReturnsAsync((IReadOnlyList<BlocksLanguageKey> keys) =>
+                {
+                    seen.AddRange(keys);
+                    return keys.Select(k => (List<KeyGlossaryViolation>?)new List<KeyGlossaryViolation>
+                    {
+                        new() { Culture = "en-US", GlossaryId = "g-" + k.KeyName, Term = k.Resources![0].Value!, Kind = "forbidden" },
+                    }).ToList();
+                });
+
+            var result = await Import("keys.json", Json(new[] { ("web", "a", "Alpha 2"), ("web", "c", "Gamma") }));
+
+            result.Should().BeEquivalentTo(new { Updated = 1, Created = 1, ErrorCode = (string?)null });
+            seen.Select(k => (k.KeyName, k.Resources![0].Value)).Should().BeEquivalentTo(new[] { ("a", "Alpha 2"), ("c", "Gamma") }, "violations are computed over the merged values");
+            seen.Single(k => k.KeyName == "a").GlossaryIds.Should().BeEquivalentTo(_g1, "the matcher sees the key's stored glossary ids");
+            var stored = await Stored("a");
+            stored.GlossaryViolations!.Select(v => v.GlossaryId).Should().Equal("g-a");
+            stored.GlossaryIds.Should().BeEquivalentTo(_g1, "an import never changes GlossaryIds");
+            (await Stored("c")).GlossaryViolations!.Select(v => v.GlossaryId).Should().Equal("g-c");
+        }
+
+        [Fact]
+        public async Task F4_C10_with_enforcement_off_the_stored_violations_stay_as_they_are()
+        {
+            var a = StoredKey("a-id", "m1", "a", "Alpha");
+            a.GlossaryViolations = new List<KeyGlossaryViolation> { new() { Culture = "en-US", GlossaryId = "g-old", Term = "old", Kind = "missing" } };
+            await Keys.InsertOneAsync(a);
+            _terminology = new Mock<IGlossaryTerminologyService>();
+            _terminology.SetupGet(t => t.IsEnforcementEnabled).Returns(false);
+
+            await Import("keys.json", Json(new[] { ("web", "a", "Alpha 2") }));
+
+            (await Stored("a")).GlossaryViolations!.Select(v => v.GlossaryId).Should().Equal("g-old");
+            _terminology.Verify(t => t.ComputeKeyViolationsAsync(It.IsAny<IReadOnlyList<BlocksLanguageKey>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task F4_C9_a_failed_recompute_keeps_the_stored_violations_and_the_import_still_writes()
+        {
+            var a = StoredKey("a-id", "m1", "a", "Alpha");
+            a.GlossaryViolations = new List<KeyGlossaryViolation> { new() { Culture = "en-US", GlossaryId = "g-old", Term = "old", Kind = "missing" } };
+            await Keys.InsertOneAsync(a);
+            _terminology = new Mock<IGlossaryTerminologyService>();
+            _terminology.SetupGet(t => t.IsEnforcementEnabled).Returns(true);
+            _terminology.Setup(t => t.ComputeKeyViolationsAsync(It.IsAny<IReadOnlyList<BlocksLanguageKey>>())).ThrowsAsync(new InvalidOperationException("matcher down"));
+
+            var result = await Import("keys.json", Json(new[] { ("web", "a", "Alpha 2") }));
+
+            result.Should().BeEquivalentTo(new { Updated = 1, ErrorCode = (string?)null });
+            var stored = await Stored("a");
+            stored.Resources!.Single().Value.Should().Be("Alpha 2");
+            stored.GlossaryViolations!.Select(v => v.GlossaryId).Should().Equal("g-old");
         }
 
         // ---------------------------------------------------------------- #305 §6.7: the worker writes the applied review's rows
@@ -473,7 +638,8 @@ namespace Localization.DomainService.Tests.Services.Key.Import
             var finds = Commands("find", "BlocksLanguageKeys");
             finds.Should().HaveCount(3, "3,000 pairs of an existing module, 1,000 per query");
             finds.Should().OnlyContain(c => c.Contains("projection"));
-            finds[0]["projection"].AsBsonDocument.Names.Should().BeEquivalentTo("_id", "ModuleId", "KeyName", "Resources", "Routes", "IsPartiallyTranslated", "CreateDate", "LastUpdateDate");
+            // Spec F4: GlossaryIds (the matcher's input) and GlossaryViolations are read too.
+            finds[0]["projection"].AsBsonDocument.Names.Should().BeEquivalentTo("_id", "ModuleId", "KeyName", "Resources", "Routes", "IsPartiallyTranslated", "CreateDate", "LastUpdateDate", "GlossaryIds", "GlossaryViolations");
 
             Commands("aggregate", "UilmResourceKeys").Should().ContainSingle("one recount for the touched modules");
             Commands("count", "UilmResourceKeys").Should().BeEmpty();

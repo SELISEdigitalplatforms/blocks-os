@@ -684,7 +684,10 @@ namespace Localization.DomainService.Tests
 
         #endregion
 
-        #region WriteToXlf and CreateZipStream (private)
+        #region FillXlf and WriteTemplateZip (private)
+
+        private static System.Xml.Linq.XDocument Parse(string xlf) =>
+            System.Xml.Linq.XDocument.Parse(xlf, System.Xml.Linq.LoadOptions.PreserveWhitespace);
 
         [Fact]
         public void WriteToXlf_UpdatesTargetElements_ByUnitId()
@@ -703,46 +706,53 @@ namespace Localization.DomainService.Tests
     </body>
   </file>
 </xliff>";
-            using var templateStream = new MemoryStream(Encoding.UTF8.GetBytes(xlf));
+            var document = Parse(xlf);
             var resourceMap = new Dictionary<string, string>
             {
                 { "Hello", "Hello (GB)" },
                 { "World", "World (GB)" }
             };
 
-            var method = GetInstanceMethod("WriteToXlf");
-            var result = method.Invoke(_service, new object[] { templateStream, resourceMap, "en-GB" }) as MemoryStream;
+            var method = GetInstanceMethod("FillXlf");
+            var matched = (int)method.Invoke(_service, new object[] { document, resourceMap, "en-GB" })!;
 
-            result.Should().NotBeNull();
-            result!.Position = 0;
-            var content = new StreamReader(result).ReadToEnd();
+            matched.Should().Be(2);
+            var content = document.ToString();
             content.Should().Contain("<target>Hello (GB)</target>").And.Contain("<target>World (GB)</target>").And.NotContain("OldTranslation");
             content.Should().Contain("target-language=\"en-GB\"");
         }
 
         [Fact]
-        public void WriteToXlf_InvalidXml_FailsAsAnInvalidReferenceFile()
+        public void LoadXlfTemplate_InvalidXml_FailsAsAnInvalidReferenceFile()
         {
             // SPEC23 C6: an unreadable template no longer becomes an empty file reported as a success.
             using var badStream = new MemoryStream(Encoding.UTF8.GetBytes("not xml"));
-            var method = GetInstanceMethod("WriteToXlf");
-            var act = () => method.Invoke(_service, new object[] { badStream, new Dictionary<string, string>(), "en-GB" });
+            var method = GetInstanceMethod("LoadXlfTemplate");
+            var act = () => method.Invoke(_service, new object[] { badStream });
             act.Should().Throw<TargetInvocationException>()
                 .WithInnerException<UilmExportException>()
                 .Which.Code.Should().Be(UilmExportErrorCodes.ReferenceFileInvalid);
         }
 
         [Fact]
-        public void CreateZipStream_CreatesValidZip()
+        public void FillXlf_TemplateWithoutFileElements_FailsAsAnInvalidReferenceFile()
         {
-            var fileMap = new Dictionary<string, MemoryStream>
-            {
-                { "file1.txt", new MemoryStream(Encoding.UTF8.GetBytes("content1")) },
-                { "file2.txt", new MemoryStream(Encoding.UTF8.GetBytes("content2")) }
-            };
+            var method = GetInstanceMethod("FillXlf");
+            var act = () => method.Invoke(_service, new object[] { Parse("<xliff version=\"1.2\"/>"), new Dictionary<string, string>(), "en-GB" });
+            act.Should().Throw<TargetInvocationException>()
+                .WithInnerException<UilmExportException>()
+                .Which.Code.Should().Be(UilmExportErrorCodes.ReferenceFileInvalid);
+        }
 
-            var method = GetInstanceMethod("CreateZipStream");
-            var result = method.Invoke(_service, new object[] { fileMap }) as MemoryStream;
+        [Fact]
+        public void WriteTemplateZip_CreatesValidZip()
+        {
+            var template = Parse(@"<?xml version=""1.0"" encoding=""utf-8""?>
+<xliff version=""1.2"" xmlns=""urn:oasis:names:tc:xliff:document:1.2""><file source-language=""en"" original=""m""><body>
+<trans-unit id=""k""><source>S</source></trans-unit></body></file></xliff>");
+
+            var method = GetInstanceMethod("WriteTemplateZip");
+            var result = method.Invoke(_service, new object[] { new List<string> { "de-DE", "fr-FR" }, template, new List<BlocksLanguageKey>() }) as MemoryStream;
 
             result.Should().NotBeNull();
             result!.Length.Should().BeGreaterThan(0);
@@ -760,12 +770,18 @@ namespace Localization.DomainService.Tests
 
         private async Task<int> SaveUilmResourceKey(List<BlocksLanguageKey> updates, List<BlocksLanguageKey> inserts, List<BlocksLanguageKey> oldKeys)
         {
+            // Each update is written over the stored key it was merged from (the old key, or a stored key with the same id).
+            var writes = updates.Select(u => new Localization.DomainService.Services.Import.UilmImportKeyWrite
+            {
+                Key = u,
+                Stored = oldKeys.FirstOrDefault(o => o.ItemId == u.ItemId) ?? new BlocksLanguageKey { ItemId = u.ItemId, ModuleId = u.ModuleId, KeyName = u.KeyName },
+            }).ToList();
             var method = typeof(KeyManagementService).GetMethod("SaveUilmResourceKey",
                 BindingFlags.NonPublic | BindingFlags.Instance,
                 null,
-                new[] { typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(List<BlocksLanguageKey>), typeof(string), typeof(string) },
+                new[] { typeof(List<Localization.DomainService.Services.Import.UilmImportKeyWrite>), typeof(List<BlocksLanguageKey>), typeof(string), typeof(string) },
                 null)!;
-            return await (Task<int>)method.Invoke(_service, new object?[] { updates, inserts, oldKeys, "project-1", "op-1" })!;
+            return await (Task<int>)method.Invoke(_service, new object?[] { writes, inserts, "project-1", "op-1" })!;
         }
 
         private List<KeyTimeline> CaptureBulkTimelines()
@@ -781,8 +797,8 @@ namespace Localization.DomainService.Tests
         public async Task SaveUilmResourceKey_UsesUpdateAndInsertMethods()
         {
             // Existing keys go through the import's chunk update, new ones through insert-or-merge.
-            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<ImportedKeyUpdate>>()))
+                .ReturnsAsync(Array.Empty<string>());
             _keyRepositoryMock.Setup(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()))
                 .ReturnsAsync(new List<BlocksLanguageKey>());
             CaptureBulkTimelines();
@@ -794,7 +810,7 @@ namespace Localization.DomainService.Tests
 
             written.Should().Be(2);
             _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(
-                It.Is<IReadOnlyCollection<BlocksLanguageKey>>(keys => keys.Count == 1)), Times.Once);
+                It.Is<IReadOnlyCollection<ImportedKeyUpdate>>(keys => keys.Count == 1)), Times.Once);
             _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(
                 It.Is<List<BlocksLanguageKey>>(keys => keys.Count == 1)), Times.Once);
             _keyRepositoryMock.Verify(r => r.UpdateUilmResourceKeysForChangeAll(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
@@ -808,7 +824,7 @@ namespace Localization.DomainService.Tests
             var written = await SaveUilmResourceKey(new List<BlocksLanguageKey>(), new List<BlocksLanguageKey>(), new List<BlocksLanguageKey>());
 
             written.Should().Be(0);
-            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<ImportedKeyUpdate>>()), Times.Never);
             _keyRepositoryMock.Verify(r => r.InsertOrMergeResourceKeysAsync(It.IsAny<List<BlocksLanguageKey>>()), Times.Never);
             _keyRepositoryMock.Verify(r => r.UpsertResourceKeysWithMergeAsync(
                 It.IsAny<IEnumerable<BlocksLanguageKey>>(), It.IsAny<string>()), Times.Never);
@@ -818,16 +834,16 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task SaveUilmResourceKey_Updates_AreChunkedWithOneBulkTimelineRowPerKey()
         {
-            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
-                .ReturnsAsync((IReadOnlyCollection<BlocksLanguageKey> keys) => keys.Count);
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<ImportedKeyUpdate>>()))
+                .ReturnsAsync(Array.Empty<string>());
             var timelines = CaptureBulkTimelines();
             var updates = Enumerable.Range(0, 1_001).Select(i => new BlocksLanguageKey { ItemId = "k" + i, KeyName = "key" + i, ModuleId = "m1" }).ToList();
 
             var written = await SaveUilmResourceKey(updates, new List<BlocksLanguageKey>(), new List<BlocksLanguageKey>());
 
             written.Should().Be(1_001);
-            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.Is<IReadOnlyCollection<BlocksLanguageKey>>(k => k.Count == 1_000)), Times.Once);
-            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.Is<IReadOnlyCollection<BlocksLanguageKey>>(k => k.Count == 1)), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.Is<IReadOnlyCollection<ImportedKeyUpdate>>(k => k.Count == 1_000)), Times.Once);
+            _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(It.Is<IReadOnlyCollection<ImportedKeyUpdate>>(k => k.Count == 1)), Times.Once);
             _keyTimelineRepositoryMock.Verify(t => t.BulkSaveKeyTimelinesAsync(It.IsAny<List<KeyTimeline>>(), "project-1"), Times.Exactly(2));
             _keyTimelineRepositoryMock.Verify(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Never);
             timelines.Should().HaveCount(1_001).And.OnlyContain(t => t.LogFrom == "UilmImport.Update" && t.OperationId == "op-1");
@@ -1751,8 +1767,8 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task SaveUilmResourceKey_WithOldKeys_IncludesPreviousDataInTimeline()
         {
-            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<ImportedKeyUpdate>>()))
+                .ReturnsAsync(Array.Empty<string>());
             var timelines = CaptureBulkTimelines();
 
             var oldKey = new BlocksLanguageKey
