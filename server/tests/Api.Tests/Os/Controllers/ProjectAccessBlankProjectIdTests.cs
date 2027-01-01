@@ -17,10 +17,13 @@ namespace Api.Tests.Os.Controllers;
 [Collection(ApiCollection.Name)]
 public sealed class ProjectAccessBlankProjectIdTests(ApiFactory api)
 {
-    private const string History = "/api/os/ProjectAccess/History";
-    private const string Features = "/api/os/ProjectAccess/Features";
+    private static class Paths
+    {
+        public const string History = "/api/os/ProjectAccess/History";
+        public const string Features = "/api/os/ProjectAccess/Features";
+    }
 
-    public static TheoryData<string> Endpoints => new() { History, Features };
+    public static TheoryData<string> Endpoints => new() { Paths.History, Paths.Features };
 
     private sealed record Project(string GroupId, string Owner, string Member);
 
@@ -33,7 +36,7 @@ public sealed class ProjectAccessBlankProjectIdTests(ApiFactory api)
         await api.RootDatabase.GetCollection<BsonDocument>("Tenants").InsertOneAsync(new BsonDocument
         {
             { "_id", tenant }, { "TenantId", tenant }, { "TenantGroupId", group }, { "Name", "blank-id" }, { "IsDisabled", true },
-        });
+        }).ConfigureAwait(false);
 
         async Task<string> Row(string prefix, bool owner, params string[] grants)
         {
@@ -44,11 +47,13 @@ public sealed class ProjectAccessBlankProjectIdTests(ApiFactory api)
                 { "IsCreator", owner }, { "IsInvitationConfirmed", true },
             };
             if (grants.Length > 0) row["FeatureGrants"] = new BsonArray(grants);
-            await api.RootDatabase.GetCollection<BsonDocument>("ProjectPeoples").InsertOneAsync(row);
+            await api.RootDatabase.GetCollection<BsonDocument>("ProjectPeoples").InsertOneAsync(row).ConfigureAwait(false);
             return userId;
         }
 
-        return new Project(group, await Row("blank-id-owner-", owner: true), await Row("blank-id-member-", owner: false, "*"));
+        var owner = await Row("blank-id-owner-", owner: true).ConfigureAwait(false);
+        var member = await Row("blank-id-member-", owner: false, "*").ConfigureAwait(false);
+        return new Project(group, owner, member);
     }
 
     private async Task<(HttpStatusCode Status, string Body)> GetAsync(string userId, string path)
@@ -56,19 +61,19 @@ public sealed class ProjectAccessBlankProjectIdTests(ApiFactory api)
         using var client = api.CreateTenantClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.TestToken(userId));
         client.DefaultRequestHeaders.Add("x-blocks-key", api.TenantId);
-        using var response = await client.GetAsync(path);
-        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+        using var response = await client.GetAsync(new Uri(path, UriKind.Relative)).ConfigureAwait(false);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
     }
 
     [Theory]
     [MemberData(nameof(Endpoints))]
-    public async Task An_empty_or_blank_project_id_gets_the_answer_of_a_missing_one_H9_H10(string endpoint)
+    public async Task AnEmptyOrBlankProjectIdGetsTheAnswerOfAMissingOneH9H10Async(string endpoint)
     {
-        var project = await ProjectAsync();
+        var project = await ProjectAsync().ConfigureAwait(false);
 
-        var missing = await GetAsync(project.Owner, endpoint);
-        var empty = await GetAsync(project.Owner, endpoint + "?projectGroupId=");
-        var blank = await GetAsync(project.Owner, endpoint + "?projectGroupId=%20");
+        var missing = await GetAsync(project.Owner, endpoint).ConfigureAwait(false);
+        var empty = await GetAsync(project.Owner, endpoint + "?projectGroupId=").ConfigureAwait(false);
+        var blank = await GetAsync(project.Owner, endpoint + "?projectGroupId=%20").ConfigureAwait(false);
 
         missing.Status.Should().Be(HttpStatusCode.BadRequest, missing.Body);
         var body = JsonNode.Parse(missing.Body)!;
@@ -84,37 +89,37 @@ public sealed class ProjectAccessBlankProjectIdTests(ApiFactory api)
 
     [Theory]
     [MemberData(nameof(Endpoints))]
-    public async Task A_valid_id_answers_the_owner_and_refuses_a_member_as_before_H11_C9(string endpoint)
+    public async Task AValidIdAnswersTheOwnerAndRefusesAMemberAsBeforeH11C9Async(string endpoint)
     {
-        var project = await ProjectAsync();
+        var project = await ProjectAsync().ConfigureAwait(false);
 
-        var asOwner = await GetAsync(project.Owner, $"{endpoint}?projectGroupId={project.GroupId}");
+        var asOwner = await GetAsync(project.Owner, $"{endpoint}?projectGroupId={project.GroupId}").ConfigureAwait(false);
         asOwner.Status.Should().Be(HttpStatusCode.OK, asOwner.Body);
         JsonNode.Parse(asOwner.Body)!["isSuccess"]!.GetValue<bool>().Should().BeTrue();
 
-        var asMember = await GetAsync(project.Member, $"{endpoint}?projectGroupId={project.GroupId}");
+        var asMember = await GetAsync(project.Member, $"{endpoint}?projectGroupId={project.GroupId}").ConfigureAwait(false);
         asMember.Status.Should().Be(HttpStatusCode.Forbidden, asMember.Body);
         asMember.Body.Should().Contain("own_project");
     }
 
     [Theory]
     [MemberData(nameof(Endpoints))]
-    public async Task An_unknown_id_is_answered_as_before_C10(string endpoint)
+    public async Task AnUnknownIdIsAnsweredAsBeforeC10Async(string endpoint)
     {
-        var project = await ProjectAsync();
+        var project = await ProjectAsync().ConfigureAwait(false);
 
-        var unknown = await GetAsync(project.Owner, $"{endpoint}?projectGroupId=unknown-{Guid.NewGuid():N}");
+        var unknown = await GetAsync(project.Owner, $"{endpoint}?projectGroupId=unknown-{Guid.NewGuid():N}").ConfigureAwait(false);
 
         unknown.Status.Should().Be(HttpStatusCode.Forbidden, unknown.Body);
         unknown.Body.Should().Contain("own_project");
     }
 
     [Fact]
-    public async Task An_invalid_page_of_the_history_is_answered_as_before_C10()
+    public async Task AnInvalidPageOfTheHistoryIsAnsweredAsBeforeC10Async()
     {
-        var project = await ProjectAsync();
+        var project = await ProjectAsync().ConfigureAwait(false);
 
-        var invalidPage = await GetAsync(project.Owner, $"{History}?projectGroupId={project.GroupId}&page=abc");
+        var invalidPage = await GetAsync(project.Owner, $"{Paths.History}?projectGroupId={project.GroupId}&page=abc").ConfigureAwait(false);
 
         invalidPage.Status.Should().Be(HttpStatusCode.BadRequest, invalidPage.Body);
         var body = JsonNode.Parse(invalidPage.Body)!;

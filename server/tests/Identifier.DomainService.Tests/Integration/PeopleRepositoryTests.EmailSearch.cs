@@ -29,7 +29,7 @@ namespace Identifier.DomainService.Tests.Integration
                 SearchField = PeopleSearchFields.Email
             };
             adjust?.Invoke(request);
-            var (peoples, totalCount, peoplesTotalCount, _) = await NewRepository().GetPeoplesAsync(request);
+            var (peoples, totalCount, peoplesTotalCount, _) = await NewRepository().GetPeoplesAsync(request).ConfigureAwait(false);
             return (peoples, totalCount, peoplesTotalCount);
         }
 
@@ -39,7 +39,7 @@ namespace Identifier.DomainService.Tests.Integration
         [Theory]
         [InlineData("")]
         [InlineData("old.address@example.com")]
-        public async Task SearchByEmail_FindsTheOwnerByTheAccountEmail_WhateverTheMemberRowHolds_H6(string rowEmail)
+        public async Task SearchByEmailFindsTheOwnerByTheAccountEmailWhateverTheMemberRowHoldsH6Async(string rowEmail)
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenantA = "tA-" + suffix;
@@ -51,12 +51,12 @@ namespace Identifier.DomainService.Tests.Integration
             await InsertPeopleAsync(
                 Person(owner, tenantA, rowEmail, creator: true),
                 Person(owner, tenantB, rowEmail, creator: true),
-                Person("member-" + suffix, tenantA, "mike.member@example.com"));
+                Person("member-" + suffix, tenantA, "mike.member@example.com")).ConfigureAwait(false);
             await InsertUsersAsync(
                 NewUser(owner, "olivia.owner@example.com", "Olivia", "Owner"),
-                NewUser("member-" + suffix, "mike.member@example.com", "Mike", "Member"));
+                NewUser("member-" + suffix, "mike.member@example.com", "Mike", "Member")).ConfigureAwait(false);
 
-            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, "olivia.owner@example.com");
+            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, "olivia.owner@example.com").ConfigureAwait(false);
 
             peoples.Should().HaveCount(2).And.OnlyContain(p => p.peopleDetails.UserId == owner);
             peoples.Should().OnlyContain(p => p.peopleDetails.Email == "olivia.owner@example.com" && p.IsCreator);
@@ -65,7 +65,7 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task SearchByEmail_FindsAnInvitedPersonWhoHasNotAcceptedYet_H7()
+        public async Task SearchByEmailFindsAnInvitedPersonWhoHasNotAcceptedYetH7Async()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;
@@ -77,10 +77,10 @@ namespace Identifier.DomainService.Tests.Integration
             pending.IsVerified = false;
             await InsertPeopleAsync(
                 Person(pending.ItemId, tenant, "", confirmed: false),
-                Person("u2-" + suffix, tenant, "other@example.com"));
-            await InsertUsersAsync(pending, NewUser("u2-" + suffix, "other@example.com", "O", "Ther"));
+                Person("u2-" + suffix, tenant, "other@example.com")).ConfigureAwait(false);
+            await InsertUsersAsync(pending, NewUser("u2-" + suffix, "other@example.com", "O", "Ther")).ConfigureAwait(false);
 
-            var (peoples, _, peoplesTotalCount) = await SearchByEmailAsync(suffix, "paula.pending@example.com");
+            var (peoples, _, peoplesTotalCount) = await SearchByEmailAsync(suffix, "paula.pending@example.com").ConfigureAwait(false);
 
             peoplesTotalCount.Should().Be(1);
             peoples.Should().ContainSingle().Which.IsInvitationConfirmed.Should().BeFalse();
@@ -91,7 +91,7 @@ namespace Identifier.DomainService.Tests.Integration
         [InlineData("OLIVIA.own")]
         [InlineData("Owner@EXAMPLE")]
         [InlineData("  olivia.OWNER  ")]
-        public async Task SearchByEmail_MatchesAPartOfTheAddressInAnyCase_H8(string text)
+        public async Task SearchByEmailMatchesAPartOfTheAddressInAnyCaseH8Async(string text)
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;
@@ -100,12 +100,12 @@ namespace Identifier.DomainService.Tests.Integration
 
             await InsertPeopleAsync(
                 Person("owner-" + suffix, tenant, "", creator: true),
-                Person("u2-" + suffix, tenant, "bob@example.com"));
+                Person("u2-" + suffix, tenant, "bob@example.com")).ConfigureAwait(false);
             await InsertUsersAsync(
                 NewUser("owner-" + suffix, "olivia.owner@example.com", "Olivia", "Owner"),
-                NewUser("u2-" + suffix, "bob@example.com", "Bob", "B"));
+                NewUser("u2-" + suffix, "bob@example.com", "Bob", "B")).ConfigureAwait(false);
 
-            var (peoples, _, peoplesTotalCount) = await SearchByEmailAsync(suffix, text);
+            var (peoples, _, peoplesTotalCount) = await SearchByEmailAsync(suffix, text).ConfigureAwait(false);
 
             peoplesTotalCount.Should().Be(1);
             peoples.Should().ContainSingle().Which.peopleDetails.Email.Should().Be("olivia.owner@example.com");
@@ -114,7 +114,7 @@ namespace Identifier.DomainService.Tests.Integration
         [Theory]
         [InlineData("ann.lee", "ann.lee@example.com")]
         [InlineData("ann+lee", "ann+lee@example.com")]
-        public async Task SearchByEmail_MatchesADotOrPlusOnlyAsThatCharacter_C4(string text, string expected)
+        public async Task SearchByEmailMatchesADotOrPlusOnlyAsThatCharacterC4Async(string text, string expected)
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;
@@ -122,17 +122,17 @@ namespace Identifier.DomainService.Tests.Integration
             ProjectHas(suffix, tenant);
 
             var addresses = new[] { "ann.lee@example.com", "annxlee@example.com", "ann+lee@example.com", "annnlee@example.com" };
-            await InsertPeopleAsync(addresses.Select((email, i) => Person($"u{i}-{suffix}", tenant, email)).ToArray());
-            await InsertUsersAsync(addresses.Select((email, i) => NewUser($"u{i}-{suffix}", email, "Ann", "Lee")).ToArray());
+            await InsertPeopleAsync(addresses.Select((email, i) => Person($"u{i}-{suffix}", tenant, email)).ToArray()).ConfigureAwait(false);
+            await InsertUsersAsync(addresses.Select((email, i) => NewUser($"u{i}-{suffix}", email, "Ann", "Lee")).ToArray()).ConfigureAwait(false);
 
-            var (peoples, _, peoplesTotalCount) = await SearchByEmailAsync(suffix, text);
+            var (peoples, _, peoplesTotalCount) = await SearchByEmailAsync(suffix, text).ConfigureAwait(false);
 
             peoplesTotalCount.Should().Be(1);
             peoples.Should().ContainSingle().Which.peopleDetails.Email.Should().Be(expected);
         }
 
         [Fact]
-        public async Task SearchByEmail_NeverReturnsOrCountsAUserWhoIsNotAMember_C5()
+        public async Task SearchByEmailNeverReturnsOrCountsAUserWhoIsNotAMemberC5Async()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;
@@ -143,14 +143,14 @@ namespace Identifier.DomainService.Tests.Integration
             await InsertPeopleAsync(
                 Person("member-" + suffix, tenant, "shared.name@example.com"),
                 // A member of another project only, whose row even carries the searched text.
-                Person("stranger-" + suffix, otherProject, "shared.name@example.org"));
+                Person("stranger-" + suffix, otherProject, "shared.name@example.org")).ConfigureAwait(false);
             await InsertUsersAsync(
                 NewUser("member-" + suffix, "shared.name@example.com", "Mem", "Ber"),
                 NewUser("stranger-" + suffix, "shared.name@example.org", "Stran", "Ger"),
                 // A user without any member row at all.
-                NewUser("nobody-" + suffix, "shared.name@example.net", "No", "Body"));
+                NewUser("nobody-" + suffix, "shared.name@example.net", "No", "Body")).ConfigureAwait(false);
 
-            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, "shared.name@");
+            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, "shared.name@").ConfigureAwait(false);
 
             peoples.Should().ContainSingle().Which.peopleDetails.UserId.Should().Be("member-" + suffix);
             totalCount.Should().Be(1);
@@ -158,7 +158,7 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task SearchByEmail_WithAnEnvironmentFilter_CountsOnlyMatchingRows_C6()
+        public async Task SearchByEmailWithAnEnvironmentFilterCountsOnlyMatchingRowsC6Async()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenantA = "tA-" + suffix;
@@ -169,13 +169,13 @@ namespace Identifier.DomainService.Tests.Integration
             await InsertPeopleAsync(
                 Person("both-" + suffix, tenantA, ""),
                 Person("both-" + suffix, tenantB, ""),
-                Person("onlyB-" + suffix, tenantB, ""));
+                Person("onlyB-" + suffix, tenantB, "")).ConfigureAwait(false);
             await InsertUsersAsync(
                 NewUser("both-" + suffix, "team.both@example.com", "Bo", "Th"),
-                NewUser("onlyB-" + suffix, "team.onlyb@example.com", "On", "Ly"));
+                NewUser("onlyB-" + suffix, "team.onlyb@example.com", "On", "Ly")).ConfigureAwait(false);
 
             var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(
-                suffix, "team.", r => r.EnvironmentIds = [tenantA]);
+                suffix, "team.", r => r.EnvironmentIds = [tenantA]).ConfigureAwait(false);
 
             peoples.Should().ContainSingle().Which.TenantId.Should().Be(tenantA);
             peoples[0].peopleDetails.UserId.Should().Be("both-" + suffix);
@@ -184,7 +184,7 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task SearchByEmail_WithAnInvitationFilter_CountsOnlyMatchingRows_C6()
+        public async Task SearchByEmailWithAnInvitationFilterCountsOnlyMatchingRowsC6Async()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;
@@ -193,13 +193,13 @@ namespace Identifier.DomainService.Tests.Integration
 
             await InsertPeopleAsync(
                 Person("conf-" + suffix, tenant, "", confirmed: true),
-                Person("pend-" + suffix, tenant, "", confirmed: false));
+                Person("pend-" + suffix, tenant, "", confirmed: false)).ConfigureAwait(false);
             await InsertUsersAsync(
                 NewUser("conf-" + suffix, "team.conf@example.com", "Co", "Nf"),
-                NewUser("pend-" + suffix, "team.pend@example.com", "Pe", "Nd"));
+                NewUser("pend-" + suffix, "team.pend@example.com", "Pe", "Nd")).ConfigureAwait(false);
 
             var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(
-                suffix, "team.", r => r.IsInvitationConfirmed = false);
+                suffix, "team.", r => r.IsInvitationConfirmed = false).ConfigureAwait(false);
 
             peoples.Should().ContainSingle().Which.peopleDetails.Email.Should().Be("team.pend@example.com");
             totalCount.Should().Be(1);
@@ -207,7 +207,7 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task SearchByEmail_PagesTheMatchesWithBothCounts_C6()
+        public async Task SearchByEmailPagesTheMatchesWithBothCountsC6Async()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenantA = "tA-" + suffix;
@@ -222,15 +222,15 @@ namespace Identifier.DomainService.Tests.Integration
                 Person("p1-" + suffix, tenantB, "a@example.com"),
                 Person("p2-" + suffix, tenantA, "b@example.com"),
                 Person("p3-" + suffix, tenantA, "c@example.com"),
-                Person("p4-" + suffix, tenantA, "d@example.com"));
+                Person("p4-" + suffix, tenantA, "d@example.com")).ConfigureAwait(false);
             await InsertUsersAsync(
                 NewUser("p1-" + suffix, "page.one@example.com", "P", "One"),
                 NewUser("p2-" + suffix, "page.two@example.com", "P", "Two"),
                 NewUser("p3-" + suffix, "page.three@example.com", "P", "Three"),
-                NewUser("p4-" + suffix, "other@example.com", "P", "Four"));
+                NewUser("p4-" + suffix, "other@example.com", "P", "Four")).ConfigureAwait(false);
 
-            var first = await SearchByEmailAsync(suffix, "page.", r => r.PageSize = 2);
-            var second = await SearchByEmailAsync(suffix, "page.", r => { r.PageSize = 2; r.Page = 1; });
+            var first = await SearchByEmailAsync(suffix, "page.", r => r.PageSize = 2).ConfigureAwait(false);
+            var second = await SearchByEmailAsync(suffix, "page.", r => { r.PageSize = 2; r.Page = 1; }).ConfigureAwait(false);
 
             first.totalCount.Should().Be(4);
             first.peoplesTotalCount.Should().Be(3);
@@ -243,17 +243,17 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task SearchByEmail_DoesNotFindAnAddressThatIsOnlyOnTheMemberRow_C7()
+        public async Task SearchByEmailDoesNotFindAnAddressThatIsOnlyOnTheMemberRowC7Async()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;
             using var _ = new IntegrationContext("ctx-" + suffix);
             ProjectHas(suffix, tenant);
 
-            await InsertPeopleAsync(Person("u1-" + suffix, tenant, "former.address@example.com"));
-            await InsertUsersAsync(NewUser("u1-" + suffix, "current.address@example.com", "Cur", "Rent"));
+            await InsertPeopleAsync(Person("u1-" + suffix, tenant, "former.address@example.com")).ConfigureAwait(false);
+            await InsertUsersAsync(NewUser("u1-" + suffix, "current.address@example.com", "Cur", "Rent")).ConfigureAwait(false);
 
-            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, "former.address");
+            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, "former.address").ConfigureAwait(false);
 
             peoples.Should().BeEmpty();
             totalCount.Should().Be(0);
@@ -261,7 +261,7 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task SearchByEmail_IgnoresATextShorterThanThreeCharacters_C8()
+        public async Task SearchByEmailIgnoresATextShorterThanThreeCharactersC8Async()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;
@@ -270,12 +270,12 @@ namespace Identifier.DomainService.Tests.Integration
 
             await InsertPeopleAsync(
                 Person("u1-" + suffix, tenant, "alice@example.com"),
-                Person("u2-" + suffix, tenant, "bob@example.com"));
+                Person("u2-" + suffix, tenant, "bob@example.com")).ConfigureAwait(false);
             await InsertUsersAsync(
                 NewUser("u1-" + suffix, "alice@example.com", "Alice", "A"),
-                NewUser("u2-" + suffix, "bob@example.com", "Bob", "B"));
+                NewUser("u2-" + suffix, "bob@example.com", "Bob", "B")).ConfigureAwait(false);
 
-            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, " zq ");
+            var (peoples, totalCount, peoplesTotalCount) = await SearchByEmailAsync(suffix, " zq ").ConfigureAwait(false);
 
             peoples.Should().HaveCount(2);
             totalCount.Should().Be(2);
