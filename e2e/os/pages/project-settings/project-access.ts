@@ -93,7 +93,15 @@ export interface SimulatedAccess {
  */
 export async function simulateMemberAccess(page: Page, access: SimulatedAccess) {
   await page.route(/\/api\/(os\/)?People\/GetMyAccess/i, async (route: Route) => {
-    const response = await route.fetch();
+    let response: Awaited<ReturnType<Route["fetch"]>>;
+    try {
+      response = await route.fetch();
+    } catch {
+      // The test ended (or the page closed) while a look-up was in flight: `unroute` does not
+      // wait for running handlers, and an unhandled error here fails the NEXT test of the worker.
+      await route.abort().catch(() => undefined);
+      return;
+    }
     const body = (await response.json()) as {
       environmentAccess?: Record<string, string[]>;
       environments?: string[];
