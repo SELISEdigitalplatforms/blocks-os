@@ -227,6 +227,26 @@ namespace Api.Tests.Localization.Controllers
                 It.Is<DeleteModuleRequest>(r => r.ItemId == "m1" && r.TargetModuleId == "m2")), Times.Once);
         }
 
+        [Theory]
+        [InlineData("ItemId", "Module not found")]
+        [InlineData("ItemId", "Module has keys. Please delete or move all keys to another module before deleting it.")]
+        [InlineData("ItemId", "Keys were added to this module while it was being deleted. The keys found so far were moved or deleted. Try again.")]
+        [InlineData("TargetModuleId", "Target module not found")]
+        [InlineData("TargetModuleId", "Keys with the same names now exist in the target module. Rename or delete them before moving")]
+        [InlineData("Error", "An unexpected error occurred")]
+        public async Task Delete_AnyServiceFailure_Answers400WithTheResponse_Never404(string field, string message)
+        {
+            // The extension reads a 404 from Module/Delete as "this backend has no delete route".
+            var request = new DeleteModuleRequest { ItemId = "m1" };
+            var response = new BaseMutationResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { field, message } } };
+            _moduleManagementServiceMock.Setup(x => x.DeleteModuleAsync(request)).ReturnsAsync(response);
+
+            var result = await _controller.Delete(request);
+
+            result.Should().NotBeOfType<NotFoundResult>().And.NotBeOfType<NotFoundObjectResult>();
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeSameAs(response);
+        }
+
         [Fact]
         public async Task Delete_WithNullRequest_ReturnsBadRequestWithoutCallingService()
         {

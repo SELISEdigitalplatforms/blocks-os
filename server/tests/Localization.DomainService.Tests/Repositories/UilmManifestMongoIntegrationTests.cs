@@ -407,5 +407,52 @@ namespace Localization.DomainService.Tests.Repositories
                 entry.GetProperty("hash").ValueKind.Should().Be(JsonValueKind.String);
             }
         }
+
+        // ---- After the published-file cleanup (H9, H10, C14) ----
+
+        private UilmPublishedFileCleaner Cleaner() => new(Keys(), new ModuleRepository(_provider.Object), new UilmStoredFileRepository(_provider.Object),
+            new UilmStorageInfrastructure(new UilmStorageOptions(), _http.Factory().Object, TimeProvider.System), NullLogger<UilmPublishedFileCleaner>.Instance);
+
+        private static List<UilmFile> FilesIn(params string[] languages) =>
+            languages.Select(l => new UilmFile { Language = l, Content = $"{{\"title\":\"{l}\"}}" }).ToList();
+
+        [Fact]
+        public async Task AfterAModuleCleanup_GetUilmFileAnswersNoFile_EvenWithTheBytesCached_AndTheManifestDropsIt_H9_H10_C14()
+        {
+            await Database().GetCollection<UilmStorageSettings>("UilmStorageSettings").InsertOneAsync(new UilmStorageSettings { PublishToStorage = true });
+            var publisher = Publisher(new FakeStorage(_http));
+            var reader = Reader();
+            var session = await publisher.BeginAsync(TenantA, false);
+            await publisher.PublishModuleAsync(session, "Checkout", FilesIn("en-US", "key"));
+            await publisher.PublishModuleAsync(session, "Billing", FilesIn("en-US", "key"));
+            var checkout = new GetUilmFileRequest { ModuleName = "Checkout", Language = "en-US" };
+            (await reader.ReadAsync(checkout, null)).Kind.Should().Be(UilmFileReadKind.File, "the read puts the bytes in the reader's cache");
+            var before = await reader.GetManifestAsync(new GetUilmManifestRequest(), null);
+
+            (await Cleaner().RemoveModuleAsync("Checkout", DateTime.UtcNow.AddSeconds(1))).RemovedPointers.Should().Be(2);
+
+            (await reader.ReadAsync(checkout, null)).Should().Be(UilmFileReadResult.NoFile, "C14: the cache is read only after the pointer is found");
+            (await reader.ReadAsync(checkout, before.ETag)).Should().Be(UilmFileReadResult.NoFile, "no ETag is answered for a removed file");
+            var after = await reader.GetManifestAsync(new GetUilmManifestRequest(), before.ETag);
+            after.Kind.Should().Be(UilmFileReadKind.File, "H10: the old ETag no longer matches");
+            after.ETag.Should().NotBe(before.ETag);
+            Pairs(JsonDocument.Parse(after.Bytes!).RootElement).Should().Equal("Billing/en-US", "Billing/key");
+            (await ManifestJsonAsync(reader, new GetUilmManifestRequest { ModuleName = "Checkout" })).GetProperty("files").GetArrayLength().Should().Be(0);
+        }
+
+        [Fact]
+        public async Task AfterALanguageCleanup_ThatLanguageAnswersNoFile_AndTheOthersStillServe_H9()
+        {
+            await Database().GetCollection<UilmStorageSettings>("UilmStorageSettings").InsertOneAsync(new UilmStorageSettings { PublishToStorage = true });
+            var publisher = Publisher(new FakeStorage(_http));
+            var reader = Reader();
+            await publisher.PublishModuleAsync(await publisher.BeginAsync(TenantA, false), "Checkout", FilesIn("en-US", "de-DE", "key"));
+
+            await Cleaner().RemoveLanguageAsync("de-DE", DateTime.UtcNow.AddSeconds(1));
+
+            (await reader.ReadAsync(new GetUilmFileRequest { ModuleName = "Checkout", Language = "de-DE" }, null)).Should().Be(UilmFileReadResult.NoFile);
+            (await reader.ReadAsync(new GetUilmFileRequest { ModuleName = "Checkout", Language = "en-US" }, null)).Kind.Should().Be(UilmFileReadKind.File);
+            Pairs(await ManifestJsonAsync(reader)).Should().Equal("Checkout/en-US", "Checkout/key");
+        }
     }
 }

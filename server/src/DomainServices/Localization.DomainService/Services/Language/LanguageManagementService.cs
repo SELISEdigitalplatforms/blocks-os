@@ -1,6 +1,8 @@
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
+using Localization.DomainService.Services.UilmStorage;
 using Localization.DomainService.Shared;
+using Localization.DomainService.Shared.Utilities;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.Extensions.Logging;
@@ -12,12 +14,13 @@ namespace Localization.DomainService.Services
     /// and exactly one default language. The default only moves through <see cref="SetDefaultLanguage"/> or a save
     /// that asks for it, and it can be neither deleted nor switched off.
     /// </summary>
-    public class LanguageManagementService : ILanguageManagementService
+    public partial class LanguageManagementService : ILanguageManagementService
     {
         private readonly IValidator<Language> _validator;
         private readonly ILogger<LanguageManagementService> _logger;
         private readonly ILanguageRepository _languageRepository;
         private readonly IActionPublisher _actionPublisher;
+        private readonly IUilmPublishedFileCleaner? _publishedFileCleaner;
 
         private const string LanguageChangedAction = "localization.language.changed";
 
@@ -42,12 +45,14 @@ namespace Localization.DomainService.Services
         public LanguageManagementService(IValidator<Language> validator,
                                         ILogger<LanguageManagementService> logger,
                                         ILanguageRepository languageRepository,
-                                        IActionPublisher actionPublisher)
+                                        IActionPublisher actionPublisher,
+                                        IUilmPublishedFileCleaner? publishedFileCleaner = null)
         {
             _validator = validator;
             _logger = logger;
             _languageRepository = languageRepository;
             _actionPublisher = actionPublisher;
+            _publishedFileCleaner = publishedFileCleaner;
         }
 
         public async Task<ApiResponse> SaveLanguageAsync(Language language)
@@ -133,6 +138,7 @@ namespace Localization.DomainService.Services
             _logger.LogInformation("Deleting language start");
 
             string languageCode;
+            DateTime publishedBefore;
             try
             {
                 await _languageRepository.EnsureIndexesAsync();
@@ -151,6 +157,8 @@ namespace Localization.DomainService.Services
                 }
 
                 languageCode = language.LanguageCode;
+                // Files published from now on (the same code added again and published) are kept.
+                publishedBefore = DateTime.UtcNow;
                 if (!await _languageRepository.DeleteNonDefaultAsync(language.ItemId))
                 {
                     // Deleted or made the default between the read and the delete.
@@ -166,9 +174,33 @@ namespace Localization.DomainService.Services
             }
 
             _logger.LogInformation("Deleting language end -- Success");
+            await RemovePublishedFilesAsync(languageCode, publishedBefore).ConfigureAwait(false);
             await PublishLanguageChangedAsync(languageCode, "removed");
             return new BaseMutationResponse { IsSuccess = true };
         }
+
+        /// <summary>
+        /// Removes the deleted language's published files in every module and retires their Storage files. The keys'
+        /// stored translations in that culture are kept. A failure is logged: the language is already deleted, and the
+        /// next publish of each module removes the files of languages that are no longer configured.
+        /// </summary>
+        private async Task RemovePublishedFilesAsync(string languageCode, DateTime publishedBefore)
+        {
+            if (_publishedFileCleaner == null) return;
+            try
+            {
+                await _publishedFileCleaner.RemoveLanguageAsync(languageCode, publishedBefore).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // the language is already deleted; the next publish of each module repairs a missed cleanup (C2).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogPublishedFilesNotRemoved(ex, LogSafe.Value(languageCode));
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Language {LanguageCode} was deleted, but its published files were not removed")]
+        private partial void LogPublishedFilesNotRemoved(Exception exception, string? languageCode);
 
         public async Task<BaseMutationResponse> SetDefaultLanguage(SetDefaultLanguageRequest request)
         {

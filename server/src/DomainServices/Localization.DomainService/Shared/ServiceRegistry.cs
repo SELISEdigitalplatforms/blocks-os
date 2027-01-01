@@ -80,6 +80,7 @@ namespace Localization.DomainService.Shared
             services.AddSingleton<IUilmStorageSettingsRepository, UilmStorageSettingsRepository>();
             services.AddSingleton<IUilmPublishCounterRepository, UilmPublishCounterRepository>();
             services.AddSingleton<IUilmFilePublisher, UilmFilePublisher>();
+            services.AddSingleton<IUilmPublishedFileCleaner, UilmPublishedFileCleaner>();
             services.AddSingleton<IUilmFileReader, UilmFileReader>();
             services.AddSingleton<IUilmMaintenanceService, UilmMaintenanceService>();
             services.AddSingleton<IUilmMaintenanceQueue, UilmMaintenanceQueue>();

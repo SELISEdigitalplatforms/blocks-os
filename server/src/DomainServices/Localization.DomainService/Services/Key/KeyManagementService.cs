@@ -2046,6 +2046,10 @@ namespace Localization.DomainService.Services
                     failedModules.Add(application.ModuleName);
                 }
             }
+            // A full publish also removes the files of module names that no longer exist (deleted or renamed).
+            if (string.IsNullOrWhiteSpace(command.ModuleId) && applications.Count > 0)
+                await PruneDeletedModulesAsync(session.Version).ConfigureAwait(false);
+
             // Create history entry for this generation; its version was taken when the publish started.
             var newVersion = session.Version;
 
@@ -2088,6 +2092,29 @@ namespace Localization.DomainService.Services
 
             return isSuccess;
         }
+
+        /// <summary>
+        /// Best effort: a failure is logged and changes neither the publish's status nor its history, webhook or
+        /// actions. The next full publish prunes what this one missed.
+        /// </summary>
+        private async Task PruneDeletedModulesAsync(int version)
+        {
+            var cleaner = _serviceProvider?.GetService<IUilmPublishedFileCleaner>();
+            if (cleaner == null) return;
+            try
+            {
+                await cleaner.RemoveDeletedModulesAsync(version).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // the files are published; a missed prune is repaired by the next full publish (C5).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogPruneFailed(_logger, ex, version);
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "The full publish of version {Version} could not remove the files of deleted modules")]
+        private static partial void LogPruneFailed(ILogger logger, Exception exception, int version);
 
         private async Task WritePublishTimelinesAsync(List<Key> publishedKeys, List<Key> failedKeys, string projectKey, string timelineProjectKey)
         {

@@ -30,6 +30,10 @@ namespace Localization.DomainService.Tests
             _keyTimelineRepositoryMock = new Mock<IKeyTimelineRepository>();
             _validatorMock = new Mock<IValidator<ModuleModel>>();
             
+            // TagGlossary refuses an unknown module; the tagging tests use mod-1.
+            _moduleRepositoryMock.Setup(r => r.GetByIdAsync("mod-1"))
+                .ReturnsAsync(new BlocksLanguageModule { ItemId = "mod-1", ModuleName = "mod-1" });
+
             _service = new ModuleManagementService(
                 _validatorMock.Object,
                 _moduleRepositoryMock.Object,
@@ -700,7 +704,7 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task DeleteModuleAsync_WithTarget_WhenAKeyIsAddedDuringTheMove_KeepsTheModule()
+        public async Task DeleteModuleAsync_WithTarget_WhenKeysKeepArrivingForThreeRounds_KeepsTheModule_C9()
         {
             SetupModuleExists("m1");
             SetupModuleExists("m2");
@@ -712,7 +716,9 @@ namespace Localization.DomainService.Tests
             var result = await _service.DeleteModuleAsync(new DeleteModuleRequest { ItemId = "m1", TargetModuleId = "m2" });
 
             result.IsSuccess.Should().BeFalse();
-            result.Errors.Should().ContainKey("ItemId").WhoseValue.Should().Be(ModuleHasKeysMessage);
+            result.Errors.Should().ContainKey("ItemId").WhoseValue.Should().Be(ModuleManagementService.KeysAddedDuringDeleteMessage);
+            _keyRepositoryMock.Verify(r => r.MoveKeysAsync(It.IsAny<IReadOnlyCollection<string>>(), "m2"), Times.Exactly(3));
+            _keyRepositoryMock.Verify(r => r.HasKeysInModuleAsync("m1"), Times.Exactly(3));
             _moduleRepositoryMock.Verify(r => r.DeleteAsync(It.IsAny<string>()), Times.Never);
         }
 
@@ -848,7 +854,7 @@ namespace Localization.DomainService.Tests
         }
 
         [Fact]
-        public async Task DeleteModuleAsync_WithDeleteKeys_WhenAKeyIsAddedDuringTheDelete_KeepsTheModule()
+        public async Task DeleteModuleAsync_WithDeleteKeys_WhenKeysKeepArrivingForThreeRounds_KeepsTheModule_C9()
         {
             SetupModuleExists("m1");
             SetupKeysInModule(new BlocksLanguageKey { ItemId = "k1", KeyName = "a", ModuleId = "m1" });
@@ -858,7 +864,8 @@ namespace Localization.DomainService.Tests
             var result = await _service.DeleteModuleAsync(new DeleteModuleRequest { ItemId = "m1", DeleteKeys = true });
 
             result.IsSuccess.Should().BeFalse();
-            result.Errors.Should().ContainKey("ItemId").WhoseValue.Should().Be(ModuleHasKeysMessage);
+            result.Errors.Should().ContainKey("ItemId").WhoseValue.Should().Be(ModuleManagementService.KeysAddedDuringDeleteMessage);
+            _keyRepositoryMock.Verify(r => r.DeleteKeysAsync(It.IsAny<IReadOnlyCollection<string>>()), Times.Exactly(3));
             _moduleRepositoryMock.Verify(r => r.DeleteAsync(It.IsAny<string>()), Times.Never);
         }
 

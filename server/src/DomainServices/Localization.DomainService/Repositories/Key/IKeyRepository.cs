@@ -67,6 +67,22 @@ namespace Localization.DomainService.Repositories
         /// </summary>
         Task<List<UilmFile>> DeleteUilmFilesOfOtherLanguagesAsync(string moduleName, IReadOnlyCollection<string> languages, int olderThanVersion);
         /// <summary>
+        /// Deletes the rows of <paramref name="moduleName"/> (ordinal) whose <c>PublishedAt</c> is missing or before
+        /// <paramref name="publishedBefore"/>, legacy rows included, and returns the rows deleted with only <c>Id</c>,
+        /// <c>ModuleName</c>, <c>Language</c> and <c>FileId</c>. A row a concurrent publish replaced after the read is kept.
+        /// </summary>
+        Task<List<UilmFile>> DeleteUilmFilesOfModuleAsync(string moduleName, DateTime publishedBefore);
+        /// <summary>As <see cref="DeleteUilmFilesOfModuleAsync"/>, for the rows of <paramref name="language"/> in every module.</summary>
+        Task<List<UilmFile>> DeleteUilmFilesOfLanguageAsync(string language, DateTime publishedBefore);
+        /// <summary>
+        /// Deletes at most <paramref name="limit"/> rows whose module name is not in <paramref name="moduleNames"/>, whose
+        /// version is null or below <paramref name="olderThanVersion"/> and whose <c>PublishedAt</c> is missing or before
+        /// <paramref name="publishedBefore"/>. Returns the rows deleted, as <see cref="DeleteUilmFilesOfModuleAsync"/>.
+        /// </summary>
+        Task<List<UilmFile>> DeleteUilmFilesOfOtherModulesAsync(IReadOnlyCollection<string> moduleNames, int olderThanVersion, DateTime publishedBefore, int limit);
+        /// <summary>The number of rows <see cref="DeleteUilmFilesOfOtherModulesAsync"/> would still delete.</summary>
+        Task<long> CountUilmFilesOfOtherModulesAsync(IReadOnlyCollection<string> moduleNames, int olderThanVersion, DateTime publishedBefore);
+        /// <summary>
         /// Confirms the pointer for a publish run: sets its <c>Version</c> to <paramref name="version"/> when it is null or lower, leaving every other
         /// field unchanged. Returns false when the row is missing or already at that version or above.
         /// </summary>

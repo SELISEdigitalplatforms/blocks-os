@@ -45,6 +45,9 @@ namespace Localization.DomainService.Tests
                     return addTo.Count + removeFrom.Count;
                 });
 
+            // TagGlossary refuses an unknown module; every module id used here exists.
+            _modules.Setup(r => r.GetByIdAsync(It.IsAny<string>())).ReturnsAsync((string id) => new BlocksLanguageModule { ItemId = id, ModuleName = id });
+
             _service = new ModuleManagementService(Mock.Of<IValidator<ModuleModel>>(), _modules.Object,
                 Mock.Of<ILogger<ModuleManagementService>>(), _glossaries.Object, _keys.Object, Mock.Of<IKeyTimelineRepository>(),
                 glossaryHistoryRecorder: new GlossaryHistoryRecorder(_history.Object, new RecordingLogger<GlossaryHistoryRecorder>()));
