@@ -37,7 +37,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
         <DialogTitle className="text-left text-lg font-semibold leading-7">
           {data.dialogTitle}
         </DialogTitle>
-        <DialogDescription className="mb-6 mt-2 wrap-break-word text-left text-sm font-normal leading-5 text-medium-emphasis">
+        <DialogDescription className="mb-6 mt-2 wrap-anywhere text-left text-sm font-normal leading-5 text-medium-emphasis">
           {data.dialogSubtitle}
         </DialogDescription>
       </DialogHeader>

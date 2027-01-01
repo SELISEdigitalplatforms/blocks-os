@@ -304,7 +304,7 @@ function OperationDetailModal({
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="max-h-[80vh] max-w-4xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{dialogTitle}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{dialogTitle}</DialogTitle>
         </DialogHeader>
 
         <OperationDetailsContent

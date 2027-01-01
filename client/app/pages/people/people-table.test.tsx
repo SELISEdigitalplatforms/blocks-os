@@ -520,6 +520,53 @@ describe("PeopleTable", () => {
     });
   });
 
+  describe("long email addresses in the dialogs (os#640)", () => {
+    const LONG_EMAIL = "e2e.long.address.for.dialog.fit.checks.on.phones.abcdef@example.com";
+
+    it.each([
+      [
+        RESEND_INVITATION,
+        { allowResendActivation: false },
+        false,
+        `Are you sure you want to resend the invitation to ${LONG_EMAIL}?`,
+      ],
+      [
+        RESEND_ACTIVATION,
+        { allowResendActivation: true },
+        true,
+        `Are you sure you want to resend the activation mail to ${LONG_EMAIL}?`,
+      ],
+      [
+        TRANSFER_OWNERSHIP,
+        { allowResendActivation: false },
+        true,
+        `Are you sure you want to transfer ownership to ${LONG_EMAIL}?`,
+      ],
+    ])(
+      "%s lets the address wrap at any letter, in full",
+      async (item, details, confirmed, text) => {
+        const user = userEvent.setup();
+        renderTable({
+          people: [
+            makePerson({ ...details, email: LONG_EMAIL }, [
+              makeEnv({ isInvitationConfirmed: confirmed }),
+            ]),
+          ],
+          isLoading: false,
+          canInvite: true,
+          canRemove: true,
+          isOwner: true,
+        });
+        await user.click(screen.getByRole("button", { name: "Open menu" }));
+        await user.click(await screen.findByText(item));
+        const description = await screen.findByText(text);
+        expect(description.className).toContain("wrap-anywhere");
+        expect(description.className).not.toContain("break-words");
+        expect(description.className).not.toContain("wrap-break-word");
+      },
+    );
+  });
+
   describe("transfer ownership flow", () => {
     // Confirmed invite, no pending and not activatable -> only Transfer Ownership shows.
     const transferable = () => makePerson({}, [makeEnv({ isInvitationConfirmed: true })]);

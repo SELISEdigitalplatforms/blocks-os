@@ -134,4 +134,18 @@ describe("GlossaryHistoryChangesDialog (SPEC41)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("button", { name: "View changes" })).toHaveFocus();
   });
+  it("os#640: a 61 letter name in the description wraps at any letter, in full", async () => {
+    const userName = "Ada Wolfeschlegelsteinhausenbergerdorffvoralternwarengewissenhaft";
+    const { dialog } = await openDialog({
+      ...entry([{ field: "definition", before: ["Old"], after: ["New"] }]),
+      userName,
+    });
+    const description = within(dialog).getByText(
+      (_, element) =>
+        element?.tagName === "P" && (element.textContent ?? "").includes(`by ${userName} on `),
+    );
+    expect(description.className).toContain("wrap-anywhere");
+    expect(description.className).not.toContain("break-words");
+    expect(description.className).not.toContain("wrap-break-word");
+  });
 });

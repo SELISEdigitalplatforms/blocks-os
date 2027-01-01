@@ -66,7 +66,7 @@ const RevokeConfirmDialog = ({
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
           <DialogTitle>{t("ORGANIZATION_USERS_TABLE.REVOKE_TITLE")}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="wrap-anywhere">
             {t("ORGANIZATION_USERS_TABLE.REVOKE_DESCRIPTION", { userName })}
           </DialogDescription>
         </DialogHeader>

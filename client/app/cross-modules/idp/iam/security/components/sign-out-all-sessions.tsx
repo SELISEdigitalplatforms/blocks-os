@@ -145,7 +145,7 @@ export const SignOutAllSessions = ({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("SIGN_OUT_ALL.DIALOG_TITLE")}</DialogTitle>
-            <DialogDescription className="break-words">
+            <DialogDescription className="wrap-anywhere">
               {t("SIGN_OUT_ALL.DIALOG_DESCRIPTION", { person: getUserDisplayName(user) })}
             </DialogDescription>
           </DialogHeader>

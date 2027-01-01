@@ -100,10 +100,10 @@ export const SensitiveAccessDialog = ({
         className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg flex-col gap-4 rounded-md"
       >
         <DialogHeader>
-          <DialogTitle className="pr-6 text-left text-lg font-semibold">
+          <DialogTitle className="pr-6 text-left text-lg font-semibold wrap-anywhere">
             {t("SENSITIVE_CONFIRM.TITLE", { person: personName })}
           </DialogTitle>
-          <DialogDescription className="text-left text-sm text-medium-emphasis">
+          <DialogDescription className="text-left text-sm text-medium-emphasis wrap-anywhere">
             {isPending
               ? t("SENSITIVE_CONFIRM.DESCRIPTION_PENDING", { person: personName })
               : t("SENSITIVE_CONFIRM.DESCRIPTION", { person: personName })}
