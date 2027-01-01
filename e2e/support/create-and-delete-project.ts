@@ -220,6 +220,18 @@ export async function createProject(page: Page) {
     await submitButton.click()
   })
 
+  await test.step("Keep the default plan and create (plan picker, drift 8961a874)", async () => {
+    // Since 8961a874 the last step opens "Choose a plan" when billing offers plans; without
+    // plans the project is created at once. The preselected (default) plan is kept.
+    const planDialog = page.getByRole("dialog", { name: "Choose a plan" })
+    const created = page.getByText("Your project has been created.", { exact: true })
+    await expect(planDialog.or(created).first()).toBeVisible({ timeout: 30_000 })
+    if (await planDialog.isVisible()) {
+      await expect(planDialog.getByRole("radio", { checked: true })).toHaveCount(1)
+      await planDialog.getByRole("button", { name: "Create project", exact: true }).click()
+    }
+  })
+
   await test.step("Wait for create success", async () => {
     await expect(page.getByText("Your project has been created.", { exact: true })).toBeVisible({
       timeout: 30_000,
