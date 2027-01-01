@@ -570,7 +570,7 @@ export const PeopleTable = ({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("PEOPLE_TABLE.RESEND_INVITATION")}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="wrap-anywhere">
               {t("PEOPLE_TABLE.ARE_YOU_SURE_YOU_WANT", {
                 email: selectedPeopleData?.peopleDetails.email ?? "",
               })}
@@ -589,7 +589,7 @@ export const PeopleTable = ({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("PEOPLE_TABLE.RESEND_ACTIVATION")}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="wrap-anywhere">
               {t("PEOPLE_TABLE.ARE_YOU_SURE_YOU_WANT_2", {
                 email: selectedPeopleData?.peopleDetails.email ?? "",
               })}
@@ -608,7 +608,7 @@ export const PeopleTable = ({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("PEOPLE_TABLE.TRANSFER_OWNERSHIP")}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="wrap-anywhere">
               {t("PEOPLE_TABLE.ARE_YOU_SURE_YOU_WANT_3", {
                 email: selectedPeopleData?.peopleDetails.email ?? "",
               })}

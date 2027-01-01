@@ -138,6 +138,13 @@ describe("FileUploader", () => {
     expect(remaining.map((f) => f.name)).toEqual(["b.png"]);
   });
 
+  it("turns the remove icon into the red text colour on hover, readable in the dark theme (os#614)", () => {
+    renderUploader([makeFile("a.png")], vi.fn());
+    const icon = screen.getByRole("button", { name: "remove item 0" }).querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("hover:text-destructive");
+    expect(icon?.getAttribute("class")).not.toContain("stroke-destructive");
+  });
+
   it("throws when useFileUpload is used outside a provider", () => {
     const Consumer = () => {
       useFileUpload();

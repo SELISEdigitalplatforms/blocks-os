@@ -23,7 +23,10 @@ vi.stubGlobal(
 );
 
 import { PermissionSeverity } from "./permission-severity";
-import type { IGetPermissionsSeverityResponse } from "@blocks-idp/iam/models/permission";
+import {
+  PERMISSION_SEVERITY_OPTIONS,
+  type IGetPermissionsSeverityResponse,
+} from "@blocks-idp/iam/models/permission";
 
 const data = [
   { severityLevel: "Critical", count: 3 },
@@ -91,5 +94,30 @@ describe("PermissionSeverity", () => {
     const count = screen.getByText("03");
     expect(count.className).toContain("text-2xl");
     expect(count.className).not.toContain("text-4xl");
+  });
+  describe("dark theme reds (os#614)", () => {
+    const card = (label: string) =>
+      screen.getByText(`${label} Risk`).parentElement?.parentElement as HTMLElement;
+
+    it("adds red-400 to Critical and rose-400 to High, next to their light classes", () => {
+      render(<PermissionSeverity data={data} isLoading={false} />);
+      expect(card("Critical").className).toContain("text-red-800");
+      expect(card("Critical").className).toContain("dark:text-red-400");
+      expect(card("High").className).toContain("text-rose-800");
+      expect(card("High").className).toContain("dark:text-rose-400");
+    });
+
+    it("adds no dark red to the other levels", () => {
+      render(<PermissionSeverity data={data} isLoading={false} />);
+      for (const label of ["Medium", "Low", "None"]) {
+        expect(card(label).className).not.toMatch(/dark:text-(red|rose)-/);
+      }
+    });
+
+    it("keeps the shared severity options free of dark classes, as the light chips use them (C1)", () => {
+      for (const option of PERMISSION_SEVERITY_OPTIONS) {
+        expect(`${option.className} ${option.barClassName} ${option.bg}`).not.toContain("dark:");
+      }
+    });
   });
 });

@@ -133,7 +133,7 @@ const GlossaryHistoryChangesDialog = ({
         <DialogHeader>
           <DialogTitle>{entry?.glossaryName || t("GLOSSARY_HISTORY.CHANGES_TITLE")}</DialogTitle>
           {entry && date && (
-            <DialogDescription className="text-sm text-medium-emphasis">
+            <DialogDescription className="text-sm text-medium-emphasis wrap-anywhere">
               {t("GLOSSARY_HISTORY.CHANGES_DESCRIPTION", {
                 action: getActionLabel(t, entry, lookups),
                 name: entry.userName,

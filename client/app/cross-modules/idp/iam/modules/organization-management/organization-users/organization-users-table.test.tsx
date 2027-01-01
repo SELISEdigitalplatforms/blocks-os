@@ -119,6 +119,18 @@ describe("OrganizationUsersTable", () => {
     await waitFor(() => expect(h.showSuccess).toHaveBeenCalled());
   });
 
+  it("lets a 61 letter name in the revoke text wrap at any letter, in full (os#640)", async () => {
+    const lastName = "Wolfeschlegelsteinhausenbergerdorffvoralternwarengewissenhaft";
+    renderTable({ users: [user({ firstName: "Ada", lastName })] });
+    fireEvent.click(screen.getAllByLabelText("Revoke from organization")[0]);
+    await waitFor(() => expect(screen.getByText("Revoke access")).toBeTruthy());
+    const description = screen.getByText(/^Are you sure you want to revoke/);
+    expect(description.textContent).toContain(`"Ada ${lastName}"`);
+    expect(description.className).toContain("wrap-anywhere");
+    expect(description.className).not.toContain("break-words");
+    expect(description.className).not.toContain("wrap-break-word");
+  });
+
   it("sends notifyUser false when the notify checkbox is unchecked", async () => {
     h.mutateAsync.mockResolvedValue({ isSuccess: true });
     renderTable({ users: [user()] });

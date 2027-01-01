@@ -17,6 +17,12 @@ import {
   type DummyUser,
   type LoadedUser,
 } from "../../pages/identity-and-access/user-status";
+import {
+  LONG_EMAIL,
+  LONG_LAST_NAME,
+  expectEverythingInsideDialog,
+  expectReadable,
+} from "../../pages/shared/readability";
 
 // os#591 (story os#589) — "Sign out all sessions" on a person's Sessions tab (spec §10.2).
 //
@@ -122,6 +128,37 @@ async function openSessionsTab(page: Page) {
     await expect(select).toHaveText(/Sessions/);
   }
   await expect(signOutAllButton(page)).toBeVisible({ timeout: ACTION_TIMEOUT });
+}
+
+/**
+ * Replaces the name and email of U2's user-by-id answer (os#640 T3). The real answer is fetched
+ * first; a failed fetch aborts, because the page may be gone (as `simulateMemberAccess` does).
+ * A later call's handler runs first, so each case replaces the previous one.
+ */
+async function stubPersonName(
+  page: Page,
+  userId: string,
+  person: { firstName: string; lastName: string; email?: string },
+) {
+  await page.route(
+    (url) => url.pathname.endsWith(`/api/iam/users/${userId}`),
+    async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      let response: Awaited<ReturnType<Route["fetch"]>>;
+      try {
+        response = await route.fetch();
+      } catch {
+        await route.abort().catch(() => undefined);
+        return;
+      }
+      const body = (await response.json()) as Record<string, unknown> & {
+        data?: Record<string, unknown>;
+      };
+      const replace = (user: Record<string, unknown>) => ({ ...user, ...person });
+      const json = body.data ? { ...body, data: replace(body.data) } : replace(body);
+      await route.fulfill({ response, json });
+    },
+  );
 }
 
 async function openDialog(page: Page) {
@@ -287,6 +324,79 @@ test.describe("#589 sign out all sessions of a person", () => {
           }
         }
       });
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await page.setViewportSize(DESKTOP);
+      await applyTheme(page, "light").catch(() => undefined);
+    }
+  });
+  test("#614 #640 T2 T3: readable error in the dark theme, long names inside the dialog", async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const writes: Request[] = [];
+    try {
+      const person: DummyUser = await test.step("setup: dummy invitee U2", () =>
+        findOrInviteDummyUser(page, u2Email()));
+      page.on("request", (request) => {
+        if (isRevokeAll(request, person.id)) writes.push(request);
+      });
+      await stubSessions(page, person.id);
+      const loaded = await openUserDetail(page, person.id);
+      assertDummyTarget(loaded, person.email);
+
+      await test.step("T2: a reason of 2 letters shows a readable error in the dark theme (H1)", async () => {
+        await applyTheme(page, "dark");
+        await openSessionsTab(page);
+        await openDialog(page);
+        await reasonField(page).fill("ab");
+        await confirmButton(page).click();
+        await expectReadable(
+          signOutAllDialog(page).getByText(TEXT.tooShort, { exact: true }),
+          "reason error, dark theme",
+        );
+        await signOutAllDialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(signOutAllDialog(page)).toBeHidden({ timeout: ACTION_TIMEOUT });
+        await applyTheme(page, "light");
+        expect(writes, "nothing is sent").toHaveLength(0);
+      });
+
+      const cases = [
+        {
+          label: "a 61 letter last name",
+          person: { firstName: "Ada", lastName: LONG_LAST_NAME },
+          shown: `Ada ${LONG_LAST_NAME}`,
+        },
+        {
+          label: "no name and a 55 character email name",
+          person: { firstName: "", lastName: "", email: LONG_EMAIL },
+          shown: LONG_EMAIL.split("@")[0],
+        },
+      ];
+      for (const viewport of [
+        { width: 360, height: 800 },
+        { width: 1280, height: 900 },
+      ]) {
+        for (const item of cases) {
+          await test.step(`T3: ${item.label} at ${viewport.width} px fits the dialog (H12, H14)`, async () => {
+            await page.setViewportSize(viewport);
+            await stubPersonName(page, person.id, item.person);
+            await reloadUserDetail(page, person.id);
+            await openSessionsTab(page);
+            await openDialog(page);
+            const dialog = signOutAllDialog(page);
+            await expect(
+              dialog.getByText(`This ends all sessions of ${item.shown}.`, { exact: true }),
+            ).toBeVisible();
+            await expect(dialog.getByText(TEXT.hint, { exact: true })).toBeVisible();
+            await expect(reasonField(page)).toBeVisible();
+            await expectEverythingInsideDialog(dialog, `${item.label} at ${viewport.width} px`);
+            await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+            await expect(dialog).toBeHidden({ timeout: ACTION_TIMEOUT });
+          });
+        }
+      }
+      expect(writes, "only Cancel was used: nothing is sent").toHaveLength(0);
     } finally {
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await page.setViewportSize(DESKTOP);

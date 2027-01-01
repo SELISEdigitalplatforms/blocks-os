@@ -128,6 +128,18 @@ describe("CustomModelEditKeyModal", () => {
     expect(screen.getAllByPlaceholderText("Header Key").length).toBe(before);
   });
 
+  it("gives the remove icon of a header row a lighter red on hover in the dark theme (os#614)", () => {
+    renderModal();
+    const trashButtons = screen
+      .getAllByRole("button")
+      .filter((b) => b.querySelector("svg.lucide-trash2"));
+    expect(trashButtons.length).toBeGreaterThan(0);
+    for (const button of trashButtons) {
+      expect(button.className).toContain("hover:text-red-600");
+      expect(button.className).toContain("dark:hover:text-red-400");
+    }
+  });
+
   it("closes the modal from the cancel button", async () => {
     const user = userEvent.setup();
     const setOpen = vi.fn();

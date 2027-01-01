@@ -7,6 +7,13 @@ import {
 } from "@blocks-idp/iam/models/permission";
 import { useMemo } from "react";
 import { useT } from "@seliseblocks/genesis-os";
+// Lighter reds for the dark theme (os#614), chosen here and written in full so that Tailwind finds them.
+// The shared options in permission.ts stay as they are: their colours also sit on light chips.
+const DARK_TEXT_CLASS: Record<string, string> = {
+  Critical: "dark:text-red-400",
+  High: "dark:text-rose-400",
+};
+
 type PermissionSeverityProps = {
   data: IGetPermissionsSeverityResponse;
   isLoading: boolean;
@@ -33,7 +40,11 @@ export const PermissionSeverity = ({ data, isLoading }: PermissionSeverityProps)
           {severityData.map((item) => (
             <div
               key={item.value}
-              className={cn("relative min-w-0 overflow-hidden px-3 py-2.5", item.className)}
+              className={cn(
+                "relative min-w-0 overflow-hidden px-3 py-2.5",
+                item.className,
+                DARK_TEXT_CLASS[item.id],
+              )}
             >
               <div className={cn(item.barClassName, "absolute left-0 top-0 h-full w-1.5")} />
               <div className="min-w-0 pl-2">

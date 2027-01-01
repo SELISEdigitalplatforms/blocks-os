@@ -107,6 +107,43 @@ describe("language-module/localization-timeline", () => {
     expect(screen.getByText("New")).toBeTruthy();
   });
 
+  it("lets a 61 letter name in the detail title wrap at any letter, in full (os#640)", () => {
+    const userName = "Ada Wolfeschlegelsteinhausenbergerdorffvoralternwarengewissenhaft";
+    const operation = {
+      operationId: "op-long",
+      logFrom: "Rollback",
+      userName,
+      createDate: "2026-01-01T10:00:00Z",
+      affectedKeysCount: 1,
+    };
+    mockTimeline.mockReturnValue({
+      isLoading: false,
+      data: { totalCount: 1, operations: [operation] },
+    } as never);
+    mockByOp.mockReturnValue({
+      isLoading: false,
+      data: {
+        totalCount: 1,
+        timelines: [
+          {
+            itemId: "t-long",
+            logFrom: "Rollback",
+            userName,
+            createDate: "2026-01-01T10:00:00Z",
+            previousData: { keyName: "k", resources: [] },
+            currentData: { keyName: "k", resources: [] },
+          },
+        ],
+      },
+    } as never);
+    renderWithProviders(<LocalizationTimeline />);
+    fireEvent.click(screen.getByText(`Rolled back by ${userName}`));
+    const title = screen.getByRole("heading", { name: `Rolled back by ${userName}` });
+    expect(title.className).toContain("wrap-anywhere");
+    expect(title.className).not.toContain("break-words");
+    expect(title.className).not.toContain("wrap-break-word");
+  });
+
   it("should accept a custom card title and description", () => {
     mockTimeline.mockReturnValue({
       isLoading: false,

@@ -1,6 +1,9 @@
-import type { Response } from "@playwright/test";
+import { expect, type Response } from "@playwright/test";
 import { test } from "../../../support/test-base";
+import { applyTheme } from "../../pages/identity-and-access/user-status";
+import { expectReadable } from "../../pages/shared/readability";
 import {
+  configMenuButton,
   deleteEmailConfigFlow,
   editEmailConfigAndSaveFlow,
   expandConfigRowAndVerifyFlow,
@@ -53,6 +56,20 @@ test.describe("flows", () => {
       await openAddEmailConfigDialogFlow(page);
     });
 
+    await test.step("Dark theme: the red star next to Name is readable (os#614 H1)", async () => {
+      const star = page
+        .getByRole("dialog")
+        .locator("label")
+        .filter({ hasText: /^Name\s*\*$/ })
+        .getByText("*", { exact: true });
+      try {
+        await applyTheme(page, "dark");
+        await expectReadable(star, "required star next to Name, dark theme");
+      } finally {
+        await applyTheme(page, "light");
+      }
+    });
+
     await test.step("'Save' stays disabled until required fields are valid", async () => {
       await verifySaveDisabledFlow(page);
     });
@@ -77,6 +94,23 @@ test.describe("flows", () => {
 
     await test.step("Its ⋮ menu offers Assign templates, Edit and Delete (blocks-os#732 H10, #734 H6)", async () => {
       await verifyConfigMenuFlow(page, configName);
+    });
+
+    await test.step("Dark theme: Delete in its ⋮ menu is readable, also highlighted (os#614 H1)", async () => {
+      const deleteItem = page.getByRole("menuitem", { name: "Delete", exact: true });
+      try {
+        await applyTheme(page, "dark");
+        await configMenuButton(page, configName).click();
+        await expectReadable(deleteItem, "Delete menu item, dark theme");
+        // Delete is the last item: End moves the keyboard highlight onto it.
+        await page.keyboard.press("End");
+        await expect(deleteItem).toHaveAttribute("data-highlighted", "");
+        await expectReadable(deleteItem, "highlighted Delete menu item, dark theme");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menuitem")).toHaveCount(0);
+      } finally {
+        await applyTheme(page, "light");
+      }
     });
 
     await test.step("The expanded card says no template uses it yet (blocks-os#732 H11)", async () => {

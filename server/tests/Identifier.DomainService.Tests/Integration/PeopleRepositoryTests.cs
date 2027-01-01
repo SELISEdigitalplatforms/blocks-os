@@ -134,7 +134,7 @@ namespace Identifier.DomainService.Tests.Integration
         }
 
         [Fact]
-        public async Task GetPeoplesAsync_SearchByEmail_FiltersOnProjectPeople()
+        public async Task GetPeoplesAsync_SearchByEmail_UsesUsersCollection()
         {
             var suffix = Guid.NewGuid().ToString("N");
             var tenant = "t-" + suffix;

@@ -280,7 +280,7 @@ export const FileUploaderItem = forwardRef<
         onClick={() => removeFileFromSet(index)}
       >
         <span className="sr-only">{t("FILE_UPLOADER.REMOVE_ITEM", { index })}</span>
-        <RemoveIcon className="h-4 w-4 duration-200 ease-in-out hover:stroke-destructive" />
+        <RemoveIcon className="h-4 w-4 duration-200 ease-in-out hover:text-destructive" />
       </button>
     </div>
   );

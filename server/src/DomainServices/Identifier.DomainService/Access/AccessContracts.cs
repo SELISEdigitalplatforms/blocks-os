@@ -67,7 +67,8 @@ namespace Identifier.DomainService.Access
 
     public class GetProjectFeaturesRequest
     {
-        public string ProjectGroupId { get; set; } = string.Empty;
+        /// <summary>Nullable, so that an empty or blank value reaches the service like a missing one (os#599).</summary>
+        public string? ProjectGroupId { get; set; } = string.Empty;
     }
 
     /// <summary>One operation of a grantable feature, as the owner's screen shows it.</summary>

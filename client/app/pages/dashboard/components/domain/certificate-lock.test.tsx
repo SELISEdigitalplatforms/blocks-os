@@ -188,6 +188,28 @@ describe("CertificateLock", () => {
     expect(within(api).getByText("Dec 2, 2026, 14:27 UTC")).toBeTruthy();
   });
 
+  it("draws the icon of an expired certificate in both reds, a lighter one for the dark theme (os#614)", async () => {
+    render(
+      <Harness
+        value={item(
+          cert("app.townsquare11.com"),
+          cert("blocksapi.townsquare11.com", {
+            state: "expired",
+            daysRemaining: -8,
+            expiresAt: "2026-12-02T14:27:00Z",
+          }),
+          "expired",
+        )}
+      />,
+    );
+    const dialog = await openLock(/API domain certificate expired/);
+    const [domain, api] = within(dialog).getAllByTestId("certificate-block");
+    const expiredIcon = api.querySelector("svg.lucide-circle-x");
+    expect(expiredIcon?.getAttribute("class")).toContain("text-red-800");
+    expect(expiredIcon?.getAttribute("class")).toContain("dark:text-red-400");
+    expect(domain.querySelector("svg")?.getAttribute("class")).not.toContain("dark:text-red-400");
+  });
+
   it("checks the domain again (H11)", async () => {
     render(<Harness value={expiring} />);
     const dialog = await openLock(/expires in 4 days/);

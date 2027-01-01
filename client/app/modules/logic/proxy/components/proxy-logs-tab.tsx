@@ -29,8 +29,11 @@ const FILTERS: { value: ProxyLogFilter; label: string }[] = [
   { value: "server", label: "5xx" },
 ];
 
-const statusClass = (status: number) =>
-  status >= 500 ? "text-red-700" : status >= 400 ? "text-amber-700" : "text-green-700";
+const statusClass = (status: number) => {
+  if (status >= 500) return "text-red-700 dark:text-red-400";
+  if (status >= 400) return "text-amber-700";
+  return "text-green-700";
+};
 
 /** Human label for a server `outcome` enum, used when the row carries no `errorMessage`. */
 const OUTCOME_LABELS: Record<string, string> = {
@@ -263,7 +266,7 @@ const LogDetails = ({ proxyId, log }: { proxyId: string; log: ProxyExecutionLog 
           <span className="text-xs font-medium uppercase text-muted-foreground">
             {t("common:ERROR")}
           </span>
-          <p className="mt-1 text-red-700">{errorText}</p>
+          <p className="mt-1 text-red-700 dark:text-red-400">{errorText}</p>
         </div>
       ) : null}
       <div className="lg:col-span-2">
@@ -271,7 +274,9 @@ const LogDetails = ({ proxyId, log }: { proxyId: string; log: ProxyExecutionLog 
           {t("PROXY_LOGS_TAB.RESPONSE_BODY")}
         </span>
         {isError ? (
-          <p className="mt-1 text-red-700">{t("PROXY_LOGS_TAB.FAILED_TO_LOAD_THE")}</p>
+          <p className="mt-1 text-red-700 dark:text-red-400">
+            {t("PROXY_LOGS_TAB.FAILED_TO_LOAD_THE")}
+          </p>
         ) : (
           <p className="mt-1 text-muted-foreground" data-testid="body-not-saved">
             {t("PROXY_LOGS_TAB.NOT_SAVED_BLOCKS_NEVER")}

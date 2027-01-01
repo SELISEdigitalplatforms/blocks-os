@@ -27,8 +27,8 @@ const I18N_MODULE = "os.dashboard";
 const STATE_ICON: Record<CertificateState, { icon: typeof CircleCheck; className: string }> = {
   valid: { icon: CircleCheck, className: "text-green-800" },
   expiring: { icon: Clock, className: "text-warning-700" },
-  expired: { icon: CircleX, className: "text-red-800" },
-  invalid: { icon: CircleX, className: "text-red-800" },
+  expired: { icon: CircleX, className: "text-red-800 dark:text-red-400" },
+  invalid: { icon: CircleX, className: "text-red-800 dark:text-red-400" },
   unknown: { icon: CircleHelp, className: "text-medium-emphasis" },
 };
 

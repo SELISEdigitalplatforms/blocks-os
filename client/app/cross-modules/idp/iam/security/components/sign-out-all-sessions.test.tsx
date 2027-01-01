@@ -166,6 +166,33 @@ describe("SignOutAllSessions dialog", () => {
     expect(screen.getByText("This ends all sessions of grace.")).toBeTruthy();
   });
 
+  describe("long names (os#640)", () => {
+    const LONG_LAST_NAME = "Wolfeschlegelsteinhausenbergerdorffvoralternwarengewissenhaft";
+    const LONG_LOCAL_PART = "e2e.long.address.for.dialog.fit.checks.on.phones.abcdef";
+
+    const expectWrapsAnywhere = (element: HTMLElement) => {
+      expect(element.className).toContain("wrap-anywhere");
+      expect(element.className).not.toContain("break-words");
+      expect(element.className).not.toContain("wrap-break-word");
+    };
+
+    it("lets a 61 letter last name wrap at any letter, in full", async () => {
+      expect(LONG_LAST_NAME).toHaveLength(61);
+      await openDialog({
+        user: { firstName: "Ada", lastName: LONG_LAST_NAME, email: "ada@example.com" },
+      });
+      const description = screen.getByText(`This ends all sessions of Ada ${LONG_LAST_NAME}.`);
+      expectWrapsAnywhere(description);
+    });
+
+    it("lets the 55 character email name of a person without a name wrap, in full", async () => {
+      expect(LONG_LOCAL_PART).toHaveLength(55);
+      await openDialog({ user: { email: `${LONG_LOCAL_PART}@example.com` } });
+      const description = screen.getByText(`This ends all sessions of ${LONG_LOCAL_PART}.`);
+      expectWrapsAnywhere(description);
+    });
+  });
+
   it("sends the trimmed reason, closes and shows the plural count on full success (H4, H5)", async () => {
     h.mutateAsync.mockResolvedValue({ revokedSessions: 2, failedSessions: 0 });
     await confirmReason("  Lost laptop  ");

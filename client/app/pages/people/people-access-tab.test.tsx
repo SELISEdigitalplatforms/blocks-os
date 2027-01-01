@@ -552,6 +552,24 @@ describe("PeopleAccessTab, confirmation before sensitive access (SPEC38 §4, §6
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("a 61 letter name wraps at any letter in the title and the text, in full (os#640)", async () => {
+    const longName = "Ada Wolfeschlegelsteinhausenbergerdorffvoralternwarengewissenhaft";
+    render(<PeopleAccessTab {...props({ personName: longName })} />);
+    openMenu("Secret");
+    fireEvent.click(cell("Reveal value", "Production"));
+    await clickSave();
+    const box = screen.getByRole("dialog");
+    const title = within(box).getByText(`Give ${longName} sensitive access?`);
+    const description = within(box).getByText(
+      `Check these before you save. ${longName} can use them within 30 seconds.`,
+    );
+    for (const element of [title, description]) {
+      expect(element.className).toContain("wrap-anywhere");
+      expect(element.className).not.toContain("break-words");
+      expect(element.className).not.toContain("wrap-break-word");
+    }
+  });
+
   it("an action without a warning saves at once (H11, E2)", async () => {
     render(<PeopleAccessTab {...props()} />);
     openMenu("Secret");

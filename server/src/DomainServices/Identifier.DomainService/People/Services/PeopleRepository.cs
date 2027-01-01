@@ -121,33 +121,28 @@ namespace Identifier.DomainService.People
                 var regex = new BsonRegularExpression(Regex.Escape(searchTerm), "i");
                 var field = request.SearchField?.Trim().ToLowerInvariant();
 
-                if (field == PeopleSearchFields.Email)
-                {
-                    // Email is denormalized onto ProjectPeople, so match it on the already project-scoped rows.
-                    // No scan of the (tenant-wide) Users collection at all.
-                    projectPeopleFilter &= Builders<ProjectPeople>.Filter.Regex(x => x.Email, regex);
-                }
-                else
-                {
-                    // Name (and the all-fields fallback) needs the Users collection. A case-insensitive regex
-                    // cannot use an index, so first narrow to this project's members and run the regex only over
-                    // them, instead of scanning every user in the tenant.
-                    var memberUserIds = await peopleCollection.Distinct(x => x.UserId, projectPeopleFilter).ToListAsync();
+                // The list shows the email, first and last name of the user account (FillUserDetails), so every search
+                // reads the Users collection; the email copy on the member row can be empty or out of date (os#598).
+                // A case-insensitive regex cannot use an index, so first narrow to this project's members and run the
+                // regex only over them, instead of scanning every user in the tenant.
+                var memberUserIds = await peopleCollection.Distinct(x => x.UserId, projectPeopleFilter).ToListAsync();
 
-                    var scopedToMembers = Builders<User>.Filter.In(x => x.ItemId, memberUserIds);
-                    var textMatch = field == PeopleSearchFields.Name
-                        ? Builders<User>.Filter.Or(
-                            Builders<User>.Filter.Regex(x => x.FirstName, regex),
-                            Builders<User>.Filter.Regex(x => x.LastName, regex))
-                        : Builders<User>.Filter.Or(
-                            Builders<User>.Filter.Regex(x => x.Email, regex),
-                            Builders<User>.Filter.Regex(x => x.FirstName, regex),
-                            Builders<User>.Filter.Regex(x => x.LastName, regex));
+                var scopedToMembers = Builders<User>.Filter.In(x => x.ItemId, memberUserIds);
+                var textMatch = field switch
+                {
+                    PeopleSearchFields.Email => Builders<User>.Filter.Regex(x => x.Email, regex),
+                    PeopleSearchFields.Name => Builders<User>.Filter.Or(
+                        Builders<User>.Filter.Regex(x => x.FirstName, regex),
+                        Builders<User>.Filter.Regex(x => x.LastName, regex)),
+                    _ => Builders<User>.Filter.Or(
+                        Builders<User>.Filter.Regex(x => x.Email, regex),
+                        Builders<User>.Filter.Regex(x => x.FirstName, regex),
+                        Builders<User>.Filter.Regex(x => x.LastName, regex)),
+                };
 
-                    var matchingUserIds = await userCollection.Find(scopedToMembers & textMatch)
-                        .Project(x => x.ItemId).ToListAsync();
-                    projectPeopleFilter &= Builders<ProjectPeople>.Filter.In(x => x.UserId, matchingUserIds);
-                }
+                var matchingUserIds = await userCollection.Find(scopedToMembers & textMatch)
+                    .Project(x => x.ItemId).ToListAsync();
+                projectPeopleFilter &= Builders<ProjectPeople>.Filter.In(x => x.UserId, matchingUserIds);
             }
 
             var isOwner = await IsOwner(BlocksContext.GetContext()?.UserId ?? "", projectIds);

@@ -113,6 +113,37 @@ describe("components/file-uploader", () => {
     expect(button.disabled).toBe(true);
   });
 
+  it("turns the remove icon into the red text colour on hover, readable in the dark theme (os#614)", () => {
+    render(<Harness initial={[makeFile("a.png")]} />);
+    const icon = screen
+      .getByText(/remove item/)
+      .closest("button")
+      ?.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("hover:text-destructive");
+    expect(icon?.getAttribute("class")).not.toContain("stroke-destructive");
+  });
+
+  it("keeps the remove icon of a disabled item unchanged on hover", () => {
+    render(
+      <FileUploader
+        value={[makeFile("a.png")]}
+        onValueChange={vi.fn()}
+        dropzoneOptions={{ maxFiles: 1 }}
+      >
+        <FileUploaderContent>
+          <FileUploaderItem index={0} disabled>
+            a.png
+          </FileUploaderItem>
+        </FileUploaderContent>
+      </FileUploader>,
+    );
+    const icon = screen
+      .getByText(/remove item/)
+      .closest("button")
+      ?.querySelector("svg");
+    expect(icon?.getAttribute("class")).not.toContain("hover:");
+  });
+
   it("should accept a dropped file through the input", async () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);

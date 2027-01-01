@@ -402,7 +402,7 @@ export const CustomModelEditKeyModal = ({
                       variant="ghost"
                       size="icon"
                       onClick={() => remove(idx)}
-                      className="text-medium-emphasis hover:text-red-600"
+                      className="text-medium-emphasis hover:text-red-600 dark:hover:text-red-400"
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
