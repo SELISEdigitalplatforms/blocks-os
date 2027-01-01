@@ -29,7 +29,9 @@ export async function apiCatalogIsEmpty(page: Page): Promise<boolean> {
 /** Opens API Verification from the sidebar, from a page of the same group so the group is open. */
 export async function openApiVerificationFromMenuFlow(page: Page) {
   const nav = page.getByRole("navigation").first();
-  await nav.getByText("API Verification", { exact: true }).click();
+  // The link, not its text: with the sidebar collapsed (layout-settings saved in the shared
+  // session by a narrow-viewport test) the text is zero-width and only the icon shows.
+  await nav.getByRole("link", { name: "API Verification", exact: true }).click();
   await expect(page).toHaveURL(/\/secret-management\/api-verification/, {
     timeout: ACTION_TIMEOUT,
   });
