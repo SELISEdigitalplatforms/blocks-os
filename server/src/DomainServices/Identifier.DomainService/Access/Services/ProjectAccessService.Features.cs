@@ -23,7 +23,7 @@ namespace Identifier.DomainService.Access.Services
 
         private const string FeatureGuardsCacheKey = "blocks-os::project-feature-guards";
 
-        public async Task<GetProjectFeaturesResponse> GetFeaturesAsync(string projectGroupId, CancellationToken cancellationToken = default)
+        public async Task<GetProjectFeaturesResponse> GetFeaturesAsync(string? projectGroupId, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(projectGroupId))
             {

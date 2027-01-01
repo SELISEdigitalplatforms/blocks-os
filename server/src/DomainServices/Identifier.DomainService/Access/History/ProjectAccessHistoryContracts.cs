@@ -5,7 +5,8 @@ namespace Identifier.DomainService.Access.History
     /// <summary>Query of <c>GET ProjectAccess/History</c> (SPEC38 §6.3).</summary>
     public class GetProjectAccessHistoryRequest
     {
-        public string ProjectGroupId { get; set; } = string.Empty;
+        /// <summary>Nullable, so that an empty or blank value reaches the service like a missing one (os#599).</summary>
+        public string? ProjectGroupId { get; set; } = string.Empty;
 
         /// <summary>From 0; below 0 counts as 0.</summary>
         public int Page { get; set; }
