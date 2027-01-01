@@ -220,6 +220,14 @@ export const OS_FEATURES = [
     spec: "os/tests/04-identity-and-access/13-email-otp-settings.spec.ts",
   },
   {
+    // Must stay right after email-otp-settings-643: both change the same two switches, and the
+    // suite runs with one worker in this order. Do not run it twice within one hour from one IP.
+    id: "email-otp-api-822",
+    name: "Identity & Access — Email code (OTP) sign-up and sign-in API on project test (blocks-iam#822)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/14-email-otp-api-822.spec.ts",
+  },
+  {
     id: "organizations",
     name: "Identity & Access — Organizations (merged into users)",
     enabled: false,
