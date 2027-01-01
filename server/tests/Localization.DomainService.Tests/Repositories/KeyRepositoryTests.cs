@@ -1374,35 +1374,6 @@ namespace Localization.DomainService.Tests.Repositories
 
         #endregion
 
-        #region GetUilmFile (client overload)
-
-        [Fact]
-        public async Task GetUilmFileForClient_ReturnsFile_WhenFound()
-        {
-            var uilmFile = new UilmFile { Id = "f1", ModuleName = "mod", Language = "en", Content = "content" };
-            MockCursorHelper.SetupFindAsyncWithProjection<BsonDocument, UilmFile>(_bsonCollection, new List<UilmFile> { uilmFile });
-
-            var request = new GetUilmFileRequestForClient { Language = "en", ModuleName = "mod", projectKey = "client-proj" };
-            var result = await _repo.GetUilmFile(request);
-
-            result.Should().NotBeNull();
-            result.Language.Should().Be("en");
-            _dbContextProvider.Verify(x => x.GetDatabase("client-proj"), Times.Once);
-        }
-
-        [Fact]
-        public async Task GetUilmFileForClient_ReturnsNull_WhenNotFound()
-        {
-            MockCursorHelper.SetupFindAsyncWithProjectionEmpty<BsonDocument, UilmFile>(_bsonCollection);
-
-            var request = new GetUilmFileRequestForClient { Language = "fr", ModuleName = "mod", projectKey = "client-proj" };
-            var result = await _repo.GetUilmFile(request);
-
-            result.Should().BeNull();
-        }
-
-        #endregion
-
         #region UpsertResourceKeysWithMergeAsync
 
         private static BulkWriteResult<BlocksLanguageKey> AckBulk() =>

@@ -240,15 +240,15 @@ namespace Localization.DomainService.Tests
             // #304: only a changed key is written (the stored key has no value yet), in chunks through the import's own update.
             _languageServiceMock.Setup(s => s.GetLanguagesAsync())
                 .ReturnsAsync(new List<Language> { new() { LanguageCode = "en-US", LanguageName = "English", IsDefault = true } });
-            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<BlocksLanguageKey>>()))
-                .ReturnsAsync(1L);
+            _keyRepositoryMock.Setup(r => r.UpdateImportedKeysAsync(It.IsAny<IReadOnlyCollection<ImportedKeyUpdate>>()))
+                .ReturnsAsync(Array.Empty<string>());
 
             using var stream = BuildXlsx();
             var result = await InvokeImport("ImportExcelFile", stream, File("uilm.xlsx"));
 
             result.Should().BeTrue();
             _keyRepositoryMock.Verify(r => r.UpdateImportedKeysAsync(
-                It.Is<IReadOnlyCollection<BlocksLanguageKey>>(k => k.Any(x => x.ItemId == "existing-id"))), Times.Once);
+                It.Is<IReadOnlyCollection<ImportedKeyUpdate>>(k => k.Any(x => x.Key.ItemId == "existing-id"))), Times.Once);
         }
 
         [Fact]
@@ -942,45 +942,73 @@ namespace Localization.DomainService.Tests
             inserted.Single(k => k.KeyName == "welcome").IsPartiallyTranslated.Should().BeTrue();
         }
 
-        // ---- GetLanguageStreamMapFromTemplate (private) ----
+        // ---- WriteTemplateZip (private; spec F5 H14) ----
 
         [Fact]
-        public async Task GetLanguageStreamMapFromTemplate_ProducesOneStreamPerLanguage()
+        public void WriteTemplateZip_WritesOneEntryPerLanguage_WithTheContentOfAFreshFillOfTheTemplate()
         {
             var template = @"<?xml version=""1.0"" encoding=""utf-8""?>
 <xliff version=""1.2"" xmlns=""urn:oasis:names:tc:xliff:document:1.2"">
   <file source-language=""en"" original=""auth"">
     <body>
-      <trans-unit id=""1"">
-        <source>Hello</source>
-        <target>Hello</target>
+      <group id=""g"">
+        <trans-unit id=""Hello"">
+          <source>Hello</source>
+          <target>Hello</target>
+        </trans-unit>
+      </group>
+      <trans-unit id=""Bye"">
+        <source>Bye</source>
       </trans-unit>
     </body>
   </file>
 </xliff>";
-            using var referenceStream = new MemoryStream(Encoding.UTF8.GetBytes(template));
             var resourceKeys = new List<BlocksLanguageKey>
             {
-                new()
-                {
-                    KeyName = "Hello",
-                    Resources = new[]
-                    {
-                        new Resource { Culture = "de-DE", Value = "Hallo" },
-                        new Resource { Culture = "fr-FR", Value = "Bonjour" }
-                    }
-                }
+                new() { KeyName = "Hello", Resources = new[] { new Resource { Culture = "de-DE", Value = "Hallo" }, new Resource { Culture = "fr-FR", Value = "Bonjour" } } },
+                new() { KeyName = "Bye", Resources = new[] { new Resource { Culture = "de-DE", Value = "Tschüss <b>" } } },
             };
-            var languages = new List<string> { "de-DE", "fr-FR" };
+            var languages = new List<string> { "fr-FR", "de-DE" };
+            System.Xml.Linq.XDocument Load()
+            {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(template));
+                return (System.Xml.Linq.XDocument)GetInstanceMethod("LoadXlfTemplate").Invoke(_service, new object[] { stream })!;
+            }
 
-            var method = GetInstanceMethod("GetLanguageStreamMapFromTemplate");
-            var task = (Task<Dictionary<string, MemoryStream>>)method.Invoke(
-                _service, new object[] { languages, referenceStream, resourceKeys })!;
-            var map = await task;
+            using var zip = (MemoryStream)GetInstanceMethod("WriteTemplateZip").Invoke(_service, new object[] { languages, Load(), resourceKeys })!;
 
-            map.Should().ContainKey("messages.de.xlf");
-            map.Should().ContainKey("messages.fr.xlf");
-            map["messages.de.xlf"].Length.Should().BeGreaterThan(0);
+            using var archive = new System.IO.Compression.ZipArchive(zip, System.IO.Compression.ZipArchiveMode.Read);
+            archive.Entries.Select(e => e.FullName).Should().Equal("messages.fr.xlf", "messages.de.xlf");
+            foreach (var (language, entryName) in new[] { ("fr-FR", "messages.fr.xlf"), ("de-DE", "messages.de.xlf") })
+            {
+                // What the export wrote before spec F5: the template parsed again for the language, filled and saved.
+                var expected = Load();
+                var values = resourceKeys.Where(k => k.Resources.Any(r => r.Culture == language))
+                    .ToDictionary(k => k.KeyName, k => k.Resources.First(r => r.Culture == language).Value);
+                GetInstanceMethod("FillXlf").Invoke(_service, new object[] { expected, values, language });
+                using var expectedBytes = new MemoryStream();
+                expected.Save(expectedBytes);
+
+                using var entry = archive.GetEntry(entryName)!.Open();
+                using var actualBytes = new MemoryStream();
+                entry.CopyTo(actualBytes);
+                actualBytes.ToArray().Should().Equal(expectedBytes.ToArray(), "entry {0} keeps the content of dev", entryName);
+            }
+        }
+
+        [Fact]
+        public void WriteTemplateZip_LeavesTheParsedTemplateUnfilled()
+        {
+            var template = System.Xml.Linq.XDocument.Parse(@"<xliff version=""1.2"" xmlns=""urn:oasis:names:tc:xliff:document:1.2""><file source-language=""en"" original=""m""><body><trans-unit id=""k""><source>S</source></trans-unit></body></file></xliff>");
+            var before = template.ToString();
+
+            using var zip = (MemoryStream)GetInstanceMethod("WriteTemplateZip").Invoke(_service, new object[]
+            {
+                new List<string> { "de-DE" }, template,
+                new List<BlocksLanguageKey> { new() { KeyName = "k", Resources = new[] { new Resource { Culture = "de-DE", Value = "V" } } } },
+            })!;
+
+            template.ToString().Should().Be(before, "each language fills its own copy");
         }
 
         // ---- ExportUilmFile: default language (SPEC2 C10, H10) ----

@@ -55,6 +55,12 @@ namespace Localization.DomainService.Repositories.Import
         public DateTime? FailedAt { get; set; }
         public DateTime ExpiresAt { get; set; }
         public DateTime? AppliedAt { get; set; }
+        /// <summary>
+        /// The analysis run that owns the review now (spec F2): the last run to claim it. Its rows carry the same
+        /// <see cref="UilmImportReviewKeyDocument.RunId"/>. Null on reviews stored before run claims.
+        /// </summary>
+        [BsonIgnoreIfNull]
+        public string? AnalysisRunId { get; set; }
 
         /// <summary>The status, a review stored before the background analysis read as ready (A6).</summary>
         [BsonIgnore]
@@ -126,6 +132,9 @@ namespace Localization.DomainService.Repositories.Import
         /// <summary>The new module the key goes to (<see cref="ModuleId"/> is then null).</summary>
         [BsonIgnoreIfNull]
         public string? NewModuleName { get; set; }
+        /// <summary>The analysis run that wrote the row; null on rows stored before run claims.</summary>
+        [BsonIgnoreIfNull]
+        public string? RunId { get; set; }
         public DateTime ExpiresAt { get; set; }
     }
 

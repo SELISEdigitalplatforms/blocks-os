@@ -49,6 +49,15 @@ namespace Localization.DomainService.Services.Import
         /// </summary>
         public const long MaxXlsxUncompressedBytes = 10 * MaxFileBytes;
 
+        /// <summary>
+        /// The most distinct cultures one file may name: CSV/XLSX culture columns, or JSON <c>Culture</c> values (A1). Above
+        /// the number of ISO 639-1 languages (184), so no real project reaches it.
+        /// </summary>
+        public const int MaxCultureColumns = 200;
+
+        /// <summary>The most header columns a CSV or XLSX may have: every culture, its length column and the 5 system columns.</summary>
+        public const int MaxHeaderColumns = (2 * MaxCultureColumns) + 5;
+
         /// <summary>The most structure problems one error lists.</summary>
         public const int MaxProblems = 20;
 

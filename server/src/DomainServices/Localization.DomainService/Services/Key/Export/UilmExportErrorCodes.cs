@@ -21,6 +21,8 @@ namespace Localization.DomainService.Services
         // Job failures. NO_TARGET_LANGUAGES and REFERENCE_LANGUAGE_COLLISION are retired (spec #416 A8, A11).
         public const string ReferenceFileNotFound = "REFERENCE_FILE_NOT_FOUND";
         public const string ReferenceFileInvalid = "REFERENCE_FILE_INVALID";
+        /// <summary>The XLF reference template is larger than the import file limit (49 MB; spec F5).</summary>
+        public const string ReferenceFileTooLarge = "REFERENCE_FILE_TOO_LARGE";
         public const string XlsxCellTooLong = "XLSX_CELL_TOO_LONG";
         public const string UploadFailed = "UPLOAD_FAILED";
         public const string RecordFailed = "RECORD_FAILED";
@@ -39,6 +41,7 @@ namespace Localization.DomainService.Services
             [NoDefaultLanguage] = "The project has no default language. Set one in Configure and export again.",
             [ReferenceFileNotFound] = "The XLF reference file could not be read.",
             [ReferenceFileInvalid] = "The XLF reference file is not a valid XLIFF file.",
+            [ReferenceFileTooLarge] = "The XLF reference file is larger than 49 MB.",
             [UploadFailed] = "The file could not be saved to storage. Try again.",
             [RecordFailed] = "The file was created but its history entry could not be saved. Try again.",
             [QueueFailed] = "The export could not be queued. Try again.",

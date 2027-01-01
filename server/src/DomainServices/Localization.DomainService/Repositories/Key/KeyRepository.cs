@@ -787,18 +787,6 @@ namespace Localization.DomainService.Repositories
                 .FirstOrDefaultAsync();
         }
 
-        public async Task<UilmFile> GetUilmFile(GetUilmFileRequestForClient request)
-        {
-            var dataBase = _dbContextProvider.GetDatabase(request.projectKey);
-            var project = Builders<BsonDocument>.Projection.As<UilmFile>();
-            var filter = Builders<BsonDocument>.Filter.Eq("Language", request.Language) & Builders<BsonDocument>.Filter.Eq("ModuleName", request.ModuleName);
-
-            return await dataBase.GetCollection<BsonDocument>("UilmFiles")
-                .Find(filter)
-                .Project(project)
-                .FirstOrDefaultAsync();
-        }
-
         public async Task<List<UilmManifestRow>> GetUilmManifestRowsAsync(string? moduleName, string? language)
         {
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
@@ -1644,7 +1632,9 @@ namespace Localization.DomainService.Repositories
                 .Include(k => k.Routes)
                 .Include(k => k.IsPartiallyTranslated)
                 .Include(k => k.CreateDate)
-                .Include(k => k.LastUpdateDate));
+                .Include(k => k.LastUpdateDate)
+                .Include(k => k.GlossaryIds)
+                .Include(k => k.GlossaryViolations));
 
         public Task<List<BlocksLanguageKey>> GetKeyVersionsForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs) =>
             FindImportPairsAsync(pairs, Builders<BlocksLanguageKey>.Projection
@@ -1681,18 +1671,18 @@ namespace Localization.DomainService.Repositories
             return keys;
         }
 
-        public async Task<long> UpdateImportedKeysAsync(IReadOnlyCollection<BlocksLanguageKey> keys)
+        public async Task<IReadOnlyList<string>> UpdateImportedKeysAsync(IReadOnlyCollection<ImportedKeyUpdate> updates)
         {
-            ArgumentNullException.ThrowIfNull(keys);
-            if (keys.Count == 0)
+            ArgumentNullException.ThrowIfNull(updates);
+            if (updates.Count == 0)
             {
-                return 0;
+                return Array.Empty<string>();
             }
 
             var dataBase = _dbContextProvider.GetDatabase(BlocksContext.GetContext()?.TenantId ?? "");
             var collection = dataBase.GetCollection<BlocksLanguageKey>(_collectionName);
-            var bulkOps = new List<WriteModel<BlocksLanguageKey>>(keys.Count);
-            foreach (var key in keys)
+            var bulkOps = new List<WriteModel<BlocksLanguageKey>>(updates.Count);
+            foreach (var (key, expected) in updates)
             {
                 var update = Builders<BlocksLanguageKey>.Update
                     .Set(x => x.Resources, key.Resources)
@@ -1706,12 +1696,38 @@ namespace Localization.DomainService.Repositories
                     update = update.Set(x => x.GlossaryViolations, key.GlossaryViolations);
                 }
 
-                // Upsert as before, for a key deleted between the analysis and the write.
-                bulkOps.Add(new UpdateOneModel<BlocksLanguageKey>(Builders<BlocksLanguageKey>.Filter.Eq(x => x.ItemId, key.ItemId), update) { IsUpsert = true });
+                // Only while the key is as the import read it; a key deleted meanwhile is not re-created.
+                bulkOps.Add(new UpdateOneModel<BlocksLanguageKey>(BuildUnchangedKeyFilter(key.ItemId, expected), update) { IsUpsert = false });
             }
 
             var response = await collection.BulkWriteAsync(bulkOps, new BulkWriteOptions { IsOrdered = false }).ConfigureAwait(false);
-            return response?.ModifiedCount ?? 0;
+            if (response is null || response.MatchedCount >= updates.Count)
+            {
+                return Array.Empty<string>();
+            }
+
+            // Some keys did not match: the written ones now carry the LastUpdateDate this write set (one read, only then).
+            var ids = updates.Select(u => u.Key.ItemId).ToList();
+            var stored = await collection.Find(Builders<BlocksLanguageKey>.Filter.In(x => x.ItemId, ids))
+                .Project<BlocksLanguageKey>(Builders<BlocksLanguageKey>.Projection.Include(x => x.ItemId).Include(x => x.LastUpdateDate))
+                .ToListAsync().ConfigureAwait(false);
+            var storedDates = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+            foreach (var key in stored)
+            {
+                storedDates.TryAdd(key.ItemId, key.LastUpdateDate);
+            }
+
+            return updates
+                .Where(u => !storedDates.TryGetValue(u.Key.ItemId, out var date) || date != Truncated(u.Key.LastUpdateDate))
+                .Select(u => u.Key.ItemId)
+                .ToList();
+        }
+
+        /// <summary>A UTC time as Mongo stores it: whole milliseconds.</summary>
+        private static DateTime Truncated(DateTime value)
+        {
+            var utc = value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+            return new DateTime(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
         }
 
         public async Task<List<T>> GetUilmResourceKeys<T>(Expression<Func<BlocksLanguageKey, bool>> expression)

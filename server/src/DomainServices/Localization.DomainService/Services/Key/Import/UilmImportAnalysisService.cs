@@ -85,48 +85,64 @@ namespace Localization.DomainService.Services.Import
                 return;
             }
 
+            // The run claims the review (spec F2): the last run to claim owns it, so a redelivered or duplicate message
+            // takes over, and a run that lost its claim can neither finish the review nor delete the owner's rows.
+            var runId = Guid.NewGuid().ToString("N");
+            string? claimedRunId = null;
             try
             {
-                await RunAsync(review, cancellationToken).ConfigureAwait(false);
+                if (!await _reviewRepository.TryClaimAnalysisAsync(review.ItemId, runId, cancellationToken).ConfigureAwait(false))
+                {
+                    LogSkipped(_logger, analysisEvent.ReviewId);
+                    return;
+                }
+                claimedRunId = runId;
+                await _reviewRepository.DeleteOtherRunsRowsAsync(review.ItemId, runId, cancellationToken).ConfigureAwait(false);
+
+                await RunAsync(review, runId, cancellationToken).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // any failure ends the review failed (IMPORT_FAILED); the dispatcher would only drop the message (A7).
             catch (Exception ex)
 #pragma warning restore CA1031
             {
                 LogUnexpected(_logger, ex, review.ItemId, review.FileId);
-                await FailAsync(review, UilmImportErrorCodes.ImportFailed, null, CancellationToken.None).ConfigureAwait(false);
+                await FailAsync(review, claimedRunId, UilmImportErrorCodes.ImportFailed, null, CancellationToken.None).ConfigureAwait(false);
             }
         }
 
-        private async Task RunAsync(UilmImportReviewDocument review, CancellationToken cancellationToken)
+        private async Task RunAsync(UilmImportReviewDocument review, string runId, CancellationToken cancellationToken)
         {
             var metadata = await UilmImportFileReader.GetMetadataAsync(_storage, review.FileId, _logger).ConfigureAwait(false);
             if (metadata is null)
             {
-                await FailAsync(review, UilmImportErrorCodes.FileNotFound, null, cancellationToken).ConfigureAwait(false);
+                await FailAsync(review, runId, UilmImportErrorCodes.FileNotFound, null, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             var xlf = await UilmImportProject.XlfOptionsAsync(review.XlfSettings, _languageService).ConfigureAwait(false);
-            var read = await UilmImportFileReader.ReadAsync(_httpClientFactory, metadata, _logger, cancellationToken: cancellationToken, xlf: xlf).ConfigureAwait(false);
+            // The project's languages, read once: the parser keeps only their cultures (F1), the analysis compares with them.
+            var languages = await UilmImportProject.LanguagesAsync(_languageService).ConfigureAwait(false);
+            var read = await UilmImportFileReader.ReadAsync(
+                _httpClientFactory, metadata, _logger, cancellationToken: cancellationToken, xlf: xlf,
+                projectCultures: UilmImportProject.Cultures(languages)).ConfigureAwait(false);
             if (read.ErrorCode is not null)
             {
-                await FailAsync(review, read.ErrorCode, read.Problems, cancellationToken).ConfigureAwait(false);
+                await FailAsync(review, runId, read.ErrorCode, read.Problems, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
-            var analysis = await UilmImportProject.AnalyzeAsync(read.Parsed!, _keyRepository, _languageService).ConfigureAwait(false);
+            var analysis = await UilmImportProject.AnalyzeAsync(read.Parsed!, _keyRepository, languages).ConfigureAwait(false);
 
             // Rows outlive the review: until its ready lifetime ends, and then until an applied import has read them (A4, A5).
             var rowsExpireAt = review.CreatedAt.Add(UilmImportLimits.AnalysisTimeout).Add(UilmImportLimits.ReviewLifetime).Add(UilmImportLimits.AppliedRowsGrace);
             foreach (var batch in analysis.Rows.Chunk(UilmImportLimits.ReviewRowInsertBatch))
             {
-                if (!await StillAnalysingAsync(review, cancellationToken).ConfigureAwait(false))
+                if (!await StillAnalysingAsync(review, runId, cancellationToken).ConfigureAwait(false))
                 {
-                    await AbandonAsync(review).ConfigureAwait(false);
+                    await AbandonAsync(review, runId).ConfigureAwait(false);
                     return;
                 }
-                await _reviewRepository.InsertRowsAsync(batch.Select(r => ToDocument(review.ItemId, r, rowsExpireAt)).ToList(), cancellationToken).ConfigureAwait(false);
+                await _reviewRepository.InsertRowsAsync(batch.Select(r => ToDocument(review.ItemId, runId, r, rowsExpireAt)).ToList(), cancellationToken).ConfigureAwait(false);
             }
 
             var readyAt = UtcNow;
@@ -148,45 +164,57 @@ namespace Localization.DomainService.Services.Import
                 NewModules = analysis.NewModules.Select(m => new UilmImportReviewNewModuleDocument { ItemId = m.ItemId, ModuleName = m.ModuleName }).ToList(),
                 ReadyAt = readyAt,
             };
-            if (!await _reviewRepository.TryMarkReadyAsync(review.ItemId, ready, readyAt.Add(UilmImportLimits.ReviewLifetime), cancellationToken).ConfigureAwait(false))
+            if (!await _reviewRepository.TryMarkReadyAsync(review.ItemId, ready, readyAt.Add(UilmImportLimits.ReviewLifetime), runId, cancellationToken).ConfigureAwait(false))
             {
-                await AbandonAsync(review).ConfigureAwait(false);
+                await AbandonAsync(review, runId).ConfigureAwait(false);
                 return;
             }
+
+            // Rows a run that lost its claim inserted after this run cleared them.
+            await _reviewRepository.DeleteOtherRunsRowsAsync(review.ItemId, runId, CancellationToken.None).ConfigureAwait(false);
 
             LogReady(_logger, review.ItemId, review.FileId, analysis.Summary.TotalKeys, analysis.Summary.NewKeys, analysis.Summary.ChangedKeys, analysis.Summary.BlockedKeys);
             await NotifyAsync(review, isReady: true, errorCode: null).ConfigureAwait(false);
         }
 
-        /// <summary>The review still exists, is still analysing and its timeout has not passed.</summary>
-        private async Task<bool> StillAnalysingAsync(UilmImportReviewDocument review, CancellationToken cancellationToken) =>
+        /// <summary>The review still exists, is still analysing, this run still owns it and its timeout has not passed.</summary>
+        private async Task<bool> StillAnalysingAsync(UilmImportReviewDocument review, string runId, CancellationToken cancellationToken) =>
             !UilmImportReviewTimeout.HasTimedOut(review, UtcNow)
-            && await _reviewRepository.IsAnalysingAsync(review.ItemId, cancellationToken).ConfigureAwait(false);
+            && await _reviewRepository.IsAnalysingAsync(review.ItemId, runId, cancellationToken).ConfigureAwait(false);
 
         /// <summary>
-        /// The review was cancelled, replaced or timed out while this analysis ran: its rows go, a timed-out review is
-        /// stored as failed, and nobody is notified (C3, C5).
+        /// The review was cancelled, replaced, claimed by another run or timed out while this analysis ran: only this
+        /// run's rows go, a timed-out review is stored as failed, and nobody is notified (C3, C5; spec F2 C4, C5).
         /// </summary>
-        private async Task AbandonAsync(UilmImportReviewDocument review)
+        private async Task AbandonAsync(UilmImportReviewDocument review, string? runId)
         {
             await UilmImportReviewTimeout.ApplyAsync(review, UtcNow, _reviewRepository, CancellationToken.None).ConfigureAwait(false);
-            await _reviewRepository.DeleteRowsAsync(review.ItemId, CancellationToken.None).ConfigureAwait(false);
+            await DeleteOwnRowsAsync(review, runId).ConfigureAwait(false);
             LogAbandoned(_logger, review.ItemId);
         }
 
-        /// <summary><c>analysing -> failed</c> with the code and problems; the rows this run wrote are deleted, and only a review this run failed is notified.</summary>
-        private async Task FailAsync(UilmImportReviewDocument review, string code, IReadOnlyList<UilmImportProblem>? problems, CancellationToken cancellationToken)
+        /// <summary>The rows of this run; every row of the review when the run never claimed it (the claim itself failed).</summary>
+        private Task DeleteOwnRowsAsync(UilmImportReviewDocument review, string? runId) =>
+            runId is null
+                ? _reviewRepository.DeleteRowsAsync(review.ItemId, CancellationToken.None)
+                : _reviewRepository.DeleteRunRowsAsync(review.ItemId, runId, CancellationToken.None);
+
+        /// <summary>
+        /// <c>analysing -> failed</c> with the code and problems, while this run owns the review; the rows this run wrote are
+        /// deleted, and only a review this run failed is notified.
+        /// </summary>
+        private async Task FailAsync(UilmImportReviewDocument review, string? runId, string code, IReadOnlyList<UilmImportProblem>? problems, CancellationToken cancellationToken)
         {
             var now = UtcNow;
             if (UilmImportReviewTimeout.HasTimedOut(review, now))
             {
                 // Past its timeout the review failed with ANALYSIS_TIMED_OUT, whatever this run found.
-                await AbandonAsync(review).ConfigureAwait(false);
+                await AbandonAsync(review, runId).ConfigureAwait(false);
                 return;
             }
 
-            var failed = await _reviewRepository.TryMarkFailedAsync(review.ItemId, code, problems, now, now.Add(UilmImportLimits.ReviewLifetime), cancellationToken).ConfigureAwait(false);
-            await _reviewRepository.DeleteRowsAsync(review.ItemId, CancellationToken.None).ConfigureAwait(false);
+            var failed = await _reviewRepository.TryMarkFailedAsync(review.ItemId, code, problems, now, now.Add(UilmImportLimits.ReviewLifetime), runId, cancellationToken).ConfigureAwait(false);
+            await DeleteOwnRowsAsync(review, runId).ConfigureAwait(false);
             if (!failed)
             {
                 LogAbandoned(_logger, review.ItemId);
@@ -214,9 +242,10 @@ namespace Localization.DomainService.Services.Import
             }
         }
 
-        private static UilmImportReviewKeyDocument ToDocument(string reviewId, UilmImportAnalyzedRow row, DateTime expiresAt) => new()
+        private static UilmImportReviewKeyDocument ToDocument(string reviewId, string runId, UilmImportAnalyzedRow row, DateTime expiresAt) => new()
         {
             ReviewId = reviewId,
+            RunId = runId,
             RowIndex = row.Row.RowIndex,
             ModuleName = row.Row.ModuleName,
             ModuleId = row.ModuleId,

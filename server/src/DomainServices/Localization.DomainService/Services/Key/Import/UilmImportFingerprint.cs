@@ -97,7 +97,7 @@ namespace Localization.DomainService.Services.Import
             var after = int.MinValue;
             while (true)
             {
-                var page = await reviewRepository.GetRowsAfterAsync(review.ItemId, ReviewedStatuses, after, UilmImportLimits.LookupChunkSize, identityOnly: true, cancellationToken).ConfigureAwait(false);
+                var page = await reviewRepository.GetRowsAfterAsync(review.ItemId, review.AnalysisRunId, ReviewedStatuses, after, UilmImportLimits.LookupChunkSize, identityOnly: true, cancellationToken).ConfigureAwait(false);
                 if (page.Count == 0)
                 {
                     break;

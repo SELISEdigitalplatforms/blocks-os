@@ -31,19 +31,25 @@ namespace Localization.DomainService.Services.Import
         /// <summary>
         /// Parses the file named <paramref name="fileName"/> from <paramref name="stream"/>, which is read to its end unless
         /// refused. An XLF file needs its review's <paramref name="xlf"/> options (<c>XLF_REVIEW_REQUIRED</c> without them).
+        /// With <paramref name="projectCultures"/> (matched case-insensitively), a JSON, CSV or XLSX culture the project
+        /// does not have gets no resource in any row and is listed once in <see cref="ParsedImportFile.SkippedCultures"/>;
+        /// null keeps every culture.
         /// </summary>
-        public static async Task<ParsedImportFile> ParseAsync(Stream stream, string? fileName, CancellationToken cancellationToken = default, UilmImportXlfOptions? xlf = null)
+        public static async Task<ParsedImportFile> ParseAsync(
+            Stream stream, string? fileName, CancellationToken cancellationToken = default, UilmImportXlfOptions? xlf = null,
+            IReadOnlyCollection<string>? projectCultures = null)
         {
             ArgumentNullException.ThrowIfNull(stream);
             var format = UilmImportAnalyzer.FormatOf(fileName)
                 ?? throw new UilmImportException(UilmImportErrorCodes.UnsupportedFileType, 400);
 
+            var cultures = new CultureFilter(projectCultures);
             var rows = format switch
             {
-                UilmImportAnalyzer.FormatJson => await ParseJsonAsync(stream, cancellationToken).ConfigureAwait(false),
-                UilmImportAnalyzer.FormatCsv => await ParseCsvAsync(stream, cancellationToken).ConfigureAwait(false),
+                UilmImportAnalyzer.FormatJson => await ParseJsonAsync(stream, cultures, cancellationToken).ConfigureAwait(false),
+                UilmImportAnalyzer.FormatCsv => await ParseCsvAsync(stream, cultures, cancellationToken).ConfigureAwait(false),
                 UilmImportAnalyzer.FormatXlf => await ParseXlfAsync(stream, xlf, cancellationToken).ConfigureAwait(false),
-                _ => await ParseXlsxAsync(stream, cancellationToken).ConfigureAwait(false),
+                _ => await ParseXlsxAsync(stream, cultures, cancellationToken).ConfigureAwait(false),
             };
 
             if (rows.Count == 0)
@@ -56,7 +62,82 @@ namespace Localization.DomainService.Services.Import
                 Format = format,
                 Rows = rows,
                 Xlf = format == UilmImportAnalyzer.FormatXlf ? xlf!.Settings : null,
+                SkippedCultures = cultures.Skipped,
             };
+        }
+
+        /// <summary>The refusal text of a CSV or XLSX header with more than <see cref="UilmImportLimits.MaxHeaderColumns"/> columns.</summary>
+        internal static string TooManyColumnsMessage { get; } = string.Create(
+            CultureInfo.InvariantCulture, $"The file has more than {UilmImportLimits.MaxHeaderColumns} columns.");
+
+        /// <summary>The refusal text of a CSV or XLSX header with more than <see cref="UilmImportLimits.MaxCultureColumns"/> culture columns.</summary>
+        internal static string TooManyCultureColumnsMessage { get; } = string.Create(
+            CultureInfo.InvariantCulture, $"The file has more than {UilmImportLimits.MaxCultureColumns} language columns.");
+
+        /// <summary>The refusal text of a JSON file that names more than <see cref="UilmImportLimits.MaxCultureColumns"/> cultures.</summary>
+        internal static string TooManyCulturesMessage { get; } = string.Create(
+            CultureInfo.InvariantCulture, $"The file names more than {UilmImportLimits.MaxCultureColumns} languages.");
+
+        /// <summary>
+        /// Which cultures a parse keeps: all of them without project cultures, otherwise only the project's (case-insensitive).
+        /// Collects the skipped names (ordinal-distinct, as the analysis lists unknown cultures) and counts the distinct
+        /// cultures a JSON file names.
+        /// </summary>
+        private sealed class CultureFilter
+        {
+            private readonly HashSet<string>? _project;
+            private readonly HashSet<string> _skipped = new(StringComparer.Ordinal);
+            private readonly List<string> _skippedInOrder = new();
+            private readonly HashSet<string> _named = new(StringComparer.OrdinalIgnoreCase);
+
+            public CultureFilter(IReadOnlyCollection<string>? projectCultures)
+            {
+                if (projectCultures is not null)
+                {
+                    _project = new HashSet<string>(projectCultures.Where(c => !string.IsNullOrWhiteSpace(c)), StringComparer.OrdinalIgnoreCase);
+                }
+            }
+
+            public IReadOnlyList<string> Skipped => _skippedInOrder;
+
+            /// <summary>True when the culture's values are read; otherwise a non-blank name is recorded as skipped.</summary>
+            public bool Keep(string culture)
+            {
+                if (_project is null || _project.Contains(culture))
+                {
+                    return true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(culture) && _skippedInOrder.Count < UilmImportLimits.MaxCultureColumns && _skipped.Add(culture))
+                {
+                    _skippedInOrder.Add(culture);
+                }
+                return false;
+            }
+
+            /// <summary>Counts a culture a JSON item names; <c>INVALID_FILE</c> at the first one past the limit.</summary>
+            public void Name(string culture, int rowIndex)
+            {
+                if (!string.IsNullOrWhiteSpace(culture) && _named.Add(culture) && _named.Count > UilmImportLimits.MaxCultureColumns)
+                {
+                    throw Invalid(rowIndex, TooManyCulturesMessage);
+                }
+            }
+        }
+
+        /// <summary>The culture columns of a CSV or XLSX header: those that are read, and every one (for the blank-row rule).</summary>
+        private sealed record HeaderCultures(List<(string Culture, string? LengthColumn)> Kept, List<string> All);
+
+        /// <summary>
+        /// Refuses a header with more than <see cref="UilmImportLimits.MaxHeaderColumns"/> distinct columns or more than
+        /// <see cref="UilmImportLimits.MaxCultureColumns"/> culture columns (problem row 0), before any data row is read.
+        /// </summary>
+        private static void GuardHeaderSize(int distinctColumns)
+        {
+            if (distinctColumns > UilmImportLimits.MaxHeaderColumns)
+            {
+                throw Invalid(0, TooManyColumnsMessage);
+            }
         }
 
         private static UilmImportException Invalid(string code, List<UilmImportProblem> problems) =>
@@ -74,7 +155,7 @@ namespace Localization.DomainService.Services.Import
         /// <see cref="UilmImportLimits.MaxKeyRows"/> + 1 without reading further; invalid JSON anywhere, a root that is
         /// not an array, or content after it is <c>INVALID_FILE</c> with the earlier messages.
         /// </summary>
-        private static async Task<List<ParsedImportRow>> ParseJsonAsync(Stream stream, CancellationToken cancellationToken)
+        private static async Task<List<ParsedImportRow>> ParseJsonAsync(Stream stream, CultureFilter cultures, CancellationToken cancellationToken)
         {
             using var text = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 81920, leaveOpen: true);
             using var reader = new JsonTextReader(text)
@@ -112,7 +193,7 @@ namespace Localization.DomainService.Services.Import
                         continue;
                     }
 
-                    rows.Add(JsonRow(item, rowIndex, problems));
+                    rows.Add(JsonRow(item, rowIndex, problems, cultures));
                 }
 
                 if (reader.TokenType != JsonToken.EndArray)
@@ -145,7 +226,7 @@ namespace Localization.DomainService.Services.Import
             }
         }
 
-        private static ParsedImportRow JsonRow(JObject item, int rowIndex, List<UilmImportProblem> problems) => new()
+        private static ParsedImportRow JsonRow(JObject item, int rowIndex, List<UilmImportProblem> problems, CultureFilter cultures) => new()
         {
             RowIndex = rowIndex,
             ItemId = Text(Property(item, "_id")),
@@ -156,11 +237,14 @@ namespace Localization.DomainService.Services.Import
                 ? routes.Select(Text).Where(r => r is not null).Select(r => r!).ToList()
                 : null,
             IsPartiallyTranslated = Boolean(Property(item, UilmImportAnalyzer.IsPartiallyTranslatedColumn)),
-            Resources = ParseJsonResources(item, rowIndex, problems),
+            Resources = ParseJsonResources(item, rowIndex, problems, cultures),
         };
 
-        /// <summary>The Resources of one JSON key; a malformed value adds a problem for the row.</summary>
-        private static List<ParsedImportResource> ParseJsonResources(JObject item, int rowIndex, List<UilmImportProblem> problems)
+        /// <summary>
+        /// The Resources of one JSON key; a malformed value adds a problem for the row. A culture the project does not have
+        /// is left out (and listed as skipped); the 201st distinct culture of the file refuses it.
+        /// </summary>
+        private static List<ParsedImportResource> ParseJsonResources(JObject item, int rowIndex, List<UilmImportProblem> problems, CultureFilter cultures)
         {
             var resources = new List<ParsedImportResource>();
             var resourcesToken = Property(item, "Resources");
@@ -183,9 +267,16 @@ namespace Localization.DomainService.Services.Import
                     break;
                 }
 
+                var culture = Text(Property(resource, "Culture"))?.Trim() ?? string.Empty;
+                cultures.Name(culture, rowIndex);
+                if (!cultures.Keep(culture))
+                {
+                    continue;
+                }
+
                 resources.Add(new ParsedImportResource
                 {
-                    Culture = Text(Property(resource, "Culture"))?.Trim() ?? string.Empty,
+                    Culture = culture,
                     Value = Text(Property(resource, "Value")),
                     CharacterLength = Integer(Property(resource, "CharacterLength")),
                 });
@@ -222,7 +313,7 @@ namespace Localization.DomainService.Services.Import
 
         // ---------------------------------------------------------------- CSV
 
-        private static async Task<List<ParsedImportRow>> ParseCsvAsync(Stream stream, CancellationToken cancellationToken)
+        private static async Task<List<ParsedImportRow>> ParseCsvAsync(Stream stream, CultureFilter cultureFilter, CancellationToken cancellationToken)
         {
             var config = new CsvConfiguration(CultureInfo.InvariantCulture)
             {
@@ -252,10 +343,14 @@ namespace Localization.DomainService.Services.Import
                     .Select(h => h!)
                     .ToList();
 
+                GuardHeaderSize(headers.Distinct(StringComparer.Ordinal).Count());
                 RequireColumns(headers);
 
                 var hasPartialFlag = headers.Contains(UilmImportAnalyzer.IsPartiallyTranslatedColumn, StringComparer.Ordinal);
-                var cultures = CultureColumns(headers);
+                var cultures = CultureColumns(headers, cultureFilter).Kept;
+
+                // A field the CSV export escaped ('=…) is read back without its apostrophe (spec A6).
+                string? Field(string name) => UnescapeInjection(csv.GetField(name));
 
                 var rowIndex = 0;
                 while (await csv.ReadAsync().ConfigureAwait(false))
@@ -273,19 +368,19 @@ namespace Localization.DomainService.Services.Import
                         resources.Add(new ParsedImportResource
                         {
                             Culture = culture,
-                            Value = csv.GetField(culture),
-                            CharacterLength = lengthColumn is not null && int.TryParse(csv.GetField(lengthColumn), NumberStyles.Integer, CultureInfo.InvariantCulture, out var length) ? length : null,
+                            Value = Field(culture),
+                            CharacterLength = lengthColumn is not null && int.TryParse(Field(lengthColumn), NumberStyles.Integer, CultureInfo.InvariantCulture, out var length) ? length : null,
                         });
                     }
 
                     rows.Add(new ParsedImportRow
                     {
                         RowIndex = rowIndex,
-                        ItemId = csv.GetField(UilmImportAnalyzer.ItemIdColumn),
-                        ModuleId = csv.GetField(UilmImportAnalyzer.ModuleIdColumn),
-                        ModuleName = csv.GetField(UilmImportAnalyzer.ModuleColumn),
-                        KeyName = csv.GetField(UilmImportAnalyzer.KeyNameColumn),
-                        IsPartiallyTranslated = hasPartialFlag ? ParseBoolean(csv.GetField(UilmImportAnalyzer.IsPartiallyTranslatedColumn)) : null,
+                        ItemId = Field(UilmImportAnalyzer.ItemIdColumn),
+                        ModuleId = Field(UilmImportAnalyzer.ModuleIdColumn),
+                        ModuleName = Field(UilmImportAnalyzer.ModuleColumn),
+                        KeyName = Field(UilmImportAnalyzer.KeyNameColumn),
+                        IsPartiallyTranslated = hasPartialFlag ? ParseBoolean(Field(UilmImportAnalyzer.IsPartiallyTranslatedColumn)) : null,
                         Resources = resources,
                     });
                 }
@@ -314,26 +409,59 @@ namespace Localization.DomainService.Services.Import
             }
         }
 
-        /// <summary>Each culture column, with its <c>&lt;culture&gt;_CharacterLength</c> column when there is one.</summary>
-        private static List<(string Culture, string? LengthColumn)> CultureColumns(IReadOnlyCollection<string> headers)
+        /// <summary>
+        /// Each culture column, with its <c>&lt;culture&gt;_CharacterLength</c> column when there is one: one
+        /// case-insensitive lookup per culture, the first matching header winning. <c>INVALID_FILE</c> with more than
+        /// <see cref="UilmImportLimits.MaxCultureColumns"/> culture columns. Only the cultures
+        /// <paramref name="filter"/> keeps are read; every culture is in <see cref="HeaderCultures.All"/>.
+        /// </summary>
+        private static HeaderCultures CultureColumns(IReadOnlyCollection<string> headers, CultureFilter filter)
         {
-            var cultures = new List<(string, string?)>();
+            var all = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var lengthColumns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var header in headers)
             {
+                if (header.EndsWith(UilmImportAnalyzer.CharacterLengthSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    lengthColumns.TryAdd(header, header);
+                }
+
                 if (_systemColumns.Contains(header) || header.EndsWith(UilmImportAnalyzer.CharacterLengthSuffix, StringComparison.OrdinalIgnoreCase) || !seen.Add(header))
                 {
                     continue;
                 }
 
-                cultures.Add((header, headers.FirstOrDefault(h => h.Equals(header + UilmImportAnalyzer.CharacterLengthSuffix, StringComparison.OrdinalIgnoreCase))));
+                all.Add(header);
+                if (all.Count > UilmImportLimits.MaxCultureColumns)
+                {
+                    throw Invalid(0, TooManyCultureColumnsMessage);
+                }
             }
 
-            return cultures;
+            var kept = new List<(string, string?)>(all.Count);
+            foreach (var culture in all)
+            {
+                if (filter.Keep(culture))
+                {
+                    kept.Add((culture, lengthColumns.GetValueOrDefault(culture + UilmImportAnalyzer.CharacterLengthSuffix)));
+                }
+            }
+
+            return new HeaderCultures(kept, all);
         }
 
-        private static bool IsBlankRow(ParsedImportRow row) =>
-            string.IsNullOrEmpty(row.ItemId) && string.IsNullOrEmpty(row.ModuleId) && string.IsNullOrEmpty(row.ModuleName)
-            && string.IsNullOrEmpty(row.KeyName) && row.Resources.TrueForAll(x => string.IsNullOrEmpty(x.Value));
+        /// <summary>The characters a spreadsheet may read as the start of a formula (CsvHelper's injection characters).</summary>
+        private static readonly char[] _injectionCharacters = { '=', '@', '+', '-', '\t', '\r' };
+
+        /// <summary>
+        /// A CSV field without the one leading <c>'</c> the export adds before an injection character
+        /// (<c>InjectionOptions.Escape</c>), so an exported file imports back to the stored values.
+        /// </summary>
+        internal static string? UnescapeInjection(string? field) =>
+            field is { Length: > 1 } && field[0] == '\'' && Array.IndexOf(_injectionCharacters, field[1]) >= 0
+                ? field[1..]
+                : field;
+
     }
 }

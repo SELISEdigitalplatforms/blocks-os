@@ -45,7 +45,6 @@ namespace Localization.DomainService.Repositories
         Task<long> DeleteOldUilmFiles(List<UilmFile> uilmfiles);
         /// <summary>The module/language row to serve: the highest <c>Version</c> wins, legacy rows (no version) last.</summary>
         Task<UilmFile> GetUilmFile(GetUilmFileRequest request);
-        Task<UilmFile> GetUilmFile(GetUilmFileRequestForClient request);
         /// <summary>
         /// For each module/language matching the optional exact filters, the row <see cref="GetUilmFile(GetUilmFileRequest)"/>
         /// would serve, without its content, with its file's state in the <c>UilmStoredFiles</c> ledger. Unsorted.
@@ -223,7 +222,8 @@ namespace Localization.DomainService.Repositories
         /// pair's module with another pair's name. Queried <see cref="Services.Import.UilmImportLimits.LookupChunkSize"/>
         /// pairs at a time, each query an <c>$or</c> of <c>{ ModuleId, KeyName: { $in } }</c> per module, with only the
         /// fields the import compares and the timeline keeps: ItemId, ModuleId, KeyName, Resources, Routes,
-        /// IsPartiallyTranslated, CreateDate and LastUpdateDate.
+        /// IsPartiallyTranslated, CreateDate, LastUpdateDate, and GlossaryIds and GlossaryViolations (the glossary matcher
+        /// needs the key's glossaries; GlossaryIds is never written by an import).
         /// </summary>
         Task<List<BlocksLanguageKey>> GetKeysForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs);
 
@@ -234,11 +234,13 @@ namespace Localization.DomainService.Repositories
         Task<List<BlocksLanguageKey>> GetKeyVersionsForImportAsync(IReadOnlyCollection<(string ModuleId, string KeyName)> pairs);
 
         /// <summary>
-        /// The update of one chunk of imported keys, in one unordered bulk write: by ItemId, upserting, setting the same
-        /// fields as <see cref="UpdateUilmResourceKeys"/> (GlossaryViolations only when not null). Returns the modified
-        /// count. An empty list makes no database call.
+        /// The guarded update of one chunk of imported keys (spec F6), in one unordered bulk write: by ItemId and only while
+        /// the stored LastUpdateDate is still the expected one, never upserting, setting Resources, ModuleId, KeyName,
+        /// LastUpdateDate, IsPartiallyTranslated and GlossaryViolations (only when not null). Returns the ids that were not
+        /// updated (changed meanwhile, or deleted); empty when every key was written, which costs no extra call. An empty
+        /// list makes no database call.
         /// </summary>
-        Task<long> UpdateImportedKeysAsync(IReadOnlyCollection<BlocksLanguageKey> keys);
+        Task<IReadOnlyList<string>> UpdateImportedKeysAsync(IReadOnlyCollection<ImportedKeyUpdate> updates);
 
         /// <summary>
         /// Sets NumberOfKeys of the given modules as <see cref="UpdateKeysCountOfAppAsync"/> does for each of them, with
