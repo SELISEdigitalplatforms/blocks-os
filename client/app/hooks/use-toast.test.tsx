@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui-kits/toaster/toast";
+import { Toaster } from "@/components/ui-kits/toaster/toaster";
 import { setBillingUpgradeNavigator, SUBSCRIPTION_USAGE_PATH } from "@/lib/billing-refusal";
 import {
   reducer,
@@ -182,6 +183,27 @@ describe("toast helpers", () => {
     await waitFor(() => expect(result.current.toasts[0]?.action).toBeDefined());
     render(<>{result.current.toasts[0]?.description}</>);
     expect(screen.getByText(reason)).toBeTruthy();
+  });
+
+  it("keeps a billing refusal on screen for 15 seconds, and other errors for 5", () => {
+    vi.useFakeTimers();
+    try {
+      render(<Toaster />);
+      const isShown = () => screen.queryByRole("button", { name: "Upgrade plan" }) !== null;
+      act(() => showErrorToast({ errors: { billing: "Your Free plan allows 3 members." } }));
+      act(() => vi.advanceTimersByTime(14_000));
+      expect(isShown()).toBe(true);
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(isShown()).toBe(false);
+
+      act(() => showErrorToast({ title: "Not saved", errors: { name: "taken" } }));
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(screen.queryByText("Not saved")).not.toBeNull();
+      act(() => vi.advanceTimersByTime(1_500));
+      expect(screen.queryByText("Not saved")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("showErrorToast adds no button for other errors", async () => {
