@@ -3,7 +3,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/render";
 vi.mock("@/modules/logic/proxy/services", async () => ({
-  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service")).mockProxyService,
+  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service"))
+    .mockProxyService,
 }));
 
 import { proxyService } from "@/modules/logic/proxy/services";
@@ -65,6 +66,25 @@ describe("ProxyTestTab", () => {
     );
     expect(await screen.findByText("200")).toBeTruthy();
     expect(screen.getByText("OK")).toBeTruthy();
+  });
+
+  it("keeps the dark red of a 5xx status on its light badge, also in the dark theme (os#614 C3)", async () => {
+    testSpy.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      statusText: "Bad Gateway",
+      latencyMs: 18,
+      meta: "",
+      responseBody: "",
+      responseBodyBytes: 0,
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<ProxyTestTab proxy={stripe()} />);
+    await user.click(screen.getByRole("button", { name: /send test request/i }));
+
+    const status = await screen.findByText("502");
+    expect(status.className).toContain("text-red-700");
+    expect(status.className).not.toContain("dark:");
   });
 
   it("requires a route parameter before it will send", async () => {

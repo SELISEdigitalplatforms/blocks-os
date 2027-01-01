@@ -114,6 +114,24 @@ describe("CertificatesPill", () => {
     ).toBeTruthy();
   });
 
+  it("shows an expired row in both reds, a lighter one for the dark theme, and an expiring row in amber (os#614)", async () => {
+    renderPill([townsquare, clubmart]);
+    await userEvent.click(screen.getByRole("button", { name: "2 certificates need attention" }));
+
+    const rows = within(
+      screen.getByRole("dialog", { name: "Certificates that need attention" }),
+    ).getAllByRole("listitem");
+    const expired = within(rows[0]).getByText("Expired on Dec 2, 2026");
+    expect(expired.className).toContain("text-red-800");
+    expect(expired.className).toContain("dark:text-red-400");
+    const expiredIcon = rows[0].querySelector("svg")?.getAttribute("class");
+    expect(expiredIcon).toContain("text-red-800");
+    expect(expiredIcon).toContain("dark:text-red-400");
+    const expiring = within(rows[1]).getByText("Expires in 4 days, on Dec 14, 2026");
+    expect(expiring.className).toContain("text-warning-700");
+    expect(expiring.className).not.toContain("dark:");
+  });
+
   it("uses the singular note for one certificate", async () => {
     renderPill([townsquare]);
     await userEvent.click(screen.getByRole("button", { name: "1 certificate needs attention" }));

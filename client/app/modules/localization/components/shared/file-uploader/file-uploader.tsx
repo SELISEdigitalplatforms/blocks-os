@@ -327,7 +327,7 @@ export const FileUploaderItem = forwardRef<
         <RemoveIcon
           className={cn(
             "h-4 w-4 duration-200 ease-in-out",
-            disabled ? "" : "hover:stroke-destructive",
+            disabled ? "" : "hover:text-destructive",
           )}
         />
       </button>

@@ -5,7 +5,8 @@ import { renderWithProviders } from "@/modules/logic/test-utils/test-providers/r
 import { PROXY_MOCK_DATA, PROXY_MOCK_EXECUTION_LOGS } from "@/modules/logic/proxy/constants";
 
 vi.mock("@/modules/logic/proxy/services", async () => ({
-  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service")).mockProxyService,
+  proxyService: (await import("@/modules/logic/proxy/test-support/mock-proxy-service"))
+    .mockProxyService,
 }));
 
 import { proxyService } from "@/modules/logic/proxy/services";
@@ -123,5 +124,45 @@ describe("ProxyLogsTab", () => {
     expect(screen.queryByRole("button", { name: "All" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Live" })).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "TIME" })).toBeNull();
+  });
+  describe("red texts in the dark theme (os#614)", () => {
+    const stripeCharge = PROXY_MOCK_EXECUTION_LOGS.find((log) => log.status === 502)!;
+
+    const openFailedCall = async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<ProxyLogsTab proxy={PROXY_MOCK_DATA[0]} active={true} />);
+      expect(await screen.findByText("3 of 3 requests")).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "5xx" }));
+      expect(await screen.findByText("1 of 3 requests")).toBeTruthy();
+      return user;
+    };
+
+    it("keeps the dark red of a 5xx status and adds a lighter one for the dark theme", async () => {
+      await openFailedCall();
+      const status = screen.getByText("502");
+      expect(status.className).toContain("text-red-700");
+      expect(status.className).toContain("dark:text-red-400");
+    });
+
+    it("shows the error text of a failed call in both reds", async () => {
+      vi.spyOn(proxyService, "getExecution").mockResolvedValue({
+        ...stripeCharge,
+        errorMessage: "Upstream refused the call",
+      });
+      const user = await openFailedCall();
+      await user.click(screen.getByText(stripeCharge.path));
+      const error = await screen.findByText("Upstream refused the call");
+      expect(error.className).toContain("text-red-700");
+      expect(error.className).toContain("dark:text-red-400");
+    });
+
+    it("shows a failed detail load in both reds", async () => {
+      vi.spyOn(proxyService, "getExecution").mockRejectedValue(new Error("offline"));
+      const user = await openFailedCall();
+      await user.click(screen.getByText(stripeCharge.path));
+      const failed = await screen.findByText("Failed to load the call details.");
+      expect(failed.className).toContain("text-red-700");
+      expect(failed.className).toContain("dark:text-red-400");
+    });
   });
 });

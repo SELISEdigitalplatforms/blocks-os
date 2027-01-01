@@ -28,7 +28,10 @@ export interface RowLocation {
 }
 
 const PULSE_TONE_CLASS = { amber: "bg-warning-300", red: "bg-red-200" } as const;
-const ROW_TEXT_TONE_CLASS = { amber: "text-warning-700", red: "text-red-800" } as const;
+const ROW_TEXT_TONE_CLASS = {
+  amber: "text-warning-700",
+  red: "text-red-800 dark:text-red-400",
+} as const;
 
 interface CertificatesPillProps {
   items: IDomainCertificateItem[];
