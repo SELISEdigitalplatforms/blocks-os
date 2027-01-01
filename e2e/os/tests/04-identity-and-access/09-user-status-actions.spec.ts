@@ -284,6 +284,8 @@ test.describe("#760 user status actions (⋮ menu)", () => {
     const loaded = await openUserDetail(page, target.id);
     assertDummyTarget(loaded, target.email);
     expect(loaded.accountState).toBe("Active");
+    // Compare paths: the page writes its own organization choice into the query
+    // (`userOrgSelection`) once the user has loaded, before or after this line.
     const detailUrl = page.url();
     await traffic.waitForQuiet();
 
@@ -327,7 +329,7 @@ test.describe("#760 user status actions (⋮ menu)", () => {
     ).toBeVisible({ timeout: 20_000 });
     await expect(dialog).toBeHidden();
     await expect(statusValue(page)).toHaveText(/^Inactive$/, { timeout: 20_000 });
-    expect(page.url()).toBe(detailUrl);
+    expect(new URL(page.url()).pathname).toBe(new URL(detailUrl).pathname);
     await traffic.waitForQuiet();
     expectSingleActionTraffic(traffic.since(mark), "deactivate", target.id);
 
@@ -397,7 +399,7 @@ test.describe("#760 user status actions (⋮ menu)", () => {
     ).toBeVisible({ timeout: 20_000 });
     await expect(activate).toBeHidden();
     await expect(statusValue(page)).toHaveText(/^Active$/, { timeout: 20_000 });
-    expect(page.url()).toBe(detailUrl);
+    expect(new URL(page.url()).pathname).toBe(new URL(detailUrl).pathname);
     await traffic.waitForQuiet();
     expectSingleActionTraffic(traffic.since(activateMark), "activate", target.id);
     await expectMenuItems(page, ["Reset Password", "Deactivate account"]);

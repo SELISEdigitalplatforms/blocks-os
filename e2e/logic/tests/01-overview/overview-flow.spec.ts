@@ -4,6 +4,9 @@ import { openEnvironment } from "../../support/navigation";
 import { readLogicProject } from "../../support/logic-project";
 import { ConsolePage, DashboardPage, SidebarComponent, TopbarComponent } from "../../po";
 
+/** The unread notification row highlight (genesis-os notification list). */
+const UNREAD_HIGHLIGHT = /(^|\s)bg-muted\/60(\s|$)/;
+
 test.describe("flow: Overview menu", () => {
   test("Overview page — console, topbar, sidebar navigation, Project Details, Core APIs", async ({
     page,
@@ -85,10 +88,12 @@ test.describe("flow: Overview menu", () => {
       // read row to unread".
       const initialClass = (await firstRow.getAttribute("class")) ?? "";
       await firstRow.hover();
-      if (initialClass.includes("bg-muted")) {
-        await expect(firstRow).not.toHaveClass(/bg-muted/, { timeout: 10_000 });
+      // The unread marker is `bg-muted/60`; a row with a link always carries `hover:bg-muted`
+      // (genesis-os notification list), which is not the unread marker.
+      if (UNREAD_HIGHLIGHT.test(initialClass)) {
+        await expect(firstRow).not.toHaveClass(UNREAD_HIGHLIGHT, { timeout: 10_000 });
       } else {
-        await expect(firstRow).not.toHaveClass(/bg-muted/, { timeout: 10_000 });
+        await expect(firstRow).not.toHaveClass(UNREAD_HIGHLIGHT, { timeout: 10_000 });
       }
       // If the popover is still open (no read-rows change closed it),
       // close it via an outside click on the page background.

@@ -150,16 +150,22 @@ test.describe("project access screen (#543)", () => {
         // The shared sidebar opens a group only while one of its pages is active: on the
         // dashboard "Secrets & Configs" is closed for everyone.
         const group = nav.getByRole("button", { name: "Secrets & Configs" });
-        await expect(nav.getByText("Overview", { exact: true })).toBeVisible({ timeout: 30_000 });
+        // Links, not their text: with the sidebar collapsed (layout-settings saved in the shared
+        // session by a narrow-viewport test) the text is zero-width and only the icon shows.
+        await expect(nav.getByRole("link", { name: "Overview", exact: true })).toBeVisible({
+          timeout: 30_000,
+        });
         await expect(group).toBeVisible();
-        await expect(nav.getByText("AI Credits", { exact: true })).toBeVisible();
+        await expect(nav.getByRole("link", { name: "AI Credits", exact: true })).toBeVisible();
         for (const hidden of ["My Services", "Users", "Roles", "Data Gateway", "Storage", "Logs"]) {
           await expect(nav.getByText(hidden, { exact: true })).toHaveCount(0);
         }
         // The group goes to its first entry the member may open.
         await group.click();
         await expect(page).toHaveURL(/\/secret-management\/secret/, { timeout: 30_000 });
-        await expect(nav.getByText("Secret", { exact: true })).toBeVisible({ timeout: 30_000 });
+        await expect(nav.getByRole("link", { name: "Secret", exact: true })).toBeVisible({
+          timeout: 30_000,
+        });
         for (const hidden of [
           "My Services",
           "OIDC",

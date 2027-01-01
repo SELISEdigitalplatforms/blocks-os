@@ -5,6 +5,9 @@ import { openEnvironment } from "../../support/navigation";
 import { dataDashboardReadyLocator } from "../../support/create-and-delete-project";
 import { dismissSessionConflictIfPresent } from "../../support/session-conflict";
 
+/** The unread notification row highlight (genesis-os notification list). */
+const UNREAD_HIGHLIGHT = /(^|\s)bg-muted\/60(\s|$)/;
+
 test.describe("flow: Overview menu", () => {
   test("Overview page — console, topbar, sidebar navigation, Project Details, Core APIs", async ({
     page,
@@ -147,8 +150,9 @@ test.describe("flow: Overview menu", () => {
       await expect(rows.first()).toBeVisible({ timeout: 10_000 });
       const firstRow = rows.first();
       await firstRow.hover();
-      // Hover-read clears the unread highlight.
-      await expect(firstRow).not.toHaveClass(/bg-muted/, { timeout: 10_000 });
+      // Hover-read clears the unread highlight (`bg-muted/60`). A row with a link always carries
+      // `hover:bg-muted` (genesis-os notification list), which is not the unread marker.
+      await expect(firstRow).not.toHaveClass(UNREAD_HIGHLIGHT, { timeout: 10_000 });
       if ((await page.getByText("Notifications", { exact: true }).count()) > 0) {
         await page.mouse.click(20, 20);
       }
