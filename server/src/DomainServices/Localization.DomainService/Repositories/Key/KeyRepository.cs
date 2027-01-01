@@ -915,6 +915,53 @@ namespace Localization.DomainService.Repositories
             return removed;
         }
 
+        public Task<List<UilmFile>> DeleteUilmFilesOfModuleAsync(string moduleName, DateTime publishedBefore) =>
+            DeleteUilmFilesMatchingAsync(Builders<UilmFile>.Filter.Eq(f => f.ModuleName, moduleName) & PublishedBefore(publishedBefore), limit: null);
+
+        public Task<List<UilmFile>> DeleteUilmFilesOfLanguageAsync(string language, DateTime publishedBefore) =>
+            DeleteUilmFilesMatchingAsync(Builders<UilmFile>.Filter.Eq(f => f.Language, language) & PublishedBefore(publishedBefore), limit: null);
+
+        public Task<List<UilmFile>> DeleteUilmFilesOfOtherModulesAsync(IReadOnlyCollection<string> moduleNames, int olderThanVersion, DateTime publishedBefore, int limit) =>
+            DeleteUilmFilesMatchingAsync(OfOtherModules(moduleNames, olderThanVersion, publishedBefore), limit);
+
+        public Task<long> CountUilmFilesOfOtherModulesAsync(IReadOnlyCollection<string> moduleNames, int olderThanVersion, DateTime publishedBefore) =>
+            UilmFiles().CountDocumentsAsync(OfOtherModules(moduleNames, olderThanVersion, publishedBefore));
+
+        private static FilterDefinition<UilmFile> OfOtherModules(IReadOnlyCollection<string> moduleNames, int olderThanVersion, DateTime publishedBefore) =>
+            Builders<UilmFile>.Filter.Nin(f => f.ModuleName, moduleNames) & OlderThan(olderThanVersion) & PublishedBefore(publishedBefore);
+
+        /// <summary>Legacy rows have no <c>PublishedAt</c>; they always match.</summary>
+        private static FilterDefinition<UilmFile> PublishedBefore(DateTime publishedBefore) =>
+            Builders<UilmFile>.Filter.Eq(f => f.PublishedAt, null) | Builders<UilmFile>.Filter.Lt(f => f.PublishedAt, publishedBefore);
+
+        private const int RemovedRowBatchSize = 10_000;
+
+        private static readonly ProjectionDefinition<UilmFile> _removedRowProjection = Builders<UilmFile>.Projection
+            .Include(f => f.Id).Include(f => f.ModuleName).Include(f => f.Language).Include(f => f.FileId);
+
+        /// <summary>
+        /// One find (ids only) and one deleteMany with the same filter plus the ids read, so a row a concurrent publish
+        /// replaced after the read no longer matches and stays. Only when fewer rows were deleted than read does one
+        /// more find tell which rows stayed; they are not returned.
+        /// </summary>
+        private async Task<List<UilmFile>> DeleteUilmFilesMatchingAsync(FilterDefinition<UilmFile> filter, int? limit)
+        {
+            var collection = UilmFiles();
+            // One batch holds a whole page (the projected rows are small), so a page is one find without a getMore.
+            var find = collection.Find(filter, new FindOptions { BatchSize = limit ?? RemovedRowBatchSize }).Project<UilmFile>(_removedRowProjection);
+            if (limit != null) find = find.Sort(Builders<UilmFile>.Sort.Ascending(f => f.Id)).Limit(limit);
+            var candidates = await find.ToListAsync().ConfigureAwait(false);
+            if (candidates.Count == 0) return candidates;
+
+            var ids = candidates.Select(c => c.Id).ToList();
+            var result = await collection.DeleteManyAsync(filter & Builders<UilmFile>.Filter.In(f => f.Id, ids)).ConfigureAwait(false);
+            if (result.DeletedCount == candidates.Count) return candidates;
+
+            var kept = (await collection.Find(Builders<UilmFile>.Filter.In(f => f.Id, ids)).Project(f => f.Id).ToListAsync().ConfigureAwait(false))
+                .ToHashSet(StringComparer.Ordinal);
+            return candidates.Where(c => !kept.Contains(c.Id)).ToList();
+        }
+
         public async Task<bool> ConfirmUilmFilePointerVersionAsync(string pointerId, int version)
         {
             var result = await UilmFiles().UpdateOneAsync(

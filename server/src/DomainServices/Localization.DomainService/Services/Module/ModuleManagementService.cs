@@ -1,5 +1,6 @@
 using Blocks.Genesis;
 using Localization.DomainService.Repositories;
+using Localization.DomainService.Services.UilmStorage;
 using Localization.DomainService.Shared;
 using Localization.DomainService.Shared.Utilities;
 using FluentValidation;
@@ -20,9 +21,17 @@ namespace Localization.DomainService.Services
         private readonly IGlossaryChangeNotifier? _glossaryChangeNotifier;
         private readonly ILocalizationUniquenessRepository? _uniquenessRepository;
         private readonly IGlossaryHistoryRecorder? _glossaryHistoryRecorder;
+        private readonly IUilmPublishedFileCleaner? _publishedFileCleaner;
 
         private const string ItemIdErrorKey = "ItemId";
         private const string TargetModuleIdErrorKey = "TargetModuleId";
+
+        /// <summary>The most move or delete rounds a module delete runs before it gives up on keys still arriving.</summary>
+        public const int DeleteModuleRounds = 3;
+
+        public const string ModuleHasKeysMessage = "Module has keys. Please delete or move all keys to another module before deleting it.";
+        public const string KeysAddedDuringDeleteMessage = "Keys were added to this module while it was being deleted. The keys found so far were moved or deleted. Try again.";
+        public const string ModuleNotFoundMessage = "Module not found";
 
         public ModuleManagementService(IValidator<Module> validator,
                                       IModuleRepository moduleRepository,
@@ -33,7 +42,8 @@ namespace Localization.DomainService.Services
                                       IKeyTimelineRepository keyTimelineRepository,
                                       IGlossaryChangeNotifier? glossaryChangeNotifier = null,
                                       ILocalizationUniquenessRepository? uniquenessRepository = null,
-                                      IGlossaryHistoryRecorder? glossaryHistoryRecorder = null)
+                                      IGlossaryHistoryRecorder? glossaryHistoryRecorder = null,
+                                      IUilmPublishedFileCleaner? publishedFileCleaner = null)
         {
             _validator = validator;
             _moduleRepository = moduleRepository;
@@ -45,6 +55,7 @@ namespace Localization.DomainService.Services
             _glossaryChangeNotifier = glossaryChangeNotifier;
             _uniquenessRepository = uniquenessRepository;
             _glossaryHistoryRecorder = glossaryHistoryRecorder;
+            _publishedFileCleaner = publishedFileCleaner;
         }
 
         public async Task<ApiResponse> SaveModuleAsync(SaveModuleRequest module)
@@ -135,23 +146,25 @@ namespace Localization.DomainService.Services
             {
                 var module = await _moduleRepository.GetByIdAsync(request.ItemId);
                 if (module == null)
-                    return DeleteModuleFailure(ItemIdErrorKey, "Module not found");
+                    return DeleteModuleFailure(ItemIdErrorKey, ModuleNotFoundMessage);
 
+                BlocksLanguageModule? targetModule = null;
                 if (isMove)
                 {
-                    var moveError = await MoveAllKeysAsync(request.ItemId, request.TargetModuleId!);
-                    if (moveError != null)
-                        return DeleteModuleFailure(TargetModuleIdErrorKey, moveError);
+                    targetModule = await _moduleRepository.GetByIdAsync(request.TargetModuleId!).ConfigureAwait(false);
+                    if (targetModule == null)
+                        return DeleteModuleFailure(TargetModuleIdErrorKey, "Target module not found");
                 }
 
-                if (request.DeleteKeys)
-                    await DeleteAllKeysAsync(request.ItemId);
+                var emptyError = await EmptyModuleAsync(request, targetModule).ConfigureAwait(false);
+                if (emptyError != null)
+                    return emptyError;
 
-                if (await _keyRepository.HasKeysInModuleAsync(request.ItemId))
-                    return DeleteModuleFailure(ItemIdErrorKey, "Module has keys. Please delete or move all keys to another module before deleting it.");
-
+                // Files published from now on (a module re-created with the same name) are kept.
+                var publishedBefore = DateTime.UtcNow;
                 await _moduleRepository.DeleteAsync(request.ItemId);
                 await DetachDeletedModuleAsync(request.ItemId, isMove ? request.TargetModuleId : null);
+                await RemovePublishedFilesAsync(request.ItemId, module.ModuleName, publishedBefore).ConfigureAwait(false);
                 return new BaseMutationResponse { IsSuccess = true };
             }
             catch (Exception ex) when (DuplicateKeyRetry.IsDuplicateKey(ex))
@@ -170,6 +183,65 @@ namespace Localization.DomainService.Services
                 return DeleteModuleFailure("Error", "An unexpected error occurred");
             }
         }
+
+        /// <summary>
+        /// Moves or deletes the module's keys in rounds until none is left: a key saved into the module while a round
+        /// runs is picked up by the next round, up to <see cref="DeleteModuleRounds"/>. Without either option, any key
+        /// refuses the delete. Returns the failure to answer, or null when the module is empty. Earlier rounds stay applied.
+        /// </summary>
+        private async Task<BaseMutationResponse?> EmptyModuleAsync(DeleteModuleRequest request, BlocksLanguageModule? targetModule)
+        {
+            for (var round = 1; ; round++)
+            {
+                if (targetModule != null)
+                {
+                    var moveError = await MoveAllKeysAsync(request.ItemId, request.TargetModuleId!, targetModule).ConfigureAwait(false);
+                    if (moveError != null)
+                        return DeleteModuleFailure(TargetModuleIdErrorKey, moveError);
+                }
+                else if (request.DeleteKeys)
+                {
+                    await DeleteAllKeysAsync(request.ItemId).ConfigureAwait(false);
+                }
+
+                if (!await _keyRepository.HasKeysInModuleAsync(request.ItemId).ConfigureAwait(false))
+                    return null;
+
+                if (targetModule == null && !request.DeleteKeys)
+                    return DeleteModuleFailure(ItemIdErrorKey, ModuleHasKeysMessage);
+
+                if (round >= DeleteModuleRounds)
+                {
+                    LogKeysAddedDuringDelete(LogSafe.Value(request.ItemId), DeleteModuleRounds);
+                    return DeleteModuleFailure(ItemIdErrorKey, KeysAddedDuringDeleteMessage);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Removes the deleted module's published files and retires their Storage files. A failure is logged: the
+        /// module is already deleted, and the next full publish prunes the files of module names that no longer exist.
+        /// </summary>
+        private async Task RemovePublishedFilesAsync(string moduleId, string moduleName, DateTime publishedBefore)
+        {
+            if (_publishedFileCleaner == null) return;
+            try
+            {
+                await _publishedFileCleaner.RemoveModuleAsync(moduleName, publishedBefore).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // the module is already deleted; the next full publish repairs a missed cleanup (C1).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogPublishedFilesNotRemoved(ex, LogSafe.Value(moduleId));
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Module {ModuleId} was deleted, but its published files were not removed")]
+        private partial void LogPublishedFilesNotRemoved(Exception exception, string? moduleId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Module {ModuleId} was not deleted: keys were still arriving after {Rounds} rounds")]
+        private partial void LogKeysAddedDuringDelete(string? moduleId, int rounds);
 
         /// <summary>
         /// Removes a deleted module from its glossaries and, after a move, re-checks the target module's keys
@@ -205,12 +277,8 @@ namespace Localization.DomainService.Services
             (await _glossaryRepository.GetByModuleIdAsync(tenantId, moduleId))
                 .Select(g => g.ItemId ?? "").Where(id => id.Length > 0).ToList();
 
-        private async Task<string?> MoveAllKeysAsync(string sourceModuleId, string targetModuleId)
+        private async Task<string?> MoveAllKeysAsync(string sourceModuleId, string targetModuleId, BlocksLanguageModule targetModule)
         {
-            var targetModule = await _moduleRepository.GetByIdAsync(targetModuleId);
-            if (targetModule == null)
-                return "Target module not found";
-
             var tenantId = BlocksContext.GetContext()?.TenantId ?? "";
             var keysToMove = await _keyRepository.GetUilmResourceKeys(k => k.ModuleId == sourceModuleId, tenantId);
             if (keysToMove.Count == 0)
@@ -373,6 +441,10 @@ namespace Localization.DomainService.Services
 
             try
             {
+                // An unknown module id would otherwise be written into glossaries' ModuleIds.
+                if (await _moduleRepository.GetByIdAsync(request.ModuleId).ConfigureAwait(false) == null)
+                    return new BaseMutationResponse { IsSuccess = false, Errors = new Dictionary<string, string> { { "ModuleId", ModuleNotFoundMessage } } };
+
                 var tenantId = BlocksContext.GetContext()?.TenantId ?? "";
                 var currentlyTagged = await _glossaryRepository.GetByModuleIdAsync(tenantId, request.ModuleId);
 

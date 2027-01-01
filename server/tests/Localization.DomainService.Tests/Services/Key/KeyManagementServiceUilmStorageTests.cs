@@ -241,6 +241,109 @@ namespace Localization.DomainService.Tests.Services.Key
                 It.Is<IReadOnlyList<UilmFile>>(files => files.Select(f => f.Language).SequenceEqual(new[] { "en-US", "key" }))), Times.Once);
         }
 
+        // ---- Full-publish prune of deleted modules (published-file cleanup 6.5) ----
+
+        private readonly Mock<IUilmPublishedFileCleaner> _cleaner = new();
+
+        private KeyManagementService ServiceWithCleaner()
+        {
+            var provider = new Mock<IServiceProvider>();
+            provider.Setup(p => p.GetService(typeof(IUilmFilePublisher))).Returns(_publisher.Object);
+            provider.Setup(p => p.GetService(typeof(IUilmPublishedFileCleaner))).Returns(_cleaner.Object);
+            var storageDriver = new Mock<IStorageDriverService>();
+            _cleaner.Setup(c => c.RemoveDeletedModulesAsync(It.IsAny<int>()))
+                .Callback(() => _calls.Add("prune"))
+                .ReturnsAsync(new UilmCleanupResult(21, 21, 0));
+            _history.Setup(h => h.SaveAsync(It.IsAny<LanguageFileGenerationHistory>()))
+                .Callback<LanguageFileGenerationHistory>(row => { _calls.Add("history"); _historyRows.Add(row); })
+                .Returns(Task.CompletedTask);
+            return new KeyManagementService(_keys.Object, _timeline.Object, _history.Object, _validator.Object,
+                new Mock<ILogger<KeyManagementService>>().Object, _languages.Object, _modules.Object, _messages.Object,
+                new Mock<IAssistantService>().Object, storageDriver.Object,
+                new StorageHelper(new Mock<ILogger<StorageHelper>>().Object, storageDriver.Object),
+                provider.Object, _notifications.Object, new Mock<IGlossaryRepository>().Object);
+        }
+
+        [Fact]
+        public async Task Generate_Full_PrunesDeletedModules_WithTheRunsVersion_AfterTheModuleLoop_BeforeTheHistoryRow_H7_H8()
+        {
+            var service = ServiceWithCleaner();
+            Modules(("m1", "Payments", new UilmModulePublishResult(2, 0, false)));
+            _publisher.Setup(p => p.PublishModuleAsync(It.IsAny<UilmPublishSession>(), "Payments", It.IsAny<IReadOnlyList<UilmFile>>()))
+                .Callback(() => _calls.Add("publish Payments"))
+                .ReturnsAsync(new UilmModulePublishResult(2, 0, false));
+
+            (await service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" })).Should().BeTrue();
+
+            _cleaner.Verify(c => c.RemoveDeletedModulesAsync(12), Times.Once);
+            _calls.Should().ContainInOrder("begin", "publish Payments", "prune", "history");
+        }
+
+        [Fact]
+        public async Task Generate_Partial_StillPrunes_ModulesThatFailedKeepTheirFilesBecauseTheyExist()
+        {
+            var service = ServiceWithCleaner();
+            Modules(("m1", "auth", new UilmModulePublishResult(1, 0, false)), ("m2", "dashboard", new UilmModulePublishResult(0, 0, true)));
+
+            await service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
+
+            _cleaner.Verify(c => c.RemoveDeletedModulesAsync(12), Times.Once);
+            _historyRows.Single().Status.Should().Be("Partial");
+        }
+
+        [Fact]
+        public async Task Generate_PruneThrowing_KeepsStatusResultHistoryAndNotification_C5()
+        {
+            var service = ServiceWithCleaner();
+            Modules(("m1", "auth", new UilmModulePublishResult(1, 2, false)));
+            _cleaner.Setup(c => c.RemoveDeletedModulesAsync(It.IsAny<int>())).ThrowsAsync(new InvalidOperationException("db down"));
+
+            var result = await service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
+
+            result.Should().BeTrue();
+            var row = _historyRows.Should().ContainSingle().Subject;
+            row.Status.Should().Be("Success");
+            row.Version.Should().Be(12);
+            row.UploadedFiles.Should().Be(1);
+            row.SkippedFiles.Should().Be(2);
+            row.FailedModules.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Generate_ModuleScoped_NeverPrunes_C6()
+        {
+            var service = ServiceWithCleaner();
+            _modules.Setup(m => m.GetModulesAsync("m1")).ReturnsAsync(new List<BlocksLanguageModule> { new() { ItemId = "m1", ModuleName = "auth" } });
+            _keys.Setup(k => k.GetAllKeysByModuleAsync("m1")).ReturnsAsync(new List<KeyModel> { NewKey("auth.title", "m1", false) });
+            _publisher.Setup(p => p.PublishModuleAsync(It.IsAny<UilmPublishSession>(), "auth", It.IsAny<IReadOnlyList<UilmFile>>()))
+                .ReturnsAsync(new UilmModulePublishResult(1, 0, false));
+
+            await service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1", ModuleId = "m1" });
+
+            _cleaner.Verify(c => c.RemoveDeletedModulesAsync(It.IsAny<int>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Generate_Full_WithNoModules_DoesNotPrune()
+        {
+            var service = ServiceWithCleaner();
+            Modules();
+
+            await service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" });
+
+            _cleaner.Verify(c => c.RemoveDeletedModulesAsync(It.IsAny<int>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Generate_WithoutACleaner_PublishesAsBefore()
+        {
+            Modules(("m1", "auth", new UilmModulePublishResult(1, 0, false)));
+
+            (await _service.GenerateAsync(new GenerateUilmFilesEvent { Guid = "g", ProjectKey = "tenant-1" })).Should().BeTrue();
+
+            _historyRows.Single().Status.Should().Be("Success");
+        }
+
         [Fact]
         public void ProcessUilmFile_OrdersKeysOrdinally_SoTheSameKeysAlwaysGiveTheSameBytes_H11()
         {

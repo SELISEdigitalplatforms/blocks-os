@@ -79,8 +79,16 @@ namespace Localization.DomainService.Tests.Services.Glossary
 
         private readonly RecordingLogger<ModuleManagementService> _moduleLogger = new();
 
+        /// <summary>A module repository that finds every module id (TagGlossary refuses an unknown module).</summary>
+        private static IModuleRepository ExistingModules()
+        {
+            var modules = new Mock<IModuleRepository>();
+            modules.Setup(m => m.GetByIdAsync(It.IsAny<string>())).ReturnsAsync((string id) => new BlocksLanguageModule { ItemId = id, ModuleName = id });
+            return modules.Object;
+        }
+
         private ModuleManagementService Modules(bool recorded) =>
-            new(Mock.Of<IValidator<ModuleModel>>(), Mock.Of<IModuleRepository>(), _moduleLogger,
+            new(Mock.Of<IValidator<ModuleModel>>(), ExistingModules(), _moduleLogger,
                 _glossaries, _keys.Object, Mock.Of<IKeyTimelineRepository>(),
                 glossaryHistoryRecorder: recorded ? new GlossaryHistoryRecorder(_history, NullLogger<GlossaryHistoryRecorder>.Instance) : null);
 
