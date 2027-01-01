@@ -16,6 +16,8 @@
   "CONFIGURE_MFA.EMPTY_TITLE": "No configurations found",
   "CONFIGURE_MFA.MFA_DISABLED": "{{name}} MFA disabled successfully",
   "CONFIGURE_MFA.MFA_ENABLED": "{{name}} MFA enabled successfully",
+  "MFA_API_RULES.REQUIRED_one": "{{count}} API needs MFA. Switch it off for it on the API Verification page first.",
+  "MFA_API_RULES.REQUIRED_other": "{{count}} APIs need MFA. Switch it off for them on the API Verification page first.",
   "MFA_CONFIG.AUTHENTICATOR_APP_DESCRIPTION": "Use an authentication app or browser extension to get two-factor authentication codes when prompted.",
   "MFA_CONFIG.AUTHENTICATOR_APP_LABEL": "Authenticator app",
   "MFA_CONFIG.EMAIL_DESCRIPTION": "Receive a verification code in your registered email to complete sign-in.",

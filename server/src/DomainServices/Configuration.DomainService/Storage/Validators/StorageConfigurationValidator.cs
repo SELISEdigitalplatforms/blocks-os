@@ -2,6 +2,8 @@ using Configuration.DomainService.Storage.Repositories;
 using Configuration.DomainService.Storage.RequestModel;
 using Configuration.DomainService.Webhooks;
 using FluentValidation;
+using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
@@ -36,6 +38,10 @@ namespace Configuration.DomainService.Storage.Validators
             _repository = repository;
             _addressGuard = new WebhookAddressGuard(resolver ?? new SystemDnsResolver());
 
+            // One error per field: the first rule that fails. The rules after a NotEmpty read the value and need it to be
+            // there, and the response has room for one message per field.
+            RuleLevelCascadeMode = CascadeMode.Stop;
+
             // An update only ever changes the Phase 1 upload/verification settings below. The configuration
             // name, the provider identity and its credentials are fixed once a configuration exists -
             // StorageConfigurationService ignores them on an update - so requiring them here would only reject
@@ -46,7 +52,6 @@ namespace Configuration.DomainService.Storage.Validators
                 RuleFor(config => config.ItemId)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("ItemId should not be empty");
             });
 
@@ -56,7 +61,6 @@ namespace Configuration.DomainService.Storage.Validators
                 RuleFor(config => config.Name)
                     .Cascade(CascadeMode.Stop)
                     .NotEmpty()
-                    .NotNull()
                     .WithMessage("Name must not be empty.")
                     .MustAsync(IsUniqueNameAsync)
                     .WithMessage(StorageConfigurationMessages.NameNotUnique);
@@ -112,6 +116,10 @@ namespace Configuration.DomainService.Storage.Validators
                     .WithMessage(StorageConfigurationMessages.HostNotPublic);
 
                 //Empty Port will result in 22 (sftp) by default inside service.
+                RuleFor(config => config.Port)
+                    .Must(IsPort)
+                    .WithMessage(StorageConfigurationMessages.PortInvalid)
+                    .When(config => !string.IsNullOrWhiteSpace(config.Port));
 
                 RuleFor(config => config.UserName)
                     .NotEmpty().WithMessage("UserName must not be empty.")
@@ -119,7 +127,6 @@ namespace Configuration.DomainService.Storage.Validators
 
                 RuleFor(config => config.Password)
                     .NotEmpty()
-                    .NotNull()
                     .WithMessage("Password must not be empty.");
 
                 RuleFor(config => config.RemoteBasePath)
@@ -142,29 +149,24 @@ namespace Configuration.DomainService.Storage.Validators
             {
                 RuleFor(config => config.SecretKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("SecretKey must not be empty.");
 
                 RuleFor(config => config.AccessKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("AccessKey must not be empty.");
 
                 RuleFor(config => config.CloudStorageRegionEndPoint)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("CloudStorageRegionEndPoint must not be empty.");
             });
             When(config => !config.UpdateRequest && config.StorageStrategy == "S3Compatible", () =>
             {
                 RuleFor(config => config.SecretKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("SecretKey must not be empty.");
 
                 RuleFor(config => config.AccessKey)
                 .NotEmpty()
-                .NotNull()
                 .WithMessage("AccessKey must not be empty.");
 
                 RuleFor(config => config.Host)
@@ -175,6 +177,10 @@ namespace Configuration.DomainService.Storage.Validators
                 .WithMessage(StorageConfigurationMessages.HostNotPublic);
             });
         }
+
+        /// <summary>Digits only: a sign, a decimal point or spaces inside would be read as the default port on a connection.</summary>
+        private static bool IsPort(string? value) =>
+            int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= IPEndPoint.MaxPort;
 
         /// <summary>One or more <c>SHA256:</c> fingerprints (32 bytes in Base64, as ssh-keygen prints them), comma-separated.</summary>
         private static bool HaveOnlySha256Fingerprints(string? value) =>

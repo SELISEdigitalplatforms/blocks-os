@@ -41,6 +41,7 @@ import {
   useGetPreSignedUrlForUpload,
   useUploadFile,
 } from "@blocks-storage/hooks/use-storage-file";
+import { needsSftpUpload } from "@blocks-storage/models/storage.model";
 import { storageService } from "@blocks-storage/services/storage.service";
 import { tStatic, useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { OidcTemplatePreview } from "./oidc-template-preview";
@@ -573,8 +574,16 @@ export const OidcBrandingForm = () => {
         parentDirectoryId: "",
         moduleName: ModuleName.IAMCloud,
       });
-      if (!response.isSuccess) throw new Error("Failed to get upload URL");
-      await uploadFile({ url: response.uploadUrl, file });
+      let fileId = response.fileId;
+      if (needsSftpUpload(response)) {
+        const stored = await storageService.uploadPublicFileToSftp(file, tenantId);
+        if (!stored.isSuccess) throw new Error("Failed to upload the logo to the SFTP storage");
+        fileId = stored.fileId;
+      } else if (response.isSuccess) {
+        await uploadFile({ url: response.uploadUrl, file });
+      } else {
+        throw new Error("Failed to get upload URL");
+      }
       if (response.uploadCompletionRequired) {
         const completion = await completeUpload({
           fileId: response.fileId,
@@ -588,7 +597,7 @@ export const OidcBrandingForm = () => {
         }
       }
       const fileRecord = await storageService.file.getFileByFileId({
-        itemId: response.fileId,
+        itemId: fileId,
         projectKey: tenantId,
       });
       return fileRecord.url;

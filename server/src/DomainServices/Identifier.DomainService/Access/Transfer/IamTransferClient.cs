@@ -64,6 +64,9 @@ public sealed class IamTransferClient(
 {
     public const string HttpClientName = nameof(IamTransferClient);
 
+    /// <summary>blocks-iam's refusal to switch MFA off while API Verification rules need it: <c>{ error, count }</c>.</summary>
+    public const string MfaRequiredByApiRules = "mfa_required_by_api_rules";
+
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     private async Task<IamTransferResult> WriteAsync(string path, object body, CancellationToken ct) =>
@@ -102,18 +105,20 @@ public sealed class IamTransferClient(
         using var request = await RequestAsync(method, path, ct).ConfigureAwait(false);
         request.Content = JsonContent.Create(body, options: _json);
         using var response = await clients.CreateClient(HttpClientName).SendAsync(request, ct).ConfigureAwait(false);
+        JsonNode? raw = null;
         MutationDto? answer = null;
         try
         {
-            answer = await response.Content.ReadFromJsonAsync<MutationDto>(_json, ct).ConfigureAwait(false);
+            raw = await response.Content.ReadFromJsonAsync<JsonNode>(_json, ct).ConfigureAwait(false);
+            answer = raw?.Deserialize<MutationDto>(_json);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             // Not IAM's answer shape (e.g. an error page): refused without a reason.
         }
 
         var ok = response.IsSuccessStatusCode && (!answersSuccess || answer?.IsSuccess == true);
-        return (new IamTransferResult(ok, answer?.ItemId, answer?.Errors), answer);
+        return (new IamTransferResult(ok, answer?.ItemId, answer?.Errors ?? (ok ? null : RefusalOf(raw))), answer);
     }
 
     /// <summary>
@@ -147,6 +152,21 @@ public sealed class IamTransferClient(
         return request;
     }
 
+    // Besides { errors }, a refusal can be { error, count } (the MFA refusal of blocks-iam): read as { error: count }.
+    private static Dictionary<string, string>? RefusalOf(JsonNode? raw)
+    {
+        if (raw is not JsonObject body || body["error"] is not JsonValue error || !error.TryGetValue<string>(out var code)
+            || string.IsNullOrWhiteSpace(code))
+        {
+            return null;
+        }
+
+        var count = body["count"] is JsonValue value && value.GetValueKind() is JsonValueKind.Number or JsonValueKind.String
+            ? value.ToString()
+            : string.Empty;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { [code] = count };
+    }
+
     private static string Bearer(string token) => token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? token : $"Bearer {token}";
 
     private sealed class MutationDto
@@ -156,5 +176,6 @@ public sealed class IamTransferClient(
         public string? ItemId { get; set; }
 
         public Dictionary<string, string>? Errors { get; set; }
+
     }
 }

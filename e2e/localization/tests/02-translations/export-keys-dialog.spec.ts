@@ -90,8 +90,9 @@ test.describe("Export keys dialog and tracking (SPEC24)", () => {
       await dialog.next.click();
       await dialog.chooseFormat("CSV");
       await dialog.dialog.getByRole("button", { name: "Only keys updated between" }).click();
+      // Enabled days only: on the 1st, the next month's (disabled, future) "1" is also shown.
       const today = page
-        .getByRole("gridcell", { name: String(new Date().getDate()), exact: true })
+        .getByRole("gridcell", { name: String(new Date().getDate()), exact: true, disabled: false })
         .last();
       await today.click();
       await today.click();

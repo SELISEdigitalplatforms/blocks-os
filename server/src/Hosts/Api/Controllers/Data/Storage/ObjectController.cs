@@ -146,7 +146,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Removes an archived item for good.</summary>
-        [HttpPost("delete-from-trash")]
+        [HttpPost("delete-from-trash", Name = "os.object.delete-from-trash")]
         [ProtectedEndPoint("blocks-data::object::delete-from-trash")]
         public async Task<IActionResult> DeleteFromTrash([FromBody] DeleteFromTrashRequest request)
         {
@@ -166,7 +166,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Creates an access entry. Requires Manage on the resource.</summary>
-        [HttpPost("grant-access")]
+        [HttpPost("grant-access", Name = "os.object.grant-access")]
         [ProtectedEndPoint("blocks-data::object::grant-access")]
         [ValidateRequest]
         public async Task<IActionResult> GrantAccess([FromBody] GrantAccessRequest request)
@@ -178,7 +178,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Updates an existing access entry.</summary>
-        [HttpPost("update-access-policy")]
+        [HttpPost("update-access-policy", Name = "os.object.update-access")]
         [ProtectedEndPoint("blocks-data::object::update-access-policy")]
         [ValidateRequest]
         public async Task<IActionResult> UpdateAccessPolicy([FromBody] GrantAccessRequest request)
@@ -190,7 +190,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Deletes an access entry.</summary>
-        [HttpPost("revoke-access-policy")]
+        [HttpPost("revoke-access-policy", Name = "os.object.revoke-access")]
         [ProtectedEndPoint("blocks-data::object::revoke-access-policy")]
         [ValidateRequest]
         public async Task<IActionResult> RevokeAccessPolicy([FromBody] RevokeAccessRequest request)
@@ -231,7 +231,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Grants a principal an allow entry and records it as a share.</summary>
-        [HttpPost("share-object")]
+        [HttpPost("share-object", Name = "os.object.share")]
         [ProtectedEndPoint("blocks-data::object::share-object")]
         [ValidateRequest]
         public async Task<IActionResult> ShareObject([FromBody] ShareObjectRequest request)
@@ -245,7 +245,7 @@ namespace Api.Controllers.Data
         }
 
         /// <summary>Shares several resources with several principals at one permission. All or nothing.</summary>
-        [HttpPost("share-objects")]
+        [HttpPost("share-objects", Name = "os.object.share-many")]
         [ProtectedEndPoint("blocks-data::object::share-object")]
         public async Task<IActionResult> ShareObjects([FromBody] ShareObjectsRequest request)
         {

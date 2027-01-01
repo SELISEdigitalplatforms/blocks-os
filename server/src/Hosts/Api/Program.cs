@@ -48,6 +48,8 @@ await services.AddDataAreaAsync(areas, vaultType);
 services.AddMonitorArea(builder.Configuration, areas);
 services.AddLogicArea(builder.Configuration, areas);
 SharedRegistrations.AddShared(services, builder.Configuration, vaultType);
+// Captcha and MFA per named API (API Verification); ConfigureMiddleware adds the check after member access.
+services.AddApiVerificationCheck();
 
 // The console's web root (the published client; tests point it at a temp folder). None created here: without one the
 // Api serves no console.
@@ -59,6 +61,9 @@ if (hasConsole)
 }
 
 var app = builder.Build();
+
+// Billing's start-up (MongoDB ping, workspaces), once, before the host serves; a failure is logged, not fatal.
+await SharedRegistrations.Billing.StartAsync(app.Services).ConfigureAwait(false);
 
 // First: old os-host URLs (/api/Project/Get) become /api/<area>/... (os unless another area alone serves the path)
 // before anything looks at the path, including authentication and Genesis's tenant validation.

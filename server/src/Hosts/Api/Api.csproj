@@ -12,6 +12,7 @@
     <PackageReference Include="SeliseBlocks.Genesis.OS" />
     <PackageReference Include="SeliseBlocks.ConfigurationDriver" />
     <PackageReference Include="SeliseBlocks.ReleaseDriver.OS" />
+    <PackageReference Include="SeliseBlocks.BillingDriver.OS" />
   </ItemGroup>
 
 
@@ -42,6 +43,7 @@
     <ProjectReference Include="..\..\Shared\Blocks.DataTransfer\Blocks.DataTransfer.csproj" />
     <!-- Direct, so this project wins over the SeliseBlocks.Secrets.OS package the drivers depend on. -->
     <ProjectReference Include="..\..\Shared\Blocks.Secrets\Blocks.Secrets.csproj" />
+    <ProjectReference Include="..\..\Shared\Blocks.Billing\Blocks.Billing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

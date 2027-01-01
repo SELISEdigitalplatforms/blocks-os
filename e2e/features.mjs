@@ -184,6 +184,12 @@ export const OS_FEATURES = [
     spec: "os/tests/02-secrets-and-configs/19-email-domain-sso-409.spec.ts",
   },
   {
+    id: "api-verification",
+    name: "Secrets & Configs — API Verification: captcha and MFA per API (#617)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/20-api-verification-617.spec.ts",
+  },
+  {
     id: "users",
     name: "Identity & Access — Users & Organizations",
     enabled: true,
@@ -200,6 +206,18 @@ export const OS_FEATURES = [
     name: "Identity & Access — User ⋮ menu: deactivate and reactivate (#760)",
     enabled: true,
     spec: "os/tests/04-identity-and-access/09-user-status-actions.spec.ts",
+  },
+  {
+    id: "sign-out-all-589",
+    name: "Identity & Access — Sign out all sessions of a person (#589)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/12-sign-out-all-sessions-589.spec.ts",
+  },
+  {
+    id: "email-otp-settings-643",
+    name: "Identity & Access — Settings: email code sign-up and sign-in switches (#643)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/13-email-otp-settings.spec.ts",
   },
   {
     id: "organizations",

@@ -77,3 +77,9 @@ export interface IRevokeSessionResponseApi {
   clientId?: string | null;
   warnings: string[];
 }
+
+/** Answer of `POST security/users/{userId}/sessions/revoke`: sessions ended and sessions that could not be ended. */
+export interface IRevokeUserSessionsResponseApi {
+  revokedSessions: number;
+  failedSessions: number;
+}

@@ -41,7 +41,7 @@ export const PackagesPanel = ({
 }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   if (preview.packages.length === 0)
-    return <p className="text-sm text-medium-emphasis">{t("TRANSFER.NO_PACKAGES")}</p>;
+    return <p className="m-auto text-sm text-medium-emphasis">{t("TRANSFER.NO_PACKAGES")}</p>;
   return (
     <Card title={t("TRANSFER.TAB_PACKAGES")} count={String(preview.packages.length)}>
       {preview.packages.map((pkg) => {
@@ -85,7 +85,7 @@ export const SettingsPanel = ({ preview }: Readonly<{ preview: IImportPreview }>
   const { t } = useT(FUNCTION_APP_MODULE);
   const accessText = useAccessText();
   if (preview.settings.length === 0)
-    return <p className="text-sm text-medium-emphasis">{t("TRANSFER.NO_SETTINGS")}</p>;
+    return <p className="m-auto text-sm text-medium-emphasis">{t("TRANSFER.NO_SETTINGS")}</p>;
   return (
     <Card title={t("TRANSFER.TAB_SETTINGS")} count={String(preview.settings.length)}>
       {preview.settings.map((entry) => (
@@ -132,7 +132,7 @@ export const SettingsPanel = ({ preview }: Readonly<{ preview: IImportPreview }>
 export const NamesPanel = ({ preview }: Readonly<{ preview: IImportPreview }>) => {
   const { t } = useT(FUNCTION_APP_MODULE);
   if (preview.names.length === 0)
-    return <p className="text-sm text-medium-emphasis">{t("TRANSFER.NO_NAMES")}</p>;
+    return <p className="m-auto text-sm text-medium-emphasis">{t("TRANSFER.NO_NAMES")}</p>;
   const missing = preview.names.filter((name) => name.missing).length;
   return (
     <Card title={t("TRANSFER.TAB_NAMES")} count={t("TRANSFER.MISSING_COUNT", { count: missing })}>

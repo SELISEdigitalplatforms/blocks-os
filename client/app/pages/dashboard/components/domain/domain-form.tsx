@@ -10,6 +10,7 @@ import { Input } from "@/components/ui-kits/input/input";
 import { Button } from "@/components/ui-kits/button/button";
 import { DialogClose, DialogFooter } from "@/components/ui-kits/dialog/dialog";
 import { useUpdateProject } from "@/hooks/use-project";
+import { showErrorToast } from "@/hooks/use-toast";
 import type { IDomain } from "@/models/project.model";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -19,7 +20,7 @@ import {
   type DomainFormSchema,
 } from "./domain-form.schema";
 import { DomainAction } from "./domain.constant";
-import { showErrorToast, showSuccessToast } from "@seliseblocks/genesis-os/utils";
+import { showSuccessToast } from "@seliseblocks/genesis-os/utils";
 import { useT } from "@seliseblocks/genesis-os";
 
 const getCookieDomain = (domain: string) => {

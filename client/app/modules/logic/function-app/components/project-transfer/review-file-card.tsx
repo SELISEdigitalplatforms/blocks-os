@@ -93,7 +93,7 @@ export const ReviewFileCard = (props: Readonly<IReviewFileCardProps>) => {
     <article
       id={`import-file-${file.path}`}
       className={cn(
-        "shrink-0 overflow-hidden rounded-md border bg-background",
+        "flex max-h-full shrink-0 flex-col overflow-hidden rounded-md border bg-background",
         file.conflict && "border-error",
       )}
     >
@@ -159,7 +159,11 @@ export const ReviewFileCard = (props: Readonly<IReviewFileCardProps>) => {
           <span className="ml-auto text-medium-emphasis">{t("TRANSFER.SIDES")}</span>
         </div>
       )}
-      {open && <Body previewId={props.previewId} file={file} />}
+      {open && (
+        <div className="min-h-0 overflow-auto">
+          <Body previewId={props.previewId} file={file} />
+        </div>
+      )}
     </article>
   );
 };

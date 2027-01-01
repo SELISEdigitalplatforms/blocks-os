@@ -61,6 +61,7 @@
   "PROFILE_IMAGE_UPLOADER.IMAGE_ALT": "Profile Image",
   "PROFILE_IMAGE_UPLOADER.INVALID_TYPE": "Only image files (PNG, JPG, GIF, WebP, and SVG) are allowed",
   "PROFILE_IMAGE_UPLOADER.UPDATED": "Profile pic updated successfully",
+  "PROFILE_IMAGE_UPLOADER.SFTP_UPLOAD_FAILED": "Could not upload the image to the SFTP storage. Check the Default storage configuration.",
   "PROFILE_IMAGE_UPLOADER.UPLOAD_FAILED": "Unable to upload profile picture. Check that a Default storage configuration exists.",
   "PROFILE_IMAGE_UPLOADER.VERIFICATION_FAILED": "Profile picture failed verification",
   "USERS_ROLE_PERMISSION_TABLE_TOOLBAR.FILTER_PERMISSION": "Filter permission",

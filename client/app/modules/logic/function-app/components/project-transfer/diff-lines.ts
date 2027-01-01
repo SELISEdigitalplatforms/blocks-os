@@ -12,6 +12,9 @@ export type DiffPart =
   | { kind: "hunk"; header: string; rows: IDiffRow[] }
   | { kind: "gap"; start: number; count: number };
 
+/** A shorter unchanged run is shown: the "Expand" bar would hide next to nothing. */
+const MIN_GAP = 4;
+
 /** Above this many cells the middle part counts as fully changed (the diff stays fast on big files). */
 const MAX_CELLS = 2_000_000;
 
@@ -177,7 +180,7 @@ export const diffParts = (
       continue;
     }
     while (index < rows.length && !shown[index]) index += 1;
-    if (expanded.has(start))
+    if (expanded.has(start) || index - start < MIN_GAP)
       parts.push({ kind: "hunk", header: "", rows: rows.slice(start, index) });
     else parts.push({ kind: "gap", start, count: index - start });
   }

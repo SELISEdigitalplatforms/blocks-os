@@ -50,6 +50,9 @@ namespace Identifier.DomainService.Shared
             // The domain delete guard's lookup. The Api registers its Release adapter before calling this; a host
             // without the Release driver (the Worker, which never updates a project) keeps the no-op.
             services.TryAddSingleton<IRepositoryDomainUsage, NoRepositoryDomainUsage>();
+            // The project setup's billing hook. The Worker's os part registers its adapter over the billing driver before
+            // calling this; other hosts keep the no-op.
+            services.TryAddSingleton<IProjectBilling, NoProjectBilling>();
             services.AddSingleton<IDataGatewayRootProvisioner, DataGatewayRootProvisioner>();
             services.AddSingleton<IStorageConfigurationSeedCopier, StorageConfigurationSeedCopier>();
             services.AddSingleton<IMailConfigurationSeedCopier, MailConfigurationSeedCopier>();

@@ -1,5 +1,6 @@
 import { navText } from "@/constants/nav-text";
 import {
+  BadgeCheck,
   Bell,
   BrainCircuit,
   Building2,
@@ -132,6 +133,17 @@ export const SECRET_MANAGEMENT_NAV_GROUPS: NavGroup[] = [
         icon: ShieldAlert,
         get desc() {
           return navText("SECRET_MANAGEMENT_NAV.BOT_PROTECTION_CONFIGURATION");
+        },
+      },
+      {
+        id: "api-verification",
+        get label() {
+          return navText("SECRET_MANAGEMENT_NAV.API_VERIFICATION");
+        },
+        value: "api-verification",
+        icon: BadgeCheck,
+        get desc() {
+          return navText("SECRET_MANAGEMENT_NAV.CHOOSE_WHICH_APIS_NEED_A_CHECK");
         },
       },
       {

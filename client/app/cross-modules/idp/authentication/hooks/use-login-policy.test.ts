@@ -14,7 +14,13 @@ vi.mock("@blocks-idp/authentication/services/login-policy.service", () => ({
   loginPolicyService: { getTenantPolicy: vi.fn(), saveTenantPolicy: vi.fn() },
 }));
 
-const POLICY = { allowEmbedded: true, allowOidc: true, allowPassword: false, allowSocial: true };
+const POLICY = {
+  allowEmbedded: true,
+  allowOidc: true,
+  allowPassword: false,
+  allowSocial: true,
+  allowEmailOtp: true,
+};
 
 describe("use-login-policy hooks", () => {
   beforeEach(() => {
@@ -23,7 +29,10 @@ describe("use-login-policy hooks", () => {
   });
 
   it("loads the tenant policy when a project is selected", async () => {
-    vi.mocked(loginPolicyService.getTenantPolicy).mockResolvedValue({ isSuccess: true, loginPolicy: POLICY });
+    vi.mocked(loginPolicyService.getTenantPolicy).mockResolvedValue({
+      isSuccess: true,
+      loginPolicy: POLICY,
+    });
 
     const { result } = renderHook(() => useGetTenantLoginPolicy(), { wrapper: createWrapper() });
 

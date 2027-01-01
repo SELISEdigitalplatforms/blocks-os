@@ -1,3 +1,4 @@
+using Blocks.Billing;
 using Blocks.Genesis;
 using DataGateway.DomainService.Services.RegexAssistant;
 using Microsoft.AspNetCore.Mvc;
@@ -34,7 +35,8 @@ namespace Api.Controllers.Data
         // Deprecated: use regex/generate-regex. Kept for backward compatibility.
         [HttpPost("generateregex")]
         [ProtectedEndPoint("blocks-data::regex-assistant::generate-regex")]
-        public async Task<IActionResult> GenerateRegex([FromBody] RegexAssistantRequest request)
+        [BillingGuard(BillingOperations.AiUse)]
+        public async Task<IActionResult> GenerateRegex([FromBody] RegexAssistantRequest request, [FromServices] IBillingUsageReporter? usage = null)
         {
             if (string.IsNullOrWhiteSpace(request?.Description))
             {
@@ -43,6 +45,9 @@ namespace Api.Controllers.Data
 
             var regexPattern = await _regexAssistantService.GenerateRegexPattern(request);
             var errorMessage = _regexAssistantService.GetLastErrorMessage();
+            // An answer is one AI credit of the project's plan.
+            if (usage is not null && !string.IsNullOrWhiteSpace(regexPattern))
+                await usage.ReportAiUseAsync(BlocksContext.GetContext()?.TenantId, 1, "blocks-os-regex");
 
             return StatusCode((int)HttpStatusCode.OK, new
             {

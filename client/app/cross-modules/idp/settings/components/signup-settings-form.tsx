@@ -17,6 +17,7 @@ import type { ISettingsSignupConfig } from "@blocks-idp/settings/models/settings
 import {
   applySignupDisabledOverrides,
   buildSignupSettingsSavePayload,
+  isAnySignupEnabled,
   resolveSignupPermissions,
   resolveSignupRoles,
   toSignupPermissionResources,
@@ -57,7 +58,13 @@ export const SignupSettingsForm = ({ config }: SignupSettingsFormProps) => {
 
   const { isDirty } = useFormState({ control: form.control });
   const isEmailPasswordSignUpEnabled = form.watch("isEmailPasswordSignUpEnabled");
-  const shouldLoadAssignments = isEmailPasswordSignUpEnabled && Boolean(tenantId);
+  const isEmailOtpSignUpEnabled = form.watch("isEmailOtpSignUpEnabled");
+  // Default roles and permissions apply to every new user, however they signed up.
+  const showAssignments = isAnySignupEnabled({
+    isEmailPasswordSignUpEnabled,
+    isEmailOtpSignUpEnabled,
+  });
+  const shouldLoadAssignments = showAssignments && Boolean(tenantId);
 
   const { data: rolesData } = useGetRoles(
     {
@@ -124,11 +131,12 @@ export const SignupSettingsForm = ({ config }: SignupSettingsFormProps) => {
     form.reset(toSignupSettingsFormValues(config), DISCARD_DIRTY_VALUES);
   }, [config, form]);
 
-  const handleSignupEnabledChange = useCallback(
-    (checked: boolean, onChange: (value: boolean) => void) => {
+  const handleSignupSwitchChange = useCallback(
+    (checked: boolean, onChange: (value: boolean) => void, otherSwitchOn: boolean) => {
       onChange(checked);
 
-      if (checked) return;
+      // Role edits are discarded only once neither sign-up switch is on.
+      if (checked || otherSwitchOn) return;
 
       const backendValues = toSignupSettingsFormValues(config);
       form.setValue("defaultRolesForNewUser", backendValues.defaultRolesForNewUser, {
@@ -190,12 +198,36 @@ export const SignupSettingsForm = ({ config }: SignupSettingsFormProps) => {
                 label={t("SIGNUP_SETTINGS_FORM.SIGN_UP_ENABLED")}
                 description={t("SIGNUP_SETTINGS_FORM.SIGN_UP_ENABLED_DESCRIPTION")}
                 checked={field.value}
-                onCheckedChange={(checked) => handleSignupEnabledChange(checked, field.onChange)}
+                onCheckedChange={(checked) =>
+                  handleSignupSwitchChange(checked, field.onChange, isEmailOtpSignUpEnabled)
+                }
               />
             )}
           />
 
-          {isEmailPasswordSignUpEnabled ? (
+          <FormField
+            name="isEmailOtpSignUpEnabled"
+            control={form.control}
+            render={({ field }) => (
+              <div className="space-y-2">
+                <SettingsToggleCard
+                  label={t("SIGNUP_SETTINGS_FORM.EMAIL_CODE_SIGN_UP")}
+                  description={t("SIGNUP_SETTINGS_FORM.EMAIL_CODE_SIGN_UP_DESCRIPTION")}
+                  checked={field.value}
+                  onCheckedChange={(checked) =>
+                    handleSignupSwitchChange(checked, field.onChange, isEmailPasswordSignUpEnabled)
+                  }
+                />
+                {field.value ? (
+                  <p className={SETTINGS_FORM_LAYOUT.fieldDescription}>
+                    {t("SIGNUP_SETTINGS_FORM.EMAIL_CODE_SIGN_UP_NOTE")}
+                  </p>
+                ) : null}
+              </div>
+            )}
+          />
+
+          {showAssignments ? (
             <div className="flex flex-col gap-6">
               <FormField
                 name="defaultRolesForNewUser"

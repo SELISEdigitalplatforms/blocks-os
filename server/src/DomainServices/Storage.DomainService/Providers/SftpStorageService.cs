@@ -53,10 +53,12 @@ namespace DomainService.Storage.Services
             _configuration = configuration;
         }
 
+        /// <summary>22, the SFTP default, when no port is configured.</summary>
+        internal static int ParsePort(string? port) => int.TryParse(port, out var parsed) && parsed > 0 ? parsed : 22;
+
         private SftpClient CreateSftpClient()
         {
-            int port = int.TryParse(_sftpPort, out var parsedPort) && parsedPort > 0 ? parsedPort : 22;
-            var client = new SftpClient(_sftpHost, port, _sftpUsername, _sftpPassword);
+            var client = new SftpClient(_sftpHost, ParsePort(_sftpPort), _sftpUsername, _sftpPassword);
             client.HostKeyReceived += (_, key) =>
             {
                 // Raised before the login: a server that is not trusted gets neither the password nor a file.
@@ -297,7 +299,9 @@ namespace DomainService.Storage.Services
                 $"signature={Uri.EscapeDataString(signature)}"
             };
 
-            return $"{baseUrl}/downloadfile?{string.Join("&", queryParams)}";
+            // A public file is for anyone with the link: a login page or a mail shows it without a signed-in user.
+            var action = request.AccessModifier == AccessModifier.Public ? "public-file" : "downloadfile";
+            return $"{baseUrl}/{action}?{string.Join("&", queryParams)}";
         }
 
         private static string GetControllerUrl(string? fullPath)

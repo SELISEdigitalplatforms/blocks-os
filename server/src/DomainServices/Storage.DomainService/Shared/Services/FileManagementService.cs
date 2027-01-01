@@ -1414,6 +1414,33 @@ namespace Storage.DomainService.Services
             };
         }
 
+        public async Task<DownloadFileResponse> DownloadPublicFileAsync(DownloadFileRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            var refused = CreateErrorResponse<DownloadFileResponse>("file", "not_found");
+
+            // The project's first SFTP configuration is never tried here: a public link always names its own.
+            if (string.IsNullOrEmpty(request.Signature) || string.IsNullOrWhiteSpace(request.ConfigurationName))
+                return refused;
+
+            var (configuration, _) = await GetLocalStorageConfiguration(request.ConfigurationName);
+            var tenantId = BlocksContext.GetContext()?.TenantId;
+            if (configuration == null || string.IsNullOrEmpty(tenantId)
+                || !ValidateSignature(request.Signature, tenantId, configuration.SftpSecretKey, out var link, out _)
+                || link.AccessModifier != nameof(AccessModifier.Public)
+                || link.ProjectKey != tenantId
+                || string.IsNullOrEmpty(link.ItemId)
+                || !ValidateAccess(tenantId, request.ConfigurationName, link, out _))
+                return refused;
+
+            var file = await _fileRepository.GetFileByItemIdAsync(link.ItemId);
+            if (file is null || file.IsArchived || file.TenantId != tenantId || file.AccessModifier != AccessModifier.Public)
+                return refused;
+
+            var response = await ReadLocalFileAsync(configuration, file, link.FileVersion);
+            return response.IsSuccess ? response : refused;
+        }
+
         public async Task<DownloadFileResponse> DownloadFileFromLocalStorageAsync(DownloadFileRequest request)
         {
             if (string.IsNullOrEmpty(request.Signature))
@@ -1453,8 +1480,13 @@ namespace Storage.DomainService.Services
             if (!ValidateAccess(existingFile.TenantId, request.ConfigurationName, signatureString, out var accessError))
                 return CreateErrorResponse<DownloadFileResponse>(accessError.field, accessError.message);
 
-            // Validate file version
-            if (!TrySelectVersion(existingFile, signatureString.FileVersion, out var fileValidationResponse, out var storageKey))
+            return await ReadLocalFileAsync(configuration, existingFile, signatureString.FileVersion);
+        }
+
+        /// <summary>The content of a version (the latest without a number). Whether the caller may read it is decided before.</summary>
+        private async Task<DownloadFileResponse> ReadLocalFileAsync(StorageConfiguration configuration, File existingFile, long? version)
+        {
+            if (!TrySelectVersion(existingFile, version, out var fileValidationResponse, out var storageKey))
                 return fileValidationResponse;
 
             var storageServiceProvider = GetStorageService(configuration);

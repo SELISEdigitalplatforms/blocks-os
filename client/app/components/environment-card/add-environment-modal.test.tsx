@@ -12,12 +12,16 @@ vi.mock("@/hooks/use-project", () => ({
 }));
 
 vi.mock("@seliseblocks/genesis-os/utils", () => ({
-  showErrorToast: vi.fn(),
   isErrorWithErrors: (error: unknown) =>
     typeof error === "object" && error !== null && "errors" in error,
 }));
 
-import { showErrorToast } from "@seliseblocks/genesis-os/utils";
+// The console's own toast: it adds the "Upgrade plan" button when billing refuses the environment.
+vi.mock("@/hooks/use-toast", () => ({
+  showErrorToast: vi.fn(),
+}));
+
+import { showErrorToast } from "@/hooks/use-toast";
 import { AddEnvironmentModal } from "./add-environment-modal";
 
 describe("AddEnvironmentModal", () => {

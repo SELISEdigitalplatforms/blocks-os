@@ -11,10 +11,12 @@ namespace Api.Controllers.Os
     public class StorageController : ControllerBase
     {
         private readonly IStorageConfigurationService _storageConfigurationService;
+        private readonly IStorageConnectionTestService _connectionTestService;
 
-        public StorageController(IStorageConfigurationService storageConfigurationService)
+        public StorageController(IStorageConfigurationService storageConfigurationService, IStorageConnectionTestService connectionTestService)
         {
             _storageConfigurationService = storageConfigurationService;
+            _connectionTestService = connectionTestService;
         }
 
         [HttpPost]
@@ -22,6 +24,17 @@ namespace Api.Controllers.Os
         public async Task<BaseMutationResponse> Save([FromBody] SaveStorageConfigurationRequest request)
         {
             return await _storageConfigurationService.SaveAsync(request);
+        }
+
+        /// <summary>
+        /// Tries the connection of an SFTP configuration and saves nothing. Takes the body of <see cref="Save"/>: with
+        /// <c>updateRequest</c> the saved configuration <c>itemId</c> is tried with its own address and login.
+        /// </summary>
+        [HttpPost]
+        [ProtectedEndPoint("blocks-os::storage::mutate")]
+        public async Task<TestStorageConnectionResponse> TestConnection([FromBody] SaveStorageConfigurationRequest request, CancellationToken cancellationToken)
+        {
+            return await _connectionTestService.TestAsync(request, cancellationToken);
         }
 
         [HttpGet]

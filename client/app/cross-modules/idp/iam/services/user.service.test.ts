@@ -164,7 +164,12 @@ describe("UserService", () => {
 
       const result = await service.isUserExist("a+b@test.com");
 
-      expect(http.post).toHaveBeenCalledWith(USER_ENDPOINTS.EXISTS, { email: "a+b@test.com" }, undefined, { absoluteUrl: true });
+      expect(http.post).toHaveBeenCalledWith(
+        USER_ENDPOINTS.EXISTS,
+        { email: "a+b@test.com" },
+        undefined,
+        { absoluteUrl: true },
+      );
       expect(http.get).not.toHaveBeenCalled();
       expect(result).toEqual({ userId: "u1", organizationIds: ["org-a"] });
     });
@@ -263,9 +268,19 @@ describe("UserService", () => {
         isSignUpEnable: true,
         isEmailPasswordSignUpEnabled: true,
         isSSoSignUpEnabled: false,
+        isEmailOtpSignUpEnabled: false,
         defaultRolesForNewUser: [],
         defaultPermissionsForNewUser: [],
       });
+    });
+
+    it("should map isEmailOtpSignUpEnabled from the response", async () => {
+      vi.mocked(http.get).mockResolvedValue({ isEmailOtpSignUpEnabled: true });
+
+      const result = await service.getSignUpSetting(mockGetSignUpSettingPayload);
+
+      expect(result.isEmailOtpSignUpEnabled).toBe(true);
+      expect(result.isSignUpEnable).toBe(false);
     });
 
     it("should throw when the API call fails", async () => {
@@ -290,6 +305,7 @@ describe("UserService", () => {
           isSignUpEnable: true,
           isEmailPasswordSignUpEnabled: true,
           isSSoSignUpEnabled: false,
+          isEmailOtpSignUpEnabled: false,
           defaultRolesForNewUserOnSignUp: ["user"],
           defaultPermissionsForNewUserOnSignUp: ["blocks-idp::self-service"],
         },
@@ -297,6 +313,20 @@ describe("UserService", () => {
         { absoluteUrl: true },
       );
       expect(result).toEqual(mockSuccessResponse);
+    });
+
+    it("should always send isEmailOtpSignUpEnabled", async () => {
+      vi.mocked(http.post).mockResolvedValue(mockSuccessResponse);
+
+      await service.saveSignUpSetting({
+        ...mockSaveSignUpSettingPayload,
+        isEmailOtpSignUpEnabled: true,
+      });
+
+      expect(vi.mocked(http.post).mock.calls[0][1]).toMatchObject({
+        isSignUpEnable: true,
+        isEmailOtpSignUpEnabled: true,
+      });
     });
 
     it("should throw when the API call fails", async () => {

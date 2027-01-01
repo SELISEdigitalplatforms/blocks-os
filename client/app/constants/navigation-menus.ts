@@ -4,6 +4,7 @@ import { logicMenuGroup } from "@/modules/logic/nav";
 import { monitorMenuGroup } from "@/modules/monitor/nav";
 import { Menu } from "@/models/menu-models";
 import {
+  BadgeCheck,
   BarChart3,
   Bell,
   BookMinus,
@@ -111,7 +112,6 @@ export const navigationMenus: Menu[] = [
     get desc() {
       return navText("NAVIGATION_MENUS.VIEW_SUBSCRIPTION_DETAILS_AND_USAGE");
     },
-    disabled: true, // Temporarily disabled
   },
   { type: "separator", id: "separator-identity" },
   {
@@ -215,6 +215,19 @@ export const navigationMenus: Menu[] = [
         icon: ShieldAlert,
         get desc() {
           return navText("NAVIGATION_MENUS.BOT_PROTECTION_CONFIGURATION");
+        },
+        type: "menu",
+      },
+      {
+        id: "api-verification",
+        get name() {
+          return navText("NAVIGATION_MENUS.API_VERIFICATION");
+        },
+        path: "/app/secret-management/api-verification",
+        feature: "api-verification",
+        icon: BadgeCheck,
+        get desc() {
+          return navText("NAVIGATION_MENUS.CHOOSE_WHICH_APIS_NEED_A_CHECK");
         },
         type: "menu",
       },

@@ -15,6 +15,11 @@ const MAX_FILE_SIZE_MB = 100;
 /** 32 bytes in Base64, as `ssh-keygen -l` prints them; the padding is optional. */
 const SHA256_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}=?$/;
 
+const MAX_PORT = 65_535;
+
+const isPort = (value: string) =>
+  /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= MAX_PORT;
+
 /** One or more SHA-256 fingerprints, separated by commas. Empty means the server's key is not checked. */
 const isHostKeyFingerprintList = (value: string) =>
   value === "" || value.split(",").every((item) => SHA256_FINGERPRINT.test(item.trim()));
@@ -159,6 +164,13 @@ export const buildStorageConfigurationFormSchema = (isEditMode: boolean) =>
           password: tStatic(I18N_MODULE, "UTILS.PASSWORD_IS_REQUIRED"),
           remoteBasePath: tStatic(I18N_MODULE, "UTILS.REMOTE_BASE_PATH_IS_REQUIRED"),
         });
+        if (data.port && !isPort(data.port)) {
+          ctx.addIssue({
+            path: ["port"],
+            code: "custom",
+            message: tStatic(I18N_MODULE, "UTILS.PORT_IS_INVALID"),
+          });
+        }
       }
 
       if (storageStrategy === "S3Compatible") {

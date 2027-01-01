@@ -187,11 +187,23 @@ describe("split diff", () => {
 
     const closed = diffParts(rows, new Set());
     expect(closed[0]).toEqual({ kind: "gap", start: 0, count: 12 });
-    expect(closed[1]).toMatchObject({ kind: "hunk", header: "@@ -13,7 +13,7 @@" });
+    expect(closed[1]).toMatchObject({ kind: "hunk", header: "@@ -13,8 +13,8 @@" });
 
     const opened = diffParts(rows, new Set([0]));
-    expect(opened).toHaveLength(2);
-    expect(opened[0]).toMatchObject({ kind: "hunk", header: "@@ -1,19 +1,19 @@" });
-    expect(opened[1]).toEqual({ kind: "gap", start: 19, count: 1 });
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ kind: "hunk", header: "@@ -1,20 +1,20 @@" });
+  });
+
+  it("ShowsAShortUnchangedRunInsteadOfAGap", () => {
+    const linesWith = (between: number) =>
+      ["a", ...Array.from({ length: between }, (_, i) => `same ${i}`), "z"].join("\n");
+    const partsFor = (between: number) => {
+      const before = linesWith(between);
+      return diffParts(splitRows(before, before.replace(/^a/, "A").replace(/z$/, "Z")), new Set());
+    };
+
+    // 3 context lines on each side of the two changes, then 3 or 4 more between them.
+    expect(partsFor(9).map((part) => part.kind)).toEqual(["hunk"]);
+    expect(partsFor(10).map((part) => part.kind)).toEqual(["hunk", "gap", "hunk"]);
   });
 });

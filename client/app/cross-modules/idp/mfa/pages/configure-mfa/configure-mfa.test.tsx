@@ -110,6 +110,40 @@ describe("ConfigureMFA", () => {
       expect(h.showErrorToast).toHaveBeenCalledWith({ errors: { general: "bad" } }),
     );
   });
+
+  it("says how many APIs need MFA when blocks-iam refuses to switch it off, and keeps the saved state (H12)", async () => {
+    const user = userEvent.setup();
+    h.mutateAsync.mockRejectedValue({
+      status: 409,
+      errors: { error: "mfa_required_by_api_rules", count: 2 },
+    });
+    render(<ConfigureMFA />);
+
+    await openRowMenu(user, /Email/);
+    await user.click(await screen.findByRole("menuitem", { name: "Disable" }));
+    await user.click(screen.getByRole("button", { name: "Yes" }));
+
+    await waitFor(() =>
+      expect(h.showErrorToast).toHaveBeenCalledWith({
+        errors: "2 APIs need MFA. Switch it off for them on the API Verification page first.",
+      }),
+    );
+    expect(h.showSuccessToast).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Enabled").length).toBeGreaterThan(0);
+  });
+
+  it("passes any other failed save on to the error toast", async () => {
+    const user = userEvent.setup();
+    const failure = { status: 500, errors: { general: "down" } };
+    h.mutateAsync.mockRejectedValue(failure);
+    render(<ConfigureMFA />);
+
+    await openRowMenu(user, /Email/);
+    await user.click(await screen.findByRole("menuitem", { name: "Disable" }));
+    await user.click(screen.getByRole("button", { name: "Yes" }));
+
+    await waitFor(() => expect(h.showErrorToast).toHaveBeenCalledWith({ errors: failure }));
+  });
 });
 
 describe("ConfigureMFA access (SPEC37 H13)", () => {

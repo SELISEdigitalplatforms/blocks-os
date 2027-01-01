@@ -1,12 +1,15 @@
 import * as React from "react";
-import type { ToastActionElement, ToastProps } from "@/components/ui-kits/toaster/toast";
-import { handleErrorMessages, getFeatureAccessDeniedMessage } from "@/lib/error";
+import { ToastAction, type ToastActionElement, type ToastProps } from "@/components/ui-kits/toaster/toast";
+import { isBillingRefusal, openSubscriptionUsage } from "@/lib/billing-refusal";
+import { handleErrorMessages, getFeatureAccessDeniedMessage, isErrorWithErrors } from "@/lib/error";
 import { isFeatureAccessDenied } from "@/lib/feature-access/access-denied";
 import { tStatic } from "@seliseblocks/genesis-os";
 
 const I18N_MODULE = "os.shared";
 const TOAST_LIMIT = 1;
 const TOAST_REMOVE_DELAY = 1000000;
+/** A plan refusal has a reason to read and a button to reach, so it stays longer than the default 5 seconds. */
+const BILLING_REFUSAL_TOAST_MS = 15_000;
 type ToasterToast = ToastProps & {
   id: string;
   title?: React.ReactNode;
@@ -186,20 +189,35 @@ export const showAccessDeniedToast = () => {
   });
 };
 
-export const showErrorToast = ({ title, errors, customMessages }: ErrorToastOptions) => {
+/** `errors` is the reasons themselves, or the failed request that carries them under `errors`. */
+export const showErrorToast = ({ title, errors: failure, customMessages }: ErrorToastOptions) => {
+  const errors = isErrorWithErrors(failure) ? failure.errors : failure;
   if (isFeatureAccessDenied(errors)) {
     showAccessDeniedToast();
     return;
   }
   const message = handleErrorMessages(errors, customMessages);
+  const refusedByPlan = isBillingRefusal(errors);
   toast({
     variant: "destructive",
     title: title ?? tStatic(I18N_MODULE, "USE_TOAST.FAILED"),
     description: Array.isArray(message)
       ? message.map((item, index) => <div key={index}>{item}</div>)
       : message,
+    // The project's plan refused the operation: billing's message says why, the button leads to the
+    // page where the plan is changed.
+    action: refusedByPlan ? <UpgradePlanAction /> : undefined,
+    duration: refusedByPlan ? BILLING_REFUSAL_TOAST_MS : undefined,
   });
 };
+function UpgradePlanAction() {
+  const label = tStatic(I18N_MODULE, "USE_TOAST.UPGRADE_PLAN");
+  return (
+    <ToastAction altText={label} onClick={openSubscriptionUsage}>
+      {label}
+    </ToastAction>
+  );
+}
 function useToast() {
   const [state, setState] = React.useState<State>(memoryState);
   React.useEffect(() => {

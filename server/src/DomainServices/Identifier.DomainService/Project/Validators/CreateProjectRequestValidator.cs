@@ -32,6 +32,12 @@ namespace Identifier.DomainService.Projects
                .Equal(true)
                .WithMessage("You must accept the Blocks Terms to proceed.");
 
+            // Optional: blank is the default plan. Billing checks the plan itself when the project is set up; this only
+            // keeps anything that is not a plan code out of the stored project.
+            RuleFor(x => x.BillingPlanCode)
+                .Must(ProjectBillingIds.IsBlankOrPlanCode)
+                .WithMessage("The billing plan must be a plan code (lower-case letters, digits and hyphens).");
+
             RuleFor(x => x.applicationContexts)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()

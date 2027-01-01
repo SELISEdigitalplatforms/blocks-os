@@ -36,6 +36,7 @@ import { AuthenticationConfigLayout } from "@blocks-idp/authentication/pages/aut
 import { Certificates } from "@blocks-idp/authentication/pages/authentication-config/general/certificates/certificates";
 import { SSO } from "@blocks-idp/authentication/pages/authentication-config/sso";
 import { ConfigureCaptcha } from "@blocks-idp/captcha/pages/configure-captcha";
+import { ApiVerificationPage } from "@blocks-idp/api-verification/pages/api-verification-page";
 import { Organizations } from "@blocks-idp/iam/modules/organization-management";
 import { Permissions } from "@blocks-idp/iam/modules/permission-management";
 import { Roles } from "@blocks-idp/iam/modules/role-management";
@@ -60,8 +61,9 @@ import { PeopleManagement } from "@/pages/people/people-management";
 import { PersonDetailPage } from "@/pages/people/person-detail-page";
 import { RepositoriesPage } from "@/pages/repositories/repositories";
 import { SettingsPage } from "@/pages/settings/settings";
-// Temporarily disabled
-// import { SubscriptionUsagePage } from "@/pages/subscription-usage/subscription-usage-page";
+import { SubscriptionUsagePage } from "@/pages/subscription-usage/subscription-usage-page";
+import { CurrentProjectSubscriptionUsage } from "@/pages/subscription-usage/current-project-subscription-usage";
+import { BillingCheckoutPage } from "@/pages/billing-checkout/billing-checkout-page";
 // Temporarily disabled
 // import AiModelSelectedRoute from "@/pages/dashboard/ai-model-selected";
 import ApiSettingsPage from "@/pages/api-settings/api-settings";
@@ -156,6 +158,11 @@ export const router = createBrowserRouter([
           // out, and ConsoleLayout's ImpersonationTerminator must not run before Approve.
           { path: "/connect", element: <ConnectPage /> },
 
+          // ── Billing's hosted checkout (Billing:Payments:Pages:Checkout = <console>/billing/checkout/{id}#k={key}) ──
+          // Outside /app: the session's key (in the fragment, then kept for the tab) is its credential, and a login
+          // redirect must not drop the fragment. Also where the payment provider sends the customer back.
+          { path: "/billing/checkout/:id", element: <BillingCheckoutPage /> },
+
           // protected
           {
             path: "/app",
@@ -202,6 +209,9 @@ export const router = createBrowserRouter([
                 ],
               },
 
+              // The Subscription & usage page of the selected project: where "Upgrade plan" links land without a project id.
+              { path: "project/subscription-usage", element: <CurrentProjectSubscriptionUsage /> },
+
               // ── Project overview layout ──
               {
                 path: "project/:tenantGroupId",
@@ -236,11 +246,10 @@ export const router = createBrowserRouter([
                     path: "settings",
                     element: <SettingsPage />,
                   },
-                  // Temporarily disabled
-                  // {
-                  //   path: "subscription-usage",
-                  //   element: <SubscriptionUsagePage />,
-                  // },
+                  {
+                    path: "subscription-usage",
+                    element: <SubscriptionUsagePage />,
+                  },
                 ],
               },
 
@@ -334,6 +343,10 @@ export const router = createBrowserRouter([
                           {
                             path: "captcha",
                             element: <ConfigureCaptcha />,
+                          },
+                          {
+                            path: "api-verification",
+                            element: <ApiVerificationPage />,
                           },
                           {
                             path: "mfa",

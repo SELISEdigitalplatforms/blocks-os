@@ -284,6 +284,12 @@ namespace Identifier.DomainService.People
             return await PeopleCollection.Find(filter).ToListAsync();
         }
 
+        public async Task<List<ProjectPeople>> GetTeamAsync(List<string> tenantIds)
+        {
+            var filter = Builders<ProjectPeople>.Filter.In(x => x.TenantId, tenantIds);
+            return await PeopleCollection.Find(filter).ToListAsync();
+        }
+
         public async Task<ProjectPeople> GetProjectPeopleAsync(string id)
         {
             var filter = Builders<ProjectPeople>.Filter.Eq(x => x.ItemId, id);

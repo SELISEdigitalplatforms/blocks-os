@@ -146,6 +146,8 @@ export const mapSignUpSettingFromApi = (raw: TenantConfigApiDict): IGetSignUpSet
     isSignUpEnable,
     isEmailPasswordSignUpEnabled,
     isSSoSignUpEnabled,
+    // Not folded into isSignUpEnable: that flag drives the hosted sign-up page, which has no email code.
+    isEmailOtpSignUpEnabled: readBool(raw, "IsEmailOtpSignUpEnabled", "isEmailOtpSignUpEnabled"),
     defaultRolesForNewUser: readStringArray(
       raw,
       "DefaultRolesForNewUser",

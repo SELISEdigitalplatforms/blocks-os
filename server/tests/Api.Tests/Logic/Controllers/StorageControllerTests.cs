@@ -54,6 +54,16 @@ namespace Api.Tests.Logic.Controllers
         }
 
         [Fact]
+        public async Task UploadFileToLocalStorage_DelegatesToTheStorageDriverAndReturnsItsResponseUnchanged()
+        {
+            var request = new LocalStorageUploadRequest { Name = "logo.png", File = Mock.Of<Microsoft.AspNetCore.Http.IFormFile>() };
+            var driverResponse = new LocalStorageUploadResponse { IsSuccess = true, FileId = "file-1" };
+            _storageDriverService.Setup(s => s.UploadFileToLocalStorageAsync(request)).ReturnsAsync(driverResponse);
+
+            (await _controller.UploadFileToLocalStorage(request)).Should().BeSameAs(driverResponse);
+        }
+
+        [Fact]
         public async Task CompleteUpload_DelegatesToTheStorageDriverAndReturnsItsResponseUnchanged()
         {
             var request = new CompleteUploadRequest { FileId = "file-1", FileVersionId = "version-1" };

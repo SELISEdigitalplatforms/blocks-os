@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Encodings.Web;
 using Api.Composition;
+using BillingDriver;
 using Blocks.Genesis;
 using Blocks.Hosting.Configuration;
 using Microsoft.AspNetCore.Authentication;
@@ -78,6 +79,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly RabbitMqContainer _rabbit = new RabbitMqBuilder(RabbitImage).Build();
     private readonly Dictionary<string, string?> _previousEnvironment = new(StringComparer.Ordinal);
     private IReleaseDriverRegistration? _previousReleaseDriver;
+    private IBillingDriverRegistration? _previousBilling;
     private X509Certificate2? _signingCertificate;
 
     public string RootDatabaseName { get; } = "api_it_" + Guid.NewGuid().ToString("N")[..12];
@@ -216,6 +218,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         _previousReleaseDriver = SharedRegistrations.ReleaseDriver;
         SharedRegistrations.ReleaseDriver = new FakeReleaseDriverRegistration();
+        _previousBilling = SharedRegistrations.Billing;
+        SharedRegistrations.Billing = new FakeBillingDriverRegistration();
 
         // Builds and starts the host.
         _ = Services;
@@ -290,6 +294,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         if (_previousReleaseDriver is not null)
         {
             SharedRegistrations.ReleaseDriver = _previousReleaseDriver;
+        }
+
+        if (_previousBilling is not null)
+        {
+            SharedRegistrations.Billing = _previousBilling;
         }
 
         _signingCertificate?.Dispose();
@@ -413,6 +422,32 @@ public sealed class FakeReleaseDriverRegistration : IReleaseDriverRegistration
     {
         Calls++;
         services.AddScoped(_ => Driver.Object);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Registers a stub <see cref="IBillingDriverService"/> instead of billing (one shared mock, <see cref="Driver"/>) and starts
+/// nothing: the Api's tests never reach MongoDB through billing.
+/// </summary>
+public sealed class FakeBillingDriverRegistration : IBillingDriverRegistration
+{
+    public static Mock<IBillingDriverService> Driver { get; } = new();
+
+    public int Calls { get; private set; }
+
+    public int Starts { get; private set; }
+
+    public Task RegisterAsync(IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        Calls++;
+        services.AddScoped(_ => Driver.Object);
+        return Task.CompletedTask;
+    }
+
+    public Task StartAsync(IServiceProvider services)
+    {
+        Starts++;
         return Task.CompletedTask;
     }
 }

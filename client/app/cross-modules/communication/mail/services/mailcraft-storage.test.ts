@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   deleteFileByFileId: vi.fn(),
   uploadFile: vi.fn(),
   completeUpload: vi.fn(),
+  uploadPublicFileToSftp: vi.fn(),
 }));
 
 vi.mock("@blocks-storage/services/storage.service", () => ({
@@ -19,6 +20,7 @@ vi.mock("@blocks-storage/services/storage.service", () => ({
       completeUpload: h.completeUpload,
     },
     uploadFile: h.uploadFile,
+    uploadPublicFileToSftp: h.uploadPublicFileToSftp,
   },
 }));
 
@@ -64,6 +66,40 @@ describe("createMailcraftStorageProvider", () => {
 
   afterAll(() => {
     vi.unstubAllGlobals();
+  });
+
+  describe("with SFTP as the Default storage", () => {
+    const image = new File(["x"], "header.png", { type: "image/png" });
+
+    beforeEach(() => {
+      h.getPreSignedUrlForUpload.mockResolvedValue({
+        isSuccess: false,
+        errors: { StorageStrategy: "pre_signed_upload_not_supported" },
+      });
+    });
+
+    it("uploads the image through the server", async () => {
+      h.uploadPublicFileToSftp.mockResolvedValue({ isSuccess: true, fileId: "sftp-1" });
+      h.getFileByFileId.mockResolvedValue({ itemId: "sftp-1", url: "https://os/public-file?x" });
+
+      const asset = await createMailcraftStorageProvider("project-1").upload(image, {
+        width: 10,
+        height: 20,
+      } as never);
+
+      expect(h.uploadPublicFileToSftp).toHaveBeenCalledWith(image, "project-1");
+      expect(h.uploadFile).not.toHaveBeenCalled();
+      expect(h.getFileByFileId).toHaveBeenCalledWith({ itemId: "sftp-1", projectKey: "project-1" });
+      expect(asset).toMatchObject({ id: "sftp-1", url: "https://os/public-file?x" });
+    });
+
+    it("says so when the server cannot store it", async () => {
+      h.uploadPublicFileToSftp.mockResolvedValue({ isSuccess: false, fileId: "", errors: {} });
+
+      await expect(
+        createMailcraftStorageProvider("project-1").upload(image, { width: 1, height: 1 } as never),
+      ).rejects.toThrow("Could not upload the image to the SFTP storage.");
+    });
   });
 
   it("lists multiple image assets through GetFiles", async () => {
