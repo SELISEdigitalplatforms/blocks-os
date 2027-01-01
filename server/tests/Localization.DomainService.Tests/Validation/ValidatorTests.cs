@@ -28,7 +28,9 @@ namespace Localization.DomainService.Tests
             {
                 KeyName = "welcome.message",
                 ModuleId = "auth-module",
-                IsNewKey = false
+                IsNewKey = false,
+                // A full save needs Resources (SPEC42 6.1); an empty array is allowed.
+                Resources = Array.Empty<Resource>()
             };
 
             _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync(key.KeyName, key.ModuleId))

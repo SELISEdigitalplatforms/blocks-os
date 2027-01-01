@@ -34,6 +34,34 @@ namespace Localization.DomainService.Repositories
                 new CreateIndexOptions { Name = "ix_CreateDate_desc" })
         };
 
+        /// <summary>The largest page the key timeline endpoints serve (D2).</summary>
+        public const int MaxTimelinePageSize = 100;
+        public const int DefaultTimelinePageSize = 10;
+
+        /// <summary>The fields Key/GetTimeline and Key/GetLocalizationTimeline may sort by.</summary>
+        public static IReadOnlyList<string> TimelineSortFields { get; } = [nameof(KeyTimeline.CreateDate), nameof(KeyTimeline.LastUpdateDate)];
+
+        /// <summary>
+        /// The stored field for a requested sort name (case-insensitive); CreateDate when none is given; null when the
+        /// name is not allowed.
+        /// </summary>
+        public static string? ResolveTimelineSortField(string? sortProperty) =>
+            string.IsNullOrWhiteSpace(sortProperty)
+                ? nameof(KeyTimeline.CreateDate)
+                : TimelineSortFields.FirstOrDefault(field => string.Equals(field, sortProperty.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// The skip and limit of a timeline page. The controller refuses paging outside 1–100 and pages from 1; this
+        /// clamp is the second line of defence: page below 1 is page 1, a size below 1 is the default, above the maximum
+        /// the maximum, and the skip never overflows.
+        /// </summary>
+        public static (int Skip, int Limit) TimelinePage(int pageNumber, int pageSize)
+        {
+            var limit = pageSize < 1 ? DefaultTimelinePageSize : Math.Min(pageSize, MaxTimelinePageSize);
+            var skip = Math.Max(pageNumber - 1L, 0L) * limit;
+            return ((int)Math.Min(skip, int.MaxValue), limit);
+        }
+
         public KeyTimelineRepository(IDbContextProvider dbContextProvider, IConfiguration configuration, ILogger<KeyTimelineRepository> logger)
         {
             _dbContextProvider = dbContextProvider;
@@ -47,17 +75,20 @@ namespace Localization.DomainService.Repositories
             var collection = dataBase.GetCollection<KeyTimeline>(_collectionName);
 
             var filter = GetTimelineFilter(query);
-            var sort = !string.IsNullOrWhiteSpace(query.SortProperty) && query.IsDescending 
-                ? Builders<KeyTimeline>.Sort.Descending(query.SortProperty) 
-                : Builders<KeyTimeline>.Sort.Ascending(query.SortProperty ?? "CreateDate");
+            // The controller accepts only the allowed sort names; anything else reaching here sorts by CreateDate.
+            var sortField = ResolveTimelineSortField(query.SortProperty) ?? nameof(KeyTimeline.CreateDate);
+            var sort = query.IsDescending
+                ? Builders<KeyTimeline>.Sort.Descending(sortField)
+                : Builders<KeyTimeline>.Sort.Ascending(sortField);
 
             var totalCount = await collection.CountDocumentsAsync(filter);
-            
+
+            var (skip, limit) = TimelinePage(query.PageNumber, query.PageSize);
             var timelines = await collection
                 .Find(filter)
                 .Sort(sort)
-                .Skip((query.PageNumber - 1) * query.PageSize)
-                .Limit(query.PageSize)
+                .Skip(skip)
+                .Limit(limit)
                 .ToListAsync();
 
             // Get unique user IDs from timelines
@@ -403,11 +434,12 @@ namespace Localization.DomainService.Repositories
 
             var totalCount = await collection.CountDocumentsAsync(filter);
 
+            var (skip, limit) = TimelinePage(query.PageNumber, query.PageSize);
             var timelines = await collection
                 .Find(filter)
                 .Sort(sort)
-                .Skip((query.PageNumber - 1) * query.PageSize)
-                .Limit(query.PageSize)
+                .Skip(skip)
+                .Limit(limit)
                 .ToListAsync();
 
             // Populate user names

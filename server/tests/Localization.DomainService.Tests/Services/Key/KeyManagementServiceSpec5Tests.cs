@@ -176,17 +176,45 @@ namespace Localization.DomainService.Tests.Services.Key
         }
 
         [Fact]
-        public async Task C4_a_key_whose_planning_throws_is_logged_by_id_and_skipped()
+        public async Task C4_a_null_resource_entry_no_longer_breaks_planning_and_both_keys_are_translated()
         {
-            // A null entry in Resources makes the reserved-keyword check throw for this key only.
+            // SPEC42 6.1: a null entry (stored before Resources was validated) is skipped instead of throwing, so the
+            // key is translated with its page mate and written without the null entry.
             var broken = new BlocksLanguageKey { ItemId = "k1", KeyName = "Secret_Name", ModuleId = "m1", Resources = new Resource[] { null!, new() { Culture = "en-US", Value = "Open" } } };
             Pages(new List<BlocksLanguageKey> { broken, Key("k2") });
 
             (await _service.ChangeAll(TranslateAll())).Succeeded.Should().BeTrue();
 
-            _aiRequests.Should().ContainSingle();
-            _writes.Should().ContainSingle().Which.Select(k => k.ItemId).Should().Equal("k2");
-            _logger.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("k1") && !e.Message.Contains("Secret_Name"));
+            _aiRequests.Should().HaveCount(2);
+            var written = _writes.SelectMany(batch => batch).ToList();
+            written.Select(k => k.ItemId).Should().BeEquivalentTo("k1", "k2");
+            written.Single(k => k.ItemId == "k1").Resources.Should().NotContainNulls()
+                .And.Contain(r => r.Culture == "en-US" && r.Value == "Open");
+            _logger.Entries.Should().NotContain(e => e.Message.Contains("Secret_Name"));
+        }
+
+        // ---- SPEC42 finding 11 (H17, C20): only cultures of configured languages are translated ----
+
+        [Theory]
+        [InlineData(false, "")]
+        [InlineData(true, "Bonjour")]
+        public async Task H17_C20_a_culture_of_a_deleted_language_is_not_sent_to_the_AI_and_keeps_its_stored_value(bool retranslateExisting, string french)
+        {
+            var key = new BlocksLanguageKey
+            {
+                ItemId = "k1", KeyName = "key_k1", ModuleId = "m1",
+                Resources = new[] { new Resource { Culture = "en-US", Value = "Save" }, new Resource { Culture = "de-DE", Value = "" }, new Resource { Culture = "fr-FR", Value = french } }
+            };
+            Pages(new List<BlocksLanguageKey> { key });
+            var request = TranslateAll();
+            request.RetranslateExisting = retranslateExisting;
+
+            (await _service.ChangeAll(request)).Succeeded.Should().BeTrue();
+
+            _aiRequests.Select(r => r.DestinationLanguageCode).Should().Equal("de-DE");
+            var written = _writes.Single().Single();
+            written.Resources.Single(r => r.Culture == "fr-FR").Value.Should().Be(french);
+            written.Resources.Single(r => r.Culture == "de-DE").Value.Should().Be("Speichern");
         }
 
         [Fact]

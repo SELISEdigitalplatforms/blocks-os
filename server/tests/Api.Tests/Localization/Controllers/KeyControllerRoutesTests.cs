@@ -65,7 +65,7 @@ public class KeyControllerRoutesTests
         var queue = new Mock<IUilmMaintenanceQueue>();
         var controller = new KeyController(Mock.Of<IKeyManagementService>(),
             Mock.Of<IValidator<TranslateBlocksLanguageKeyRequest>>(), Mock.Of<IValidator<TranslateBlocksLanguageKeysRequest>>(),
-            new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>())
+            new GetKeysRequestValidator(), new DeleteKeysRequestValidator(), Mock.Of<global::Localization.DomainService.Services.Import.IUilmImportReviewService>(), new GetKeyTimelineRequestValidator(), new GetLocalizationTimelineRequestValidator(), new GetTimelineByOperationIdRequestValidator())
         { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 
         var result = await controller.RunUilmMaintenance(new RunUilmMaintenanceRequest { Task = "uilm-restore-content" }, queue.Object);

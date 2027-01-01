@@ -28,6 +28,9 @@ namespace Api.Controllers.Localization
         private readonly IValidator<TranslateBlocksLanguageKeysRequest> _translateBlocksLanguageKeysRequestValidator;
         private readonly IValidator<GetKeysRequest> _getKeysRequestValidator;
         private readonly IValidator<DeleteKeysRequest> _deleteKeysRequestValidator;
+        private readonly IValidator<GetKeyTimelineRequest> _getKeyTimelineRequestValidator;
+        private readonly IValidator<GetLocalizationTimelineRequest> _getLocalizationTimelineRequestValidator;
+        private readonly IValidator<GetTimelineByOperationIdRequest> _getTimelineByOperationIdRequestValidator;
         private readonly IUilmImportReviewService _uilmImportReviewService;
 
 
@@ -41,6 +44,9 @@ namespace Api.Controllers.Localization
         /// <param name="getKeysRequestValidator">The validator for GetKeysRequest.</param>
         /// <param name="deleteKeysRequestValidator">The validator for DeleteKeysRequest.</param>
         /// <param name="uilmImportReviewService">The step-wise key import: review, review pages and the checked apply.</param>
+        /// <param name="getKeyTimelineRequestValidator">The paging and sort rules of GetTimeline.</param>
+        /// <param name="getLocalizationTimelineRequestValidator">The paging and sort rules of GetLocalizationTimeline.</param>
+        /// <param name="getTimelineByOperationIdRequestValidator">The operation and paging rules of GetTimelineByOperationId.</param>
 
         public KeyController(
             IKeyManagementService keyManagementService,
@@ -48,8 +54,14 @@ namespace Api.Controllers.Localization
             IValidator<TranslateBlocksLanguageKeysRequest> translateBlocksLanguageKeysRequestValidator,
             IValidator<GetKeysRequest> getKeysRequestValidator,
             IValidator<DeleteKeysRequest> deleteKeysRequestValidator,
-            IUilmImportReviewService uilmImportReviewService)
+            IUilmImportReviewService uilmImportReviewService,
+            IValidator<GetKeyTimelineRequest> getKeyTimelineRequestValidator,
+            IValidator<GetLocalizationTimelineRequest> getLocalizationTimelineRequestValidator,
+            IValidator<GetTimelineByOperationIdRequest> getTimelineByOperationIdRequestValidator)
         {
+            _getKeyTimelineRequestValidator = getKeyTimelineRequestValidator;
+            _getLocalizationTimelineRequestValidator = getLocalizationTimelineRequestValidator;
+            _getTimelineByOperationIdRequestValidator = getTimelineByOperationIdRequestValidator;
             _uilmImportReviewService = uilmImportReviewService;
             _keyManagementService = keyManagementService;
             _translateBlocksLanguageKeyRequestValidator = translateBlocksLanguageKeyRequestValidator;
@@ -61,30 +73,53 @@ namespace Api.Controllers.Localization
         /// <summary>
         /// Saves a new or existing key to the system.
         /// </summary>
-        /// <param name="key">The key object to be saved.</param>
-        /// <returns>An <see cref="ApiResponse"/> indicating the success or failure of the save operation.</returns>
+        /// <param name="key">The key object to be saved. With <c>expectedLastUpdateDate</c> (optional) a full save of an
+        /// existing key is written only while the stored key still carries that date.</param>
+        /// <returns>A <see cref="SaveKeyResponse"/> (HTTP 200) indicating the success or failure of the save operation; its
+        /// <c>publishErrorCode</c> is <c>PUBLISH_NOT_QUEUED</c> when the key was saved but its publish could not be queued.
+        /// 409 <c>{errors: {expectedLastUpdateDate: "KEY_CHANGED"}}</c> when the key changed or was deleted after
+        /// <c>expectedLastUpdateDate</c>.</returns>
 
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::save")]
-        public async Task<ApiResponse> Save(Key key)
+        public async Task<ActionResult<SaveKeyResponse>> Save(Key key)
         {
-            if (key == null) return new ApiResponse("Key cannot be null.");
-            return await _keyManagementService.SaveKeyAsync(key);
+            if (key == null) return new SaveKeyResponse("Key cannot be null.");
+            var result = await _keyManagementService.SaveKeyAsync(key);
+            if (result.KeyChanged) return Conflict(KeyConcurrency.ConflictResponse());
+            return result;
         }
 
         /// <summary>
         /// Saves multiple keys to the system in a single operation.
         /// </summary>
-        /// <param name="keys">The list of key objects to be saved.</param>
-        /// <returns>An <see cref="ApiResponse"/> indicating the success or failure of the bulk save operation.</returns>
+        /// <param name="keys">The list of key objects to be saved (at most 10,000).</param>
+        /// <returns>An <see cref="ApiResponse"/> (HTTP 200) indicating the success or failure of the bulk save operation;
+        /// 400 <c>{errors: {Keys: "TOO_MANY_KEYS"}}</c> for more than 10,000 entries, before anything is read.</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::savekeys")]
-        public async Task<ApiResponse> SaveKeys([FromBody] List<Key> keys)
+        public async Task<ActionResult<ApiResponse>> SaveKeys([FromBody] List<Key> keys)
         {
             if (keys == null || !keys.Any()) 
                 return new ApiResponse("Keys list cannot be null or empty.");
+            if (keys.Count > BulkKeyTarget.MaxKeys) return BadRequest(TooManyKeys("Keys"));
             return await _keyManagementService.SaveKeysAsync(keys);
         }
+
+        private static BaseMutationResponse TooManyKeys(string field) => new()
+        {
+            IsSuccess = false,
+            Errors = new Dictionary<string, string> { [field] = BulkKeyTarget.TooManyKeys }
+        };
+
+        /// <summary>The 400 body of a request the validator refused: the first error code of each property.</summary>
+        private static BaseMutationResponse ToErrorCodeResponse(FluentValidation.Results.ValidationResult validationResult) => new()
+        {
+            IsSuccess = false,
+            Errors = validationResult.Errors
+                .GroupBy(e => e.PropertyName)
+                .ToDictionary(g => g.Key, g => g.First().ErrorCode)
+        };
 
         /// <summary>
         /// Retrieves all available keys based on applied filters.
@@ -155,16 +190,19 @@ namespace Api.Controllers.Localization
         /// <summary>
         /// Retrieves keys by an array of key names without pagination or filtering.
         /// </summary>
-        /// <param name="request">The request containing an array of key names.</param>
-        /// <returns>A <see cref="GetKeysByKeyNamesResponse"/> containing the matched keys and optional error.</returns>
+        /// <param name="request">The request containing an array of key names (at most 10,000).</param>
+        /// <returns>A <see cref="GetKeysByKeyNamesResponse"/> containing the matched keys and optional error; 400
+        /// <c>{errors: {KeyNames: "TOO_MANY_KEYS"}}</c> for more than 10,000 names, before anything is read.</returns>
         // Read-only, but intentionally POST: the request carries a variable-length list of
         // key names in the body, which does not fit safely in a query string. Not cacheable by design.
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::getkeysbykeynames")]
-        public async Task<GetKeysByKeyNamesResponse> GetsByKeyNames([FromBody] GetKeysByKeyNamesRequest request)
+        public async Task<ActionResult<GetKeysByKeyNamesResponse>> GetsByKeyNames([FromBody] GetKeysByKeyNamesRequest request)
         {
             if (request == null)
                 return new GetKeysByKeyNamesResponse { ErrorMessage = "Request cannot be null." };
+            // A 400, not the 200 error message: the CLI's push must stop rather than treat every key as new.
+            if (request.KeyNames?.Length > BulkKeyTarget.MaxKeys) return BadRequest(TooManyKeys("KeyNames"));
             return await _keyManagementService.GetKeysByKeyNamesAsync(request);
         }
 
@@ -172,12 +210,17 @@ namespace Api.Controllers.Localization
         /// Retrieves Key timeline with pagination.
         /// </summary>
         /// <param name="query">The query parameters for filtering and pagination.</param>
-        /// <returns>A paginated list of <see cref="KeyTimeline"/> objects.</returns>
+        /// <returns>A paginated list of <see cref="KeyTimeline"/> objects; 400 INVALID_PAGE_SIZE (outside 1–100),
+        /// INVALID_PAGE_NUMBER (below 1) or INVALID_SORT_PROPERTY (not CreateDate or LastUpdateDate).</returns>
         [HttpGet]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::gettimeline")]
-        public async Task<GetKeyTimelineQueryResponse> GetTimeline([FromQuery] GetKeyTimelineRequest query)
+        public async Task<ActionResult<GetKeyTimelineQueryResponse>> GetTimeline([FromQuery] GetKeyTimelineRequest query)
         {
             if (query == null) return new GetKeyTimelineQueryResponse();
+
+            var validationResult = await _getKeyTimelineRequestValidator.ValidateAsync(query);
+            if (!validationResult.IsValid) return BadRequest(ToErrorCodeResponse(validationResult));
+
             return await _keyManagementService.GetKeyTimelineAsync(query);
         }
 
@@ -185,12 +228,17 @@ namespace Api.Controllers.Localization
         /// Retrieves the localization-level overview timeline grouped by operation.
         /// </summary>
         /// <param name="query">The query parameters for filtering and pagination.</param>
-        /// <returns>A paginated list of operation-level timeline entries.</returns>
+        /// <returns>A paginated list of operation-level timeline entries; 400 INVALID_PAGE_SIZE (outside 1–100),
+        /// INVALID_PAGE_NUMBER (below 1) or INVALID_SORT_PROPERTY (not CreateDate or LastUpdateDate).</returns>
         [HttpGet]
-        [Authorize]
-        public async Task<GetLocalizationTimelineResponse> GetLocalizationTimeline([FromQuery] GetLocalizationTimelineRequest query)
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::gettimeline")]
+        public async Task<ActionResult<GetLocalizationTimelineResponse>> GetLocalizationTimeline([FromQuery] GetLocalizationTimelineRequest query)
         {
             if (query == null) return new GetLocalizationTimelineResponse();
+
+            var validationResult = await _getLocalizationTimelineRequestValidator.ValidateAsync(query);
+            if (!validationResult.IsValid) return BadRequest(ToErrorCodeResponse(validationResult));
+
             return await _keyManagementService.GetLocalizationTimelineAsync(query);
         }
 
@@ -198,12 +246,17 @@ namespace Api.Controllers.Localization
         /// Retrieves timeline entries for a specific operation by OperationId.
         /// </summary>
         /// <param name="query">The query containing the OperationId and pagination parameters.</param>
-        /// <returns>A paginated list of <see cref="KeyTimeline"/> entries for the operation.</returns>
+        /// <returns>A paginated list of <see cref="KeyTimeline"/> entries for the operation; 400 OPERATION_ID_REQUIRED,
+        /// INVALID_PAGE_SIZE (outside 1–100) or INVALID_PAGE_NUMBER (below 1).</returns>
         [HttpGet]
-        [Authorize]
-        public async Task<GetKeyTimelineQueryResponse> GetTimelineByOperationId([FromQuery] GetTimelineByOperationIdRequest query)
+        [ProtectedEndPoint($"{Constants.ServiceName}::key::gettimeline")]
+        public async Task<ActionResult<GetKeyTimelineQueryResponse>> GetTimelineByOperationId([FromQuery] GetTimelineByOperationIdRequest query)
         {
             if (query == null) return new GetKeyTimelineQueryResponse();
+
+            var validationResult = await _getTimelineByOperationIdRequestValidator.ValidateAsync(query);
+            if (!validationResult.IsValid) return BadRequest(ToErrorCodeResponse(validationResult));
+
             return await _keyManagementService.GetTimelineByOperationIdAsync(query);
         }
 
@@ -223,7 +276,8 @@ namespace Api.Controllers.Localization
         }
 
         /// <summary>
-        /// Deletes a specific key by item ID.
+        /// Deletes a specific key by item ID. Never publishes. Publish the module afterwards (Key/GenerateUilmFile) to
+        /// remove the key from published files.
         /// </summary>
         /// <param name="request">The request containing the item ID of the key to delete.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the success or failure of the delete operation.</returns>
@@ -251,11 +305,14 @@ namespace Api.Controllers.Localization
 
         /// <summary>
         /// Deletes multiple keys, named by item IDs or by a Key/Gets filter (at most 10,000). All deleted keys share
-        /// the same OperationId in the timeline.
+        /// the same OperationId in the timeline. Never publishes. Publish the module afterwards (Key/GenerateUilmFile)
+        /// to remove the key from published files.
         /// </summary>
         /// <param name="request">The item IDs, or the filter with the excluded IDs and the expected count.</param>
-        /// <returns>A <see cref="BulkKeyActionResponse"/>: 400 TOO_MANY_KEYS, 409 KEY_SET_CHANGED or 503 QUERY_TIMEOUT
-        /// under Errors["Target"] when the target can't be acted on.</returns>
+        /// <returns>A <see cref="BulkKeyActionResponse"/> with <c>deletedCount</c>: 200 when every key was deleted, and
+        /// 200 with <c>isSuccess: false</c> and one <c>errors</c> entry per failed id when only some were; 400 when none
+        /// was. 400 TOO_MANY_KEYS, 409 KEY_SET_CHANGED or 503 QUERY_TIMEOUT under Errors["Target"] when the target
+        /// can't be acted on.</returns>
         // Bulk delete requires a request body (the list of item ids). Many proxies and HTTP
         // clients drop the body of a DELETE request, so POST is accepted as the reliable verb.
         // The DELETE verb is kept for backward compatibility with existing callers.
@@ -272,7 +329,8 @@ namespace Api.Controllers.Localization
             try
             {
                 var result = await _keyManagementService.DeleteKeysAsync(request);
-                return result.IsSuccess ? Ok(result) : BadRequest(result);
+                // A partial delete is a 200 with isSuccess false; only a delete that removed nothing is a 400.
+                return result.IsSuccess || result.DeletedCount > 0 ? Ok(result) : BadRequest(result);
             }
             catch (BulkKeyTargetException ex)
             {
@@ -464,7 +522,9 @@ namespace Api.Controllers.Localization
         /// </summary>
         /// <param name="request">The key IDs or the filter with the excluded IDs and the expected count, plus translation parameters.</param>
         /// <returns>A <see cref="BulkKeyActionResponse"/>: 400 TOO_MANY_KEYS, 409 KEY_SET_CHANGED or 503 QUERY_TIMEOUT
-        /// under Errors["Target"] when the target can't be acted on.</returns>
+        /// under Errors["Target"] when the target can't be acted on. When queueing fails: 503 QUEUE_UNAVAILABLE if no
+        /// batch was queued; 200 with <c>isSuccess: false</c>, <c>queuedCount</c> and PARTIALLY_QUEUED if some were
+        /// (their completion is notified once, as failed).</returns>
         [HttpPost]
         [ProtectedEndPoint($"{Constants.ServiceName}::key::translatekeys")]
         [BillingGuard(BillingOperations.AiUse)]
@@ -477,7 +537,10 @@ namespace Api.Controllers.Localization
 
             try
             {
-                return Ok(await _keyManagementService.SendTranslateBlocksLanguageKeysEvent(request));
+                var result = await _keyManagementService.SendTranslateBlocksLanguageKeysEvent(request);
+                if (result?.Errors != null && result.Errors.TryGetValue(BulkKeyTarget.Field, out var code) && code == BulkKeyTarget.QueueUnavailable)
+                    return StatusCode(StatusCodes.Status503ServiceUnavailable, result);
+                return Ok(result);
             }
             catch (BulkKeyTargetException ex)
             {

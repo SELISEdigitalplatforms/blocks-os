@@ -7,7 +7,7 @@ namespace Localization.DomainService.Services
 {
     public interface IKeyManagementService
     {
-        Task<ApiResponse> SaveKeyAsync(Key key);
+        Task<SaveKeyResponse> SaveKeyAsync(Key key);
         Task<ApiResponse> SaveKeysAsync(List<Key> keys);
         Task<GetKeysQueryResponse> GetKeysAsync(GetKeysRequest query);
         Task<GetDuplicateSummaryResponse> GetDuplicateSummaryAsync();

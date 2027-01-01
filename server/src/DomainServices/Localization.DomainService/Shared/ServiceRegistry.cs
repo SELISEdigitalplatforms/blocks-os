@@ -66,6 +66,9 @@ namespace Localization.DomainService.Shared
             services.AddSingleton<IValidator<TranslateBlocksLanguageKeysRequest>, TranslateBlocksLanguageKeysRequestValidator>();
             services.AddSingleton<IValidator<GetKeysRequest>, GetKeysRequestValidator>();
             services.AddSingleton<IValidator<DeleteKeysRequest>, DeleteKeysRequestValidator>();
+            services.AddSingleton<IValidator<GetKeyTimelineRequest>, GetKeyTimelineRequestValidator>();
+            services.AddSingleton<IValidator<GetLocalizationTimelineRequest>, GetLocalizationTimelineRequestValidator>();
+            services.AddSingleton<IValidator<GetTimelineByOperationIdRequest>, GetTimelineByOperationIdRequestValidator>();
 
             services.AddSingleton<XlsxOutputGeneratorService>();
             services.AddSingleton<JsonOutputGeneratorService>();

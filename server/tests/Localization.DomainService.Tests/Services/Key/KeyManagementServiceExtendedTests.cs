@@ -52,6 +52,8 @@ namespace Localization.DomainService.Tests
             _validatorMock = new Mock<IValidator<KeyModel>>();
             _languageServiceMock = new Mock<ILanguageManagementService>();
             _moduleServiceMock = new Mock<IModuleManagementService>();
+            // New keys need an existing module (SPEC42 finding 2).
+            Localization.DomainService.Tests.Shared.ModuleMocks.AllExist(_moduleServiceMock, "m1", "mod1");
             _messageClientMock = new Mock<IMessageClient>();
             _assistantServiceMock = new Mock<IAssistantService>();
             _storageDriverServiceMock = new Mock<IStorageDriverService>();
@@ -264,8 +266,8 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task DeleteAsync_KeyNotFound_ReturnsFailure()
         {
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1"))
-                .ReturnsAsync((KeyModel?)null);
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new BulkKeyDeleteResult(new List<BlocksLanguageKey>(), new Dictionary<string, string> { ["k1"] = "Key not found" }));
 
             var request = new DeleteKeyRequest { ItemId = "k1" };
             var result = await _service.DeleteAsync(request);
@@ -277,33 +279,29 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task DeleteAsync_KeyFound_DeletesAndReturnsSuccess()
         {
-            var key = new KeyModel { ItemId = "k1", KeyName = "myKey", ModuleId = "m1" };
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("myKey", "m1"))
-                .ReturnsAsync(new BlocksLanguageKey { ItemId = "k1", KeyName = "myKey", ModuleId = "m1" });
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1")).Returns(Task.CompletedTask);
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new BulkKeyDeleteResult(new List<BlocksLanguageKey> { new() { ItemId = "k1", KeyName = "myKey", ModuleId = "m1" } }, new Dictionary<string, string>()));
             _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Returns(Task.CompletedTask);
 
             var result = await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
 
             result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.DeleteAsync("k1"), Times.Once);
+            _keyRepositoryMock.Verify(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()), Times.Once);
         }
 
         [Fact]
         public async Task DeleteAsync_TimelineCreationFails_StillDeletes2()
         {
-            var key = new KeyModel { ItemId = "k1", KeyName = "myKey", ModuleId = "m1" };
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("myKey", "m1"))
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new BulkKeyDeleteResult(new List<BlocksLanguageKey> { new() { ItemId = "k1", KeyName = "myKey", ModuleId = "m1" } }, new Dictionary<string, string>()));
+            _keyTimelineRepositoryMock.Setup(t => t.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .ThrowsAsync(new Exception("timeline fail"));
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1")).Returns(Task.CompletedTask);
 
             var result = await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
 
             result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.DeleteAsync("k1"), Times.Once);
+            _keyRepositoryMock.Verify(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()), Times.Once);
         }
 
         #endregion

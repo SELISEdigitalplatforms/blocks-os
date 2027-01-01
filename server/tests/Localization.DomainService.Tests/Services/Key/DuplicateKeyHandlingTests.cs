@@ -31,6 +31,14 @@ namespace Localization.DomainService.Tests.Services.Key
     /// </summary>
     public class DuplicateKeyHandlingTests
     {
+        // New keys need an existing module (SPEC42 finding 2).
+        private static Mock<IModuleManagementService> Modules()
+        {
+            var modules = new Mock<IModuleManagementService>();
+            Localization.DomainService.Tests.Shared.ModuleMocks.AllExist(modules, "m1");
+            return modules;
+        }
+
         private const string ExpectedKeyMessage = "KeyName and ModuleId combination must not already exist for this key.";
 
         private readonly Mock<IKeyRepository> _keyRepository = new();
@@ -55,7 +63,7 @@ namespace Localization.DomainService.Tests.Services.Key
                 _keyValidator.Object,
                 new Mock<ILogger<KeyManagementService>>().Object,
                 new Mock<ILanguageManagementService>().Object,
-                new Mock<IModuleManagementService>().Object,
+                Modules().Object,
                 _messageClient.Object,
                 new Mock<IAssistantService>().Object,
                 storageDriver.Object,
@@ -148,7 +156,9 @@ namespace Localization.DomainService.Tests.Services.Key
 
             var response = await _service.SaveKeyAsync(NewKey());
 
-            response.ErrorMessage.Should().Be("boom");
+            // Handled as before, but the exception text stays in the log (SPEC42 D3).
+            response.Success.Should().BeFalse();
+            response.ErrorMessage.Should().Be(SaveKeyResponse.SaveFailedMessage);
             response.ValidationErrors.Should().BeNull();
         }
 

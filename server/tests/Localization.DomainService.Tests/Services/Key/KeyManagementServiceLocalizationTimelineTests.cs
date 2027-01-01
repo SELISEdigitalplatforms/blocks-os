@@ -319,16 +319,19 @@ namespace Localization.DomainService.Tests
 
         #region DeleteAsync Timeline Behavior
 
+        // SPEC42 finding 13: one FindOneAndDelete by id (DeleteKeysWithSnapshotsAsync([id])); the deleted document is the
+        // timeline entry's PreviousData.
+        private void SetupDeleted(BlocksLanguageKey deleted, Action? onDelete = null) =>
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == deleted.ItemId)))
+                .Callback(() => onDelete?.Invoke())
+                .ReturnsAsync(new BulkKeyDeleteResult(new List<BlocksLanguageKey> { deleted }, new Dictionary<string, string>()));
+
         [Fact]
         public async Task DeleteAsync_CreatesTimelineAfterDeletion_WithNullCurrentData()
         {
             // Arrange
-            var key = new KeyModel { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
             var repoKey = new BlocksLanguageKey { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
-
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("testKey", "m1")).ReturnsAsync(repoKey);
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1")).Returns(Task.CompletedTask);
+            SetupDeleted(repoKey);
 
             KeyTimeline? capturedTimeline = null;
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
@@ -342,8 +345,7 @@ namespace Localization.DomainService.Tests
             result.IsSuccess.Should().BeTrue();
             capturedTimeline.Should().NotBeNull();
             capturedTimeline!.CurrentData.Should().BeNull("the key is deleted so CurrentData should be empty");
-            capturedTimeline.PreviousData.Should().NotBeNull("PreviousData should contain the key before deletion");
-            capturedTimeline.PreviousData!.KeyName.Should().Be("testKey");
+            capturedTimeline.PreviousData.Should().BeSameAs(repoKey, "PreviousData is the deleted document itself");
             capturedTimeline.LogFrom.Should().Be(LogFromConstants.KeyDelete);
             capturedTimeline.EntityId.Should().Be("k1");
         }
@@ -351,25 +353,14 @@ namespace Localization.DomainService.Tests
         [Fact]
         public async Task DeleteAsync_DeleteIsCalledBeforeTimelineCreation()
         {
-            // Arrange — verify that DeleteAsync is called before SaveKeyTimelineAsync
-            var key = new KeyModel { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
-            var repoKey = new BlocksLanguageKey { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
-
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("testKey", "m1")).ReturnsAsync(repoKey);
-
             var callOrder = new List<string>();
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1"))
-                .Callback(() => callOrder.Add("delete"))
-                .Returns(Task.CompletedTask);
+            SetupDeleted(new BlocksLanguageKey { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" }, () => callOrder.Add("delete"));
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Callback<KeyTimeline>(_ => callOrder.Add("timeline"))
                 .Returns(Task.CompletedTask);
 
-            // Act
             await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
 
-            // Assert
             callOrder.Should().ContainInOrder("delete", "timeline");
         }
 
@@ -377,81 +368,77 @@ namespace Localization.DomainService.Tests
         public async Task DeleteAsync_TimelineSaveFails_StillReturnsSuccess()
         {
             // Arrange — timeline save failure should not break the delete operation
-            var key = new KeyModel { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
-            var repoKey = new BlocksLanguageKey { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
-
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("testKey", "m1")).ReturnsAsync(repoKey);
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1")).Returns(Task.CompletedTask);
+            SetupDeleted(new BlocksLanguageKey { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" });
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .ThrowsAsync(new Exception("timeline save failed"));
 
-            // Act
             var result = await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
 
-            // Assert
             result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.DeleteAsync("k1"), Times.Once);
+            _keyRepositoryMock.Verify(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()), Times.Once);
         }
 
         [Fact]
-        public async Task DeleteAsync_RepoKeyNotFound_StillDeletesWithoutTimeline()
+        public async Task DeleteAsync_KeyNotFound_AnswersKeyNotFound_WithoutTimeline()
         {
-            // Arrange — if GetKeyByNameAsync returns null, still delete but skip timeline
-            var key = new KeyModel { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(new BulkKeyDeleteResult(new List<BlocksLanguageKey>(), new Dictionary<string, string> { ["k1"] = "Key not found" }));
 
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("testKey", "m1")).ReturnsAsync((BlocksLanguageKey?)null);
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1")).Returns(Task.CompletedTask);
-
-            // Act
             var result = await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
 
-            // Assert
-            result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.DeleteAsync("k1"), Times.Once);
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().Equal(new Dictionary<string, string> { ["ItemId"] = "Key not found" });
             _keyTimelineRepositoryMock.Verify(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Never);
         }
 
         [Fact]
-        public async Task DeleteAsync_GetKeyByNameThrows_StillDeletesAndReturnsSuccess()
+        public async Task DeleteAsync_DeleteThrows_AnswersDeleteFailed_WithoutExceptionText()
         {
-            // Arrange — if getting key data fails, should still delete
-            var key = new KeyModel { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
+            _keyRepositoryMock.Setup(r => r.DeleteKeysWithSnapshotsAsync(It.IsAny<IReadOnlyCollection<string>>()))
+                .ThrowsAsync(new Exception("db error with secret detail"));
 
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("testKey", "m1"))
-                .ThrowsAsync(new Exception("db error"));
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1")).Returns(Task.CompletedTask);
-
-            // Act
             var result = await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
 
-            // Assert
-            result.IsSuccess.Should().BeTrue();
-            _keyRepositoryMock.Verify(r => r.DeleteAsync("k1"), Times.Once);
+            result.IsSuccess.Should().BeFalse();
+            result.Errors.Should().Equal(new Dictionary<string, string> { ["ItemId"] = "DELETE_FAILED" });
+            _keyTimelineRepositoryMock.Verify(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task DeleteAsync_KeyRenamedMeanwhile_RecordsTheDeletedDocument_NotAnotherKeyWithTheOldName()
+        {
+            // C19: the key was renamed from "old" to "renamed" and another key now holds "old"; the snapshot is the
+            // deleted document, and no read by name happens.
+            var deleted = new BlocksLanguageKey { ItemId = "k1", KeyName = "renamed", ModuleId = "m1" };
+            SetupDeleted(deleted);
+            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("old", "m1"))
+                .ReturnsAsync(new BlocksLanguageKey { ItemId = "other", KeyName = "old", ModuleId = "m1" });
+            KeyTimeline? capturedTimeline = null;
+            _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
+                .Callback<KeyTimeline>(t => capturedTimeline = t)
+                .Returns(Task.CompletedTask);
+
+            await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
+
+            capturedTimeline!.PreviousData!.ItemId.Should().Be("k1");
+            capturedTimeline.PreviousData.KeyName.Should().Be("renamed");
+            _keyRepositoryMock.Verify(r => r.GetByIdAsync(It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.GetKeyByNameAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _keyRepositoryMock.Verify(r => r.DeleteAsync(It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
         public async Task DeleteAsync_TimelineHasOperationId()
         {
-            // Arrange — verify the timeline entry gets an OperationId
-            var key = new KeyModel { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
-            var repoKey = new BlocksLanguageKey { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" };
-
-            _keyRepositoryMock.Setup(r => r.GetByIdAsync("k1")).ReturnsAsync(key);
-            _keyRepositoryMock.Setup(r => r.GetKeyByNameAsync("testKey", "m1")).ReturnsAsync(repoKey);
-            _keyRepositoryMock.Setup(r => r.DeleteAsync("k1")).Returns(Task.CompletedTask);
+            SetupDeleted(new BlocksLanguageKey { ItemId = "k1", KeyName = "testKey", ModuleId = "m1" });
 
             KeyTimeline? capturedTimeline = null;
             _keyTimelineRepositoryMock.Setup(r => r.SaveKeyTimelineAsync(It.IsAny<KeyTimeline>()))
                 .Callback<KeyTimeline>(t => capturedTimeline = t)
                 .Returns(Task.CompletedTask);
 
-            // Act
             await _service.DeleteAsync(new DeleteKeyRequest { ItemId = "k1" });
 
-            // Assert
             capturedTimeline.Should().NotBeNull();
             capturedTimeline!.OperationId.Should().NotBeNullOrWhiteSpace();
         }
