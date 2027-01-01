@@ -1,8 +1,8 @@
-# Glossary history (SPEC40)
+# Glossary history
 
 Every change to a glossary term is recorded as an append-only history entry: who made it, when, from which path,
-and which values changed. Two endpoints read the history and restore a term to a recorded version. The console UI is
-SPEC41.
+and which values changed. Two endpoints read the history and restore a term to a recorded version; the console
+uses both to show a term's history and restore it.
 
 Code: `server/src/DomainServices/Localization.DomainService` — `Repositories/Glossary/GlossaryHistory*.cs`,
 `Services/Glossary/GlossaryHistory*.cs`, `Services/Glossary/GlossaryChangeOrigin.cs`; API:
