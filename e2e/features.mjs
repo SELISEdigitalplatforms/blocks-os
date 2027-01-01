@@ -336,6 +336,12 @@ export const OS_FEATURES = [
     spec: "os/tests/06-project-settings/09-project-access-history.spec.ts",
   },
   {
+    id: "small-fixes-614",
+    name: "Project Settings — People search by email, blank project id, long names in dialogs (#614)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/10-small-fixes-614.spec.ts",
+  },
+  {
     id: "migration",
     name: "Project Settings — Start migration",
     enabled: true,
