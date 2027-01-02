@@ -709,3 +709,41 @@ from the named row; new ID, name and description; existing rows unchanged):
 if needed; it ignores the collection `ApiVerificationRules`, the catalog, the feature, its endpoint entries and the
 permission rows, which can stay. While blocks-iam still runs the new version, rules for blocks-iam APIs stay active, so
 delete them before the rollback.
+
+## Feature rollout: reCAPTCHA v3 (#653, story #590 phase 3)
+
+reCAPTCHA v3 settings on the Captcha page (key `captcha-v3` in each environment's `KeyValueStores`) and the v3 check of
+the protected blocks-os APIs through `SeliseBlocks.Genesis.OS` 4.8.0.
+
+**Correction of the story:** the story says that nothing has to be added to the database by hand. For blocks-os that
+is not right: the three new endpoints need entries in the member access list. Without them, owners and members with
+full access can use v3, but members with limited access are refused.
+
+First on dev, then on stg, then on prod. A person with access to the root database does step 2.
+
+| # | Step | Who | Check |
+|---|---|---|---|
+| 1 | S1 is released (`SeliseBlocks.Genesis.OS` 4.8.0, blocks-genesis-net#259) and S2 (blocks-iam#827) is deployed in this environment | The people named in S1 and S2 | blocks-iam runs the new Genesis version |
+| 2 | Before the deployment, add the three entries below to `project-feature-guards:blocks-os-net-react`. First check that the feature `captcha` has the operations `view`, `manage` and `delete`. Compare the document before and after | A person with database access | Only three additions. The running version may log them as entries without an endpoint until step 3 |
+| 3 | Deploy API and worker of blocks-os | As usual | The API starts. Its log does not name the three endpoints as missing |
+| 4 | Open the Captcha page as an owner, as a member with only `captcha::view`, and as a member with `captcha::view` and `captcha::manage` | The person of step 2, or a maintainer | All see the section. Only the first and third can set up v3. Only the owner can delete |
+| 5 | Update the apps that call protected APIs, then switch v3 on | The project's maintainer | Only after step 3 has finished on every instance. Apps that use the SDK wait for the version with S4, which is published after this is in production. Apps that send the token with plain HTTP need not wait |
+| 6 | **On dev, before v3 is used in production:** with real v3 keys, a rule on `os.secret.get-value` and a normal test user, call the API with a real token for the action `os_secret_get_value` (from a small test page on a domain registered for the keys), once with threshold 0.0 and once with 1.0. Do the same once for a protected blocks-iam API, for example `iam.user.deactivate` with a throwaway user (action `iam_user_deactivate`). Use an environment that the E2E suite does not use. Then delete the rules and the v3 settings | A person with real v3 keys | The first call passes. The second gets `captcha_invalid`, unless Google gives the full score. The logs of both services show the scores. Note on the issue whether the scores can be seen on the console's Logs page |
+
+**Member access entries** (three new entries in `endpoints` of the root document
+`project-feature-guards:blocks-os-net-react`; the existing feature `captcha` and its three operations, no new feature,
+operation or permission row; route entries, because `blocks-os::secret-config::*` also protects other settings):
+
+```json
+"GET /api/os/captcha-v3/get": ["captcha::view"],
+"POST /api/os/captcha-v3/save": ["captcha::manage"],
+"DELETE /api/os/captcha-v3/delete": ["captcha::delete"]
+```
+
+**Known limit:** archiving, purging or locking the v3 secret is not refused. The protected APIs then answer `503
+verification_unavailable` until v3 has an active secret again or is switched off.
+
+**Rollback:** before blocks-os or blocks-iam goes back to an older version, switch v3 off in every environment that uses
+it. To find them, look for a `captcha-v3` row with `IsEnable` true in the environments' `KeyValueStores`. If rules need
+captcha, first enable a usable reCAPTCHA v2 or hCaptcha configuration, or switch captcha off for these APIs. Then deploy
+the older version. It ignores the v3 settings; the rows, secrets and access entries can stay.
