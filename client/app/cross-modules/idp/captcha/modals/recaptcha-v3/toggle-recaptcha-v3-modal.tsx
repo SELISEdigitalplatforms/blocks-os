@@ -86,7 +86,7 @@ const ToggleBody = ({ projectKey, enable, onDone }: ToggleBodyProps) => {
           variant="link"
           size="sm"
           className="h-auto p-0"
-          onClick={() => check.refetch()}
+          onClick={() => void check.refetch()}
         >
           {t("RECAPTCHA_V3.TRY_AGAIN")}
         </Button>
@@ -117,7 +117,7 @@ const ToggleBody = ({ projectKey, enable, onDone }: ToggleBodyProps) => {
             {t("common:CANCEL")}
           </Button>
         </DialogTrigger>
-        <Button size="sm" onClick={onConfirm} disabled={!ready || isPending}>
+        <Button size="sm" onClick={() => void onConfirm()} disabled={!ready || isPending}>
           {t("common:YES")}
         </Button>
       </DialogFooter>

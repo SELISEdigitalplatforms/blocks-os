@@ -17,9 +17,9 @@ export const useSaveCaptchaV3Config = () => {
     mutationKey: ["captcha-config", "v3", "save"],
     mutationFn: captchaV3Service.saveCaptchaV3Config,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["captcha-config", "v3"] });
+      void queryClient.invalidateQueries({ queryKey: ["captcha-config", "v3"] });
       // A save may create or rotate the linked secret: the Secrets list reads again.
-      queryClient.invalidateQueries({ queryKey: ["secrets", "list"] });
+      void queryClient.invalidateQueries({ queryKey: ["secrets", "list"] });
     },
   });
 };
@@ -30,8 +30,8 @@ export const useDeleteCaptchaV3Config = () => {
     mutationKey: ["captcha-config", "v3", "delete"],
     mutationFn: captchaV3Service.deleteCaptchaV3Config,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["captcha-config", "v3"] });
-      queryClient.invalidateQueries({ queryKey: ["secrets", "list"] });
+      void queryClient.invalidateQueries({ queryKey: ["captcha-config", "v3"] });
+      void queryClient.invalidateQueries({ queryKey: ["secrets", "list"] });
     },
   });
 };

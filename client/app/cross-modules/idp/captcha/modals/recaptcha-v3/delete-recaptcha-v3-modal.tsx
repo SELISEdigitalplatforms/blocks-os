@@ -63,7 +63,12 @@ export const DeleteRecaptchaV3Modal = ({ settings, children }: DeleteRecaptchaV3
               {t("common:CANCEL")}
             </Button>
           </DialogTrigger>
-          <Button size="sm" variant="destructive" onClick={onConfirm} disabled={isPending}>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => void onConfirm()}
+            disabled={isPending}
+          >
             {t("DELETE_CAPTCHA_MODAL.CONFIRM")}
           </Button>
         </DialogFooter>

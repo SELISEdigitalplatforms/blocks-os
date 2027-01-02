@@ -179,7 +179,7 @@ export const RecaptchaV3Section = ({ projectKey }: { projectKey: string }) => {
           variant="link"
           size="sm"
           className="h-auto p-0"
-          onClick={() => refetch()}
+          onClick={() => void refetch()}
         >
           {t("RECAPTCHA_V3.TRY_AGAIN")}
         </Button>
