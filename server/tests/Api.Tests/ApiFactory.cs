@@ -374,6 +374,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
             services.AddHttpClient(Mail.DomainService.Ses.HttpSnsCertificateSource.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => RecordingHandler.Instance);
+            // The captcha check's call to Google (Genesis's client "Blocks.ApiVerification.Captcha"; blocks-os#653,
+            // Api.Tests.Os.ApiVerification.ApiVerificationV3HostTests) is answered by a stub, never the network, and
+            // the secret store may be answered by a test (TestOverrides.Use) for the check's secret read.
+            services.AddHttpClient(Os.ApiVerification.CaptchaProviderStub.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Os.ApiVerification.CaptchaProviderStub.Instance);
+            TestOverrides.Wrap<Blocks.Secrets.ISecretService>(services);
         });
     }
 

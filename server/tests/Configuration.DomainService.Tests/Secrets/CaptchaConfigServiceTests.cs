@@ -729,5 +729,54 @@ namespace Configuration.DomainService.Tests.Secrets
         }
 
         #endregion
+
+        #region Own key only (blocks-os#653 §6.3, C9)
+
+        /// <summary>A record under another key, the reCAPTCHA v3 settings for one, for any id asked for.</summary>
+        private void GivenRecordUnderAnotherKey() =>
+            _store
+                .Setup(s => s.GetByIdAsync<CaptchaConfigResult>(It.IsAny<string>(), true, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Blocks.Genesis.KeyValueItem<CaptchaConfigResult>(
+                    "v3-row", "captcha-v3", new CaptchaConfigResult { SecretId = "v3-secret" }, Array.Empty<string>(),
+                    DateTime.UtcNow, DateTime.UtcNow, UserId, UserId, OrganizationId));
+
+        [Fact]
+        public async Task GetAsync_IdOfARecordUnderAnotherKey_IsAnsweredAsUnknown()
+        {
+            GivenRecordUnderAnotherKey();
+
+            var result = await CreateService().GetAsync("v3-row");
+
+            result.Should().BeNull();
+            _secretService.Verify(s => s.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task SaveAsync_IdOfARecordUnderAnotherKey_IsNotFoundAndChangesNothing()
+        {
+            GivenRecordUnderAnotherKey();
+
+            var act = () => CreateService().SaveAsync(NewRequest(secretValue: "v", key: "v3-row"));
+
+            (await act.Should().ThrowAsync<SecretValidationException>()).Which.ReasonCode.Should().Be("NOT_FOUND");
+            _store.Verify(s => s.UpdateByIdAsync(It.IsAny<string>(), It.IsAny<CaptchaConfigResult>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            _secretService.Verify(s => s.SetAsync(It.IsAny<SetSecretRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+            _secretService.Verify(s => s.RotateAsync(It.IsAny<string>(), It.IsAny<RotateSecretRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+            _auditLog.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task DeleteAsync_IdOfARecordUnderAnotherKey_SucceedsWithoutAChange()
+        {
+            GivenRecordUnderAnotherKey();
+
+            await CreateService().DeleteAsync("v3-row");
+
+            _store.Verify(s => s.DeleteByIdAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            _secretService.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _auditLog.Should().BeEmpty();
+        }
+
+        #endregion
     }
 }

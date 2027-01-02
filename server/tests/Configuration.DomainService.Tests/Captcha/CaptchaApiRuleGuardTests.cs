@@ -3,6 +3,7 @@ using Blocks.Secrets;
 using Configuration.DomainService.Captcha.RequestModel;
 using Configuration.DomainService.Captcha.ResponseModel;
 using Configuration.DomainService.Captcha.Services;
+using Configuration.DomainService.Captcha.V3;
 using Configuration.DomainService.Tests.ApiVerification;
 using FluentAssertions;
 using Moq;
@@ -205,5 +206,147 @@ public sealed class CaptchaApiRuleGuardTests : IDisposable
             .Should().ThrowAsync<CaptchaRequiredByApiRulesException>();
         await Guard().EnsureSaveAllowedAsync(
             new SaveCaptchaConfigRequest { IsEnable = true, Provider = "recaptcha", CaptchaKey = "k", CaptchaSecret = "v" }, null, CancellationToken.None);
+    }
+
+    // ---- reCAPTCHA v3 (blocks-os#653 §6.4, §6.5) ----
+
+    private CaptchaV3ConfigServiceTests.CountingV3Store? _v3Counter;
+
+    private CaptchaUsability UsabilityWithV3()
+    {
+        _v3Counter ??= new CaptchaV3ConfigServiceTests.CountingV3Store(new CaptchaV3Store(_store.Object, _db));
+        return new(_store.Object, _db, _secrets, new RecordingLogger<CaptchaUsability>(), _v3Counter);
+    }
+
+    private CaptchaApiRuleGuard GuardWithV3() => new(_rules, UsabilityWithV3());
+
+    /// <summary>The v3 row: "none", "off", "on" (usable), "unusable" (on, secret archived) or "damaged".</summary>
+    private async Task V3(string state)
+    {
+        if (state == "none") return;
+        BsonValue value = state == "damaged"
+            ? BsonNull.Value
+            : new BsonDocument
+            {
+                { "IsEnable", state != "off" },
+                { "CaptchaKey", "v3-site" },
+                { "SecretId", _secrets.Add("v3", state == "unusable" ? "deleted" : SecretStatuses.Active) },
+                { "Threshold", 0.5 },
+            };
+        await _db.GetCollection<BsonDocument>("KeyValueStores").InsertOneAsync(new BsonDocument { { "_id", "v3-1" }, { "Key", "captcha-v3" }, { "Value", value } });
+    }
+
+    [Theory]
+    [InlineData("none", true, true)]
+    [InlineData("none", false, false)]
+    [InlineData("off", true, true)]
+    [InlineData("off", false, false)]
+    [InlineData("on", true, true)]
+    [InlineData("on", false, true)]
+    [InlineData("unusable", true, false)]
+    [InlineData("unusable", false, false)]
+    [InlineData("damaged", true, false)]
+    [InlineData("damaged", false, false)]
+    public async Task Captcha_is_configured_when_the_version_that_would_be_checked_is_usable(string v3, bool todayUsable, bool configured)
+    {
+        await V3(v3);
+        Record("a", secretStatus: todayUsable ? SecretStatuses.Active : "deleted");
+
+        (await UsabilityWithV3().IsConfiguredAsync(CancellationToken.None)).Should().Be(configured);
+    }
+
+    [Fact]
+    public async Task With_v3_on_the_configured_check_does_not_read_todays_configuration()
+    {
+        await V3("on");
+
+        (await UsabilityWithV3().IsConfiguredAsync(CancellationToken.None)).Should().BeTrue();
+
+        _store.Invocations.Should().BeEmpty();
+        _v3Counter!.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task With_v3_off_the_configured_check_costs_one_read_more_than_before()
+    {
+        await V3("off");
+        Record("a");
+
+        await UsabilityWithV3().IsConfiguredAsync(CancellationToken.None);
+
+        _v3Counter!.Reads.Should().Be(1);
+        _store.Invocations.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("on", false)]
+    [InlineData("off", true)]
+    [InlineData("none", true)]
+    [InlineData("unusable", true)]
+    [InlineData("damaged", true)]
+    public async Task Todays_last_usable_configuration_may_go_only_while_v3_is_on_and_usable(string v3, bool refused)
+    {
+        await V3(v3);
+        Record("a");
+        _rules.With("os.secret.set", captcha: true).With("os.secret.rotate", captcha: true);
+
+        var delete = () => GuardWithV3().EnsureDeleteAllowedAsync("a", CancellationToken.None);
+        var disable = () => GuardWithV3().EnsureSaveAllowedAsync(Disable("a"), null, CancellationToken.None);
+
+        foreach (var act in new[] { delete, disable })
+        {
+            if (refused) (await act.Should().ThrowAsync<CaptchaRequiredByApiRulesException>()).Which.Count.Should().Be(2);
+            else await act.Should().NotThrowAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_change_of_todays_configuration_without_a_rule_that_needs_captcha_reads_nothing_more()
+    {
+        await V3("on");
+        Record("a");
+
+        await GuardWithV3().EnsureDeleteAllowedAsync("a", CancellationToken.None);
+        await GuardWithV3().EnsureSaveAllowedAsync(Disable("a"), null, CancellationToken.None);
+
+        _rules.Operations.Should().Equal("count", "count");
+        (_v3Counter?.Reads ?? 0).Should().Be(0);
+        _store.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_change_that_keeps_todays_configuration_usable_does_not_read_v3()
+    {
+        Record("a");
+        Record("b");
+        _rules.With("os.secret.set", captcha: true);
+
+        await GuardWithV3().EnsureDeleteAllowedAsync("a", CancellationToken.None);
+
+        (_v3Counter?.Reads ?? 0).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, false, false)]
+    public async Task Switching_v3_off_or_deleting_it_while_on_needs_a_usable_configuration_of_today(bool onBefore, bool onAfter, bool todayUsable, bool refused)
+    {
+        Record("a", secretStatus: todayUsable ? SecretStatuses.Active : "deleted");
+
+        var act = () => GuardWithV3().EnsureV3ChangeAllowedAsync(onBefore, onAfter, 3, CancellationToken.None);
+
+        if (refused) (await act.Should().ThrowAsync<CaptchaRequiredByApiRulesException>()).Which.Count.Should().Be(3);
+        else await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task Without_a_rule_that_needs_captcha_a_v3_change_reads_nothing()
+    {
+        await GuardWithV3().EnsureV3ChangeAllowedAsync(true, false, 0, CancellationToken.None);
+
+        _store.Invocations.Should().BeEmpty();
+        _secretCalls.Should().BeEmpty();
     }
 }
