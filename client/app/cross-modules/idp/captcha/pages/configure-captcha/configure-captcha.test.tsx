@@ -19,6 +19,9 @@ vi.mock("@/cross-modules/secrets/hooks/use-secret-management", () => ({
 vi.mock("./configure-captcha-list", () => ({
   ConfigureCaptchaList: () => <div data-testid="captcha-list" />,
 }));
+vi.mock("./recaptcha-v3-section", () => ({
+  RecaptchaV3Section: () => <div data-testid="recaptcha-v3-section" />,
+}));
 
 import { ConfigureCaptcha } from "./configure-captcha";
 
