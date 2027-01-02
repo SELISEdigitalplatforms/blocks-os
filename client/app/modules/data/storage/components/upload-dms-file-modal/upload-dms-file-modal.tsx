@@ -414,7 +414,7 @@ export const UploadDmsFileModal = ({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="max-w-lg gap-0 overflow-hidden p-0"
+        className="max-w-lg grid-cols-1 gap-0 overflow-hidden p-0"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           (document.activeElement as HTMLElement | null)?.blur();
@@ -547,7 +547,7 @@ export const UploadDmsFileModal = ({
                       aria-label={t("UPLOAD_DMS_FILE_MODAL.REMOVE_NAME", { name: file.name })}
                       onClick={() => removeFile(index)}
                       disabled={isUploading}
-                      className="rounded-full text-muted-foreground transition-colors hover:text-destructive disabled:pointer-events-none"
+                      className="shrink-0 rounded-full text-muted-foreground transition-colors hover:text-destructive disabled:pointer-events-none"
                     >
                       <XCircle className="h-4 w-4" aria-hidden="true" />
                     </button>

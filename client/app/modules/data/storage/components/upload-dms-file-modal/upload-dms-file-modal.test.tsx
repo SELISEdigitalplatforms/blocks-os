@@ -502,6 +502,23 @@ describe("UploadDmsFileModal", () => {
     });
   });
 
+  // ─── os#660 §6.2 (#647): a long name is shortened, and the buttons stay in the window ───
+  it("a long name can be shortened, with the full name as tooltip and the buttons kept (H6)", async () => {
+    const longName = `${"a".repeat(120)}.txt`;
+    render(<UploadDmsFileModal {...baseProps} />);
+    addFile(longName);
+    const name = await screen.findByText(longName);
+
+    // The dialog's grid column may be narrower than its content (grid-cols-1), so the name
+    // shortens with "…" (truncate) instead of widening the window.
+    expect(screen.getByRole("dialog").className).toContain("grid-cols-1");
+    expect(name.className).toContain("truncate");
+    expect(name.getAttribute("title")).toBe(longName);
+    expect(screen.getByRole("button", { name: `Remove ${longName}` }).className).toContain(
+      "shrink-0",
+    );
+  });
+
   describe("upload size limit (blocks-data#441)", () => {
     const MB = 1024 * 1024;
 
