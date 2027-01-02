@@ -80,12 +80,12 @@ export async function pickServiceFlow(page: Page, service: string) {
 
 /** Enables the one captcha configuration on the Captcha page (a new one starts disabled). */
 export async function enableOnlyCaptchaConfigFlow(page: Page) {
-  const enable = page.getByRole("button", { name: "Enable" });
+  const enable = page.getByRole("button", { name: "Enable", exact: true });
   await expect(enable).toHaveCount(1, { timeout: ACTION_TIMEOUT });
   await enable.click();
   await expect(page.getByRole("heading", { name: "Enable CAPTCHA?" })).toBeVisible();
   await page.getByRole("button", { name: "Yes" }).click();
-  await expect(page.getByRole("button", { name: "Disable" })).toHaveCount(1, {
+  await expect(page.getByRole("button", { name: "Disable", exact: true })).toHaveCount(1, {
     timeout: ACTION_TIMEOUT,
   });
 }

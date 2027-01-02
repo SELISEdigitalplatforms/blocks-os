@@ -10,7 +10,7 @@ export async function clearLeftoverCaptchaConfigsFlow(page: Page) {
   // isVisible() does not wait, so the old check ran before the list loaded and
   // left earlier runs' configs behind (three disabled reCAPTCHA cards seen).
   // Wait until the list settles on either a card or the empty state first.
-  const deleteButton = page.getByRole("button", { name: "Delete" }).first();
+  const deleteButton = page.getByRole("button", { name: "Delete", exact: true }).first();
   const emptyState = page.getByText("Captcha is not configured");
   const settle = () =>
     deleteButton
@@ -101,7 +101,7 @@ export async function verifyProviderCardVisibleFlow(
 }
 
 export async function openEditCaptchaAndCloseFlow(page: Page, providerRegex: RegExp) {
-  const editButton = page.getByRole("button", { name: "Edit" }).first();
+  const editButton = page.getByRole("button", { name: "Edit", exact: true }).first();
   if (!(await editButton.isVisible({ timeout: 8000 }))) return;
   await editButton.click();
   await expect(page.getByRole("heading", { name: providerRegex })).toBeVisible();
@@ -109,7 +109,7 @@ export async function openEditCaptchaAndCloseFlow(page: Page, providerRegex: Reg
 }
 
 export async function editCaptchaFlow(page: Page, newSiteKey: string) {
-  const editButton = page.getByRole("button", { name: "Edit" }).first();
+  const editButton = page.getByRole("button", { name: "Edit", exact: true }).first();
   if (!(await editButton.isVisible({ timeout: 8000 }))) return;
   await editButton.click();
   await expect(page.getByRole("heading", { name: /Edit Google reCAPTCHA/ })).toBeVisible();
@@ -127,7 +127,7 @@ export async function editCaptchaFlow(page: Page, newSiteKey: string) {
 }
 
 export async function disableAndReenableCaptchaFlow(page: Page) {
-  const disableButton = page.getByRole("button", { name: "Disable" }).first();
+  const disableButton = page.getByRole("button", { name: "Disable", exact: true }).first();
   if (!(await disableButton.isVisible({ timeout: 8000 }))) return;
   await disableButton.click();
   await expect(page.getByRole("heading", { name: "Disable CAPTCHA?" })).toBeVisible();
@@ -141,7 +141,7 @@ export async function disableAndReenableCaptchaFlow(page: Page) {
     await expect(page.getByText(/is disabled successfully/).first()).toBeVisible();
   }
 
-  const enableButton = page.getByRole("button", { name: "Enable" }).first();
+  const enableButton = page.getByRole("button", { name: "Enable", exact: true }).first();
   if (!(await enableButton.isVisible({ timeout: 8000 }))) return;
   await enableButton.click();
   await expect(page.getByRole("heading", { name: "Enable CAPTCHA?" })).toBeVisible();
@@ -184,8 +184,8 @@ export async function addSecondCaptchaProviderFlow(
 export async function deleteCaptchaConfigFlow(page: Page, position: "first" | "last" = "first") {
   const deleteButton =
     position === "last"
-      ? page.getByRole("button", { name: "Delete" }).last()
-      : page.getByRole("button", { name: "Delete" }).first();
+      ? page.getByRole("button", { name: "Delete", exact: true }).last()
+      : page.getByRole("button", { name: "Delete", exact: true }).first();
   if (!(await deleteButton.isVisible({ timeout: 8000 }))) return;
   await deleteButton.click();
   await expect(page.getByRole("heading", { name: "Delete CAPTCHA configuration?" })).toBeVisible();
