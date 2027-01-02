@@ -1,4 +1,4 @@
-import { useT } from "@seliseblocks/genesis-os";
+import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { useState } from "react";
 import { Button } from "@/components/ui-kits/button/button";
 import { Card } from "@/components/ui-kits/card/card";
@@ -53,16 +53,17 @@ type ToggleRowProps = {
   label: string;
   hint: string;
   checked: boolean;
+  disabled: boolean;
   onChange: (checked: boolean) => void;
 };
 
-const ToggleRow = ({ label, hint, checked, onChange }: Readonly<ToggleRowProps>) => (
+const ToggleRow = ({ label, hint, checked, disabled, onChange }: Readonly<ToggleRowProps>) => (
   <div className={SETTINGS_FORM_LAYOUT.toggleRow}>
     <div className={SETTINGS_FORM_LAYOUT.toggleLabelGroup}>
       <p className={SETTINGS_FORM_LAYOUT.toggleTitle}>{label}</p>
       {hint ? <p className={SETTINGS_FORM_LAYOUT.toggleDescription}>{hint}</p> : null}
     </div>
-    <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+    <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} />
   </div>
 );
 
@@ -70,10 +71,11 @@ type ToggleGroupProps = {
   title: string;
   rows: PolicyRow[];
   policy: ITenantLoginPolicy;
+  disabled: boolean;
   onChange: (key: PolicyKey, checked: boolean) => void;
 };
 
-const ToggleGroup = ({ title, rows, policy, onChange }: Readonly<ToggleGroupProps>) => {
+const ToggleGroup = ({ title, rows, policy, disabled, onChange }: Readonly<ToggleGroupProps>) => {
   const { t } = useT("os.idp.settings");
   return (
     <div className="space-y-3">
@@ -84,6 +86,7 @@ const ToggleGroup = ({ title, rows, policy, onChange }: Readonly<ToggleGroupProp
           label={t(row.labelKey)}
           hint={row.hintKey ? t(row.hintKey) : ""}
           checked={policy[row.key]}
+          disabled={disabled}
           onChange={(checked) => onChange(row.key, checked)}
         />
       ))}
@@ -91,27 +94,41 @@ const ToggleGroup = ({ title, rows, policy, onChange }: Readonly<ToggleGroupProp
   );
 };
 
-const SignInMethodsForm = ({ saved }: Readonly<{ saved: ITenantLoginPolicy }>) => {
+type SignInMethodsFormProps = {
+  saved: ITenantLoginPolicy;
+  changes: Partial<ITenantLoginPolicy>;
+  onChange: (key: PolicyKey, checked: boolean) => void;
+  onSaved: () => void;
+};
+
+const SignInMethodsForm = ({
+  saved,
+  changes,
+  onChange,
+  onSaved,
+}: Readonly<SignInMethodsFormProps>) => {
   const { t } = useT("os.idp.settings");
   const canManage = useCan()("iam-settings", "manage");
-  const [policy, setPolicy] = useState<ITenantLoginPolicy>(saved);
   const { mutateAsync, isPending } = useSaveTenantLoginPolicy();
+  // The latest stored values with the admin's own changes on top (os#660 §6.3.2).
+  const policy: ITenantLoginPolicy = { ...saved, ...changes };
   const locked = locksEveryone(policy);
   // IAM refuses an email code sign-in outside the app's own form, so this only warns (D5).
   const emailCodeNeedsEmbedded = policy.allowEmailOtp && !policy.allowEmbedded;
 
-  const handleChange = (key: PolicyKey, checked: boolean) =>
-    setPolicy((current) => ({ ...current, [key]: checked }));
-
   const handleSave = async () => {
     if (locked) return;
     try {
-      const res = await mutateAsync(policy);
-      if (!res.isSuccess) {
-        showErrorToast({ errors: res.errors ?? t("SIGN_IN_METHODS_CARD.SOMETHING_WENT_WRONG") });
-        return;
+      const result = await mutateAsync(changes);
+      if (result.status === "saved") {
+        onSaved();
+        showSuccessToast({ description: t("SIGN_IN_METHODS_CARD.UPDATED") });
+      } else if (result.status === "not-loaded") {
+        showErrorToast({ errors: t("SIGN_IN_METHODS_CARD.LATEST_NOT_LOADED") });
+      } else if (result.status === "refused") {
+        showErrorToast({ errors: result.errors ?? t("SIGN_IN_METHODS_CARD.SOMETHING_WENT_WRONG") });
       }
-      showSuccessToast({ description: t("SIGN_IN_METHODS_CARD.UPDATED") });
+      // "locked": the card now shows the latest values, so its existing warning says why.
     } catch (error) {
       if (isErrorWithErrors(error)) {
         showErrorToast({ errors: error.errors });
@@ -133,13 +150,15 @@ const SignInMethodsForm = ({ saved }: Readonly<{ saved: ITenantLoginPolicy }>) =
         title={t("SIGN_IN_METHODS_CARD.WHERE")}
         rows={PLACE_ROWS}
         policy={policy}
-        onChange={handleChange}
+        disabled={isPending}
+        onChange={onChange}
       />
       <ToggleGroup
         title={t("SIGN_IN_METHODS_CARD.HOW")}
         rows={METHOD_ROWS}
         policy={policy}
-        onChange={handleChange}
+        disabled={isPending}
+        onChange={onChange}
       />
       <p className={SETTINGS_FORM_LAYOUT.fieldDescription}>
         {t("SIGN_IN_METHODS_CARD.TURN_OFF_NOTE")}
@@ -165,12 +184,41 @@ const SignInMethodsForm = ({ saved }: Readonly<{ saved: ITenantLoginPolicy }>) =
   );
 };
 
-/** Project sign-in rules: where users may sign in, and with which method. */
-export const SignInMethodsCard = () => {
-  const { data, isPending, isError } = useGetTenantLoginPolicy();
+/**
+ * Reads the stored policy and holds the admin's changes in the same component, so no render can
+ * pair old stored values with changes that were already dropped (os#660 §6.3.2).
+ */
+const SignInMethodsPanel = () => {
+  const { data, isPending } = useGetTenantLoginPolicy();
+  const [changes, setChanges] = useState<Partial<ITenantLoginPolicy>>({});
+  const saved = data?.loginPolicy;
+
+  // A switch set back to the stored value is no change, so it follows later values again.
+  const handleChange = (key: PolicyKey, checked: boolean) =>
+    setChanges((current) => {
+      const next = { ...current };
+      delete next[key];
+      if (saved?.[key] !== checked) next[key] = checked;
+      return next;
+    });
 
   if (isPending) return null;
-  if (isError || !data?.loginPolicy) return <ConfigErrorState />;
+  // A later read that fails keeps the last values; only no values at all is an error.
+  if (!saved) return <ConfigErrorState />;
 
-  return <SignInMethodsForm saved={data.loginPolicy} />;
+  return (
+    <SignInMethodsForm
+      saved={saved}
+      changes={changes}
+      onChange={handleChange}
+      onSaved={() => setChanges({})}
+    />
+  );
+};
+
+/** Project sign-in rules: where users may sign in, and with which method. */
+export const SignInMethodsCard = () => {
+  const tenantId = useProjectStore().selectedProject?.tenantId || "";
+  // One form state per project.
+  return <SignInMethodsPanel key={tenantId} />;
 };
