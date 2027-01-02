@@ -144,7 +144,10 @@ describe("UploadDmsFileModal", () => {
   });
 
   it("H8: shows the first message when the server returns several properties", async () => {
-    presignedMutate.mockResolvedValue({ isSuccess: false, errors: { Name: "Name is required.", ConfigurationName: "other" } });
+    presignedMutate.mockResolvedValue({
+      isSuccess: false,
+      errors: { Name: "Name is required.", ConfigurationName: "other" },
+    });
 
     const toast = await uploadOneFileExpectingFailure();
 
@@ -169,10 +172,7 @@ describe("UploadDmsFileModal", () => {
 
   it("defaults storage access to Private and sends it in the presigned-URL request", async () => {
     render(<UploadDmsFileModal {...baseProps} />);
-    expect(screen.getByRole("button", { name: "Private" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
     addFile();
     await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
@@ -318,8 +318,14 @@ describe("UploadDmsFileModal", () => {
     });
 
     it.each([
-      [{ SftpStorage: "file_upload_to_sftp_failed" }, "doc.txt: The SFTP server did not accept the file."],
-      [{ File: "actual_size_exceeds_maximum_allowed" }, "doc.txt: File is larger than the 5 MB upload limit"],
+      [
+        { SftpStorage: "file_upload_to_sftp_failed" },
+        "doc.txt: The SFTP server did not accept the file.",
+      ],
+      [
+        { File: "actual_size_exceeds_maximum_allowed" },
+        "doc.txt: File is larger than the 5 MB upload limit",
+      ],
       [{ Name: "bad name" }, "doc.txt: bad name"],
     ])("reports a refused upload %j and keeps the dialog open", async (errors, message) => {
       uploadToSftpMutate.mockResolvedValue({ isSuccess: false, errors });
@@ -331,16 +337,19 @@ describe("UploadDmsFileModal", () => {
       expect(baseProps.onOpenChange).not.toHaveBeenCalledWith(false);
     });
 
-    it.each(["AWS", "Azure", "S3Compatible", undefined])("keeps the pre-signed upload for %s", async (storageStrategy) => {
-      render(<UploadDmsFileModal {...baseProps} storageStrategy={storageStrategy} />);
-      addFile();
-      await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
-      fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    it.each(["AWS", "Azure", "S3Compatible", undefined])(
+      "keeps the pre-signed upload for %s",
+      async (storageStrategy) => {
+        render(<UploadDmsFileModal {...baseProps} storageStrategy={storageStrategy} />);
+        addFile();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
+        fireEvent.click(screen.getByRole("button", { name: "Upload" }));
 
-      await waitFor(() => expect(showSuccessToast).toHaveBeenCalled());
-      expect(presignedMutate).toHaveBeenCalledTimes(1);
-      expect(uploadToSftpMutate).not.toHaveBeenCalled();
-    });
+        await waitFor(() => expect(showSuccessToast).toHaveBeenCalled());
+        expect(presignedMutate).toHaveBeenCalledTimes(1);
+        expect(uploadToSftpMutate).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("upload size limit (blocks-data#441)", () => {
@@ -377,7 +386,9 @@ describe("UploadDmsFileModal", () => {
       render(<UploadDmsFileModal {...baseProps} maxFileSizeInBytes={100 * MB} />);
       selectFiles(sizedFile("over.bin", 100 * MB + 1));
       await waitFor(() =>
-        expect(showErrorToast).toHaveBeenCalledWith({ errors: "File is too large. Max size is 100MB" }),
+        expect(showErrorToast).toHaveBeenCalledWith({
+          errors: "File is too large. Max size is 100MB",
+        }),
       );
       expect(screen.queryByText("over.bin")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
@@ -389,7 +400,9 @@ describe("UploadDmsFileModal", () => {
       expect(screen.getByText(/Each file can be up to 100 MB\./)).toBeInTheDocument();
       selectFiles(sizedFile("over.bin", 100 * MB + 1));
       await waitFor(() =>
-        expect(showErrorToast).toHaveBeenCalledWith({ errors: "File is too large. Max size is 100MB" }),
+        expect(showErrorToast).toHaveBeenCalledWith({
+          errors: "File is too large. Max size is 100MB",
+        }),
       );
       expect(screen.queryByText("over.bin")).not.toBeInTheDocument();
     });
@@ -414,7 +427,9 @@ describe("UploadDmsFileModal", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
       fireEvent.click(screen.getByRole("button", { name: "Upload" }));
       await waitFor(() => expect(showSuccessToast).toHaveBeenCalled());
-      expect(presignedMutate).toHaveBeenCalledWith(expect.objectContaining({ sizeInBytes: 100 * MB }));
+      expect(presignedMutate).toHaveBeenCalledWith(
+        expect.objectContaining({ sizeInBytes: 100 * MB }),
+      );
       expect(uploadfileMutate).toHaveBeenCalledWith({
         url: "https://upload",
         file,
@@ -489,7 +504,12 @@ describe("UploadDmsFileModal", () => {
           inFlight -= 1;
           return Promise.resolve({ isSuccess: false, errors: { Name: "bad name" } });
         }
-        return Promise.resolve({ isSuccess: true, uploadUrl: "https://upload", fileId: fileName, uploadCompletionRequired: false });
+        return Promise.resolve({
+          isSuccess: true,
+          uploadUrl: "https://upload",
+          fileId: fileName,
+          uploadCompletionRequired: false,
+        });
       });
       uploadfileMutate.mockImplementation(
         ({ file }: { file: File }) =>
@@ -515,7 +535,9 @@ describe("UploadDmsFileModal", () => {
 
       await waitFor(() => expect(showSuccessToast).toHaveBeenCalledTimes(1));
       expect(maxInFlight).toBe(2);
-      expect(showSuccessToast).toHaveBeenCalledWith({ description: "2 file(s) uploaded successfully!" });
+      expect(showSuccessToast).toHaveBeenCalledWith({
+        description: "2 file(s) uploaded successfully!",
+      });
       expect(showErrorToast).toHaveBeenCalledWith({ errors: "c.txt: bad name" });
     });
   });
