@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchingNextPage: false,
+  lastValues: {} as Record<string, unknown>,
+  lastOnChange: (() => undefined) as (key: string, value: unknown) => void,
 }));
 
 vi.mock("nuqs", () => ({
@@ -73,6 +75,7 @@ vi.mock("@/components/filter-toolbar", () => ({
     showFirstFilterOnMobile,
     displayMode,
     sheetTriggerLabel,
+    values,
   }: {
     filters: Array<{
       key: string;
@@ -92,8 +95,11 @@ vi.mock("@/components/filter-toolbar", () => ({
     showFirstFilterOnMobile?: boolean;
     displayMode?: "responsive" | "sheet";
     sheetTriggerLabel?: string;
+    values?: Record<string, unknown>;
   }) => {
     h.lastFilters = filters;
+    h.lastValues = values ?? {};
+    h.lastOnChange = onChange;
     h.lastShowFirstFilterOnMobile = showFirstFilterOnMobile;
     h.lastDisplayMode = displayMode;
     h.lastSheetTriggerLabel = sheetTriggerLabel;
@@ -119,6 +125,7 @@ vi.mock("@/components/filter-toolbar", () => ({
   useSortQueryParams: () => ({ sortQueryParams: {}, setSortQueryParams: vi.fn() }),
 }));
 
+import { DropdownSearchInput } from "@/components/filter-toolbar/dropdown-search-input/dropdown-search-input";
 import {
   UsersSearchFilter,
   UsersDateFilters,
@@ -179,6 +186,35 @@ describe("UsersSearchFilter", () => {
     fireEvent.click(screen.getByText("reset"));
     expect(h.setQueryParams).toHaveBeenCalledWith(null);
   });
+  // os#660 H21: the real search box with this toolbar's settings (0.3 s, text cleared).
+  it("a field picked within the delay stays picked and the text stays cleared (#586)", () => {
+    vi.useFakeTimers();
+    try {
+      render(<UsersSearchFilter />);
+      const search = h.lastFilters.find((filter) => filter.key === "search")!;
+      render(
+        <DropdownSearchInput
+          {...(search.props as { options: { label: string; value: string }[] })}
+          value={h.lastValues.search as { selected: string; value: string }}
+          onChange={(value) => h.lastOnChange("search", value)}
+        />,
+      );
+      const input = screen.getByPlaceholderText("Minimum 3 characters\u2026") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "ann" } });
+      act(() => vi.advanceTimersByTime(100));
+      fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+      // The options show icons only; Email is the first.
+      fireEvent.click(screen.getAllByRole("option")[0]);
+      act(() => vi.advanceTimersByTime(1000));
+
+      expect(input.value).toBe("");
+      expect(h.setQueryParams).toHaveBeenCalledTimes(1);
+      const updater = h.setQueryParams.mock.calls[0][0] as (p: object) => object;
+      expect(updater({})).toMatchObject({ "selected-filter": "email", name: "", email: "" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("UsersDateFilters", () => {
@@ -202,8 +238,7 @@ describe("UsersDateFilters", () => {
   it("offers every account state, plus Locked out, in one multi-select", () => {
     render(<UsersDateFilters />);
     const statusFilter = h.lastFilters.find((filter) => filter.key === "accountStates") as
-      | { type: string; label: string; props?: { options?: Array<{ value: string }> } }
-      | undefined;
+      { type: string; label: string; props?: { options?: Array<{ value: string }> } } | undefined;
     expect(statusFilter?.type).toBe("MultiSelect");
     expect(statusFilter?.label).toBe("Status");
     expect(statusFilter?.props?.options?.map((option) => option.value)).toEqual([

@@ -21,7 +21,15 @@ import {
   useUploadFileToLocalStorage,
 } from "@/modules/data/storage/hooks/use-storage-file";
 import { getStorageProvider } from "@/modules/data/storage/utils/storage-provider";
-import { isErrorWithErrors } from "@/lib/error";
+import {
+  StorageTransferError,
+  UPLOAD_SFTP_CODE,
+  UPLOAD_SIZE_CODES,
+  UploadReasonError,
+  readUploadError,
+  type UploadFailure,
+} from "@/modules/data/storage/utils/upload-error";
+import { getFeatureAccessDeniedMessage } from "@/lib/error";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { ModuleName } from "@/constants/modules.constants";
@@ -30,16 +38,44 @@ import { useT, tStatic } from "@seliseblocks/genesis-os/i18n";
 const DATA_STORAGE_MODULE = "data.storage";
 
 const GENERAL_ACCESS_OPTIONS = [
-  { value: "", get label() { return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.DEFAULT_UNRESTRICTED_UNTIL_SHARED"); } },
-  { value: "Creator", get label() { return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.ONLY_ME_UNTIL_I_SHARE_IT"); } },
-  { value: "Organization", get label() { return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.ANYONE_IN_MY_ORGANIZATION"); } },
+  {
+    value: "",
+    get label() {
+      return tStatic(
+        DATA_STORAGE_MODULE,
+        "UPLOAD_DMS_FILE_MODAL.DEFAULT_UNRESTRICTED_UNTIL_SHARED",
+      );
+    },
+  },
+  {
+    value: "Creator",
+    get label() {
+      return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.ONLY_ME_UNTIL_I_SHARE_IT");
+    },
+  },
+  {
+    value: "Organization",
+    get label() {
+      return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.ANYONE_IN_MY_ORGANIZATION");
+    },
+  },
 ] as const;
 
 /** "Public" or "Private" only - this is the storage access modifier, kept separate from the
  * object-sharing "Default access" selector above. Private is the safe default. */
 const STORAGE_ACCESS_OPTIONS = [
-  { value: "Private", get label() { return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.PRIVATE"); } },
-  { value: "Public", get label() { return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.PUBLIC"); } },
+  {
+    value: "Private",
+    get label() {
+      return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.PRIVATE");
+    },
+  },
+  {
+    value: "Public",
+    get label() {
+      return tStatic(DATA_STORAGE_MODULE, "UPLOAD_DMS_FILE_MODAL.PUBLIC");
+    },
+  },
 ] as const;
 
 type StorageAccessModifier = (typeof STORAGE_ACCESS_OPTIONS)[number]["value"];
@@ -58,7 +94,7 @@ const DECLARED_SIZE_EXCEEDS_MAXIMUM = "declared_size_exceeds_maximum_allowed";
 const ACTUAL_SIZE_EXCEEDS_MAXIMUM = "actual_size_exceeds_maximum_allowed";
 
 /** Server code for a file the SFTP server did not accept (unreachable, wrong credentials, no write permission). */
-const SFTP_UPLOAD_FAILED = "file_upload_to_sftp_failed";
+const SFTP_UPLOAD_FAILED = UPLOAD_SFTP_CODE;
 
 /** The configured limit, or the documented default, capped at the platform ceiling. */
 const effectiveMaxFileSize = (maxFileSizeInBytes?: number): number =>
@@ -69,11 +105,15 @@ const effectiveMaxFileSize = (maxFileSizeInBytes?: number): number =>
 
 /** Whether a rejected pre-signed request was refused because the declared size is over the limit. */
 const isDeclaredSizeRefusal = (errors: unknown): boolean =>
-  !!errors && typeof errors === "object" && (errors as Record<string, unknown>).SizeInBytes === DECLARED_SIZE_EXCEEDS_MAXIMUM;
+  !!errors &&
+  typeof errors === "object" &&
+  (errors as Record<string, unknown>).SizeInBytes === DECLARED_SIZE_EXCEEDS_MAXIMUM;
 
 /** Whether an SFTP upload was refused because the received file is over the limit. */
 const isActualSizeRefusal = (errors: unknown): boolean =>
-  !!errors && typeof errors === "object" && (errors as Record<string, unknown>).File === ACTUAL_SIZE_EXCEEDS_MAXIMUM;
+  !!errors &&
+  typeof errors === "object" &&
+  (errors as Record<string, unknown>).File === ACTUAL_SIZE_EXCEEDS_MAXIMUM;
 
 /**
  * Runs `task` for every item with at most `limit` running at once, starting them in order. Like
@@ -104,7 +144,9 @@ const settleWithLimit = async <T, R>(
 /** The first non-empty message in a rejected pre-signed request's `errors` (for example the server's `Name` rule), if any. */
 const firstServerError = (errors: unknown): string | undefined => {
   if (!errors || typeof errors !== "object") return undefined;
-  return Object.values(errors).find((value): value is string => typeof value === "string" && value.length > 0);
+  return Object.values(errors).find(
+    (value): value is string => typeof value === "string" && value.length > 0,
+  );
 };
 
 type FileOutcome =
@@ -167,7 +209,6 @@ export const UploadDmsFileModal = ({
 
   const isSftp = getStorageProvider(storageStrategy).key === "sftp";
 
-
   const removeFile = (idx: number) => setFiles((prev) => prev.filter((_, i) => i !== idx));
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -195,10 +236,12 @@ export const UploadDmsFileModal = ({
     if (response.isSuccess) return { name: file.name, status: "uploaded" };
 
     if (isActualSizeRefusal(response.errors)) {
-      throw new Error(t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }));
+      throw new UploadReasonError(
+        t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }),
+      );
     }
     const serverError = firstServerError(response.errors);
-    throw new Error(
+    throw new UploadReasonError(
       !serverError || serverError === SFTP_UPLOAD_FAILED
         ? t("UPLOAD_DMS_FILE_MODAL.SFTP_UPLOAD_FAILED")
         : serverError,
@@ -230,17 +273,27 @@ export const UploadDmsFileModal = ({
     const presignedUrlResponse = await presignedMutate(payload);
     if (!presignedUrlResponse.isSuccess) {
       if (isDeclaredSizeRefusal(presignedUrlResponse.errors)) {
-        throw new Error(t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }));
+        throw new UploadReasonError(
+          t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }),
+        );
       }
-      throw new Error(firstServerError(presignedUrlResponse.errors) ?? t("UPLOAD_DMS_FILE_MODAL.FAILED_TO_GET_UPLOAD_URL"));
+      throw new UploadReasonError(
+        firstServerError(presignedUrlResponse.errors) ??
+          t("UPLOAD_DMS_FILE_MODAL.FAILED_TO_GET_UPLOAD_URL"),
+      );
     }
 
     // Step 2: PUT the file bytes to the presigned URL, using whatever headers this provider requires.
-    await uploadfileMutate({
-      url: presignedUrlResponse.uploadUrl,
-      file,
-      headers: presignedUrlResponse.requiredHeaders,
-    });
+    // The answer comes from the storage provider, not from the console's server (os#660 rule 3).
+    try {
+      await uploadfileMutate({
+        url: presignedUrlResponse.uploadUrl,
+        file,
+        headers: presignedUrlResponse.requiredHeaders,
+      });
+    } catch (error_) {
+      throw new StorageTransferError(error_);
+    }
 
     // Step 3: only call complete-upload when the backend says this modifier requires it. A
     // completion-disabled upload is already done and readable.
@@ -266,7 +319,28 @@ export const UploadDmsFileModal = ({
     if (reason === ACTUAL_SIZE_EXCEEDS_MAXIMUM) {
       return t("UPLOAD_DMS_FILE_MODAL.REJECTED_FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb });
     }
-    return reason ? t("UPLOAD_DMS_FILE_MODAL.REJECTED_REASON", { reason }) : t("UPLOAD_DMS_FILE_MODAL.REJECTED");
+    return reason
+      ? t("UPLOAD_DMS_FILE_MODAL.REJECTED_REASON", { reason })
+      : t("UPLOAD_DMS_FILE_MODAL.REJECTED");
+  };
+
+  /** The text of a failed file (os#660 §6.1.2): never an object, a web address or a stack. */
+  const failureMessage = (failure: UploadFailure): string => {
+    switch (failure.kind) {
+      case "reason":
+        if (UPLOAD_SIZE_CODES.includes(failure.text)) {
+          return t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb });
+        }
+        return failure.text === SFTP_UPLOAD_FAILED
+          ? t("UPLOAD_DMS_FILE_MODAL.SFTP_UPLOAD_FAILED")
+          : failure.text;
+      case "connection":
+        return t("UPLOAD_DMS_FILE_MODAL.CONNECTION_LOST");
+      case "access":
+        return getFeatureAccessDeniedMessage();
+      default:
+        return t("UPLOAD_DMS_FILE_MODAL.UPLOAD_FAILED_WITHOUT_REASON");
+    }
   };
 
   const uploadFileHandler = async () => {
@@ -288,14 +362,19 @@ export const UploadDmsFileModal = ({
 
       if (uploaded.length > 0) {
         showSuccessToast({
-          description: t("UPLOAD_DMS_FILE_MODAL.LENGTH_FILE_S_UPLOADED_SUCCESSFULLY", { length: uploaded.length }),
+          description: t("UPLOAD_DMS_FILE_MODAL.LENGTH_FILE_S_UPLOADED_SUCCESSFULLY", {
+            length: uploaded.length,
+          }),
         });
       }
 
       if (rejected.length > 0) {
         showErrorToast({
           errors: rejected
-            .map((o) => `${o.name}: ${rejectionMessage(o.status === "rejected" ? o.reason : undefined)}`)
+            .map(
+              (o) =>
+                `${o.name}: ${rejectionMessage(o.status === "rejected" ? o.reason : undefined)}`,
+            )
             .join(", "),
         });
       }
@@ -305,12 +384,7 @@ export const UploadDmsFileModal = ({
           errors: failed
             .map((o) => {
               const error = o.status === "failed" ? o.error : undefined;
-              const message = isErrorWithErrors(error)
-                ? error.errors
-                : error instanceof Error
-                  ? error.message
-                  : String(error);
-              return `${o.name}: ${message}`;
+              return `${o.name}: ${failureMessage(readUploadError(error))}`;
             })
             .join(", "),
         });
@@ -340,7 +414,7 @@ export const UploadDmsFileModal = ({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="max-w-lg gap-0 overflow-hidden p-0"
+        className="max-w-lg grid-cols-1 gap-0 overflow-hidden p-0"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           (document.activeElement as HTMLElement | null)?.blur();
@@ -379,8 +453,12 @@ export const UploadDmsFileModal = ({
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <CloudUpload className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <p className="text-sm font-medium">{t("UPLOAD_DMS_FILE_MODAL.CHOOSE_FILES_OR_DRAG_THEM_HERE")}</p>
-                <span className="text-xs text-muted-foreground">{t("UPLOAD_DMS_FILE_MODAL.ALL_FILE_TYPES_SUPPORTED")}</span>
+                <p className="text-sm font-medium">
+                  {t("UPLOAD_DMS_FILE_MODAL.CHOOSE_FILES_OR_DRAG_THEM_HERE")}
+                </p>
+                <span className="text-xs text-muted-foreground">
+                  {t("UPLOAD_DMS_FILE_MODAL.ALL_FILE_TYPES_SUPPORTED")}
+                </span>
               </FileInput>
             </FileUploader>
           </div>
@@ -444,7 +522,10 @@ export const UploadDmsFileModal = ({
           </div>
 
           {files.length > 0 ? (
-            <section aria-label={t("UPLOAD_DMS_FILE_MODAL.FILES_READY_TO_UPLOAD")} className="space-y-2">
+            <section
+              aria-label={t("UPLOAD_DMS_FILE_MODAL.FILES_READY_TO_UPLOAD")}
+              className="space-y-2"
+            >
               <p className="text-sm font-medium">
                 {t("UPLOAD_DMS_FILE_MODAL.READY_TO_UPLOAD")}
                 <span className="font-normal text-muted-foreground">({files.length})</span>
@@ -466,7 +547,7 @@ export const UploadDmsFileModal = ({
                       aria-label={t("UPLOAD_DMS_FILE_MODAL.REMOVE_NAME", { name: file.name })}
                       onClick={() => removeFile(index)}
                       disabled={isUploading}
-                      className="rounded-full text-muted-foreground transition-colors hover:text-destructive disabled:pointer-events-none"
+                      className="shrink-0 rounded-full text-muted-foreground transition-colors hover:text-destructive disabled:pointer-events-none"
                     >
                       <XCircle className="h-4 w-4" aria-hidden="true" />
                     </button>

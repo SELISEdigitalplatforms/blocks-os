@@ -38,13 +38,13 @@ import {
   User,
   UserMinus,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ConfirmationModal } from "@/components/confirmation-modal/confirmation-modal";
 import { showErrorToast, showSuccessToast } from "@/hooks/use-toast";
 import { useRemoveAccess, useResendInvitation, useTransferOwnership } from "@/hooks/use-people";
 import { useNavigate, useParams } from "react-router";
 import { PeopleGroupedByEnvironments } from "@/models/people";
-import { useProjectStore, useT, tStatic } from "@seliseblocks/genesis-os";
+import { useProjectStore, useT } from "@seliseblocks/genesis-os";
 import { useAuthStore } from "@seliseblocks/genesis-os/store";
 import { environmentOptions } from "@/constants/environment-options";
 import { Badge } from "@/components/ui-kits/badge/badge";
@@ -55,6 +55,7 @@ import { useProjectFeatures } from "@/hooks/use-project-access";
 import { summaryOf, type Summary } from "./project-access/grant-model";
 
 const KEY_COMMON_CANCEL = "common:CANCEL";
+const I18N_MODULE = "os.people";
 
 type PeopleTableProps = {
   people: PeopleGroupedByEnvironments[];
@@ -66,12 +67,309 @@ type PeopleTableProps = {
   isOwner?: boolean;
 };
 
+type PersonAction = (rowData: PeopleGroupedByEnvironments) => void;
+
+/**
+ * What the cells read besides their row. The cells are components at module level and get this
+ * from `table.options.meta`: cells created inside the table were new components on every change
+ * of the feature list or the texts, which removed an open row menu (os#583).
+ */
+type PeopleTableMeta = {
+  canInvite: boolean;
+  canRemove: boolean;
+  isViewerOwner: boolean;
+  viewerUserId?: string;
+  features?: Parameters<typeof summaryOf>[1];
+  openResendDialog: PersonAction;
+  openResendActivationDialog: PersonAction;
+  openRemoveAccessDialog: PersonAction;
+  openTransferOwnershipDialog: PersonAction;
+  openAccessHistory: (userId: string) => void;
+};
+
+type PeopleCellProps = CellContext<PeopleGroupedByEnvironments, unknown>;
+
+const metaOf = ({ table }: PeopleCellProps) => table.options.meta as PeopleTableMeta;
+
 /** The owner's summary of one environment chip: the creator holds everything. */
 const envSummary = (
   isCreator: boolean | undefined,
   grants: Parameters<typeof summaryOf>[0],
   features: Parameters<typeof summaryOf>[1],
 ): Summary => (isCreator ? { kind: "full" } : summaryOf(grants, features));
+
+const ColumnHeader = ({ width, labelKey }: Readonly<{ width: string; labelKey: string }>) => {
+  const { t } = useT(I18N_MODULE);
+  return (
+    <div className={cn("flex items-center", width)}>
+      <span className="font-bold text-medium-emphasis">{t(labelKey)}</span>
+    </div>
+  );
+};
+
+const NameHeader = () => <ColumnHeader width="w-[220px]" labelKey="common:NAME" />;
+const RoleHeader = () => <ColumnHeader width="w-[110px]" labelKey="PEOPLE_TABLE.ROLE" />;
+const EmailHeader = () => <ColumnHeader width="w-[180px]" labelKey="common:EMAIL" />;
+const EnvironmentsHeader = () => (
+  <ColumnHeader width="w-[180px]" labelKey="PEOPLE_TABLE.ENVIRONMENTS" />
+);
+
+const NameCell = ({ row }: PeopleCellProps) => {
+  const { t } = useT(I18N_MODULE);
+  const { peopleDetails, sharedEnviroments } = row.original;
+  const displayName = getUserDisplayName(peopleDetails);
+  const isCreator = sharedEnviroments.some((env) => env.isCreator);
+
+  return (
+    <div className="ml-2 flex items-center gap-3 sm:ml-0">
+      <div className="relative flex h-8 w-8 min-w-8 items-center justify-center overflow-hidden rounded-full bg-muted">
+        {peopleDetails.profileImageUrl ? (
+          <img
+            src={peopleDetails.profileImageUrl}
+            alt={displayName}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <User className="h-4 w-4 text-muted-foreground" />
+        )}
+      </div>
+      <span className="truncate">{displayName}</span>
+      {/* Pending Invite: they were sent an invitation but have not accepted it yet. */}
+      {sharedEnviroments.some((env) => env.isInvitationSent && !env.isInvitationConfirmed) &&
+        !isCreator && (
+          <PeopleStatusBadge
+            status={t("PEOPLE_TABLE.PENDING_INVITE")}
+            className="w-fit bg-warning-100 px-2 py-0.5 text-[10px] text-xs font-normal text-warning-700"
+          />
+        )}
+      {/* Inactive: the account itself is not activated yet (no password / unverified).
+          Independent of invite acceptance — accepting an invite does not activate the account. */}
+      {(peopleDetails.allowResendActivation || peopleDetails.isActive === false) && !isCreator && (
+        <PeopleStatusBadge
+          status={t("PEOPLE_TABLE.INACTIVE")}
+          className="w-fit bg-blocks-error-100 px-2 py-0.5 text-[10px] text-xs font-normal text-blocks-error-800"
+        />
+      )}
+    </div>
+  );
+};
+
+// Role is identity, not state. It used to share the name cell with Pending Invite and Inactive,
+// which are two different kinds of fact about a person.
+//
+// Owner means IsCreator on every environment of the group; anyone else with a membership row is a
+// contributor, whatever they have or have not been granted.
+const RoleCell = ({ row }: PeopleCellProps) => {
+  const { t } = useT(I18N_MODULE);
+  const isOwner =
+    row.original.sharedEnviroments.length > 0 &&
+    row.original.sharedEnviroments.every((env) => env.isCreator);
+
+  return (
+    <div className="ml-2 sm:ml-0">
+      <PeopleStatusBadge
+        status={isOwner ? t("PEOPLE_TABLE.OWNER") : t("PEOPLE_TABLE.CONTRIBUTOR")}
+        className={
+          isOwner
+            ? "w-fit bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary"
+            : "w-fit bg-neutral-100 px-2 py-0.5 text-xs font-normal text-medium-emphasis dark:bg-primary/10 dark:text-primary"
+        }
+      />
+    </div>
+  );
+};
+
+const EmailCell = ({ row }: PeopleCellProps) => (
+  <div className="ml-2 w-[250px] truncate lowercase sm:ml-0 md:w-[300px]">
+    {row.original.peopleDetails.email || "-"}
+  </div>
+);
+
+const EnvironmentsCell = (props: PeopleCellProps) => {
+  const { t } = useT(I18N_MODULE);
+  const { isViewerOwner, features } = metaOf(props);
+  const { sharedEnviroments } = props.row.original;
+  const totalEnvs = sharedEnviroments.length;
+  const displayedEnvs = totalEnvs > 3 ? sharedEnviroments.slice(0, 2) : sharedEnviroments;
+  const hasMore = totalEnvs > 3;
+  const moreCount = totalEnvs - 2;
+
+  const summaryText = (summary: Summary) => {
+    switch (summary.kind) {
+      case "full":
+        return t("PEOPLE_TABLE.SUMMARY_FULL");
+      case "view":
+        return t("PEOPLE_TABLE.SUMMARY_VIEW_ONLY");
+      case "menus":
+        return t("PEOPLE_TABLE.SUMMARY_MENUS", { count: summary.count });
+      default:
+        return t("PEOPLE_TABLE.SUMMARY_NOT_SET");
+    }
+  };
+
+  return (
+    <div className="ml-2 flex w-[180px] flex-wrap gap-1 sm:ml-0 md:w-[240px]">
+      {totalEnvs > 0 ? (
+        <>
+          {displayedEnvs.map((env) => {
+            const envLabel =
+              environmentOptions.find((opt) => opt.value === env.enviroment)?.label ||
+              env.enviroment;
+            // Only for the owner, and only while there is a feature list to read it with.
+            const summary =
+              isViewerOwner && features && features.length > 0
+                ? envSummary(env.isCreator, env.featureGrants, features)
+                : null;
+            return (
+              <Badge
+                key={env.itemId}
+                variant="secondary"
+                className={cn(
+                  "gap-1 text-xs",
+                  summary?.kind === "unset" && "bg-warning-100 text-warning-800",
+                )}
+              >
+                {envLabel}
+                {summary && (
+                  <span className="font-normal text-medium-emphasis">{summaryText(summary)}</span>
+                )}
+              </Badge>
+            );
+          })}
+          {hasMore && (
+            <Badge variant="secondary" className="text-xs">
+              +{moreCount}
+            </Badge>
+          )}
+        </>
+      ) : (
+        <span>-</span>
+      )}
+    </div>
+  );
+};
+
+const ActionsCell = (props: PeopleCellProps) => {
+  const { t } = useT(I18N_MODULE);
+  const meta = metaOf(props);
+  const { canInvite, canRemove, isViewerOwner, viewerUserId } = meta;
+  const person = props.row.original;
+
+  const isRowUserOwner = person.sharedEnviroments.some((env) => env.isCreator);
+  if (isRowUserOwner) return null;
+
+  // A deactivated user has no actions: access cannot change and mail would bounce. The owner can
+  // still read their access history (SPEC38 §4).
+  const isDeactivated = person.peopleDetails.isActive === false;
+  if (isDeactivated && !isViewerOwner) return null;
+
+  const hasPending = person.sharedEnviroments.some((env) => !env.isInvitationConfirmed);
+  const showResendInvite = !isDeactivated && hasPending && canInvite;
+  const showResendActivation =
+    !isDeactivated &&
+    canInvite &&
+    person.peopleDetails.allowResendActivation &&
+    person.sharedEnviroments.some((env) => env.isInvitationConfirmed);
+
+  // The owner row is already skipped above; never offer a person removing themselves.
+  const showRemoveAccess =
+    !isDeactivated && canRemove && person.peopleDetails.userId !== viewerUserId;
+
+  if (!showResendInvite && !showResendActivation && !showRemoveAccess && !isViewerOwner) {
+    return null;
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="h-8 w-8 p-0">
+          <span className="sr-only">{t("PEOPLE_TABLE.OPEN_MENU")}</span>
+          <EllipsisVertical className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {showResendInvite && (
+          <DropdownMenuItem
+            onClick={(e) => {
+              e.stopPropagation();
+              meta.openResendDialog(person);
+            }}
+          >
+            <Mail className="mr-2 h-4 w-4" />
+            <span>{t("PEOPLE_TABLE.RESEND_INVITATION")}</span>
+          </DropdownMenuItem>
+        )}
+        {showResendActivation && (
+          <DropdownMenuItem
+            onClick={(e) => {
+              e.stopPropagation();
+              meta.openResendActivationDialog(person);
+            }}
+          >
+            <RefreshCw className="mr-2 h-4 w-4" />
+            <span>{t("PEOPLE_TABLE.RESEND_ACTIVATION")}</span>
+          </DropdownMenuItem>
+        )}
+        {showRemoveAccess && (
+          <DropdownMenuItem
+            onClick={(e) => {
+              e.stopPropagation();
+              meta.openRemoveAccessDialog(person);
+            }}
+          >
+            <UserMinus className="mr-2 h-4 w-4" />
+            <span>{t("PEOPLE_TABLE.REMOVE_ACCESS")}</span>
+          </DropdownMenuItem>
+        )}
+        {isViewerOwner && (
+          <DropdownMenuItem
+            onClick={(e) => {
+              e.stopPropagation();
+              meta.openAccessHistory(person.peopleDetails.userId);
+            }}
+          >
+            <History className="mr-2 h-4 w-4" />
+            <span>{t("ACCESS_HISTORY.ROW_MENU")}</span>
+          </DropdownMenuItem>
+        )}
+        {!isDeactivated && !showResendInvite && isViewerOwner && (
+          <DropdownMenuItem
+            onClick={(e) => {
+              e.stopPropagation();
+              meta.openTransferOwnershipDialog(person);
+            }}
+          >
+            <ArrowRightLeft className="mr-2 h-4 w-4" />
+            <span>{t("PEOPLE_TABLE.TRANSFER_OWNERSHIP")}</span>
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/** The columns without the actions column; the same list on every render. */
+const COLUMNS: ColumnDef<PeopleGroupedByEnvironments>[] = [
+  {
+    id: "name",
+    accessorFn: (row) => getUserDisplayName(row.peopleDetails),
+    header: NameHeader,
+    cell: NameCell,
+  },
+  { id: "role", header: RoleHeader, cell: RoleCell },
+  {
+    id: "email",
+    accessorFn: (row) => row.peopleDetails.email,
+    header: EmailHeader,
+    cell: EmailCell,
+  },
+  { id: "environments", header: EnvironmentsHeader, cell: EnvironmentsCell },
+];
+
+const COLUMNS_WITH_ACTIONS: ColumnDef<PeopleGroupedByEnvironments>[] = [
+  ...COLUMNS,
+  { id: "actions", cell: ActionsCell },
+];
 
 export const PeopleTable = ({
   people,
@@ -80,7 +378,7 @@ export const PeopleTable = ({
   canRemove = false,
   isOwner: isViewerOwner = false,
 }: PeopleTableProps) => {
-  const { t } = useT("os.people");
+  const { t } = useT(I18N_MODULE);
   const navigate = useNavigate();
   const { tenantGroupId = "" } = useParams<{ tenantGroupId: string }>();
   const [isResendInvitationDialogOpen, setIsResendInvitationDialogOpen] = useState(false);
@@ -99,18 +397,6 @@ export const PeopleTable = ({
   // The owner sees how much access each person has in each environment (SPEC37 H11).
   const { data: featureList } = useProjectFeatures(groupId, isViewerOwner);
   const features = featureList?.features;
-  const summaryText = (summary: Summary) => {
-    switch (summary.kind) {
-      case "full":
-        return t("PEOPLE_TABLE.SUMMARY_FULL");
-      case "view":
-        return t("PEOPLE_TABLE.SUMMARY_VIEW_ONLY");
-      case "menus":
-        return t("PEOPLE_TABLE.SUMMARY_MENUS", { count: summary.count });
-      default:
-        return t("PEOPLE_TABLE.SUMMARY_NOT_SET");
-    }
-  };
 
   const openRemoveAccessDialog = (rowData: PeopleGroupedByEnvironments) => {
     setIsRemoveAccessDialogOpen(true);
@@ -216,278 +502,25 @@ export const PeopleTable = ({
       showErrorToast({ errors: error });
     }
   };
-
-  const columns = useMemo<ColumnDef<PeopleGroupedByEnvironments>[]>(
-    () => [
-      {
-        id: "name",
-        accessorFn: (row) => getUserDisplayName(row.peopleDetails),
-        header: () => (
-          <div className="flex w-[220px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("common:NAME")}</span>
-          </div>
-        ),
-        cell: (info) => {
-          const displayName = getUserDisplayName(info.row.original.peopleDetails);
-
-          return (
-            <div className="ml-2 flex items-center gap-3 sm:ml-0">
-              <div className="relative flex h-8 w-8 min-w-8 items-center justify-center overflow-hidden rounded-full bg-muted">
-                {info.row.original.peopleDetails.profileImageUrl ? (
-                  <img
-                    src={info.row.original.peopleDetails.profileImageUrl}
-                    alt={displayName}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <User className="h-4 w-4 text-muted-foreground" />
-                )}
-              </div>
-              <span className="truncate">{displayName}</span>
-              {/* Pending Invite: they were sent an invitation but have not accepted it yet. */}
-              {info.row.original.sharedEnviroments.some(
-                (env) => env.isInvitationSent && !env.isInvitationConfirmed,
-              ) &&
-                !info.row.original.sharedEnviroments.some((env) => env.isCreator) && (
-                  <PeopleStatusBadge
-                    status={tStatic("os.people", "PEOPLE_TABLE.PENDING_INVITE")}
-                    className="w-fit bg-warning-100 px-2 py-0.5 text-[10px] text-xs font-normal text-warning-700"
-                  />
-                )}
-              {/* Inactive: the account itself is not activated yet (no password / unverified).
-                  Independent of invite acceptance — accepting an invite does not activate the account. */}
-              {(info.row.original.peopleDetails.allowResendActivation ||
-                info.row.original.peopleDetails.isActive === false) &&
-                !info.row.original.sharedEnviroments.some((env) => env.isCreator) && (
-                  <PeopleStatusBadge
-                    status={t("PEOPLE_TABLE.INACTIVE")}
-                    className="w-fit bg-blocks-error-100 px-2 py-0.5 text-[10px] text-xs font-normal text-blocks-error-800"
-                  />
-                )}
-            </div>
-          );
-        },
-      },
-      {
-        // Role is identity, not state. It used to share the name cell with Pending Invite and
-        // Inactive, which are two different kinds of fact about a person.
-        //
-        // Owner means IsCreator on every environment of the group; anyone else with a
-        // membership row is a contributor, whatever they have or have not been granted.
-        id: "role",
-        header: () => (
-          <div className="flex w-[110px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("PEOPLE_TABLE.ROLE")}</span>
-          </div>
-        ),
-        cell: ({ row }: CellContext<PeopleGroupedByEnvironments, unknown>) => {
-          const isOwner =
-            row.original.sharedEnviroments.length > 0 &&
-            row.original.sharedEnviroments.every((env) => env.isCreator);
-
-          return (
-            <div className="ml-2 sm:ml-0">
-              <PeopleStatusBadge
-                status={isOwner ? t("PEOPLE_TABLE.OWNER") : t("PEOPLE_TABLE.CONTRIBUTOR")}
-                className={
-                  isOwner
-                    ? "w-fit bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary"
-                    : "w-fit bg-neutral-100 px-2 py-0.5 text-xs font-normal text-medium-emphasis dark:bg-primary/10 dark:text-primary"
-                }
-              />
-            </div>
-          );
-        },
-      },
-      {
-        id: "email",
-        accessorFn: (row) => row.peopleDetails.email,
-        header: () => (
-          <div className="flex w-[180px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("common:EMAIL")}</span>
-          </div>
-        ),
-        cell: (info) => (
-          <div className="ml-2 w-[250px] truncate lowercase sm:ml-0 md:w-[300px]">
-            {info.row.original.peopleDetails.email || "-"}
-          </div>
-        ),
-      },
-      {
-        id: "environments",
-        header: () => (
-          <div className="flex w-[180px] items-center">
-            <span className="font-bold text-medium-emphasis">{t("PEOPLE_TABLE.ENVIRONMENTS")}</span>
-          </div>
-        ),
-        cell: ({ row }: CellContext<PeopleGroupedByEnvironments, unknown>) => {
-          const { sharedEnviroments } = row.original;
-          const totalEnvs = sharedEnviroments.length;
-          const displayedEnvs = totalEnvs > 3 ? sharedEnviroments.slice(0, 2) : sharedEnviroments;
-          const hasMore = totalEnvs > 3;
-          const moreCount = totalEnvs - 2;
-
-          return (
-            <div className="ml-2 flex w-[180px] flex-wrap gap-1 sm:ml-0 md:w-[240px]">
-              {totalEnvs > 0 ? (
-                <>
-                  {displayedEnvs.map((env) => {
-                    const envLabel =
-                      environmentOptions.find((opt) => opt.value === env.enviroment)?.label ||
-                      env.enviroment;
-                    // Only for the owner, and only while there is a feature list to read it with.
-                    const summary =
-                      isViewerOwner && features && features.length > 0
-                        ? envSummary(env.isCreator, env.featureGrants, features)
-                        : null;
-                    return (
-                      <Badge
-                        key={env.itemId}
-                        variant="secondary"
-                        className={cn(
-                          "gap-1 text-xs",
-                          summary?.kind === "unset" && "bg-warning-100 text-warning-800",
-                        )}
-                      >
-                        {envLabel}
-                        {summary && (
-                          <span className="font-normal text-medium-emphasis">
-                            {summaryText(summary)}
-                          </span>
-                        )}
-                      </Badge>
-                    );
-                  })}
-                  {hasMore && (
-                    <Badge variant="secondary" className="text-xs">
-                      +{moreCount}
-                    </Badge>
-                  )}
-                </>
-              ) : (
-                <span>-</span>
-              )}
-            </div>
-          );
-        },
-      },
-      ...(canInvite || canRemove || isViewerOwner
-        ? [
-            {
-              id: "actions",
-              cell: ({ row }: CellContext<PeopleGroupedByEnvironments, unknown>) => {
-                const isRowUserOwner = row.original.sharedEnviroments.some((env) => env.isCreator);
-                if (isRowUserOwner) return null;
-
-                // A deactivated user has no actions: access cannot change and mail would bounce. The
-                // owner can still read their access history (SPEC38 §4).
-                const isDeactivated = row.original.peopleDetails.isActive === false;
-                if (isDeactivated && !isViewerOwner) return null;
-
-                const hasPending = row.original.sharedEnviroments.some(
-                  (env) => !env.isInvitationConfirmed,
-                );
-                const isOwner = row.original.sharedEnviroments.some((env) => env.isCreator);
-                const showResendInvite = !isDeactivated && hasPending && !isOwner && canInvite;
-                const showResendActivation =
-                  !isDeactivated &&
-                  canInvite &&
-                  row.original.peopleDetails.allowResendActivation &&
-                  row.original.sharedEnviroments.some((env) => env.isInvitationConfirmed);
-
-                // The owner row is already skipped above; never offer a person removing themselves.
-                const showRemoveAccess =
-                  !isDeactivated && canRemove && row.original.peopleDetails.userId !== viewerUserId;
-
-                if (
-                  !showResendInvite &&
-                  !showResendActivation &&
-                  !showRemoveAccess &&
-                  !isViewerOwner
-                )
-                  return null;
-
-                return (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" className="h-8 w-8 p-0">
-                        <span className="sr-only">{t("PEOPLE_TABLE.OPEN_MENU")}</span>
-                        <EllipsisVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {showResendInvite && (
-                        <DropdownMenuItem
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openResendDialog(row.original);
-                          }}
-                        >
-                          <Mail className="mr-2 h-4 w-4" />
-                          <span>{t("PEOPLE_TABLE.RESEND_INVITATION")}</span>
-                        </DropdownMenuItem>
-                      )}
-                      {showResendActivation && (
-                        <DropdownMenuItem
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openResendActivationDialog(row.original);
-                          }}
-                        >
-                          <RefreshCw className="mr-2 h-4 w-4" />
-                          <span>{t("PEOPLE_TABLE.RESEND_ACTIVATION")}</span>
-                        </DropdownMenuItem>
-                      )}
-                      {showRemoveAccess && (
-                        <DropdownMenuItem
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openRemoveAccessDialog(row.original);
-                          }}
-                        >
-                          <UserMinus className="mr-2 h-4 w-4" />
-                          <span>{t("PEOPLE_TABLE.REMOVE_ACCESS")}</span>
-                        </DropdownMenuItem>
-                      )}
-                      {isViewerOwner && (
-                        <DropdownMenuItem
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openAccessHistory(row.original.peopleDetails.userId);
-                          }}
-                        >
-                          <History className="mr-2 h-4 w-4" />
-                          <span>{t("ACCESS_HISTORY.ROW_MENU")}</span>
-                        </DropdownMenuItem>
-                      )}
-                      {!isDeactivated && !showResendInvite && isViewerOwner && (
-                        <DropdownMenuItem
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openTransferOwnershipDialog(row.original);
-                          }}
-                        >
-                          <ArrowRightLeft className="mr-2 h-4 w-4" />
-                          <span>{t("PEOPLE_TABLE.TRANSFER_OWNERSHIP")}</span>
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                );
-              },
-            },
-          ]
-        : []),
-    ],
-    // summaryText only reads `t`, which is listed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canInvite, canRemove, isViewerOwner, viewerUserId, t, features],
-  );
+  const columns = canInvite || canRemove || isViewerOwner ? COLUMNS_WITH_ACTIONS : COLUMNS;
+  const meta: PeopleTableMeta = {
+    canInvite,
+    canRemove,
+    isViewerOwner,
+    viewerUserId,
+    features,
+    openResendDialog,
+    openResendActivationDialog,
+    openRemoveAccessDialog,
+    openTransferOwnershipDialog,
+    openAccessHistory,
+  };
 
   const table = useReactTable({
     data: people,
     columns,
     getCoreRowModel: getCoreRowModel(),
+    meta,
   });
 
   return (

@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { registerTranslations } from "@seliseblocks/genesis-os";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,8 @@ const RESEND_INVITATION = "Resend Invitation";
 const RESEND_ACTIVATION = "Resend Activation";
 const TRANSFER_OWNERSHIP = "Transfer Ownership";
 const ACCESS_HISTORY = "Access history";
+/** A changed text of the same key, as when the texts of the chosen console language arrive late. */
+const LATE_TEXT = "Access history (late texts)";
 
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: false,
@@ -640,6 +643,57 @@ describe("PeopleTable", () => {
       const transferring = await screen.findByRole("button", { name: "Transferring..." });
       expect(transferring).toBeTruthy();
       expect((transferring as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  // os#660 §6.4 (#583): the cells are stable components, so an open row menu survives new data.
+  describe("an open row menu (#583)", () => {
+    const features = [
+      { id: "secrets", rootOnly: false, operations: [{ id: "view" }, { id: "rotate" }] },
+    ];
+    const person = () =>
+      makePerson({}, [makeEnv({ featureGrants: ["secrets::view", "secrets::rotate"] })]);
+
+    it("menu stays open when the feature list arrives, and its entry opens the history (H15, H16)", async () => {
+      h.features = undefined;
+      const user = userEvent.setup();
+      const props = { people: [person()], isLoading: false, isOwner: true };
+      const { rerender } = renderTable(props);
+      await user.click(screen.getByRole("button", { name: "Open menu" }));
+      const menu = await screen.findByRole("menu");
+      const entry = within(menu).getByRole("menuitem", { name: ACCESS_HISTORY });
+      expect(screen.queryByText("Full")).toBeNull();
+
+      h.features = { features };
+      rerender(
+        <MemoryRouter>
+          <PeopleTable {...props} />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Full")).toBeTruthy();
+      expect(screen.getByRole("menu")).toBe(menu);
+      expect(within(menu).getByRole("menuitem", { name: ACCESS_HISTORY })).toBe(entry);
+      await user.click(entry);
+      expect(h.navigate).toHaveBeenCalledWith({ search: "?tab=history&person=u-1" });
+    });
+
+    it("menu stays open when texts arrive, and shows them (H17)", async () => {
+      h.features = { features };
+      const user = userEvent.setup();
+      renderTable({ people: [person()], isLoading: false, isOwner: true });
+      await user.click(screen.getByRole("button", { name: "Open menu" }));
+      const menu = await screen.findByRole("menu");
+      expect(document.activeElement && menu.contains(document.activeElement)).toBe(true);
+
+      try {
+        act(() => registerTranslations("os.people", { "ACCESS_HISTORY.ROW_MENU": LATE_TEXT }));
+        expect(await within(menu).findByRole("menuitem", { name: LATE_TEXT })).toBeTruthy();
+        expect(screen.getByRole("menu")).toBe(menu);
+        expect(document.activeElement && menu.contains(document.activeElement)).toBe(true);
+      } finally {
+        act(() => registerTranslations("os.people", { "ACCESS_HISTORY.ROW_MENU": ACCESS_HISTORY }));
+      }
     });
   });
 

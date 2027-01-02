@@ -71,8 +71,10 @@ export const DropdownSearchInput: React.FC<DropdownSearchInputProps> = ({
     const meetsMin = raw.trim().length >= minSearchLength;
     debounced(onChange, { selected: state.selected, value: meetsMin ? raw : "" });
   };
+  // A search that is still waiting would run after these with the old field or text (#586).
   const handleClear = (e: MouseEvent) => {
     e.stopPropagation();
+    debounced.cancel();
     const data = { ...state, value: "" };
     setState(data);
     onChange(data);
@@ -81,6 +83,7 @@ export const DropdownSearchInput: React.FC<DropdownSearchInputProps> = ({
     // Keep the current term when switching fields (e.g. name <-> email) so the user can re-run the same
     // search against the other field without retyping; otherwise fall back to clearing it.
     const nextValue = keepValueOnTypeChange ? state.value : "";
+    debounced.cancel();
     setState({ selected: value, value: nextValue });
     onChange({ selected: value, value: nextValue });
   };

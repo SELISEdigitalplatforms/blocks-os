@@ -206,6 +206,7 @@
   "SIGN_IN_METHODS_CARD.EMBEDDED_LOGIN": "Embedded login",
   "SIGN_IN_METHODS_CARD.EMBEDDED_LOGIN_HINT": "The app's own login form",
   "SIGN_IN_METHODS_CARD.HOW": "How",
+  "SIGN_IN_METHODS_CARD.LATEST_NOT_LOADED": "Nothing was saved, because the latest settings could not be loaded. Try again.",
   "SIGN_IN_METHODS_CARD.OIDC_LOGIN": "OIDC login",
   "SIGN_IN_METHODS_CARD.OIDC_LOGIN_HINT": "The IAM login page",
   "SIGN_IN_METHODS_CARD.PASSWORD": "Password",
