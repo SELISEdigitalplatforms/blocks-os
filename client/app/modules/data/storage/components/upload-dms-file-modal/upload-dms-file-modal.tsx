@@ -21,7 +21,15 @@ import {
   useUploadFileToLocalStorage,
 } from "@/modules/data/storage/hooks/use-storage-file";
 import { getStorageProvider } from "@/modules/data/storage/utils/storage-provider";
-import { isErrorWithErrors } from "@/lib/error";
+import {
+  StorageTransferError,
+  UPLOAD_SFTP_CODE,
+  UPLOAD_SIZE_CODES,
+  UploadReasonError,
+  readUploadError,
+  type UploadFailure,
+} from "@/modules/data/storage/utils/upload-error";
+import { getFeatureAccessDeniedMessage } from "@/lib/error";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@seliseblocks/genesis-os";
 import { ModuleName } from "@/constants/modules.constants";
@@ -86,7 +94,7 @@ const DECLARED_SIZE_EXCEEDS_MAXIMUM = "declared_size_exceeds_maximum_allowed";
 const ACTUAL_SIZE_EXCEEDS_MAXIMUM = "actual_size_exceeds_maximum_allowed";
 
 /** Server code for a file the SFTP server did not accept (unreachable, wrong credentials, no write permission). */
-const SFTP_UPLOAD_FAILED = "file_upload_to_sftp_failed";
+const SFTP_UPLOAD_FAILED = UPLOAD_SFTP_CODE;
 
 /** The configured limit, or the documented default, capped at the platform ceiling. */
 const effectiveMaxFileSize = (maxFileSizeInBytes?: number): number =>
@@ -228,10 +236,12 @@ export const UploadDmsFileModal = ({
     if (response.isSuccess) return { name: file.name, status: "uploaded" };
 
     if (isActualSizeRefusal(response.errors)) {
-      throw new Error(t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }));
+      throw new UploadReasonError(
+        t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }),
+      );
     }
     const serverError = firstServerError(response.errors);
-    throw new Error(
+    throw new UploadReasonError(
       !serverError || serverError === SFTP_UPLOAD_FAILED
         ? t("UPLOAD_DMS_FILE_MODAL.SFTP_UPLOAD_FAILED")
         : serverError,
@@ -263,20 +273,27 @@ export const UploadDmsFileModal = ({
     const presignedUrlResponse = await presignedMutate(payload);
     if (!presignedUrlResponse.isSuccess) {
       if (isDeclaredSizeRefusal(presignedUrlResponse.errors)) {
-        throw new Error(t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }));
+        throw new UploadReasonError(
+          t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb }),
+        );
       }
-      throw new Error(
+      throw new UploadReasonError(
         firstServerError(presignedUrlResponse.errors) ??
           t("UPLOAD_DMS_FILE_MODAL.FAILED_TO_GET_UPLOAD_URL"),
       );
     }
 
     // Step 2: PUT the file bytes to the presigned URL, using whatever headers this provider requires.
-    await uploadfileMutate({
-      url: presignedUrlResponse.uploadUrl,
-      file,
-      headers: presignedUrlResponse.requiredHeaders,
-    });
+    // The answer comes from the storage provider, not from the console's server (os#660 rule 3).
+    try {
+      await uploadfileMutate({
+        url: presignedUrlResponse.uploadUrl,
+        file,
+        headers: presignedUrlResponse.requiredHeaders,
+      });
+    } catch (error_) {
+      throw new StorageTransferError(error_);
+    }
 
     // Step 3: only call complete-upload when the backend says this modifier requires it. A
     // completion-disabled upload is already done and readable.
@@ -305,6 +322,25 @@ export const UploadDmsFileModal = ({
     return reason
       ? t("UPLOAD_DMS_FILE_MODAL.REJECTED_REASON", { reason })
       : t("UPLOAD_DMS_FILE_MODAL.REJECTED");
+  };
+
+  /** The text of a failed file (os#660 §6.1.2): never an object, a web address or a stack. */
+  const failureMessage = (failure: UploadFailure): string => {
+    switch (failure.kind) {
+      case "reason":
+        if (UPLOAD_SIZE_CODES.includes(failure.text)) {
+          return t("UPLOAD_DMS_FILE_MODAL.FILE_EXCEEDS_SIZE_LIMIT", { size: maxSizeInMb });
+        }
+        return failure.text === SFTP_UPLOAD_FAILED
+          ? t("UPLOAD_DMS_FILE_MODAL.SFTP_UPLOAD_FAILED")
+          : failure.text;
+      case "connection":
+        return t("UPLOAD_DMS_FILE_MODAL.CONNECTION_LOST");
+      case "access":
+        return getFeatureAccessDeniedMessage();
+      default:
+        return t("UPLOAD_DMS_FILE_MODAL.UPLOAD_FAILED_WITHOUT_REASON");
+    }
   };
 
   const uploadFileHandler = async () => {
@@ -348,12 +384,7 @@ export const UploadDmsFileModal = ({
           errors: failed
             .map((o) => {
               const error = o.status === "failed" ? o.error : undefined;
-              const message = isErrorWithErrors(error)
-                ? error.errors
-                : error instanceof Error
-                  ? error.message
-                  : String(error);
-              return `${o.name}: ${message}`;
+              return `${o.name}: ${failureMessage(readUploadError(error))}`;
             })
             .join(", "),
         });

@@ -23,6 +23,7 @@ vi.mock("@/modules/data/storage/hooks/use-storage-file", () => ({
   useUploadFileToLocalStorage: () => ({ mutateAsync: uploadToSftpMutate }),
 }));
 
+import { HttpError } from "@seliseblocks/genesis-os";
 import { UploadDmsFileModal } from "@/modules/data/storage/components/upload-dms-file-modal/upload-dms-file-modal";
 
 const baseProps = {
@@ -350,6 +351,155 @@ describe("UploadDmsFileModal", () => {
         expect(uploadToSftpMutate).not.toHaveBeenCalled();
       },
     );
+  });
+
+  // ─── os#660 §6.1 (#646): a failed request shows a readable reason ───
+  describe("readable upload errors (#646)", () => {
+    const REASON = "Forbidden: Example_Reason";
+    const ACCESS = "You don't have access to do this in this environment. Ask the project owner.";
+    const GENERAL = "The upload failed and the server gave no reason. Try again later.";
+    const CONNECTION =
+      "The connection to the server was lost. Check your connection and try again.";
+
+    const refused = (status: number, errors: unknown) => new HttpError(status, { errors } as never);
+    const withReason = (status = 403) =>
+      refused(status, { IsSuccess: false, Errors: { Message: REASON } });
+    const accessDenied = () =>
+      refused(403, {
+        IsSuccess: false,
+        Errors: { Message: "Forbidden: Feature_Access_Denied", RequiredAccess: "storage::edit" },
+      });
+    const noBody = () => refused(403, {});
+    const serverError = () =>
+      refused(500, {
+        type: "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+        title: "An error occurred while processing your request.",
+        status: 500,
+        detail: "An unexpected error occurred.",
+        instance: "/api/data/Files/Upload",
+      });
+    const lostConnection = () =>
+      refused(500, { general: "Failed to fetch", message: "Failed to fetch" });
+
+    async function failedToast(props: { storageStrategy?: string } = {}) {
+      render(<UploadDmsFileModal {...baseProps} {...props} />);
+      addFile();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledTimes(1));
+      const { errors } = showErrorToast.mock.calls[0][0] as { errors: string };
+      expect(errors).not.toContain("[object Object]");
+      expect(errors).not.toContain("://");
+      expect(errors).not.toContain("Failed to fetch");
+      expect(showSuccessToast).not.toHaveBeenCalled();
+      return errors;
+    }
+
+    it.each([
+      ["a 401 with a reason", () => withReason(401), REASON],
+      ["a 403 with a reason", () => withReason(403), REASON],
+      ["the access refusal", accessDenied, ACCESS],
+      ["a 403 without a body", noBody, ACCESS],
+      ["a 500 problem answer", serverError, GENERAL],
+      ["a lost connection", lostConnection, CONNECTION],
+    ])("SFTP: shows the server's reason for %s (H1, C1 to C3)", async (_label, failure, text) => {
+      uploadToSftpMutate.mockRejectedValue(failure());
+      expect(await failedToast({ storageStrategy: "SftpStorage" })).toBe(`doc.txt: ${text}`);
+    });
+
+    describe("every step of the other storage types (H3, C3, C4)", () => {
+      const completionRequired = {
+        isSuccess: true,
+        uploadUrl: "https://upload",
+        fileId: "file-1",
+        fileVersionId: "version-1",
+        uploadCompletionRequired: true,
+      };
+
+      it.each([
+        ["a 403 with a reason", () => withReason(403), REASON],
+        ["the access refusal", accessDenied, ACCESS],
+        ["a 403 without a body", noBody, ACCESS],
+        ["a 500 problem answer", serverError, GENERAL],
+        ["a lost connection", lostConnection, CONNECTION],
+      ])("upload link: %s", async (_label, failure, text) => {
+        presignedMutate.mockRejectedValue(failure());
+        expect(await failedToast({ storageStrategy: "Azure" })).toBe(`doc.txt: ${text}`);
+        expect(uploadfileMutate).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["the provider's 403 with a reason", () => withReason(403), GENERAL],
+        ["the provider's 403 without a body", noBody, GENERAL],
+        ["a lost connection", lostConnection, CONNECTION],
+      ])("transfer: %s", async (_label, failure, text) => {
+        uploadfileMutate.mockRejectedValue(failure());
+        expect(await failedToast({ storageStrategy: "Azure" })).toBe(`doc.txt: ${text}`);
+      });
+
+      it.each([
+        ["a 403 without a body", noBody, ACCESS],
+        ["a 500 problem answer", serverError, GENERAL],
+        ["a lost connection", lostConnection, CONNECTION],
+      ])("completion: %s", async (_label, failure, text) => {
+        presignedMutate.mockResolvedValue(completionRequired);
+        completeUploadMutate.mockRejectedValue(failure());
+        expect(await failedToast({ storageStrategy: "Azure" })).toBe(`doc.txt: ${text}`);
+      });
+    });
+
+    it.each([
+      [
+        { File: "request_body_exceeds_maximum_allowed" },
+        413,
+        "File is larger than the 5 MB upload limit",
+      ],
+      [
+        { File: "actual_size_exceeds_maximum_allowed" },
+        400,
+        "File is larger than the 5 MB upload limit",
+      ],
+      [
+        { SftpStorage: "file_upload_to_sftp_failed" },
+        400,
+        "The SFTP server did not accept the file. Check that the server is reachable and the storage configuration is correct.",
+      ],
+    ])(
+      "a failed request with the code %j shows the window's text, not the code (C6)",
+      async (errors, status, text) => {
+        uploadToSftpMutate.mockRejectedValue(refused(status, errors));
+        expect(await failedToast({ storageStrategy: "SftpStorage" })).toBe(`doc.txt: ${text}`);
+      },
+    );
+
+    it("an unexpected program error shows the general sentence, not its text", async () => {
+      uploadToSftpMutate.mockRejectedValue(new TypeError("response.errors is undefined"));
+      expect(await failedToast({ storageStrategy: "SftpStorage" })).toBe(`doc.txt: ${GENERAL}`);
+    });
+
+    it("two files, one fails: the message names it and the success message counts the other (H4)", async () => {
+      uploadToSftpMutate.mockImplementation(({ Name }: { Name: string }) =>
+        Name === "bad.txt" ? Promise.reject(noBody()) : Promise.resolve({ isSuccess: true }),
+      );
+      render(<UploadDmsFileModal {...baseProps} storageStrategy="SftpStorage" />);
+      const input = document.body.querySelector('input[type="file"]') as HTMLInputElement;
+      fireEvent.change(input, {
+        target: {
+          files: [
+            new File(["a"], "good.txt", { type: "text/plain" }),
+            new File(["b"], "bad.txt", { type: "text/plain" }),
+          ],
+        },
+      });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledTimes(1));
+      expect(showErrorToast).toHaveBeenCalledWith({ errors: `bad.txt: ${ACCESS}` });
+      expect(showSuccessToast).toHaveBeenCalledWith({
+        description: "1 file(s) uploaded successfully!",
+      });
+    });
   });
 
   describe("upload size limit (blocks-data#441)", () => {
