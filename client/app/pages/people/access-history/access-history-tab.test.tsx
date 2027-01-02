@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -261,5 +261,31 @@ describe("AccessHistoryTab (SPEC38 §4)", () => {
     const { container } = renderTab();
     expect(container.querySelector('[aria-busy="true"]')).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  // os#660 §6.5 (#586), E7: a field picked within the 2 s delay stays picked.
+  it("a field picked within the delay stays picked, and nobody is searched by name (H18, H19)", () => {
+    vi.useFakeTimers();
+    try {
+      renderTab();
+      // The toolbar renders the box for wide and for narrow screens; the first is enough.
+      fireEvent.change(screen.getAllByPlaceholderText("Minimum 3 characters…")[0], {
+        target: { value: "ann@example.com" },
+      });
+      act(() => vi.advanceTimersByTime(1000));
+      fireEvent.keyDown(screen.getAllByRole("combobox")[0], { key: "Enter" });
+      fireEvent.click(screen.getByRole("option", { name: "Email" }));
+      act(() => vi.advanceTimersByTime(3000));
+
+      expect(h.queries.at(-1)).toMatchObject({ search: "ann@example.com", searchField: "email" });
+      expect(
+        h.queries.some(
+          (query) => query.search === "ann@example.com" && query.searchField !== "email",
+        ),
+      ).toBe(false);
+      expect(screen.getAllByRole("combobox")[0].textContent).toContain("Email");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
