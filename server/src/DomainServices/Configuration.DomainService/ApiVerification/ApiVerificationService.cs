@@ -36,8 +36,8 @@ public sealed class ApiVerificationService(
     {
         var entries = await catalog.GetAsync(cancellationToken).ConfigureAwait(false);
         var saved = await rules.ListAsync(cancellationToken).ConfigureAwait(false);
-        var records = await captcha.ReadRecordsAsync(cancellationToken).ConfigureAwait(false);
-        var captchaAvailable = await captcha.IsUsableAsync(records, cancellationToken).ConfigureAwait(false);
+        // The version that would be checked: reCAPTCHA v3 when it is on, otherwise today's configuration (blocks-os#653 §6.4).
+        var captchaAvailable = await captcha.IsConfiguredAsync(cancellationToken).ConfigureAwait(false);
         var mfaAvailable = await mfa.IsEnabledAsync(cancellationToken).ConfigureAwait(false);
 
         var byKey = new Dictionary<string, ApiVerificationRule>(StringComparer.Ordinal);
@@ -210,13 +210,9 @@ public sealed class ApiVerificationService(
     /// <summary>A check switched on needs a usable captcha configuration, or MFA enabled.</summary>
     private async Task<ServiceOutcome<ApiVerificationItem>?> ConfigurationRefusalAsync(Choice old, Choice wanted, CancellationToken cancellationToken)
     {
-        if (wanted.Captcha && !old.Captcha)
+        if (wanted.Captcha && !old.Captcha && !await captcha.IsConfiguredAsync(cancellationToken).ConfigureAwait(false))
         {
-            var records = await captcha.ReadRecordsAsync(cancellationToken).ConfigureAwait(false);
-            if (!await captcha.IsUsableAsync(records, cancellationToken).ConfigureAwait(false))
-            {
-                return Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.CaptchaNotConfigured);
-            }
+            return Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.CaptchaNotConfigured);
         }
 
         return wanted.Mfa && !old.Mfa && !await mfa.IsEnabledAsync(cancellationToken).ConfigureAwait(false)

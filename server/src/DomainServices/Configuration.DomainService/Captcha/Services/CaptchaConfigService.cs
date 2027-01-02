@@ -37,11 +37,11 @@ namespace Configuration.DomainService.Captcha.Services
 
         private readonly IKeyValueStore _store;
         private readonly ISecretService _secretService;
-        private readonly ISecretAuditService _audit;
         private readonly ISecretAuthorizationService _authorization;
         private readonly IValidator<SaveCaptchaConfigRequest> _validator;
         private readonly ILogger<CaptchaConfigService> _logger;
         private readonly ICaptchaApiRuleGuard? _apiRuleGuard;
+        private readonly CaptchaLinkedSecret _linkedSecret;
 
         public CaptchaConfigService(
             IKeyValueStore store,
@@ -54,11 +54,11 @@ namespace Configuration.DomainService.Captcha.Services
         {
             _store = store;
             _secretService = secretService;
-            _audit = audit;
             _authorization = authorization;
             _validator = validator;
             _logger = logger;
             _apiRuleGuard = apiRuleGuard;
+            _linkedSecret = new CaptchaLinkedSecret(secretService, audit, logger);
         }
 
         public async Task<CaptchaConfigResult> SaveAsync(SaveCaptchaConfigRequest request, CancellationToken cancellationToken = default)
@@ -79,7 +79,7 @@ namespace Configuration.DomainService.Captcha.Services
             CaptchaConfigResult? existing = null;
             if (isUpdate)
             {
-                var item = await _store.GetByIdAsync<CaptchaConfigResult>(request.Id!, true, cancellationToken).ConfigureAwait(false);
+                var item = await GetOwnAsync(request.Id!, cancellationToken).ConfigureAwait(false);
                 if (item is null)
                 {
                     throw new SecretValidationException($"Captcha configuration '{request.Id}' was not found.", "NOT_FOUND");
@@ -107,31 +107,18 @@ namespace Configuration.DomainService.Captcha.Services
             // the vault value.
             if (!string.IsNullOrEmpty(request.CaptchaSecret))
             {
-                if (string.IsNullOrEmpty(secretId) || LinkedSecretStatus.IsBroken(secretStatus))
+                // A broken pointer cannot be rotated — the secret service only rotates active or locked secrets — so
+                // it is replaced: a new secret, and the same record repointed at it. The old secret is left exactly
+                // as it is, still restorable from the Secrets screen but no longer referenced. An unknown state is
+                // treated as healthy: the rotate either succeeds or fails through the existing exception filter.
+                var isRepair = !string.IsNullOrEmpty(secretId);
+                var change = await _linkedSecret.ApplyValueAsync(
+                    secretId, secretStatus, request.CaptchaSecret, SecretName, $"{request.Provider} configuration", cancellationToken).ConfigureAwait(false);
+                secretId = change.SecretId;
+                if (change.CreatedSecretId is not null)
                 {
-                    // A broken pointer cannot be rotated — the secret service only rotates active
-                    // or locked secrets — so it is replaced: a new secret, and the same record
-                    // repointed at it. The old secret is left exactly as it is, still restorable
-                    // from the Secrets screen but no longer referenced.
-                    var isRepair = !string.IsNullOrEmpty(secretId);
-
-                    secretId = await _secretService.SetAsync(new SetSecretRequest
-                    {
-                        Name = SecretName,
-                        Type = SecretTypes.Service,
-                        Value = request.CaptchaSecret,
-                        Description = $"{request.Provider} configuration"
-                    }, cancellationToken).ConfigureAwait(false);
-
-                    secretStatus = LinkedSecretStatus.Active;
-                    repairedSecretId = isRepair ? secretId : null;
-                }
-                else
-                {
-                    // Active, locked, or unavailable. An unknown state is treated as healthy: the
-                    // rotate either succeeds or fails through the existing exception filter, which
-                    // is today's behaviour.
-                    await _secretService.RotateAsync(secretId, new RotateSecretRequest { Value = request.CaptchaSecret }, cancellationToken).ConfigureAwait(false);
+                    secretStatus = change.Status;
+                    repairedSecretId = isRepair ? change.CreatedSecretId : null;
                 }
             }
 
@@ -199,7 +186,7 @@ namespace Configuration.DomainService.Captcha.Services
 
         public async Task<CaptchaConfigResult?> GetAsync(string id, CancellationToken cancellationToken = default)
         {
-            var item = await _store.GetByIdAsync<CaptchaConfigResult>(id, true, cancellationToken).ConfigureAwait(false);
+            var item = await GetOwnAsync(id, cancellationToken).ConfigureAwait(false);
             return item is null ? null : await WithStatusAsync(item, cancellationToken).ConfigureAwait(false);
         }
 
@@ -223,12 +210,12 @@ namespace Configuration.DomainService.Captcha.Services
         public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
         {
             var caller = _authorization.ResolveContext();
-            var item = await _store.GetByIdAsync<CaptchaConfigResult>(id, true, cancellationToken).ConfigureAwait(false);
+            var item = await GetOwnAsync(id, cancellationToken).ConfigureAwait(false);
 
             if (item is null)
             {
                 // Idempotent: deleting a configuration that was never saved, or was already
-                // deleted, is a no-op rather than an error.
+                // deleted, is a no-op rather than an error. A record under another key counts as unknown.
                 return;
             }
 
@@ -270,42 +257,23 @@ namespace Configuration.DomainService.Captcha.Services
             LinkedSecretStatus.ResolveAsync(_secretService, secretId, _logger, ConfigurationKind, configurationId, cancellationToken);
 
         /// <summary>
-        /// Retires the secret a repair just created when the record could not be repointed at it,
-        /// so a failed save leaves no unreferenced active secret behind. Best effort: the caller
-        /// rethrows the original failure either way.
+        /// The record <paramref name="id"/> when it is stored under this service's own key, else null: an id of any
+        /// other key/value record (the reCAPTCHA v3 settings, for one) is answered as an unknown id (spec §6.3).
         /// </summary>
-        private async Task CompensateRepairAsync(string? repairedSecretId, string configurationId)
+        private async Task<KeyValueItem<CaptchaConfigResult>?> GetOwnAsync(string id, CancellationToken cancellationToken)
         {
-            if (string.IsNullOrEmpty(repairedSecretId))
-            {
-                return;
-            }
-
-            try
-            {
-                await _secretService.DeleteAsync(repairedSecretId, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "Captcha configuration repair failed and its new secret could not be retired. Reconcile configuration {ConfigurationId}.",
-                    LogSafe.Value(configurationId));
-            }
+            var item = await _store.GetByIdAsync<CaptchaConfigResult>(id, true, cancellationToken).ConfigureAwait(false);
+            return item is not null && string.Equals(item.Key, StoreKey, StringComparison.Ordinal) ? item : null;
         }
 
         /// <summary>
-        /// Records a config-side audit row through the existing <c>ISecretAuditService</c>,
-        /// without changing its signature: a throwaway <c>Secret</c> carrying only the name
-        /// "captcha" is passed so <c>SecretName</c> on the log reads sensibly, even though no
-        /// such secret document is read or written here.
+        /// Retires the secret a repair just created when the record could not be repointed at it,
+        /// so a failed save leaves no unreferenced active secret behind.
         /// </summary>
+        private Task CompensateRepairAsync(string? repairedSecretId, string configurationId) =>
+            _linkedSecret.CompensateAsync(repairedSecretId, ConfigurationKind, configurationId);
+
         private Task RecordAuditAsync(SecretCallerContext caller, string action, string? secretId, CancellationToken cancellationToken) =>
-            _audit.RecordAsync(
-                caller,
-                action,
-                secret: new Secret { Name = SecretName },
-                secretId: secretId,
-                cancellationToken: cancellationToken);
+            _linkedSecret.RecordAuditAsync(caller, action, SecretName, secretId, cancellationToken);
     }
 }

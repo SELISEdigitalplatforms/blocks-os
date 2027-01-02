@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
 using Configuration.DomainService.Captcha.ResponseModel;
+using Configuration.DomainService.Captcha.V3;
 using Configuration.DomainService.Shared.Secrets;
 using Configuration.DomainService.Shared.Services;
 using Configuration.DomainService.Shared.Utilities;
@@ -27,11 +28,14 @@ namespace Configuration.DomainService.Tests.Secrets
         public SecretDependentLookupTests()
         {
             GivenCaptchas();
+            _v3.Setup(v => v.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(CaptchaV3Rows.None);
             _repo.Setup(r => r.GetMailConfigurationsBySecretReferenceAsync(It.IsAny<string>()))
                  .ReturnsAsync(new List<MailServerConfiguration>());
         }
 
-        private SecretDependentLookup Lookup() => new(_store.Object, _repo.Object);
+        private readonly Mock<ICaptchaV3Store> _v3 = new();
+
+        private SecretDependentLookup Lookup() => new(_store.Object, _repo.Object, _v3.Object);
 
         private void GivenCaptchas(params (string ItemId, string Provider, string? SecretId)[] records) =>
             _store
@@ -131,6 +135,39 @@ namespace Configuration.DomainService.Tests.Secrets
             var act = () => Lookup().FindAsync(secretId);
 
             await act.Should().ThrowAsync<ArgumentException>();
+        }
+
+        private void GivenV3Rows(params (string ItemId, string? SecretId)[] rows) =>
+            _v3.Setup(v => v.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new CaptchaV3Rows(
+                rows.Select(r => new CaptchaV3Settings(r.ItemId, false, true, "site", r.SecretId, 0.5)).ToList()));
+
+        [Fact]
+        public async Task FindAsync_NamesTheRecaptchaV3SettingsThatUseTheSecret_InAnyRow()
+        {
+            // blocks-os#653 §6.6, H10: kind captcha, id captcha-v3, name recaptcha-v3, once.
+            GivenCaptchas(("c1", "recaptcha", "s-other"));
+            GivenV3Rows(("a", "s-other"), ("b", "v3-secret"), ("c", "v3-secret"));
+
+            var result = await Lookup().FindAsync("v3-secret");
+
+            result.Dependents.Select(d => (d.Kind, d.Id, d.Name)).Should().Equal(("captcha", "captcha-v3", "recaptcha-v3"));
+        }
+
+        [Fact]
+        public async Task FindAsync_ASecretTheV3SettingsDoNotUse_IsNotNamedForThem()
+        {
+            GivenV3Rows(("a", "v3-secret"), ("b", null));
+
+            (await Lookup().FindAsync("s2")).Dependents.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task FindAsync_ReadsTheV3SettingsOnce()
+        {
+            // P5: one database read more than before.
+            await Lookup().FindAsync("s2");
+
+            _v3.Verify(v => v.ReadAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

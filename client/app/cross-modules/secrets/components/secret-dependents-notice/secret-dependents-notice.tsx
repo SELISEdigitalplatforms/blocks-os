@@ -6,6 +6,9 @@ import { useT, tStatic } from "@seliseblocks/genesis-os";
 
 const I18N_MODULE = "os.secrets";
 
+/** How the server names the reCAPTCHA v3 settings among a secret's dependents. */
+export const RECAPTCHA_V3_DEPENDENT_NAME = "recaptcha-v3";
+
 export type SecretDependentsAction = "delete" | "purge";
 
 const CLOSING: Record<SecretDependentsAction, string> = {
@@ -18,12 +21,22 @@ const CLOSING: Record<SecretDependentsAction, string> = {
 };
 
 const dependentLabel = (dependent: SecretDependent): string => {
-  if (dependent.kind === "mail") return `Mail — ${dependent.name}`;
+  if (dependent.kind === "mail") {
+    return tStatic(I18N_MODULE, "SECRET_DEPENDENTS_NOTICE.MAIL_DEPENDENT", {
+      name: dependent.name,
+    });
+  }
 
   // The server names a CAPTCHA configuration by its stored provider key; show the label the
-  // CAPTCHA screen uses for it, so both screens name the same configuration the same way.
+  // CAPTCHA screen uses for it, so both screens name the same configuration the same way. The
+  // reCAPTCHA v3 settings have their own name, which is not one of the providers of
+  // "Add Configuration".
   const provider = CAPTCHA_PROVIDERS[dependent.name as keyof typeof CAPTCHA_PROVIDERS];
-  return `CAPTCHA — ${provider?.label ?? dependent.name}`;
+  const label =
+    dependent.name === RECAPTCHA_V3_DEPENDENT_NAME
+      ? tStatic(I18N_MODULE, "SECRET_DEPENDENTS_NOTICE.RECAPTCHA_V3")
+      : (provider?.label ?? dependent.name);
+  return tStatic(I18N_MODULE, "SECRET_DEPENDENTS_NOTICE.CAPTCHA_DEPENDENT", { name: label });
 };
 
 interface SecretDependentsNoticeProps {

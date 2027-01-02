@@ -98,8 +98,9 @@ public sealed class CaptchaRefusalTests
             .ThrowsAsync(new CaptchaRequiredByApiRulesException(3));
         var item = new JsonObject { ["provider"] = "recaptcha", ["isEnable"] = false, ["captchaKey"] = "k" };
 
-        var create = () => new CaptchaTransferItems(captcha.Object).CreateAsync(item, CancellationToken.None);
-        var update = () => new CaptchaTransferItems(captcha.Object).UpdateAsync(new TransferExisting("c1", "recaptcha", item), item, CancellationToken.None);
+        var v3 = new Mock<Configuration.DomainService.Captcha.V3.ICaptchaV3ConfigService>();
+        var create = () => new CaptchaTransferItems(captcha.Object, v3.Object).CreateAsync(item, CancellationToken.None);
+        var update = () => new CaptchaTransferItems(captcha.Object, v3.Object).UpdateAsync(new TransferExisting("c1", "recaptcha", item), item, CancellationToken.None);
 
         foreach (var act in new[] { create, update })
         {

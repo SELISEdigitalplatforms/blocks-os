@@ -43,9 +43,23 @@ namespace Configuration.DomainService.Captcha.Services
     /// </summary>
     public interface ICaptchaApiRuleGuard
     {
+        /// <summary>
+        /// A save of today's configuration: refused while a rule needs captcha when today's configuration was usable
+        /// before, would not be usable after, and the reCAPTCHA v3 settings are not both on and usable (spec §6.5).
+        /// </summary>
         Task EnsureSaveAllowedAsync(SaveCaptchaConfigRequest request, CaptchaConfigResult? existing, CancellationToken cancellationToken);
 
+        /// <summary>A delete of today's configuration, under the same rule as a save.</summary>
         Task EnsureDeleteAllowedAsync(string id, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// A change of the reCAPTCHA v3 settings: switching them off, or deleting them while they are on (or damaged),
+        /// is refused while <paramref name="captchaRuleCount"/> rules need captcha and today's configuration is not
+        /// usable (spec §6.5). Everything else is allowed.
+        /// </summary>
+        /// <param name="onBefore">The v3 settings are on or damaged now.</param>
+        /// <param name="onAfter">The v3 settings are on after the change; false for a delete.</param>
+        Task EnsureV3ChangeAllowedAsync(bool onBefore, bool onAfter, long captchaRuleCount, CancellationToken cancellationToken);
     }
 
     public sealed class CaptchaApiRuleGuard(IApiVerificationRuleStore rules, ICaptchaUsability usability) : ICaptchaApiRuleGuard
@@ -88,9 +102,32 @@ namespace Configuration.DomainService.Captcha.Services
                 return;
             }
 
-            if (!await usability.IsUsableAsync(change(before), cancellationToken).ConfigureAwait(false))
+            if (await usability.IsUsableAsync(change(before), cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            // Read only now, so that a change that keeps today's configuration usable costs no more than before.
+            var v3 = await usability.ReadV3Async(cancellationToken).ConfigureAwait(false);
+            var v3OnAndUsable = v3.First is { IsDamaged: false, IsEnable: true }
+                && await usability.IsV3UsableAsync(v3.First, cancellationToken).ConfigureAwait(false);
+            if (!v3OnAndUsable)
             {
                 throw new CaptchaRequiredByApiRulesException(count);
+            }
+        }
+
+        public async Task EnsureV3ChangeAllowedAsync(bool onBefore, bool onAfter, long captchaRuleCount, CancellationToken cancellationToken)
+        {
+            if (captchaRuleCount == 0 || !onBefore || onAfter)
+            {
+                return;
+            }
+
+            var records = await usability.ReadRecordsAsync(cancellationToken).ConfigureAwait(false);
+            if (!await usability.IsUsableAsync(records, cancellationToken).ConfigureAwait(false))
+            {
+                throw new CaptchaRequiredByApiRulesException(captchaRuleCount);
             }
         }
     }

@@ -190,6 +190,12 @@ export const OS_FEATURES = [
     spec: "os/tests/02-secrets-and-configs/20-api-verification-617.spec.ts",
   },
   {
+    id: "recaptcha-v3-590",
+    name: "Secrets & Configs — Captcha: reCAPTCHA v3 settings (#590)",
+    enabled: true,
+    spec: "os/tests/02-secrets-and-configs/21-recaptcha-v3-590.spec.ts",
+  },
+  {
     id: "users",
     name: "Identity & Access — Users & Organizations",
     enabled: true,

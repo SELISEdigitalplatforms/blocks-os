@@ -1,6 +1,7 @@
 using Blocks.Genesis.Entities.Os;
 using Configuration.DomainService.ApiVerification;
 using Configuration.DomainService.Captcha.Services;
+using Configuration.DomainService.Captcha.V3;
 using MongoDB.Bson;
 
 namespace Configuration.DomainService.Tests.ApiVerification;
@@ -117,6 +118,17 @@ internal sealed class FakeCaptchaUsability : ICaptchaUsability
 
     public Task<bool> IsUsableAsync(IReadOnlyList<CaptchaCandidate> records, CancellationToken cancellationToken) =>
         Task.FromResult(Usable);
+
+    public Task<CaptchaV3Rows> ReadV3Async(CancellationToken cancellationToken) => Task.FromResult(CaptchaV3Rows.None);
+
+    public Task<bool> IsV3UsableAsync(CaptchaV3Settings? settings, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>"Captcha is configured", counted as one read like the records read it replaced.</summary>
+    public Task<bool> IsConfiguredAsync(CancellationToken cancellationToken)
+    {
+        Reads++;
+        return Task.FromResult(Usable);
+    }
 }
 
 internal sealed class FakeMfaAvailability : IMfaAvailability

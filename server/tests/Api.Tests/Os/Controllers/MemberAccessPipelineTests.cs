@@ -285,6 +285,57 @@ public sealed class MemberAccessPipelineTests(ApiFactory api)
         (await unknownChange.Content.ReadAsStringAsync()).Should().Contain("invalid_filter").And.Contain("Deleted");
     }
 
+    [Theory]
+    [InlineData("captcha::view", "GET", false)]
+    [InlineData("captcha::view", "POST", true)]
+    [InlineData("captcha::view", "DELETE", true)]
+    [InlineData("captcha::manage", "GET", true)]
+    [InlineData("captcha::manage", "POST", false)]
+    [InlineData("captcha::manage", "DELETE", true)]
+    [InlineData("captcha::delete", "GET", true)]
+    [InlineData("captcha::delete", "POST", true)]
+    [InlineData("captcha::delete", "DELETE", false)]
+    public async Task Each_recaptcha_v3_endpoint_needs_its_captcha_operation_653_C4(string grant, string method, bool refused)
+    {
+        var member = await PersonAsync(owner: false, grant);
+        var path = method switch { "GET" => "/api/os/captcha-v3/get", "POST" => "/api/os/captcha-v3/save", _ => "/api/os/captcha-v3/delete" };
+        var v3 = api.RootDatabase.GetCollection<BsonDocument>("KeyValueStores");
+        var before = await v3.CountDocumentsAsync(new BsonDocument("Key", "captcha-v3"));
+        try
+        {
+            using var client = api.CreateTenantClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.EnvironmentTestToken(member));
+            client.DefaultRequestHeaders.Add("x-blocks-key", api.TenantId);
+            using var request = new HttpRequestMessage(new HttpMethod(method), path);
+            if (method == "POST") request.Content = System.Net.Http.Json.JsonContent.Create(new { captchaKey = "member-site" });
+            using var response = await client.SendAsync(request);
+
+            if (refused)
+            {
+                await ShouldBeRefused(response);
+                (await v3.CountDocumentsAsync(new BsonDocument("Key", "captcha-v3"))).Should().Be(before, "a refused call changes nothing");
+            }
+            else
+            {
+                await ShouldNotBeRefused(response);
+            }
+        }
+        finally
+        {
+            await v3.DeleteManyAsync(new BsonDocument("Key", "captcha-v3"));
+        }
+    }
+
+    [Fact]
+    public void The_recaptcha_v3_entries_only_add_to_the_list_653_C17()
+    {
+        var endpoints = MemberAccessTestList.Document()["endpoints"].AsBsonDocument;
+
+        endpoints.Names.Where(n => n.Contains("captcha-v3", StringComparison.Ordinal)).Should().BeEquivalentTo(
+            "GET /api/os/captcha-v3/get", "POST /api/os/captcha-v3/save", "DELETE /api/os/captcha-v3/delete");
+        endpoints["blocks-os::secret::gets"].AsBsonArray.Select(v => v.AsString).Should().Equal("secrets::view");
+    }
+
     [Fact]
     public async Task A_person_without_a_row_is_refused()
     {
@@ -329,6 +380,13 @@ public static class MemberAccessTestList
                     { "order", 2 },
                     { "operations", new BsonArray { new BsonDocument { { "id", "view" } }, new BsonDocument { { "id", "reveal" } } } },
                 },
+                new BsonDocument
+                {
+                    { "id", "captcha" },
+                    { "label", "Captcha" },
+                    { "order", 3 },
+                    { "operations", new BsonArray { new BsonDocument { { "id", "view" } }, new BsonDocument { { "id", "manage" } }, new BsonDocument { { "id", "delete" } } } },
+                },
             }
         },
         {
@@ -340,6 +398,10 @@ public static class MemberAccessTestList
                 { "blocks-os::mailbox::gets", new BsonArray { "email-management::mailbox" } },
                 { "blocks-os::notification::gets", new BsonArray { "notification::view", "workflows::view", "functions::view" } },
                 { "GET /api/os/Notification/Gets", new BsonArray { "open" } },
+                // blocks-os#653 §6.8: the reCAPTCHA v3 settings, route entries of the existing feature captcha.
+                { "GET /api/os/captcha-v3/get", new BsonArray { "captcha::view" } },
+                { "POST /api/os/captcha-v3/save", new BsonArray { "captcha::manage" } },
+                { "DELETE /api/os/captcha-v3/delete", new BsonArray { "captcha::delete" } },
             }
         },
     };

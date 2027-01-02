@@ -1630,5 +1630,26 @@
     "template": "api/api-verification-rules/delete",
     "anonymous": false,
     "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/ApiVerificationRulesController.cs (ApiVerificationRulesController, #633)"
+  },
+  {
+    "area": "os",
+    "method": "GET",
+    "template": "api/captcha-v3/get",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/CaptchaV3ConfigController.cs (CaptchaV3ConfigController, #653)"
+  },
+  {
+    "area": "os",
+    "method": "POST",
+    "template": "api/captcha-v3/save",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/CaptchaV3ConfigController.cs (CaptchaV3ConfigController, #653)"
+  },
+  {
+    "area": "os",
+    "method": "DELETE",
+    "template": "api/captcha-v3/delete",
+    "anonymous": false,
+    "source": "blocks-os-net-react/server/src/Hosts/Api/Controllers/Os/CaptchaV3ConfigController.cs (CaptchaV3ConfigController, #653)"
   }
 ]
