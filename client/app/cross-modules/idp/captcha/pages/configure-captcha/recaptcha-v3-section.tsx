@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ComponentPropsWithoutRef, forwardRef, ReactNode } from "react";
 import { Pencil, Power, PowerOff, Trash2 } from "lucide-react";
 import { useT } from "@seliseblocks/genesis-os";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui-kits/card/card";
@@ -29,25 +29,26 @@ const Item = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 );
 
-/** An icon action with its tooltip; the name says "reCAPTCHA v3" so it differs from today's cards. */
-const IconAction = ({
-  label,
-  className,
-  children,
-}: {
-  label: string;
-  className?: string;
-  children: ReactNode;
-}) => (
+/**
+ * An icon action with its tooltip; the name says "reCAPTCHA v3" so it differs from today's cards.
+ * Forwards its ref and props: it is the child of a `DialogTrigger` and a `TooltipTrigger`.
+ */
+const IconAction = forwardRef<
+  HTMLButtonElement,
+  ComponentPropsWithoutRef<typeof Button> & { label: string }
+>(({ label, className, children, ...props }, ref) => (
   <Button
+    ref={ref}
     variant="ghost"
     size="sm"
     className={cn("h-7 w-7 p-0 text-muted-foreground hover:text-high-emphasis", className)}
     aria-label={label}
+    {...props}
   >
     {children}
   </Button>
-);
+));
+IconAction.displayName = "RecaptchaV3IconAction";
 
 const Actions = ({ projectKey, settings }: { projectKey: string; settings: ICaptchaV3Config }) => {
   const { t } = useT("os.idp.captcha");
