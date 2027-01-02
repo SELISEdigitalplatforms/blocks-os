@@ -210,12 +210,9 @@ public sealed class ApiVerificationService(
     /// <summary>A check switched on needs a usable captcha configuration, or MFA enabled.</summary>
     private async Task<ServiceOutcome<ApiVerificationItem>?> ConfigurationRefusalAsync(Choice old, Choice wanted, CancellationToken cancellationToken)
     {
-        if (wanted.Captcha && !old.Captcha)
+        if (wanted.Captcha && !old.Captcha && !await captcha.IsConfiguredAsync(cancellationToken).ConfigureAwait(false))
         {
-            if (!await captcha.IsConfiguredAsync(cancellationToken).ConfigureAwait(false))
-            {
-                return Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.CaptchaNotConfigured);
-            }
+            return Refused(OutcomeStatus.Conflict, ApiVerificationErrorCodes.CaptchaNotConfigured);
         }
 
         return wanted.Mfa && !old.Mfa && !await mfa.IsEnabledAsync(cancellationToken).ConfigureAwait(false)

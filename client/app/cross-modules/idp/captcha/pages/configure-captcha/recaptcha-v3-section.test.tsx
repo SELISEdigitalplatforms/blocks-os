@@ -170,7 +170,7 @@ describe("RecaptchaV3Section", () => {
     renderSection();
 
     expect(screen.getByText("On")).toBeTruthy();
-    expect(screen.getAllByText("Not set").length).toBe(3);
+    expect(screen.getAllByText("Not set")).toHaveLength(3);
   });
 
   it("view only: values and note, no set-up, edit, switch or delete action", () => {

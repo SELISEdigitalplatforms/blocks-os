@@ -48,6 +48,11 @@ public sealed class CaptchaTransferArea : TransferArea
 /// <summary>The item logic of <see cref="CaptchaTransferArea"/>: one configuration without its secret.</summary>
 public sealed class CaptchaTransferItems(ICaptchaConfigService captcha, ICaptchaV3ConfigService v3) : TransferItems
 {
+    private const string ProviderField = "provider";
+    private const string IsEnableField = "isEnable";
+    private const string CaptchaKeyField = "captchaKey";
+    private const string ThresholdField = "threshold";
+
     /// <summary>The id of the v3 item here; the v3 settings have no id of their own in the address.</summary>
     public const string V3Id = CaptchaV3Store.StoreKey;
 
@@ -121,15 +126,15 @@ public sealed class CaptchaTransferItems(ICaptchaConfigService captcha, ICaptcha
     /// </summary>
     private async Task SaveV3Async(JsonObject item, CancellationToken ct)
     {
-        if (item["threshold"] is not JsonValue rawThreshold || !rawThreshold.TryGetValue<double>(out var threshold))
+        if (item[ThresholdField] is not JsonValue rawThreshold || !rawThreshold.TryGetValue<double>(out var threshold))
         {
-            throw Invalid("threshold");
+            throw Invalid(ThresholdField);
         }
 
         var request = new SaveCaptchaV3ConfigRequest
         {
             IsEnable = IsEnabled(item),
-            CaptchaKey = Text(item, "captchaKey") ?? string.Empty,
+            CaptchaKey = Text(item, CaptchaKeyField) ?? string.Empty,
             Threshold = threshold,
             CaptchaSecret = Text(item, CaptchaTransferArea.SecretField),
         };
@@ -143,8 +148,8 @@ public sealed class CaptchaTransferItems(ICaptchaConfigService captcha, ICaptcha
         if (outcome.IsOk) return;
         throw outcome.ErrorCode switch
         {
-            CaptchaV3ErrorCodes.ThresholdInvalid => Invalid("threshold"),
-            CaptchaV3ErrorCodes.SiteKeyRequired => Invalid("captchaKey"),
+            CaptchaV3ErrorCodes.ThresholdInvalid => Invalid(ThresholdField),
+            CaptchaV3ErrorCodes.SiteKeyRequired => Invalid(CaptchaKeyField),
             _ => Invalid(CaptchaTransferArea.SecretField),
         };
     }
@@ -173,7 +178,7 @@ public sealed class CaptchaTransferItems(ICaptchaConfigService captcha, ICaptcha
             throw ex.ReasonCode switch
             {
                 "NOT_FOUND" => new DataTransferException(DataTransferCodes.TargetChanged, Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest),
-                "VALIDATION_FAILED" => Invalid("provider"),
+                "VALIDATION_FAILED" => Invalid(ProviderField),
                 _ => Invalid(CaptchaTransferArea.SecretField),
             };
         }
@@ -183,20 +188,20 @@ public sealed class CaptchaTransferItems(ICaptchaConfigService captcha, ICaptcha
     private static SaveCaptchaConfigRequest RequestOf(JsonObject item) => new()
     {
         Provider = KeyOfItem(item) ?? string.Empty,
-        IsEnable = item["isEnable"] is JsonValue value && value.TryGetValue<bool>(out var enabled) && enabled,
-        CaptchaKey = Text(item, "captchaKey") ?? string.Empty,
+        IsEnable = item[IsEnableField] is JsonValue value && value.TryGetValue<bool>(out var enabled) && enabled,
+        CaptchaKey = Text(item, CaptchaKeyField) ?? string.Empty,
         CaptchaGenerator = Text(item, "captchaGenerator") ?? string.Empty,
         CaptchaSecret = Text(item, CaptchaTransferArea.SecretField),
     };
 
-    internal static string? KeyOfItem(JsonObject item) => Text(item, "provider")?.Trim();
+    internal static string? KeyOfItem(JsonObject item) => Text(item, ProviderField)?.Trim();
 
     /// <summary>The provider name reserved for the v3 settings in the copy, ignoring case.</summary>
     internal static bool IsV3(string? provider) =>
         string.Equals(provider?.Trim(), CaptchaV3ConfigService.ProviderName, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsEnabled(JsonObject item) =>
-        item["isEnable"] is JsonValue value && value.TryGetValue<bool>(out var enabled) && enabled;
+        item[IsEnableField] is JsonValue value && value.TryGetValue<bool>(out var enabled) && enabled;
 
     /// <summary>
     /// Every configuration here, as the file carries it, in the order blocks-iam reads them (by id), then the v3
@@ -220,18 +225,18 @@ public sealed class CaptchaTransferItems(ICaptchaConfigService captcha, ICaptcha
     /// <summary>Provider, switch, site key and threshold of the v3 settings; never the secret, its id or its status.</summary>
     internal static JsonObject V3ItemOf(CaptchaV3ConfigResult settings) => new()
     {
-        ["provider"] = CaptchaV3ConfigService.ProviderName,
-        ["isEnable"] = settings.IsEnable,
-        ["captchaKey"] = settings.CaptchaKey,
-        ["threshold"] = settings.Threshold,
+        [ProviderField] = CaptchaV3ConfigService.ProviderName,
+        [IsEnableField] = settings.IsEnable,
+        [CaptchaKeyField] = settings.CaptchaKey,
+        [ThresholdField] = settings.Threshold,
     };
 
     /// <summary>Provider, switch, site key and generator; never the secret id or its status.</summary>
     internal static JsonObject ItemOf(CaptchaConfigResult config) => new()
     {
-        ["provider"] = config.Provider,
-        ["isEnable"] = config.IsEnable,
-        ["captchaKey"] = config.CaptchaKey,
+        [ProviderField] = config.Provider,
+        [IsEnableField] = config.IsEnable,
+        [CaptchaKeyField] = config.CaptchaKey,
         ["captchaGenerator"] = config.CaptchaGenerator,
     };
 

@@ -94,10 +94,10 @@ const ToggleBody = ({ projectKey, enable, onDone }: ToggleBodyProps) => {
     );
   } else if (check.isPending || check.isFetching) {
     body = (
-      <div role="status" className="py-1">
+      <output className="block py-1">
         <span className="sr-only">{t("RECAPTCHA_V3_TOGGLE.CHECKING")}</span>
         <Skeleton className="h-4 w-full" />
-      </div>
+      </output>
     );
   } else {
     body = (
