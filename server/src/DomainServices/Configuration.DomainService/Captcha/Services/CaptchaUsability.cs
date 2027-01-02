@@ -1,6 +1,7 @@
 using Blocks.Genesis;
 using Blocks.Secrets;
 using Configuration.DomainService.Captcha.ResponseModel;
+using Configuration.DomainService.Captcha.V3;
 using Configuration.DomainService.Shared.Secrets;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -25,7 +26,9 @@ namespace Configuration.DomainService.Captcha.Services
     public sealed record OlderCaptchaDocument(bool IsEnable, string? Provider, string? CaptchaKey, bool HasSecret);
 
     /// <summary>
-    /// The one definition of a usable captcha configuration (spec §6.5), the same selection as the shared check of
+    /// The one definition of "captcha is configured" (spec §6.4 of blocks-os#653): the version that would be checked is
+    /// usable. When the reCAPTCHA v3 settings are on or damaged, they are that version (<see cref="IsV3UsableAsync"/>);
+    /// otherwise today's configuration (<see cref="IsUsableAsync"/>), the same selection as the shared check of
     /// Genesis: the first enabled record under the key <c>captcha</c> ordered by <c>ItemId</c> (ordinal); without an
     /// enabled record, the older document when it is enabled. Usable means the selected configuration is complete:
     /// provider <c>recaptcha</c> or <c>hcaptcha</c>, a site key, and a linked secret that is active (in the older
@@ -38,6 +41,22 @@ namespace Configuration.DomainService.Captcha.Services
 
         /// <summary>Whether <paramref name="records"/> (plus the older document, read only when needed) give a usable configuration.</summary>
         Task<bool> IsUsableAsync(IReadOnlyList<CaptchaCandidate> records, CancellationToken cancellationToken);
+
+        /// <summary>The environment's reCAPTCHA v3 rows (one read). A failed read throws, never counts as off.</summary>
+        Task<CaptchaV3Rows> ReadV3Async(CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Whether <paramref name="settings"/> are usable: not damaged, with a site key, a threshold from 0.0 to 1.0 and
+        /// a linked secret with status <c>active</c> (one secret status read, only when the rest is there). Whether v3
+        /// is on does not matter here.
+        /// </summary>
+        Task<bool> IsV3UsableAsync(CaptchaV3Settings? settings, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Captcha is configured: the v3 settings when they are on or damaged (today's configuration is then not read),
+        /// otherwise today's configuration, exactly as <see cref="IsUsableAsync"/>.
+        /// </summary>
+        Task<bool> IsConfiguredAsync(CancellationToken cancellationToken);
     }
 
     public sealed class CaptchaUsability : ICaptchaUsability
@@ -50,13 +69,43 @@ namespace Configuration.DomainService.Captcha.Services
         private readonly IDbContextProvider _dbContextProvider;
         private readonly ISecretService _secretService;
         private readonly ILogger<CaptchaUsability> _logger;
+        private readonly ICaptchaV3Store _v3Store;
 
-        public CaptchaUsability(IKeyValueStore store, IDbContextProvider dbContextProvider, ISecretService secretService, ILogger<CaptchaUsability> logger)
+        public CaptchaUsability(
+            IKeyValueStore store, IDbContextProvider dbContextProvider, ISecretService secretService, ILogger<CaptchaUsability> logger, ICaptchaV3Store? v3Store = null)
         {
             _store = store;
             _dbContextProvider = dbContextProvider;
             _secretService = secretService;
             _logger = logger;
+            _v3Store = v3Store ?? new CaptchaV3Store(store, dbContextProvider);
+        }
+
+        public Task<CaptchaV3Rows> ReadV3Async(CancellationToken cancellationToken) => _v3Store.ReadAsync(cancellationToken);
+
+        public async Task<bool> IsV3UsableAsync(CaptchaV3Settings? settings, CancellationToken cancellationToken)
+        {
+            if (settings is not { IsComplete: true })
+            {
+                return false;
+            }
+
+            var status = await LinkedSecretStatus
+                .ResolveAsync(_secretService, settings.SecretId, _logger, V3ConfigurationKind, CaptchaV3Store.StoreKey, cancellationToken)
+                .ConfigureAwait(false);
+            return status == LinkedSecretStatus.Active;
+        }
+
+        public async Task<bool> IsConfiguredAsync(CancellationToken cancellationToken)
+        {
+            var v3 = await ReadV3Async(cancellationToken).ConfigureAwait(false);
+            if (v3.CountsAsOn)
+            {
+                return await IsV3UsableAsync(v3.First, cancellationToken).ConfigureAwait(false);
+            }
+
+            var records = await ReadRecordsAsync(cancellationToken).ConfigureAwait(false);
+            return await IsUsableAsync(records, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task<IReadOnlyList<CaptchaCandidate>> ReadRecordsAsync(CancellationToken cancellationToken)
@@ -97,6 +146,7 @@ namespace Configuration.DomainService.Captcha.Services
             && _providers.Contains(provider?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase);
 
         private const string ConfigurationKind = "captcha";
+        private const string V3ConfigurationKind = "captcha-v3";
 
         private async Task<OlderCaptchaDocument?> ReadOlderDocumentAsync(CancellationToken cancellationToken)
         {

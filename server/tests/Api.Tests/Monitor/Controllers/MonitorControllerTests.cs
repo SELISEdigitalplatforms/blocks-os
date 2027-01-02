@@ -679,9 +679,10 @@ namespace Api.Tests.Monitor.Controllers
             // 4.7.1 -> 4.7.2 for the root tenant guard middleware, Audit by default; 4.7.2 -> 4.7.3 so the guard
             // fails closed when the tenant lookup finds no tenant; 4.7.3 -> 4.7.5 for the member access check;
             // 4.7.5 -> 4.7.6 to stay on the version of blocks-iam; 4.7.6 -> 4.7.7 for the callable user rate limit;
-            // 4.7.7 -> 4.7.9 for the shared captcha and MFA check of API Verification).
+            // 4.7.7 -> 4.7.9 for the shared captcha and MFA check of API Verification; 4.7.9 -> 4.8.0 for its
+            // reCAPTCHA v3 check, the version of blocks-iam).
             props.Should().Contain("Include=\"SeliseBlocks.ReleaseDriver.OS\" Version=\"4.0.8\"");
-            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.7.9\"");
+            props.Should().Contain("Include=\"SeliseBlocks.Genesis.OS\" Version=\"4.8.0\"");
         }
 
         private static string LocateDirectoryPackagesProps()

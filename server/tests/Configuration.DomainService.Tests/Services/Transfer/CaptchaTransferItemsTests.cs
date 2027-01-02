@@ -5,6 +5,7 @@ using Configuration.DomainService.Captcha.RequestModel;
 using Configuration.DomainService.Captcha.ResponseModel;
 using Configuration.DomainService.Captcha.Services;
 using Configuration.DomainService.Captcha.Transfer;
+using Configuration.DomainService.Captcha.V3;
 using FluentAssertions;
 using Moq;
 
@@ -28,7 +29,9 @@ public sealed class CaptchaTransferItemsTests
             .ReturnsAsync((SaveCaptchaConfigRequest r, CancellationToken _) => new CaptchaConfigResult { Id = r.Id ?? "new-id", Provider = r.Provider });
     }
 
-    private CaptchaTransferItems Sut() => new(_captcha.Object);
+    private readonly Mock<ICaptchaV3ConfigService> _v3 = new();
+
+    private CaptchaTransferItems Sut() => new(_captcha.Object, _v3.Object);
 
     [Fact]
     public void The_captcha_secret_is_a_secret_field()
@@ -135,7 +138,7 @@ public sealed class CaptchaSecretReaderTests
     [Fact]
     public async Task Reads_each_items_secret_by_provider()
     {
-        var values = await new CaptchaSecretReader(_captcha.Object, _secrets.Object).ReadAsync(
+        var values = await new CaptchaSecretReader(_captcha.Object, new Mock<ICaptchaV3ConfigService>().Object, _secrets.Object).ReadAsync(
         [
             new JsonObject { ["provider"] = "RECAPTCHA" },
             new JsonObject { ["provider"] = "hCaptcha" },
@@ -153,6 +156,6 @@ public sealed class CaptchaSecretReaderTests
     [Fact]
     public void A_new_configuration_needs_no_secret()
     {
-        new CaptchaSecretReader(_captcha.Object, _secrets.Object).NeedsSecretToCreate(new JsonObject { ["provider"] = "x" }).Should().BeFalse();
+        new CaptchaSecretReader(_captcha.Object, new Mock<ICaptchaV3ConfigService>().Object, _secrets.Object).NeedsSecretToCreate(new JsonObject { ["provider"] = "x" }).Should().BeFalse();
     }
 }

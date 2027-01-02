@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
 using Configuration.DomainService.Captcha.ResponseModel;
+using Configuration.DomainService.Captcha.V3;
 using Configuration.DomainService.Shared.Secrets;
 using Configuration.DomainService.Shared.Services;
 using Configuration.DomainService.Shared.Utilities;
@@ -27,11 +28,14 @@ namespace Configuration.DomainService.Tests.Secrets
         public SecretDependentLookupTests()
         {
             GivenCaptchas();
+            _v3.Setup(v => v.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(CaptchaV3Rows.None);
             _repo.Setup(r => r.GetMailConfigurationsBySecretReferenceAsync(It.IsAny<string>()))
                  .ReturnsAsync(new List<MailServerConfiguration>());
         }
 
-        private SecretDependentLookup Lookup() => new(_store.Object, _repo.Object);
+        private readonly Mock<ICaptchaV3Store> _v3 = new();
+
+        private SecretDependentLookup Lookup() => new(_store.Object, _repo.Object, _v3.Object);
 
         private void GivenCaptchas(params (string ItemId, string Provider, string? SecretId)[] records) =>
             _store

@@ -1,5 +1,6 @@
 using Blocks.Genesis;
 using Configuration.DomainService.Captcha.Services;
+using Configuration.DomainService.Captcha.V3;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -28,6 +29,7 @@ public static class ApiVerificationServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IKeyValueStore, MongoKeyValueStore>();
         services.TryAddSingleton<IApiVerificationRuleStore, ApiVerificationRuleStore>();
+        services.TryAddScoped<ICaptchaV3Store, CaptchaV3Store>();
         services.TryAddScoped<ICaptchaUsability, CaptchaUsability>();
         services.TryAddScoped<ICaptchaApiRuleGuard, CaptchaApiRuleGuard>();
         return services;
