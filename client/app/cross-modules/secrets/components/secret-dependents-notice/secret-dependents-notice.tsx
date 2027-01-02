@@ -18,12 +18,18 @@ const CLOSING: Record<SecretDependentsAction, string> = {
 };
 
 const dependentLabel = (dependent: SecretDependent): string => {
-  if (dependent.kind === "mail") return `Mail — ${dependent.name}`;
+  if (dependent.kind === "mail") {
+    return tStatic(I18N_MODULE, "SECRET_DEPENDENTS_NOTICE.MAIL_DEPENDENT", {
+      name: dependent.name,
+    });
+  }
 
   // The server names a CAPTCHA configuration by its stored provider key; show the label the
   // CAPTCHA screen uses for it, so both screens name the same configuration the same way.
   const provider = CAPTCHA_PROVIDERS[dependent.name as keyof typeof CAPTCHA_PROVIDERS];
-  return `CAPTCHA — ${provider?.label ?? dependent.name}`;
+  return tStatic(I18N_MODULE, "SECRET_DEPENDENTS_NOTICE.CAPTCHA_DEPENDENT", {
+    name: provider?.label ?? dependent.name,
+  });
 };
 
 interface SecretDependentsNoticeProps {
