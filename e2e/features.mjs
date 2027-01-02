@@ -234,6 +234,14 @@ export const OS_FEATURES = [
     spec: "os/tests/04-identity-and-access/14-email-otp-api-822.spec.ts",
   },
   {
+    // After email-otp-api-822, which must follow email-otp-settings-643. Every read and save of
+    // the login policy is answered in the browser, so nothing is stored (#660, story #646).
+    id: "sign-in-methods-650",
+    name: "Identity & Access — Sign-in methods card shows what is saved (#650)",
+    enabled: true,
+    spec: "os/tests/04-identity-and-access/15-sign-in-methods-650.spec.ts",
+  },
+  {
     id: "organizations",
     name: "Identity & Access — Organizations (merged into users)",
     enabled: false,
@@ -346,6 +354,12 @@ export const OS_FEATURES = [
     name: "Project Settings — People search by email, blank project id, long names in dialogs (#614)",
     enabled: true,
     spec: "os/tests/06-project-settings/10-small-fixes-614.spec.ts",
+  },
+  {
+    id: "small-fixes-646",
+    name: "Project Settings — People row menu and the field of the search box (#660: #583, #586)",
+    enabled: true,
+    spec: "os/tests/06-project-settings/11-small-fixes-646.spec.ts",
   },
   {
     id: "migration",

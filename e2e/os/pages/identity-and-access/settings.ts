@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import { expect, test, type Page, type Request, type Response, type Route } from "@playwright/test";
 import { openIam, openOsConsole } from "../../../support/os-helpers";
 
 // The tab's Reset and Save sit together in the page header. Since 6e4164cf the Signup tab also
@@ -762,4 +762,182 @@ export async function expectNoHorizontalScrollFlow(page: Page, texts: string[]) 
     const clipped = await node.evaluate((element) => element.scrollWidth > element.clientWidth);
     expect(clipped, `"${text}" is cut off`).toBe(false);
   }
+}
+
+// ─── Ticket os#660 (spec §10 T5): the Sign-in methods card shows what is saved (#650) ───
+
+export type LoginPolicy = {
+  allowEmbedded: boolean;
+  allowOidc: boolean;
+  allowPassword: boolean;
+  allowSocial: boolean;
+  allowEmailOtp: boolean;
+};
+
+export const SIGN_IN_METHODS_TEXT = {
+  notLoaded: "Nothing was saved, because the latest settings could not be loaded. Try again.",
+  saved: EMAIL_OTP_TEXT.signInSaved,
+  locked: EMAIL_OTP_TEXT.locked,
+} as const;
+
+/** The header every answer made by the test carries, so an answer of IAM is told apart. */
+const STUB_HEADER = "x-e2e-answered-by";
+
+/**
+ * The stored policy as the test keeps it, standing in for IAM and for "another admin". Every read
+ * and save of `iam/login-policy` is answered from it in the browser; the CORS preflight still goes
+ * to IAM, which only answers it.
+ */
+export type LoginPolicyStub = {
+  policy: LoginPolicy;
+  /** Reads answered so far, and the order of reads and saves. */
+  reads: number;
+  order: Array<"read" | "save">;
+  /** The bodies of the saves, which never reach IAM. */
+  saves: LoginPolicy[];
+  /** When true, reads are answered with a 503. */
+  failReads: boolean;
+  /** How long a read waits before it is answered. */
+  readDelayMs: number;
+  /** Saves answered by someone else than the test (must stay empty). */
+  leakedSaves: string[];
+  reset: (policy: LoginPolicy) => void;
+  remove: () => Promise<void>;
+};
+
+export async function stubLoginPolicyFlow(
+  page: Page,
+  start: LoginPolicy,
+): Promise<LoginPolicyStub> {
+  const stub: LoginPolicyStub = {
+    policy: { ...start },
+    reads: 0,
+    order: [],
+    saves: [],
+    failReads: false,
+    readDelayMs: 0,
+    leakedSaves: [],
+    reset(policy) {
+      stub.policy = { ...policy };
+      stub.reads = 0;
+      stub.order = [];
+      stub.saves = [];
+      stub.failReads = false;
+      stub.readDelayMs = 0;
+    },
+    remove: async () => undefined,
+  };
+  const matcher = (url: URL) => url.pathname.endsWith("/iam/login-policy");
+  const handler = async (route: Route) => {
+    const method = route.request().method();
+    const headers = { ...corsHeaders(route), [STUB_HEADER]: "e2e" };
+    if (method === "GET") {
+      stub.reads += 1;
+      stub.order.push("read");
+      if (stub.readDelayMs > 0) await new Promise((r) => setTimeout(r, stub.readDelayMs));
+      // The page may have been left while the read waited.
+      const answer = stub.failReads
+        ? {
+            status: 503,
+            headers,
+            json: { isSuccess: false, errors: { general: "Made up by E2E." } },
+          }
+        : {
+            status: 200,
+            headers,
+            json: { isSuccess: true, loginPolicy: { ...stub.policy }, errors: null },
+          };
+      await route.fulfill(answer).catch(() => undefined);
+      return;
+    }
+    if (method === "POST") {
+      const body = route.request().postDataJSON() as LoginPolicy;
+      stub.saves.push(body);
+      stub.order.push("save");
+      stub.policy = { ...body };
+      await route
+        .fulfill({ status: 200, headers, json: { isSuccess: true, errors: null } })
+        .catch(() => undefined);
+      return;
+    }
+    await route.fallback();
+  };
+  const onResponse = (response: Response) => {
+    const request = response.request();
+    if (request.method() === "POST" && matcher(new URL(request.url()))) {
+      if (response.headers()[STUB_HEADER] !== "e2e") stub.leakedSaves.push(request.url());
+    }
+  };
+  await page.route(matcher, handler);
+  page.on("response", onResponse);
+  stub.remove = async () => {
+    page.off("response", onResponse);
+    await page.unroute(matcher, handler);
+  };
+  return stub;
+}
+
+export const cardSwitch = (page: Page, name: string) =>
+  signInMethodsCard(page).getByRole("switch", { name, exact: true });
+
+/** The five switches of the card as shown, by their label. */
+export async function readSignInMethodsFlow(page: Page): Promise<LoginPolicy> {
+  const on = async (name: string) =>
+    (await cardSwitch(page, name).getAttribute("aria-checked")) === "true";
+  return {
+    allowEmbedded: await on("Embedded login"),
+    allowOidc: await on("OIDC login"),
+    allowPassword: await on("Password"),
+    allowSocial: await on("Social"),
+    allowEmailOtp: await on(EMAIL_OTP_TEXT.signInLabel),
+  };
+}
+
+/**
+ * Records every value one switch of the card shows from now on (a MutationObserver in the page),
+ * so a value that is shown only for a moment is seen too. `stop()` returns the values.
+ */
+export async function recordSwitchValuesFlow(page: Page, name: string) {
+  await cardSwitch(page, name).evaluate((node) => {
+    const seen: Array<string | null> = [node.getAttribute("aria-checked")];
+    const observer = new MutationObserver(() => {
+      const current = document.querySelector(
+        `button[role="switch"][aria-label="${node.getAttribute("aria-label")}"]`,
+      );
+      seen.push(current ? current.getAttribute("aria-checked") : "missing");
+    });
+    observer.observe(document.body, { attributes: true, childList: true, subtree: true });
+    (window as unknown as Record<string, unknown>).__e2eSwitchValues = { seen, observer };
+  });
+  return {
+    stop: () =>
+      page.evaluate(() => {
+        const state = (window as unknown as Record<string, unknown>).__e2eSwitchValues as {
+          seen: Array<string | null>;
+          observer: MutationObserver;
+        };
+        state.observer.disconnect();
+        return state.seen;
+      }),
+  };
+}
+
+/**
+ * Makes the page read again after 60 seconds while it stays open. The console does not read on a
+ * focus change (`refetchOnWindowFocus: false`), but it does when the connection comes back, so the
+ * focus change is followed by a short offline spell.
+ */
+export async function leaveAndReturnFlow(page: Page) {
+  await page.evaluate(() => {
+    const setVisibility = (state: "hidden" | "visible") => {
+      Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    setVisibility("hidden");
+    window.dispatchEvent(new Event("blur"));
+    setVisibility("visible");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
 }
